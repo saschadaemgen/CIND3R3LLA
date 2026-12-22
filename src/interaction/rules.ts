@@ -980,7 +980,9 @@ function findWindow(instr: string[], pat: string[]): Match | null {
       const a = instr[i + j] as string;
       const b = pat[j] as string;
       if (a === b) continue;
-      if (fuzzyEquals(a, b)) {
+      // "unpublish" is two edits from "publish" and means the opposite (D-264). A prefix
+      // that negates is never a typo, or a withdrawal is read as a request to publish.
+      if (a !== `un${b}` && b !== `un${a}` && fuzzyEquals(a, b)) {
         fuzzy = true;
         continue;
       }

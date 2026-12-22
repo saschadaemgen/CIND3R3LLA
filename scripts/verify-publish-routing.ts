@@ -202,6 +202,15 @@ async function main(): Promise<void> {
     await publishes(JSON.stringify(text), text, lang);
   }
 
+  console.log('\n3b. A withdrawal is never read as a request to publish (rules alone)');
+  const ctx = { threshold: 0.55, defaultLanguage: 'en', intents: catalog };
+  for (const text of ['unpublish my content', 'unpublish my posts', 'please unpublish my messages']) {
+    const r = await ruleResolver.resolve(text, ctx);
+    check(`${JSON.stringify(text)} is UNPUBLISH`, r.intent === 'UNPUBLISH', r.intent);
+  }
+  const typo = await ruleResolver.resolve('pubish me', ctx);
+  check('control: a real typo of "publish me" is still PUBLISH', typo.intent === 'PUBLISH', typo.intent);
+
   console.log('\n4. A sentence with no price word, amount or known coin');
   later();
   check('"content" is not the price word "convert"', !namesAPrice('please publish my content'));

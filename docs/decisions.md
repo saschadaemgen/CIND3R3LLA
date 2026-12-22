@@ -310,6 +310,8 @@ and found no market for it above the liquidity floor.
 
 Decided:
 - A one-word price form is never matched with typo tolerance.
+- "unpublish" is never accepted as a typo of "publish". Found by the post-deploy probe:
+  "unpublish my posts" had been read as PUBLISH by the rules since before this briefing.
 - A consent phrase, or a consent verb beside the speaker's own "my/mine/mein...", outranks PRICE.
 - Where the two resolvers disagree over a consent request, PRICE is never the outcome.
 - A message with a consent word is never carried into PRICE from the turn before.
