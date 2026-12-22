@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 264 decisions</strong> — newest first. Highest allocated: <strong>D-265</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 265 decisions</strong> — newest first. Highest allocated: <strong>D-266</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-266 | A save keeps the old values until the new ones arrive, and music is not raised unasked | IMPLEMENTED |
 | D-265 | What the operator's conversation test changed | IMPLEMENTED |
 | D-264 | A consent sentence is never a price question, and PRICE has a deterministic bar | IMPLEMENTED |
 | D-263 | A stream can be limited to groups, and the limit is on every read of the instance | IMPLEMENTED |
@@ -293,6 +294,21 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-266 - A save keeps the old values until the new ones arrive, and music is not raised unasked
+
+**Status: IMPLEMENTED** (CCB-S6-003 section 7, migration 078).
+
+The personality cache was emptied on every save and answered an empty cache with "none", so the
+first reply after a save carried no character, no dials and no origin. "Tell me your story",
+65 seconds after a save, was answered with an invented past. The moderation ladders and the
+per-bot rulebooks had the same shape and are corrected with it.
+
+`music.not-a-manual` said to mention the library when it "genuinely fits", and four replies in
+one session ended with an unasked offer. It now says not to bring music up. The migration only
+rewrites the shipped text, never a rule reworded in the Book.
+
 ---
 
 ### D-265 - What the operator's conversation test changed

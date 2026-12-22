@@ -1015,6 +1015,10 @@ Test sentences for a model comparison (all answered badly by `qwen3:14b`):
 
 Open:
 
+- [ ] Her own earlier offers of music stay in conversation memory for the memory window and can
+      prompt more of them.
+- [ ] "Whats your origin?" at 18:06 had the stored origin in the prompt and was answered without
+      it ("My origin? Code, not magic."): a model comparison sentence.
 - [ ] The memory hedge fires on a true or harmless sentence with a capitalised name and low
       confidence (a Rust/Python comparison; a track she really holds). As built in D-255/D-256.
 - [ ] "What is the Book of Eli" (her song, one i) is read as the Book of Elii (rule book) and

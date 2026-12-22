@@ -22,6 +22,9 @@ import {
   type InteractionSettings,
 } from '../src/interaction/settings.js';
 import { setLogLevel, log } from '../src/log.js';
+import { BotPersonalityService } from '../src/profiles/bot-personality.js';
+import { PromptRuleService } from '../src/interaction/prompt-rule-service.js';
+import { ModerationService } from '../src/moderation/service.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -217,6 +220,34 @@ async function main(): Promise<void> {
   searches.length = 0;
   await say('cinderella what is hawking radiation?');
   check('control: an ordinary definition question still is', searches.length === 1, searches.join(','));
+
+  console.log('\n5. A save leaves no reply without a character, rules or ladders');
+  const bot = await db.query(
+    `INSERT INTO cinderella_bot_profiles (slug, display_name, origin) VALUES ('probe-bot', 'Probe', 'FIRST ORIGIN') RETURNING id`,
+  );
+  const id = Number((bot.rows[0] as { id: string }).id);
+  const personalities = await BotPersonalityService.load(db);
+  await personalities.refreshFor(id);
+  const rules = await PromptRuleService.load(db);
+  await rules.refreshFor(id);
+  const ladders = await ModerationService.load(db);
+  await ladders.refreshFor(id);
+  await db.query(`UPDATE cinderella_bot_profiles SET origin = 'SECOND ORIGIN' WHERE id = $1`, [id]);
+  const before = rules.get(id);
+  personalities.invalidate();
+  rules.invalidate();
+  ladders.invalidate();
+  check('right after a save the personality is still there', personalities.get(id) !== null);
+  check('...and the ladders', ladders.get(id) !== null);
+  check('...and this bot\'s own rulebook', rules.get(id) === before);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  check('and the new value arrives', personalities.get(id)?.origin === 'SECOND ORIGIN');
+
+  console.log('\n6. The music rules state what she has and tell her not to raise it');
+  const musicRules = await db.query(`SELECT rule_text FROM cinderella_prompt_rules WHERE applies_when = 'has-music'`);
+  const text = (musicRules.rows as { rule_text: string }[]).map((row) => row.rule_text).join(' ');
+  check('"Do not bring music up yourself" is in', text.includes('Do not bring music up yourself'));
+  check('the old invitation is gone', !text.includes('genuinely fits'));
 
   log.error = realError;
   await pg.close();

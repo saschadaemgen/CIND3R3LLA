@@ -87,11 +87,15 @@ export class BotPersonalityService {
     return null;
   }
 
-  /** Drop every cached value and read again. Called by the console after every save. */
+  /**
+   * Read every cached value again. Called by the console after every save.
+   *
+   * The old values are KEPT until the new ones arrive (CCB-S6-003, D-266). This emptied the
+   * cache, and `get` answers an empty cache with null, so the first reply after every save
+   * went out with no character, no dials and no origin, and she made a past up.
+   */
   invalidate(): void {
-    this.loaded = false;
-    this.values.clear();
-    void this.kickRefresh();
+    for (const id of this.values.keys()) void this.refreshFor(id);
   }
 
   /**

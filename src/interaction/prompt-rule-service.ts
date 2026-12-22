@@ -84,17 +84,18 @@ export class PromptRuleService {
     return this.value;
   }
 
-  /** Drop the cached rules and read them again. */
+  /**
+   * Read the rules again, shared first and then each bot's. The old rulebooks stay until the
+   * new ones arrive (D-266): emptied, a bot's first reply after an edit ran without its own.
+   */
   invalidate(): void {
-    this.loaded = false;
-    this.perBot.clear();
-    void this.kickRefresh();
+    const ids = [...this.perBot.keys()];
+    void this.refresh().then(() => Promise.all(ids.map((id) => this.refreshFor(id))));
   }
 
   async refresh(): Promise<void> {
     try {
       this.value = await listPromptRules(this.db);
-      this.perBot.clear();
       this.loaded = true;
       this.reportedFailure = false;
     } catch (error) {

@@ -65,10 +65,9 @@ export class ModerationService {
     return null;
   }
 
+  /** The old ladders stay until the new ones arrive (D-266): an empty cache runs none. */
   invalidate(): void {
-    this.loaded = false;
-    this.perBot.clear();
-    void this.kickRefresh();
+    for (const id of this.perBot.keys()) void this.refreshFor(id);
   }
 
   /** Load one bot's ladders. */

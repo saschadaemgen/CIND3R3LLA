@@ -789,7 +789,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (currently **077**, since 077 landed the bridge media retention tombstone). Stated
+  (currently **078**, since 078 reworded the music rules). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
   075. See D-069.
@@ -1039,7 +1039,8 @@ control, 404 on a foreign permalink, card and media, and the console operated. *
 read of an instance must take the group list and be added to the sweep**),
 `verify:conversation-findings` (CCB-S6-003, D-265: no reply carries a raw placeholder, a
 second-person follow-up is answered and chatter is not, a play request without a title plays,
-and a Book question reaches no web search),
+a Book question reaches no web search, a save leaves no reply without its personality,
+and the music rules tell her not to raise music),
 `verify:publish-routing` (CCB-S6-002, D-264: the production sentence through the real engine
 against every answer the model can give, directly and after a price question, ending in the
 publish confirmation with no price lookup),
