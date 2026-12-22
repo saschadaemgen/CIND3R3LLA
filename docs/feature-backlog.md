@@ -1021,8 +1021,8 @@ Open:
       it ("My origin? Code, not magic."): a model comparison sentence.
 - [ ] The memory hedge fires on a true or harmless sentence with a capitalised name and low
       confidence (a Rust/Python comparison; a track she really holds). As built in D-255/D-256.
-- [ ] "What is the Book of Eli" (her song, one i) is read as the Book of Elii (rule book) and
-      the song is not mentioned.
+- [x] "What is the Book of Eli" tells the song and the rule book apart (D-267).
+- [ ] "Show me the Book of Elii" still plays the scene, whose first page is a hard limit.
 - [ ] An unknown slash command (`/puplish`) gets no reply at all.
 
 ## Publish answered as price (CCB-S6-002, D-264) — fixed, and what it leaves

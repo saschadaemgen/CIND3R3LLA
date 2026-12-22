@@ -58,6 +58,8 @@ async function main(): Promise<void> {
   const music: string[] = [];
   const searches: string[] = [];
   let talk: string | null = null;
+  let artist: string | null = 'cannatoshi';
+  let scenes = 0;
 
   const engine = new InteractionEngine({
     capabilities: () => capabilityCatalog(['MUSIC', 'LOOKUP']),
@@ -71,8 +73,13 @@ async function main(): Promise<void> {
     random: () => 0,
     personalize: (request) =>
       Promise.resolve(request.mode === 'conversation' ? talk : null),
+    tellBook: () => {
+      scenes++;
+      return Promise.resolve('some.law');
+    },
     music: () =>
       ({
+        artistOfTitle: () => Promise.resolve(artist),
         playByTitle: (_g: number, title: string) => {
           music.push(`title:${title}`);
           return Promise.resolve('unknown');
@@ -220,6 +227,34 @@ async function main(): Promise<void> {
   searches.length = 0;
   await say('cinderella what is hawking radiation?');
   check('control: an ordinary definition question still is', searches.length === 1, searches.join(','));
+
+  console.log('\n4b. Her song (one i) and her rule book (two i) are told apart');
+  const cases: [string, RegExp][] = [
+    ['what is the book of eli?', /^🎵 The Book of Eli is my song by cannatoshi\. With two i, the Book of Elii is my rule book/],
+    ['what is the Book of Elii?', /^📕 The Book of Elii is my rule book.*With one i, The Book of Eli is my song by cannatoshi\.$/],
+    ['tell me about the book of eli', /my song by cannatoshi/],
+    ['was ist das Buch von Elii?', /mein Regelbuch.*mein Song von cannatoshi/],
+  ];
+  for (const [text, shape] of cases) {
+    later();
+    scenes = 0;
+    const said = (await say(`cinderella ${text}`)).join('\n').replace(/^@\S+[,:]?\s*/, '');
+    check(`"${text}" is answered without a law`, shape.test(said) && scenes === 0 && !/Law \d|HARD LIMIT/.test(said), said);
+  }
+  later();
+  scenes = 0;
+  await say('cinderella show me the Book of Elii');
+  check('control: asking to be shown the Book is still the scene', scenes === 1);
+  later();
+  scenes = 0;
+  music.length = 0;
+  await say('cinderella play the book of eli');
+  check('"play the book of eli" plays the song', music.some((m) => m.includes('book of eli')) && scenes === 0, music.join(','));
+  later();
+  artist = null;
+  const without = (await say('cinderella what is the book of eli?')).join('');
+  check('with no such track she claims no song', without.includes('rule book') && !without.includes('song'), without);
+  artist = 'cannatoshi';
 
   console.log('\n5. A save leaves no reply without a character, rules or ladders');
   const bot = await db.query(

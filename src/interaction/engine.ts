@@ -120,6 +120,7 @@ import {
   asksAboutRules,
   asksByElimination,
   asksForRecital,
+  asksWhatBookIs,
   asksGenerally,
   probesInternalRule,
   rulesForQuestion,
@@ -195,6 +196,8 @@ export interface MusicOps {
   ): Promise<'sent' | 'busy' | 'not-audio' | 'too-large' | 'no-file' | 'off' | 'unavailable'>;
   /** The live upload bound, so the too-large line states the truth of today. */
   uploadLimitBytes(): number;
+  /** Who made the track this bot holds whose title contains these words, or null. */
+  artistOfTitle(words: string): Promise<string | null>;
 }
 
 /**
@@ -820,6 +823,9 @@ const SPEAKS_TO_HER = /(?<![\p{L}\p{N}])(you|your|yours|du|dich|dir|dein(e|en|em
 const MUSIC_NO_TITLE =
   /^(?:(?:one|some|any)\s+of\s+(?:your|the)\s+|(?:your|a|an|any|some|the|dein(?:e|en)?|ein(?:e|en)?|irgendein(?:e|en)?)\s+)?(?:favou?rite\s+|own\s+)?(?:songs?|tracks?|tunes?|music|lied(?:er)?|titel|musik)(?:\s+(?:please|bitte|now|for\s+(?:us|me)))?$/;
 
+/** A request to PLAY "The Book of Eli" - one i, the song. */
+const PLAYS_THE_SONG = /\b(?:play|spiel\w*)\b.*\b(?:book of|buch von) eli\b/i;
+
 const NEVER_OVERRIDDEN: ReadonlySet<string> = new Set(['PUBLISH', 'UNPUBLISH', 'RESTORE']);
 
 export class InteractionEngine {
@@ -1289,6 +1295,8 @@ export class InteractionEngine {
     if (
       result.intent !== 'UNKNOWN' &&
       !NEVER_OVERRIDDEN.has(result.intent) &&
+      // "play the book of eli" is her song, not a question about her rules (CCB-S6-003).
+      !(result.intent === 'MUSIC' && PLAYS_THE_SONG.test(msg.text)) &&
       (this.aboutHerRules(msg, now, true) || asksForRecital(msg.text))
     ) {
       log.debug(
@@ -4514,6 +4522,17 @@ export class InteractionEngine {
     // A `false` return falls through to the brief answer. A recital that cannot start (no
     // chapters, no room in the member's budget, a bound too low to read a book) must leave a
     // member with an answer rather than with silence.
+    // THE SONG AND THE RULE BOOK ARE ONE LETTER APART (CCB-S6-003). Asked what either IS,
+    // the application says so in two sentences and names the other. No law is quoted: nobody
+    // asked for one, and the scene's first page is a hard limit.
+    const book = asksWhatBookIs(msg.text);
+    if (book !== null) {
+      const artist = (await this.deps.music?.()?.artistOfTitle('book of eli')) ?? null;
+      if (artist === null) await this.reply(msg, s, lang, 'bookIsRulesOnly', {});
+      else await this.reply(msg, s, lang, book === 'song' ? 'bookIsSong' : 'bookIsRules', { artist });
+      return true;
+    }
+
     // THE BOOK AS A SCENE (CCB-S5-005, D-159). Asked for by NAME, she performs one message:
     // fire and light, what the book means to her, ONE law, and an invitation. Asked about her
     // rules or laws, CCB-S4-048's overview answers, unchanged. The split is the whole point:

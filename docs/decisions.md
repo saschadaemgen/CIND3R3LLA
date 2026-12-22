@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 265 decisions</strong> — newest first. Highest allocated: <strong>D-266</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 266 decisions</strong> — newest first. Highest allocated: <strong>D-267</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-267 | Her song and her rule book are told apart | IMPLEMENTED |
 | D-266 | A save keeps the old values until the new ones arrive, and music is not raised unasked | IMPLEMENTED |
 | D-265 | What the operator's conversation test changed | IMPLEMENTED |
 | D-264 | A consent sentence is never a price question, and PRICE has a deterministic bar | IMPLEMENTED |
@@ -294,6 +295,18 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-267 - Her song and her rule book are told apart
+
+**Status: IMPLEMENTED** (CCB-S6-003 follow-up, operator's decision; `verify:conversation-findings`).
+
+"The Book of Eli" (one i) is the operator's song by cannatoshi; the "Book of Elii" (two) is her
+rule book. Asked what either IS, the application answers in two sentences, says which was asked
+about and names the other. No model, no law. The song's artist is read from the library, and
+with no such track she claims no song. Asking to be shown or read the Book is still the scene,
+and "play the book of eli" plays the song instead of being taken for a rules question.
+
 ---
 
 ### D-266 - A save keeps the old values until the new ones arrive, and music is not raised unasked

@@ -343,6 +343,8 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
   const deps = makeMusicDeps(cfg, interaction, plugins);
   return {
     view: () => botMusicView(deps, botProfileId),
+    artistOfTitle: async (words: string) =>
+      (await findTrackForBot(deps.db, botProfileId, words))?.artist ?? null,
     tracksOf: async (name: string) => {
       const assignments = await musicAssignmentsForBot(deps.db, botProfileId);
       const hit = assignments.find((a) => a.playlistName.toLowerCase() === name.toLowerCase())

@@ -106,6 +106,21 @@ export function asksAboutRules(text: string): boolean {
 const RECITAL_REQUEST =
   /\bbook\s+of\s+eli+\b|\b(buch|gesetzbuch)\s+von\s+eli+\b|\bgesetzbuch\b|\bregelbuch\b|\brule\s?book\b|\b(recite|read|show|tell|give|sing|perform|open)\b.{0,20}\b(your|the)\s+(book|laws?|rules?|commandments?)\b|\b(your|the)\s+(book|laws?|rules?)\b.{0,12}\b(in\s+full|all\s+of\s+(them|it)|properly|the\s+whole)\b|\b(zeig|zeige|lies|rezitier|rezitiere|erzähl|erzaehl|öffne|oeffne)\b.{0,20}\b(dein(e|en|em|er)?|das|die)\s+(buch|gesetze[nr]?|gesetzbuch|regeln)\b/i;
 
+/**
+ * "What is the Book of Eli?" (CCB-S6-003). One i is her SONG, two i her RULE BOOK.
+ *
+ * Only a question about what the thing IS, ending on its name: "read me the Book of Elii"
+ * stays a request for the Book, and "what does the book say about X" stays conversation.
+ */
+const WHAT_BOOK =
+  /(?:\bwhat(?:'?s| is| are)?|\bwho(?:'?s| is| made| wrote)|\btell me about|\bdo you know|\bexplain|\bwas (?:ist|bedeutet)|\bkennst du|\berzähl\w*(?: mir)?(?: etwas)? (?:von|über))\s+(?:(?:the|your|das|dein|dem)\s+)?["'*„“]*(?:book\s+of|buch\s+von)\s+el(ii+|i)["'*“”]*(?:\s+about)?\s*[?.!]*\s*$/iu;
+
+export function asksWhatBookIs(text: string): 'rules' | 'song' | null {
+  const m = WHAT_BOOK.exec(text);
+  if (m === null) return null;
+  return (m[1] ?? '').length > 1 ? 'rules' : 'song';
+}
+
 export function asksForRecital(text: string): boolean {
   return RECITAL_REQUEST.test(text);
 }
