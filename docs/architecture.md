@@ -4486,3 +4486,10 @@ and the quoted parent. New public reads in `embed.ts`: `media/:msgId?part=cover|
 `LISTEN_SCRIPT` wires it to the cards the live stream adds. `listeningStream()` in
 `render.ts` patches the stream client so a hidden tab keeps polling while listening.
 New route: `/embed/:id/silence.wav`, only where the switch is offered.
+
+## 67. The Book by name, and laws on request (CCB-S6-006, D-270)
+
+`interaction/book-scene.ts` is now the pure side of handing out laws (`asksForALaw`,
+`pickRandomLaw`, `nextSoftLaw`, `lawOnSubject`, `renderBookPage`). The engine answers these
+before the model is asked. Where earlier sections describe the Book scene, this replaces them.
+The kind filter `type=music` selects rows with a `music_track_id`.

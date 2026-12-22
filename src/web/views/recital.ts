@@ -377,13 +377,13 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
           )}
 
           ${card(
-            'The Book, told as a scene',
+            'Asked for the Book by name',
             html`
               <form method="post" action="/book/recital/story" class="grid gap-3">
                 <input type="hidden" name="_csrf" value="${csrf}" />
                 <label class="flex items-center gap-2 text-sm">
                   <input type="checkbox" name="storyEnabled" ${scene.enabled ? raw('checked') : ''} class="rounded" />
-                  <span>Play the scene when somebody asks for the Book by name</span>
+                  <span>Say what the Book holds when somebody asks for it by name</span>
                 </label>
                 <p class="text-xs text-slate-500">
                   <strong>When it triggers.</strong> Only a question that names the Book:
@@ -393,19 +393,15 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
                   content, and they are different questions.
                 </p>
                 <p class="text-xs text-slate-500">
-                  <strong>What she does.</strong> ONE message. Fire and light, a few lines about
-                  what the book means to her, one law read out exactly, and an invitation to ask
-                  about another. There is no length setting, deliberately: the answer this
-                  replaced could be dialled up to six messages, and its volume was the whole
-                  objection to it. The verbosity dial still moves her half of it underneath a
-                  fixed ceiling.
+                  <strong>What she says.</strong> How many laws the Book holds, how many of them
+                  she may read out, and how to ask for one. No law is quoted. The wording is the
+                  "Asked for the Book by name" line on the Interaction page.
                 </p>
                 <p class="text-xs text-slate-500">
-                  <strong>Which law.</strong> The safety ceiling, rotating through its four
-                  sentences and never the same one twice running in a chat. The application
-                  hands the scene exactly one law, so a second one cannot appear. Switched off,
-                  a question naming the Book falls back to the overview, which is a complete
-                  answer.
+                  <strong>Asking for a law.</strong> By number, on a subject, or any of them. The
+                  application picks and prints it. A pick nobody chose is never one of the four
+                  hard limits; those stay readable by number and by subject. Switched off, a
+                  question naming the Book falls back to the overview.
                 </p>
                 <div>
                   <button

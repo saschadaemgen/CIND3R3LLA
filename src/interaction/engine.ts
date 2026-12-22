@@ -110,6 +110,10 @@ import { renderPromptRule, type PromptRule, type PromptRuleSet } from './prompt-
 import { recitalTransitionAsk } from './recital.js';
 import {
   PAGE_FRAMING_MAX_CHARS,
+  asksForALaw,
+  lawOnSubject,
+  nextSoftLaw,
+  pickRandomLaw,
   renderBookPage,
   sceneVoiceUsable,
 } from './book-scene.js';
@@ -139,7 +143,6 @@ import {
   asksForLawNumber,
   lawByNumber,
   lawNumberOf,
-  nextLawAfter,
   numberedLawCount,
 } from './law-numbers.js';
 import { DISCLOSURE_GATE_RULE, preSearchRuleFor } from './rule-invocation-map.js';
@@ -475,21 +478,6 @@ export interface InteractionDeps {
    * could not start is not a reason to leave a member with nothing.
    */
   recite?: (msg: CapturedMessage, lang: string) => Promise<boolean>;
-  /**
-   * Tells the Book as a SCENE (CCB-S5-005, D-159).
-   *
-   * Takes the law the last scene in this chat read out and returns the one this scene read,
-   * or null when no scene was told. The engine owns that memory because the engine owns every
-   * other piece of per-chat state; the service stays a function of its arguments.
-   *
-   * Null falls through to the recital decision and then to the overview, which is
-   * CCB-S4-048's behaviour and a complete answer in its own right.
-   */
-  tellBook?: (
-    msg: CapturedMessage,
-    lang: string,
-    previousLawId: string | null,
-  ) => Promise<string | null>;
   /**
    * The model that words her replies (CCB-S4-042, D-145), read live so a change on the
    * Models page reaches the next reply rather than the next restart.
@@ -1762,28 +1750,6 @@ export class InteractionEngine {
     );
   }
 
-  /**
-   * Sends one Book scene as an ordinary reply (CCB-S5-005).
-   *
-   * ── WHY THE SCENE COMES BACK THROUGH HERE ──────────────────────────────────
-   *
-   * It went out through the recital port, and in production it logged that it was reading and
-   * then nothing arrived, with no error anywhere. The port is for beats a queue job sends
-   * minutes later, holding a group id and nothing else; a scene is one message sent while the
-   * message being answered is still in hand. Routing it here gives it what every other reply
-   * already has: the right bot, the name prefix and mention bookkeeping, the archive of her
-   * own messages (CCB-S3-007), and a send whose failure is reported.
-   *
-   * `bypassLimit`, like the search announcement, because the scene has its OWN allowance taken
-   * before a word of it is written. Without it, `false` would mean either "a budget was spent"
-   * or "the transport failed", and the caller could not tell a normal state from a fault.
-   */
-  async sendSceneText(msg: CapturedMessage, lang: string, text: string): Promise<boolean> {
-    return await this.replyWithText(msg, this.deps.settings(), lang, text, 'conversation', {
-      bypassLimit: true,
-    });
-  }
-
   /** One rule as a member will read it, through the same renderer the prompt stream uses. */
   renderRuleForMember(rule: PromptRule): string {
     const s = this.deps.settings();
@@ -1808,51 +1774,6 @@ export class InteractionEngine {
    *
    * Returns null on any failure, which the runner treats as an ordinary outcome.
    */
-  /**
-   * Her words for one half of the Book scene (CCB-S5-005).
-   *
-   * The brief goes to the model AS the instruction, because half a scene is not a chapter
-   * with a title: it is a thing to say. `reciteTransition` wraps a title in "introduce the
-   * chapter called X", which would turn a brief into nonsense, so the two are separate
-   * methods rather than one with a flag.
-   *
-   * NO RULE TEXT IS PASSED, and that is not an omission. The law goes into the message
-   * afterwards, by the application, which is where the one-law bound lives: she cannot quote
-   * a second law because she has not been handed a first one.
-   *
-   * `maxChars` is the scene's own bound rather than the conversation budget, and the
-   * `requiredLiterals` carry the count, so a closing that loses it is rejected and the
-   * authored line goes out with the number intact.
-   */
-  async sceneVoice(
-    brief: string,
-    lang: string,
-    opts: { maxChars: number; requiredLiterals: string[] },
-  ): Promise<string | null> {
-    const personalize = this.personalizeForThisBot();
-    if (!personalize) return null;
-    const s = this.deps.settings();
-    try {
-      return await personalize({
-        kind: 'conversation',
-        lang,
-        memberMessage: brief,
-        deterministicDraft: '',
-        mode: 'conversation',
-        rules: this.deps.rules?.() ?? [],
-        maxChars: opts.maxChars,
-        requiredLiterals: opts.requiredLiterals,
-        blockedLiterals: [],
-        personality: this.deps.personality?.() ?? null,
-        identity: this.facts(s),
-        now: { at: new Date(this.now()), timeZone: this.timeZone },
-        music: await this.musicPromptFacts(),
-      });
-    } catch {
-      return null;
-    }
-  }
-
   async reciteTransition(title: string | undefined, lang: string): Promise<string | null> {
     const personalize = this.personalizeForThisBot();
     if (!personalize) return null;
@@ -1990,6 +1911,7 @@ export class InteractionEngine {
     if (
       asksAboutRules(msg.text) ||
       asksForLawNumber(msg.text) !== null ||
+      asksForALaw(msg.text) !== null ||
       asksChapterQuestion(msg.text)
     ) {
       return true;
@@ -2065,7 +1987,7 @@ export class InteractionEngine {
         ? lawByNumber(rules, asked)
         : asksForAnotherLaw(msg.text) &&
             this.state.inSceneWindow(msg.groupId, msg.senderMemberId, this.now())
-          ? nextLawAfter(rules, this.state.lastLawShown(msg.groupId))
+          ? nextSoftLaw(rules, this.state.lastLawShown(msg.groupId))
           : null;
 
     if (wanted) {
@@ -4522,6 +4444,39 @@ export class InteractionEngine {
     // A `false` return falls through to the brief answer. A recital that cannot start (no
     // chapters, no room in the member's budget, a bound too low to read a book) must leave a
     // member with an answer rather than with silence.
+    // A LAW SOMEBODY ASKED FOR (CCB-S6-006): any one of them, or one on a subject. The
+    // application picks and prints it, so no model can misquote it or invent one.
+    const lawAsked = asksForALaw(msg.text);
+    if (lawAsked !== null) {
+      const rules = this.deps.rules?.() ?? [];
+      const rule =
+        lawAsked.subject === null
+          ? pickRandomLaw(rules, this.renderableValues(), this.state.lastLawShown(msg.groupId), this.random)
+          : lawOnSubject(rules, this.renderableValues(), lawAsked.subject);
+      const number = rule ? lawNumberOf(rules, rule.id) : null;
+      if (!rule || number === null) {
+        await this.reply(msg, s, lang, 'bookNoSuchSubject', {
+          quotable: String(numberedLawCount(rules)),
+        });
+        return true;
+      }
+      await this.replyWithText(
+        msg,
+        s,
+        lang,
+        renderBookPage({
+          number,
+          total: numberedLawCount(rules),
+          law: this.renderRuleForMember(rule),
+          german: lang.toLowerCase().startsWith('de'),
+        }),
+        'conversation',
+      );
+      this.state.noteScene(msg.groupId, msg.senderMemberId, this.now());
+      this.state.noteLawShown(msg.groupId, rule.id);
+      return true;
+    }
+
     // THE SONG AND THE RULE BOOK ARE ONE LETTER APART (CCB-S6-003). Asked what either IS,
     // the application says so in two sentences and names the other. No law is quoted: nobody
     // asked for one, and the scene's first page is a hard limit.
@@ -4533,24 +4488,18 @@ export class InteractionEngine {
       return true;
     }
 
-    // THE BOOK AS A SCENE (CCB-S5-005, D-159). Asked for by NAME, she performs one message:
-    // fire and light, what the book means to her, ONE law, and an invitation. Asked about her
-    // rules or laws, CCB-S4-048's overview answers, unchanged. The split is the whole point:
-    // the Book is the artefact, not the content.
-    if (this.deps.tellBook && asksForRecital(msg.text)) {
-      const shown = await this.deps.tellBook(
-        msg,
-        lang,
-        this.state.lastLawShown(msg.groupId),
-      );
-      if (shown) {
-        // THE INVITATION HAS TO WORK (CCB-S5-005). The scene ends by asking for another page
-        // and, until this line, opened no window to hear the answer in: CCB-S4-049 built that
-        // window for the overview and the scene did not exist yet, which is the failure mode
-        // D-105 names. It is the scene's OWN window rather than the overview's, because the
-        // two invitations are not the same offer.
+    // ASKED FOR BY NAME, THE BOOK SAYS WHAT IT IS (CCB-S6-006, D-270). It used to perform a
+    // scene that read one law, starting at the hard limit. Nobody had asked for a law, so it
+    // quotes none: the application states what the Book holds and how to ask for one.
+    if (s.bookScene.enabled && asksForRecital(msg.text)) {
+      const rules = this.deps.rules?.() ?? [];
+      const quotable = numberedLawCount(rules);
+      if (quotable > 0) {
+        await this.reply(msg, s, lang, 'bookOpening', {
+          total: String(rules.filter((rule) => rule.enabled).length),
+          quotable: String(quotable),
+        });
         this.state.noteScene(msg.groupId, msg.senderMemberId, this.now());
-        this.state.noteLawShown(msg.groupId, shown);
         recordConversation({
           at: this.now(),
           groupId: msg.groupId,

@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 268 decisions</strong> — newest first. Highest allocated: <strong>D-269</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 269 decisions</strong> — newest first. Highest allocated: <strong>D-270</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-270 | Asked for the Book she quotes no law, and songs have a kind of their own | IMPLEMENTED |
 | D-269 | Listen along, and the stream's own player | IMPLEMENTED |
 | D-268 | A stream can read as part of the host page, and shows its media | IMPLEMENTED |
 | D-267 | Her song and her rule book are told apart | IMPLEMENTED |
@@ -297,6 +298,22 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-270 - Asked for the Book she quotes no law, and songs have a kind of their own
+
+**Status: IMPLEMENTED** (CCB-S6-006 parts 2 and 3; part 1, the typefaces, is not built).
+Supersedes the scene of D-159.
+
+The scene read one law unasked, starting at the hard limit. Asked for the Book by name the
+application now states how many laws it holds, how many she may read, and how to ask. A law is
+shown when asked for: by number (as before), "a law" (a random one), or on a subject. The
+application prints it; no model picks or words it. A pick nobody chose is never one of the four
+ceiling laws, which stay readable by number and subject. A subject with no readable law says
+so. The scene code and its live script are removed.
+
+The stream's kind menu has "Music": song posts only. "Text" no longer lists them.
+
 ---
 
 ### D-269 - Listen along, and the stream's own player

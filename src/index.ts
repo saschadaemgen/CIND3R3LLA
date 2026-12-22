@@ -78,10 +78,8 @@ import { status as webStatus } from './web/status.js';
 import { RECITAL_JOB, setRecitalJobDeps } from './queue/jobs/recital.js';
 import {
   startRecital,
-  tellBookScene,
   type RecitalDeps,
 } from './interaction/recital-service.js';
-import { sceneClosingChars, sceneOpeningChars } from './interaction/book-scene.js';
 import { recitalSendPort } from './bot/recital-port.js';
 import { enqueueJob } from './queue/store.js';
 import { registerCapture } from './capture/handler.js';
@@ -602,8 +600,6 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     renderRule: (rule) => engine.renderRuleForMember(rule),
     renderableValues: () => engine.renderableValues(),
     transition: (beat, _index, lang) => engine.reciteTransition(beat.title, lang),
-    // Her voice for half a scene, from the brief rather than a chapter title.
-    sceneVoice: (brief, lang, opts) => engine.sceneVoice(brief, lang, opts),
     send: recitalSendPort,
     reserve: (groupId, memberId) => engine.allowRecital(groupId, memberId),
     schedule: async (groupId, lang, beatIndex, delayMs) => {
@@ -631,32 +627,6 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     // Reading the Book out loud (CCB-S4-047). Returns false when a recital cannot start,
     // and the engine then gives the brief answer rather than going quiet.
     recite: (msg, lang) => startRecital({ ...recitalDeps(), db: getPool() }, msg, lang),
-    // The Book as a SCENE (CCB-S5-005, D-159). One message: fire and light, what the book
-    // means to her, ONE law, and an invitation. The law and both counts come from the
-    // application, so nothing here can be quoted wrong or counted wrong.
-    tellBook: async (msg, lang, previousLawId) => {
-      const s = interaction.get(botProfileId);
-      if (!s.bookScene.enabled) return null;
-      const rules = currentPromptRules(botProfileId);
-      if (rules.length === 0) return null;
-
-      // The scene has its OWN length bound, moved by the verbosity dial underneath it. A
-      // terse bot gets a terser scene; no setting turns it back into three paragraphs.
-      const verbosity = currentBotPersonality(botProfileId)?.verbosity ?? 5;
-      let shown: string | null = null;
-      const told = await tellBookScene({ ...recitalDeps(), db: getPool() }, msg, lang, {
-        previousLawId,
-        openingChars: sceneOpeningChars(verbosity),
-        closingChars: sceneClosingChars(verbosity),
-        // THIS bot's reply path, not the recital port: archived, prefixed, and loud when it
-        // fails. The port is for beats sent minutes later by a queue job; a scene is a reply.
-        send: (text) => engine.sendSceneText(msg, lang, text),
-        onLawShown: (lawId) => {
-          shown = lawId;
-        },
-      });
-      return told ? shown : null;
-    },
     // THIS bot's character and dials (CCB-S4-029, per bot since CCB-S5-001). Read live,
     // so an operator moving a slider expects the next reply to sound different, not the
     // next restart.

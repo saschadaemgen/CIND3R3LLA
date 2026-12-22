@@ -902,23 +902,10 @@ Extended by CCB-S4-049 with the follow-up detection: her own chapter names in bo
 the three-minute post-overview window, and the rule that the window is the WEAKEST of the three
 signals and promotes only what nothing else claimed, because letting it outrank the catalog
 cost the archive its own questions),
-`verify:book-scene` (the Book as a SCENE, CCB-S5-005, renamed from `verify:book-artefact`: that a
-question about the BOOK gets the scene while a question about her RULES keeps the overview, that
-the scene is ONE message carrying EXACTLY ONE law, that the laws have stable page numbers and no
-withheld law has one, that the invitation is heard while an ordinary question after a scene is
-not, and the record's deliberate limit from CCB-S4-050. **The one-law bound is asserted
-structurally rather than by inspection**: the counter is mutation-proven in both directions, the
-briefs are proven to contain no rule text over the whole registry, and a model that invents a law
-is driven end to end and shown to get the authored line instead.
-It also drives **the whole composition the entrypoint wires**, which is what the first deployment
-got wrong: the scene rendered, the engine believed it and the transport it had been handed was the
-recital port, so nothing arrived and nothing said so. A scene is a REPLY and leaves through the
-reply path. Mutation-proven by restoring the shipped defect, which reaches the engine's outbound
-with nothing, and every way a scene can fail to arrive is now an error plus a `status.error`.
-`npm run verify:book-scene-live` plays the whole conversation at two sharpness settings against a
-real model: the scene, another law, and a law by number. Read its output rather than its exit
-code, and read the `her framing:` lines: every defect this briefing fixed was found in a run that
-was green on everything structural),
+`verify:book-scene` (the Book by name and laws on request, CCB-S5-005 rebuilt by CCB-S6-006,
+D-270: asked for the Book she quotes no law, a random pick never lands on a hard limit at any
+value of the dice, a hard limit is still read by number and subject, a subject with no law says
+so, the laws keep stable page numbers, and the invocation record of CCB-S4-050),
 `verify:rule-creation` (enacting a law, CCB-S4-051: every field the console asks for, the
 preview, the typed confirmation for a constitutional law, a duplicate id refused by name, and
 the history a creation writes. Mutation-proven three ways: a law cannot be created without an

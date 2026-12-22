@@ -1002,6 +1002,12 @@ reasoning for not building it now is part of the fix, not an oversight.
 - [ ] `verify:revocation` fails two checks ("the literal word destroys", "the mode is recorded
       as delete") on the code as it stood before CCB-S6-001. Cause not examined.
 
+## The Book and the kind menu (CCB-S6-006, D-270): what it leaves
+
+- [ ] The typefaces (part 1) wait for permission to download the font files.
+- [ ] None of the laws she may read out is about music, consent or honesty.
+- [ ] A subject in German finds nothing: the law texts are English.
+
 ## Listen along (CCB-S6-005, D-269): what it leaves
 
 - [ ] Not tried in Safari or on a real phone.

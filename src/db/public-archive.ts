@@ -37,8 +37,11 @@ export type ArchiveType = (typeof ARCHIVE_TYPES)[number];
 export type PublicScope = 'stream' | 'channels';
 
 export interface PublicFilters {
-  /** Visitor media-type filter; must be one of ARCHIVE_TYPES or undefined. */
-  type?: ArchiveType;
+  /**
+   * Visitor kind filter: one of ARCHIVE_TYPES, or 'music' for song posts (CCB-S6-006), which
+   * are text rows that name a library track.
+   */
+  type?: ArchiveType | 'music';
   /** Inclusive lower bound on sent_at, interpreted as UTC (YYYY-MM-DD[THH:MM]). */
   since?: string;
   /** Inclusive upper bound on sent_at, interpreted as UTC. */
@@ -404,7 +407,11 @@ function buildPublishedWhere(
     add('m.bridge_channel_public_id = ANY(?::text[])', [...f.channels]);
   }
   // Visitor type filter (must itself be an enabled type; the caller validates).
-  if (f.type) add('m.type = ?::message_type', f.type);
+  const songs = 'SELECT id FROM messages WHERE music_track_id IS NOT NULL';
+  if (f.type === 'music') where.push(`m.id IN (${songs})`);
+  else if (f.type) add('m.type = ?::message_type', f.type);
+  // A song is shown as a card, not as text, so "Text" does not list it.
+  if (f.type === 'text') where.push(`m.id NOT IN (${songs})`);
   // Time window — interpret the naive datetime-local input as UTC explicitly.
   if (f.since) add("m.sent_at >= (?::timestamp AT TIME ZONE 'UTC')", f.since);
   if (f.until) add("m.sent_at <= (?::timestamp AT TIME ZONE 'UTC')", f.until);

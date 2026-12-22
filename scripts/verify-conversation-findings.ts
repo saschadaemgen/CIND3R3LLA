@@ -22,6 +22,7 @@ import {
   type InteractionSettings,
 } from '../src/interaction/settings.js';
 import { setLogLevel, log } from '../src/log.js';
+import { seededPromptRules } from './seeded-rules.js';
 import { BotPersonalityService } from '../src/profiles/bot-personality.js';
 import { PromptRuleService } from '../src/interaction/prompt-rule-service.js';
 import { ModerationService } from '../src/moderation/service.js';
@@ -59,8 +60,8 @@ async function main(): Promise<void> {
   const searches: string[] = [];
   let talk: string | null = null;
   let artist: string | null = 'cannatoshi';
-  let scenes = 0;
 
+  const bookRules = await seededPromptRules();
   const engine = new InteractionEngine({
     capabilities: () => capabilityCatalog(['MUSIC', 'LOOKUP']),
     db,
@@ -73,10 +74,7 @@ async function main(): Promise<void> {
     random: () => 0,
     personalize: (request) =>
       Promise.resolve(request.mode === 'conversation' ? talk : null),
-    tellBook: () => {
-      scenes++;
-      return Promise.resolve('some.law');
-    },
+    rules: () => bookRules,
     music: () =>
       ({
         artistOfTitle: () => Promise.resolve(artist),
@@ -237,19 +235,16 @@ async function main(): Promise<void> {
   ];
   for (const [text, shape] of cases) {
     later();
-    scenes = 0;
     const said = (await say(`cinderella ${text}`)).join('\n').replace(/^@\S+[,:]?\s*/, '');
-    check(`"${text}" is answered without a law`, shape.test(said) && scenes === 0 && !/Law \d|HARD LIMIT/.test(said), said);
+    check(`"${text}" is answered without a law`, shape.test(said) && !/Law \d|HARD LIMIT/.test(said), said);
   }
   later();
-  scenes = 0;
-  await say('cinderella show me the Book of Elii');
-  check('control: asking to be shown the Book is still the scene', scenes === 1);
+  const shown = (await say('cinderella show me the Book of Elii')).join('');
+  check('asking to be shown the Book says what it holds, and no law', /holds the \d+ laws/.test(shown) && !/Law \d|HARD LIMIT/.test(shown), shown.slice(0, 80));
   later();
-  scenes = 0;
   music.length = 0;
   await say('cinderella play the book of eli');
-  check('"play the book of eli" plays the song', music.some((m) => m.includes('book of eli')) && scenes === 0, music.join(','));
+  check('"play the book of eli" plays the song', music.some((m) => m.includes('book of eli')), music.join(','));
   later();
   artist = null;
   const without = (await say('cinderella what is the book of eli?')).join('');

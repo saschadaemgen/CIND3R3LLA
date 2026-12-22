@@ -142,6 +142,7 @@ async function main(): Promise<void> {
    * exactly the fork that sent a question about her own laws to a search engine.
    */
   const modes: string[] = [];
+  const said: string[] = [];
   const engine = new InteractionEngine({
     capabilities: () => catalog,
     db,
@@ -152,7 +153,10 @@ async function main(): Promise<void> {
       modes.push(req.mode);
       return Promise.resolve(null);
     },
-    send: () => Promise.resolve(),
+    send: (_msg: unknown, text: string) => {
+      said.push(text);
+      return Promise.resolve();
+    },
   });
 
   const drive = async (text: string, intent: string): Promise<string> => {
@@ -162,6 +166,7 @@ async function main(): Promise<void> {
         Promise.resolve({ intent, confidence: 0.95, slots: { query: text }, lang: 'en' } as never),
     });
     modes.length = 0;
+    said.length = 0;
     await engine.handle(message(`Cinderella, ${text}`));
     return modes.join(',');
   };
@@ -178,7 +183,18 @@ async function main(): Promise<void> {
     control || '(no model call: the web lane, with no plugin wired)',
   );
 
-  for (const q of ['show me the Book of Elii', 'read me your book', 'what are your rules?']) {
+  // Asked for the Book by name the APPLICATION answers (CCB-S6-006), so no model is called:
+  // what must hold is that the Book answer went out and nothing was looked up.
+  for (const q of ['show me the Book of Elii', 'read me your book']) {
+    const seen = await drive(q, 'LOOKUP');
+    const reply = said.join(' ');
+    check(
+      `LOOKUP cannot claim "${q.slice(0, 30)}"`,
+      /holds the \d+ laws/.test(reply) && !seen.includes('searching'),
+      reply.slice(0, 60) || '(silent)',
+    );
+  }
+  for (const q of ['what are your rules?']) {
     const seen = await drive(q, 'LOOKUP');
     check(
       `LOOKUP cannot claim "${q.slice(0, 30)}"`,

@@ -335,6 +335,18 @@ async function main(): Promise<void> {
   check('voice switched off: no audio', (await media(oldSong, 'audio', mute.id)).statusCode === 404);
   check('  and no player', !body((await framed(`/embed/${mute.id}`)).body).includes('<audio'));
 
+  console.log('\n7b. "Music" in the kind menu lists song posts only');
+  const ids = async (url: string): Promise<number[]> =>
+    [...(await get(url)).body.matchAll(/id="msg-(\d+)"/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
+  check('the menu offers it', seen.includes('value="music"'));
+  const only = await ids(`/embed/${seam.id}?view=frame&type=music`);
+  check('songs of the group, nothing else', only.join() === [oldSong, fresh].sort((a, b) => a - b).join(), only.join());
+  check('control: unfiltered holds the other group’s song too', (await ids(`/embed/${open.id}?view=frame&type=music`)).includes(foreignSong));
+  const texts = await ids(`/embed/${seam.id}?view=frame&type=text`);
+  check('"Text" lists no song', texts.length > 0 && !texts.includes(oldSong) && !texts.includes(fresh));
+  const polled = (await get(`/embed/${seam.id}/state?type=music`)).json<{ ids: (number | string)[] }>().ids.map(Number);
+  check('the live poll agrees', polled.sort((a, b) => a - b).join() === only.join(), polled.join());
+
   console.log('\n8. A withdrawn consent leaves at once');
   check('the leaver is there first', (await reads(seam.id)).includes(`msg-${String(leaver)}`));
   await recordOptOut(db, LEAVER, '2026-08-20T00:00:00Z');
@@ -342,6 +354,7 @@ async function main(): Promise<void> {
   await (await ArchiveService.load(db)).save(DEFAULT_ARCHIVE, 'v');
   check('a song withdrawn from publication takes its cover with it', (await media(oldSong, 'cover')).statusCode === 404);
   check('  and its audio', (await media(oldSong, 'audio')).statusCode === 404);
+  check('  and "Music" no longer lists it', (await ids(`/embed/${seam.id}?view=frame&type=music`)).length === 0);
 
   await app.close();
   await pg.close();

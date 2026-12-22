@@ -105,7 +105,6 @@
     "verify:rule-conversation": "tsx scripts/verify-rule-conversation.ts",
     "verify:rule-conversation-live": "tsx scripts/verify-rule-conversation-live.ts",
     "verify:book-scene": "tsx scripts/verify-book-scene.ts",
-    "verify:book-scene-live": "tsx scripts/verify-book-scene-live.ts",
     "verify:rule-creation": "tsx scripts/verify-rule-creation.ts",
     "verify:rule-creation-live": "tsx scripts/verify-rule-creation-live.ts",
     "verify:reasoning": "tsx scripts/verify-reasoning.ts",

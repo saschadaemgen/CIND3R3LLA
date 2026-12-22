@@ -44,7 +44,7 @@ const TYPE_LABELS: Record<ArchiveType, string> = {
 /** Human "section" for the title template, from the active filters. */
 function section(f: PublicFilters): string {
   if (f.q) return `Search “${f.q}”`;
-  if (f.type) return TYPE_LABELS[f.type];
+  if (f.type) return f.type === 'music' ? 'Music' : TYPE_LABELS[f.type];
   if (f.page > 1) return `Page ${f.page}`;
   return '';
 }

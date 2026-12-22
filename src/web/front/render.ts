@@ -550,7 +550,12 @@ export function filterBar(ctx: RenderContext, view?: 'frame'): SafeHtml {
   // control that means anything.
   const showChannels = channels.length > 1;
   if (!ef.byType && !ef.byTime && !ef.search && !showChannels) return html``;
-  const typeOptions: [string, string][] = [['', 'All types'], ...ARCHIVE_TYPE_ENTRIES];
+  const typeOptions: [string, string][] = [
+    ['', 'All types'],
+    ...ARCHIVE_TYPE_ENTRIES,
+    // Songs come from her, so the announcement block, which holds none, does not offer it.
+    ...(ctx.scope === 'channels' ? [] : ([['music', 'Music']] as [string, string][])),
+  ];
   const selected = f.channels ?? [];
   // The seamless look (CCB-S6-004) keeps its view through a filter and labels its dates.
   const dated = (label: string, name: string, value: string): SafeHtml =>

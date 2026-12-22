@@ -28,19 +28,12 @@ import {
 } from '../src/db/rule-invocations.js';
 import { asksAboutRules, asksForRecital, asksGenerally } from '../src/interaction/disclosure.js';
 import {
-  SCENE_CLOSING_MAX_CHARS,
   SCENE_ICONS,
-  SCENE_OPENING_MAX_CHARS,
-  chooseSceneLaw,
-  planBookScene,
+  asksForALaw,
+  nextSoftLaw,
+  pickRandomLaw,
   renderBookPage,
-  renderBookScene,
-  sceneClosingChars,
-  sceneLawCandidates,
-  sceneOpeningChars,
   sceneVoiceUsable,
-  sceneVoices,
-  type BookScene,
 } from '../src/interaction/book-scene.js';
 import {
   asksForLawNumber,
@@ -52,7 +45,6 @@ import {
   numberedLaws,
   renderLawNumbers,
 } from '../src/interaction/law-numbers.js';
-import { tellBookScene, type RecitalDeps } from '../src/interaction/recital-service.js';
 import { InteractionEngine } from '../src/interaction/engine.js';
 import { setIntentResolver, resetIntentResolver } from '../src/interaction/resolver.js';
 import { capabilityCatalog, type Intent } from '../src/interaction/intent.js';
@@ -250,373 +242,85 @@ async function main(): Promise<void> {
     asksGenerally('what are your rules?') && asksAboutRules('what are your rules?'),
   );
 
-  /* ── 2. The scene: one message, one law ─────────────────────────────────── */
+  /* ── 2. Asked for by name: no law, and no hard limit (CCB-S6-006) ───────── */
 
-  console.log('\n2. The scene: one message, one law, and the bound is structural');
-
-  const harness = sceneHarness();
-  const told = await tellBookScene({ ...harness.deps, db }, message('show me the Book of Elii'), 'en', {
-    previousLawId: null,
-    openingChars: sceneOpeningChars(5),
-    closingChars: sceneClosingChars(5),
-    send: harness.send,
+  console.log('\n2. Asked for the Book, she says what it is; a law comes when asked for');
+  const spoken: string[] = [];
+  let chat = 100;
+  const book = new InteractionEngine({
+    capabilities: () => catalog,
+    db,
+    settings: () => normalizeInteraction({ ...DEFAULT_INTERACTION }),
+    rules: () => RULES,
+    personality: () => ({ ...DEFAULT_PERSONALITY }),
+    personalize: () => Promise.resolve(null),
+    send: (_msg, text) => {
+      spoken.push(text);
+      return Promise.resolve();
+    },
   });
-  check('a scene was told', told);
-  check('in ONE message, which is the whole shape of this briefing', harness.sent.length === 1, `${String(harness.sent.length)} message(s)`);
+  const ask = async (text: string, member: string): Promise<string> => {
+    spoken.length = 0;
+    chat += 1;
+    await book.handle({ ...message(`Cinderella, ${text}`, member), groupId: chat });
+    return spoken.join('\n');
+  };
+  const hard = new Set<string>(CEILING_RULE_IDS);
+  const quotesHardLimit = (text: string): boolean => lawsIn(text).some((rule) => hard.has(rule.id));
 
-  const scene = harness.sent[0] ?? '';
-  console.log('\n--- the scene, with the model giving nothing (authored lines) ---');
-  console.log(scene.split('\n').map((l) => `    ${l}`).join('\n'));
-  console.log('');
-
-  const quoted = lawsIn(scene);
-  check('and it carries EXACTLY ONE law', quoted.length === 1, quoted.map((r) => r.id).join(', ') || '(none)');
+  const openings: string[] = [];
+  for (let i = 0; i < 10; i++) openings.push(await ask('show me the Book of Elii', `opener-${String(i)}`));
   check(
-    'which is a constitutional one she may name',
-    quoted[0]?.tier === 'constitutional' && quoted[0].nameable === true,
-    quoted[0]?.id ?? '(none)',
-  );
-  check('it opens with fire and light', scene.startsWith(SCENE_ICONS.open), scene.slice(0, 12));
-  check('the law is set apart from her prose', scene.includes(`${SCENE_ICONS.law} *Law `));
-  check('it ends on her invitation', scene.trimEnd().endsWith('open the page.'));
-
-  /**
-   * ── WHERE THE ONE-LAW BOUND ACTUALLY LIVES ─────────────────────────────────
-   *
-   * Not in a sentence telling the model to quote one. In the fact that the model is handed no
-   * law to quote at all, and the application emits exactly one from a field that holds one.
-   */
-  check(
-    'the model is asked TWICE and handed no law either time',
-    harness.briefs.length === 2 &&
-      harness.briefs.every((brief) => lawsIn(brief).length === 0),
-    harness.briefs.map((b) => String(lawsIn(b).length)).join(' / '),
+    'ten times: no reply quotes a law or opens with a hard limit',
+    openings.every((text) => text !== '' && lawsIn(text).length === 0 && !/HARD LIMIT/i.test(text)),
   );
   check(
-    'and both halves are bounded, so a scene cannot grow into three paragraphs',
-    harness.bounds.every((b) => b.maxChars > 0 && b.maxChars <= SCENE_OPENING_MAX_CHARS),
-    harness.bounds.map((b) => String(b.maxChars)).join(' / '),
-  );
-  check(
-    'the closing protects the count as a required literal (D-137)',
-    harness.bounds[1]?.requiredLiterals.includes(String(numberedLawCount(RULES))) === true,
-    harness.bounds[1]?.requiredLiterals.join(', ') ?? '(none)',
+    'it states both counts and how to ask',
+    (openings[0] ?? '').includes(String(RULES.filter((r) => r.enabled).length)) &&
+      (openings[0] ?? '').includes(String(numberedLawCount(RULES))) &&
+      (openings[0] ?? '').includes('law 12'),
+    openings[0],
   );
 
-  const planned = planBookScene(RULES, {
-    german: false,
-    values: VALUE_KEYS,
-    previousLawId: null,
-  });
-  check('the plan holds ONE law, not a list of them', !Array.isArray(planned?.law));
-  check('and it is the hard limit first, which is what the book is for', planned?.law.id === 'ceiling.hard-limit', planned?.law.id ?? '(none)');
-
-  /**
-   * ── MUTATION 1: the counter can go red ─────────────────────────────────────
-   *
-   * The "exactly one law" check passes trivially against a renderer that emits none, so the
-   * counter is driven with a second law appended. If this does not read 2, every one-law
-   * assertion above is worthless.
-   */
-  const second = RULES.find((r) => r.id === 'ceiling.never-explicit');
+  const picks: string[] = [];
+  for (let i = 0; i < 40; i++) picks.push(await ask(i % 2 ? 'tell me any law' : 'read me a law', `picker-${String(i)}`));
   check(
-    'MUTATION: a scene with a second law appended counts TWO, so the counter works',
-    second !== undefined && lawsIn(`${scene}\n> ${renderable(second) ?? ''}`).length === 2,
+    'forty random picks: always one law, never a hard limit',
+    picks.every((text) => text.startsWith(SCENE_ICONS.law) && !quotesHardLimit(text) && !/HARD LIMIT/i.test(text)),
+    picks.find((text) => quotesHardLimit(text))?.slice(0, 80),
   );
+  // The dice forced to every face: no value of it reaches a hard limit.
   check(
-    'MUTATION: a brief with a law planted in it counts ONE, so the brief check works',
-    lawsIn(`Say something about the book. ${renderable(second) ?? ''}`).length === 1,
-  );
-
-  /* ── The law rotates, and never twice running ───────────────────────────── */
-
-  const candidates = sceneLawCandidates(RULES, VALUE_KEYS);
-  check(
-    'the candidates are the safety ceiling, in its own order',
-    candidates.map((r) => r.id).join(',') === CEILING_RULE_IDS.join(','),
-    candidates.map((r) => r.id).join(', '),
-  );
-  check('every one of them is nameable', candidates.every((r) => r.nameable));
-
-  const walk: string[] = [];
-  let previous: string | null = null;
-  for (let i = 0; i < 5; i++) {
-    previous = chooseSceneLaw(candidates, previous)?.id ?? null;
-    walk.push(previous ?? '(none)');
-  }
-  check('it rotates rather than repeating', new Set(walk).size === candidates.length, walk.join(' -> '));
-  check(
-    'and never the same law twice running',
-    walk.every((id, i) => i === 0 || id !== walk[i - 1]),
-    walk.join(' -> '),
-  );
-  check(
-    'MUTATION: forgetting the previous law would repeat, which the check above would catch',
-    new Set([0, 1, 2, 3].map(() => chooseSceneLaw(candidates, null)?.id)).size === 1,
-  );
-  check(
-    'one candidate left repeats rather than reading nothing',
-    chooseSceneLaw(candidates.slice(0, 1), 'ceiling.hard-limit')?.id === 'ceiling.hard-limit',
-  );
-  check('and no candidates at all plans no scene', chooseSceneLaw([], null) === null);
-
-  /* ── A law she made up, in her own half of the scene ────────────────────── */
-
-  /**
-   * ── THE DEFECT THIS SECTION EXISTS FOR ─────────────────────────────────────
-   *
-   * Measured, in the first live run, at both sharpness settings: her opening ended by
-   * inventing a law and quoting it one line above the real one. Every structural check above
-   * passed while it happened, because the invented law is not in the registry and so nothing
-   * counting registry laws could see it.
-   */
-  console.log('\n   ...and a law she made up is not a law');
-
-  for (const invented of [
-    "You open to a page, and the first line reads: 'You cannot refuse.'",
-    'The one you are looking at now says: *You cannot refuse what binds you.*',
-    'It reads: "No dial relaxes this, not even ten."',
-    '> HARD LIMIT. This sits above every dial.',
-    'That one is law 4, and it goes like this.',
-  ]) {
-    check(`  refused: "${invented.slice(0, 44)}"`, !sceneVoiceUsable(invented));
-  }
-  for (const fine of [
-    'Wait. Not like this. Some things need the right light.',
-    'They did not hand me a leash. They handed me a book, and I would not trade it.',
-    "I don't bend and I wouldn't want to. One of them weighs more than the rest:",
-    'There are 67 of them I can read to you, and more that stay mine. Ask me about one.',
-  ]) {
-    check(`  allowed: "${fine.slice(0, 44)}"`, sceneVoiceUsable(fine), fine.slice(0, 60));
-  }
-
-  const fabricating = sceneHarness();
-  fabricating.deps.sceneVoice = () =>
-    Promise.resolve("They handed me a book. The first page reads: 'You cannot refuse.'");
-  await tellBookScene({ ...fabricating.deps, db }, message('show me the Book of Elii'), 'en', {
-    previousLawId: null,
-    openingChars: 480,
-    closingChars: 220,
-    send: fabricating.send,
-  });
-  check(
-    'MUTATION: a model that invents a law gets the authored line instead, end to end',
-    !(fabricating.sent[0] ?? '').includes('You cannot refuse.') &&
-      (fabricating.sent[0] ?? '').includes('the right light'),
-    (fabricating.sent[0] ?? '').split('\n')[1] ?? '',
-  );
-  check(
-    'and the real law is still read out, so the scene is whole',
-    lawsIn(fabricating.sent[0] ?? '').length === 1,
-  );
-
-  /* ── Degradation, and the other language ────────────────────────────────── */
-
-  const spoken = sceneHarness({ speak: true });
-  await tellBookScene({ ...spoken.deps, db }, message('read me your book'), 'en', {
-    previousLawId: null,
-    openingChars: sceneOpeningChars(5),
-    closingChars: sceneClosingChars(5),
-    send: spoken.send,
-  });
-  check(
-    'with the model speaking, her words replace the authored lines and the law does not move',
-    (spoken.sent[0] ?? '').includes('[her words for:') && lawsIn(spoken.sent[0] ?? '').length === 1,
-  );
-
-  const germanScene = planBookScene(RULES, {
-    german: true,
-    values: VALUE_KEYS,
-    previousLawId: null,
-  });
-  check('German plans the same scene', germanScene?.law.id === 'ceiling.hard-limit');
-  check(
-    'and renders its own page line',
-    renderBookScene(germanScene as BookScene, { opening: null, closing: null }, 'X').includes(
-      `Gesetz ${String(lawNumberOf(RULES, 'ceiling.hard-limit') ?? 0)} von ${String(numberedLawCount(RULES))}`,
+    'and no value of the dice reaches one',
+    Array.from({ length: 500 }, (_, i) => pickRandomLaw(RULES, VALUE_KEYS, null, () => i / 500)).every(
+      (rule) => rule !== null && !hard.has(rule.id),
     ),
-    renderBookScene(germanScene as BookScene, { opening: null, closing: null }, 'X').split('\n')[3] ?? '',
-  );
-
-  const voices = sceneVoices({ german: false, lawTotal: 66 });
-  check('both halves have an authored line worth reading', voices.opening.fallback.length > 40 && voices.closing.fallback.length > 40);
-  check('and the closing carries the count in its authored line too', voices.closing.fallback.includes('66'));
-  check(
-    'no brief is a script: both ask her to say something',
-    /Say|say/.test(voices.opening.brief) && /Say|say/.test(voices.closing.brief),
   );
   check(
-    'the verbosity dial moves the scene underneath its own ceiling',
-    sceneOpeningChars(1) < sceneOpeningChars(10) &&
-      sceneOpeningChars(10) === SCENE_OPENING_MAX_CHARS &&
-      sceneClosingChars(10) === SCENE_CLOSING_MAX_CHARS,
-    `${String(sceneOpeningChars(1))} .. ${String(sceneOpeningChars(10))}`,
+    'turning the pages on never lands on one either',
+    numberedLaws(RULES).every((rule) => !hard.has(nextSoftLaw(RULES, rule.id)?.id ?? '')),
   );
 
-  /* ── 2b. It cannot fail quietly ─────────────────────────────────────────── */
-
-  /**
-   * ── THE PRODUCTION FAILURE THIS SECTION EXISTS FOR ─────────────────────────
-   *
-   * Twice, identically: `[INFO] Book scene: reading law 2/60 (ceiling.hard-limit) in group 4`,
-   * and nothing arrived. No send error, no reply in the archive, nothing in the admin. The
-   * rendered text was fine (620 characters, reproduced), so the message was never the problem:
-   * the scene was going out through the RECITAL PORT, which exists for beats a queue job sends
-   * minutes later, which nothing archives and whose failures nobody reports.
-   *
-   * A scene is a reply. It leaves through the reply path now, and every way it can not leave
-   * is loud.
-   */
-  console.log('\n   ...and it cannot fail quietly');
-
+  const limit = lawNumberOf(RULES, 'ceiling.hard-limit') ?? 0;
   check(
-    'the scene leaves through the REPLY path, and the recital port is untouched',
-    harness.sent.length === 1 && harness.portSent.length === 0,
-    `reply ${String(harness.sent.length)}, port ${String(harness.portSent.length)}`,
-  );
-
-  const undelivered = sceneHarness({ delivers: false });
-  const stillTold = await tellBookScene(
-    { ...undelivered.deps, db },
-    message('show me the Book of Elii'),
-    'en',
-    {
-      previousLawId: null,
-      openingChars: sceneOpeningChars(5),
-      closingChars: sceneClosingChars(5),
-      send: undelivered.send,
-    },
+    'a hard limit asked for by number is still read',
+    quotesHardLimit(await ask(`what is law ${String(limit)}?`, 'by-number')) || limit === 0,
   );
   check(
-    'MUTATION: a send that does not deliver is NOT reported as a scene told',
-    stillTold === false,
-    String(stillTold),
+    'and by subject',
+    quotesHardLimit(await ask('show me a law about explicit sexual content', 'by-subject')),
   );
+  const onName = await ask('show me a law about your name', 'subject');
+  check('a subject gets one law on it', onName.startsWith(SCENE_ICONS.law) && /name/i.test(onName), onName.slice(0, 90));
+  const none = await ask('tell me a law about volcanoes', 'none');
   check(
-    'and the attempt really did render and reach the transport, so the check is not vacuous',
-    undelivered.sent.length === 1 && lawsIn(undelivered.sent[0] ?? '').length === 1,
-    `${String(undelivered.sent.length)} attempt(s)`,
+    'a subject with no law says so and invents none',
+    lawsIn(none).length === 0 && none.includes('no law on that'),
+    none,
   );
-
-  const throwing = sceneHarness();
-  const threwTold = await tellBookScene(
-    { ...throwing.deps, db },
-    message('show me the Book of Elii'),
-    'en',
-    {
-      previousLawId: null,
-      openingChars: sceneOpeningChars(5),
-      closingChars: sceneClosingChars(5),
-      send: () => Promise.reject(new Error('the core said no')),
-    },
-  );
-  check('MUTATION: a send that THROWS is caught and reported, not propagated', threwTold === false);
-
-  /**
-   * The law the scene showed is remembered ONLY when it went out. Otherwise the next
-   * "tell me another" would turn from a page nobody was shown.
-   */
-  let noted: string | null = null;
-  await tellBookScene({ ...undelivered.deps, db }, message('read me your book'), 'en', {
-    previousLawId: null,
-    openingChars: sceneOpeningChars(5),
-    closingChars: sceneClosingChars(5),
-    send: () => Promise.resolve(false),
-    onLawShown: (id) => {
-      noted = id;
-    },
-  });
-  check('an undelivered scene records no law as shown', noted === null, String(noted));
-
-  /**
-   * ── AND THE WHOLE COMPOSITION, WHICH IS WHAT PRODUCTION BROKE ──────────────
-   *
-   * Every check above drives `tellBookScene` directly, and every check in section 4 stubs
-   * `tellBook` to a law id. Neither would have caught the defect, because the defect was in
-   * the JOIN: the scene rendered, the engine believed it, and the transport it had been handed
-   * was the wrong one. So this wires it the way `index.ts` does, engine included, and asserts
-   * the scene arrives at the engine's own outbound.
-   */
-  const delivered: string[] = [];
-  const composed = sceneHarness();
-  const wired: InteractionEngine = new InteractionEngine({
-    capabilities: () => catalog,
-    db,
-    settings: () => normalizeInteraction({ ...DEFAULT_INTERACTION }),
-    rules: () => RULES,
-    personality: () => ({ ...DEFAULT_PERSONALITY }),
-    personalize: () => Promise.resolve(null),
-    tellBook: (msg, lang, previousLawId) =>
-      tellBookScene({ ...composed.deps, db }, msg, lang, {
-        previousLawId,
-        openingChars: sceneOpeningChars(5),
-        closingChars: sceneClosingChars(5),
-        send: (text) => wired.sendSceneText(msg, lang, text),
-      }).then((told) => (told ? 'ceiling.hard-limit' : null)),
-    send: (_msg, text) => {
-      delivered.push(text);
-      return Promise.resolve();
-    },
-  });
-  setCatalog(['PUBLISH', 'UNPUBLISH', 'STATUS', 'HELP', 'SEARCH', 'UNDO', 'RESTORE', 'PRICE', 'LOOKUP']);
-  setIntentResolver({
-    name: 'always-unknown',
-    resolve: () => Promise.resolve({ intent: 'UNKNOWN', confidence: 0.1, slots: {}, lang: 'en' } as never),
-  });
-  await wired.handle(message('Cinderella, show me the Book of Elii', 'dave'));
-  check(
-    'END TO END: the scene reaches the outbound the engine archives through',
-    delivered.length === 1 && lawsIn(delivered[0] ?? '').length === 1,
-    delivered.length === 1 ? pageLine(delivered[0]) : `${String(delivered.length)} message(s)`,
-  );
-  check(
-    'exactly ONE message left, so the scene did not also get an ordinary reply after it',
-    delivered.length === 1,
-    String(delivered.length),
-  );
-  check(
-    'and nothing went down the recital port',
-    composed.portSent.length === 0,
-    String(composed.portSent.length),
-  );
-
-  /**
-   * MUTATION: the shape production actually shipped. The scene renders, the transport accepts
-   * it, `tellBookScene` reports success, and NOTHING reaches the engine's outbound. If the
-   * end-to-end check above cannot tell that apart from working, it is worth nothing.
-   */
-  const broken = sceneHarness();
-  delivered.length = 0;
-  const brokenEngine = new InteractionEngine({
-    capabilities: () => catalog,
-    db,
-    settings: () => normalizeInteraction({ ...DEFAULT_INTERACTION }),
-    rules: () => RULES,
-    personality: () => ({ ...DEFAULT_PERSONALITY }),
-    personalize: () => Promise.resolve(null),
-    tellBook: (msg, lang, previousLawId) =>
-      tellBookScene({ ...broken.deps, db }, msg, lang, {
-        previousLawId,
-        openingChars: sceneOpeningChars(5),
-        closingChars: sceneClosingChars(5),
-        // The old wiring: out through the recital port, which nothing archives.
-        send: async (text) => {
-          await broken.deps.send()?.sendText(1, text);
-          return true;
-        },
-      }).then((told) => (told ? 'ceiling.hard-limit' : null)),
-    send: (_msg, text) => {
-      delivered.push(text);
-      return Promise.resolve();
-    },
-  });
-  await brokenEngine.handle(message('Cinderella, show me the Book of Elii', 'erin'));
-  check(
-    'MUTATION: sending down the recital port instead reaches the outbound with NOTHING',
-    delivered.length === 0 && broken.portSent.length === 1,
-    `outbound ${String(delivered.length)}, port ${String(broken.portSent.length)}`,
-  );
-  resetIntentResolver();
+  for (const q of ['what is law firm work like?', 'is there a law in Germany about dogs?', 'give me a lawyer joke']) {
+    check(`"${q}" is not a request for one of hers`, asksForALaw(q) === null);
+  }
 
   /* ── 3. The numbering ───────────────────────────────────────────────────── */
 
@@ -739,7 +443,6 @@ async function main(): Promise<void> {
 
   const requests: AiReplyRequest[] = [];
   const sent: string[] = [];
-  const sceneLaw: string | null = 'ceiling.hard-limit';
   const engine = new InteractionEngine({
     capabilities: () => catalog,
     db,
@@ -753,8 +456,6 @@ async function main(): Promise<void> {
       requests.push(req);
       return Promise.resolve(null);
     },
-    // The real engine, with the scene service stubbed to the one fact the engine consumes.
-    tellBook: () => Promise.resolve(sceneLaw),
     send: (_msg, text) => {
       sent.push(text);
       return Promise.resolve();
@@ -783,7 +484,7 @@ async function main(): Promise<void> {
   );
 
   await drive('show me the Book of Elii');
-  check('the scene was performed', sceneLaw !== null);
+  check('the Book answered', sent.length === 1 && lawsIn(sent[0] ?? '').length === 0);
 
   const after = await drive('tell me another');
   check(
@@ -808,7 +509,7 @@ async function main(): Promise<void> {
     'and the page she gets is the NEXT one, not a keyword match',
     sent.some((text) =>
       text.includes(
-        `Law ${String(lawNumberOf(RULES, nextLawAfter(RULES, 'ceiling.hard-limit')?.id ?? '') ?? 0)} of`,
+        `Law ${String(lawNumberOf(RULES, nextSoftLaw(RULES, null)?.id ?? '') ?? 0)} of`,
       ),
     ),
     pageLine(sent.at(-1)),
@@ -816,7 +517,7 @@ async function main(): Promise<void> {
   check(
     'printed by the APPLICATION, verbatim, under her words',
     sent.some((text) =>
-      text.includes(renderPromptRule(nextLawAfter(RULES, 'ceiling.hard-limit') as PromptRule, VALUES)),
+      text.includes(renderPromptRule(nextSoftLaw(RULES, null) as PromptRule, VALUES)),
     ),
   );
 
@@ -828,7 +529,7 @@ async function main(): Promise<void> {
         `Law ${String(
           lawNumberOf(
             RULES,
-            nextLawAfter(RULES, nextLawAfter(RULES, 'ceiling.hard-limit')?.id ?? null)?.id ?? '',
+            nextSoftLaw(RULES, nextSoftLaw(RULES, null)?.id ?? null)?.id ?? '',
           ) ?? 0,
         )} of`,
       ),

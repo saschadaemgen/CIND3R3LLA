@@ -24,7 +24,6 @@
  */
 
 import { log } from '../log.js';
-import { status } from '../web/status.js';
 import { chapterImagePreview, resolveAssetPath } from '../media/assets.js';
 import { listRecitalChapters } from '../db/recital-chapters.js';
 import type { Queryable } from '../db/pool.js';
@@ -39,7 +38,6 @@ import {
 } from './recital.js';
 import { sendRecitalBeat, type RecitalPort } from './recital-runner.js';
 import { asksAboutRules, asksForRecital } from './disclosure.js';
-import { planBookScene, renderBookScene, type BookScene } from './book-scene.js';
 
 export interface RecitalDeps {
   db: Queryable;
@@ -79,21 +77,6 @@ export interface RecitalDeps {
   reserve: (groupId: number, memberId: string) => boolean;
   /** Books the next beat on the durable queue. */
   schedule: (groupId: number, lang: string, beatIndex: number, delayMs: number) => Promise<void>;
-  /**
-   * Her words for one half of the Book scene, from a brief rather than a script.
-   *
-   * Absent, or returning null, means that half reads as its authored line. Same degradation
-   * the recital has, and it is a complete scene, just a plainer one.
-   *
-   * `maxChars` is the scene's OWN bound rather than the conversation budget: see
-   * `book-scene.ts`. `requiredLiterals` carries the count, so a half that loses it is
-   * rejected and the authored line goes out with the right number in it.
-   */
-  sceneVoice?: (
-    brief: string,
-    lang: string,
-    opts: { maxChars: number; requiredLiterals: string[] },
-  ) => Promise<string | null>;
 }
 
 /** Loads the chapters and builds the plan for a group, or null when there is nothing to read. */
@@ -134,185 +117,6 @@ function portFor(deps: RecitalDeps, groupId: number, lang: string): RecitalPort 
     },
     scheduleNext: (nextIndex, delayMs) => deps.schedule(groupId, lang, nextIndex, delayMs),
   };
-}
-
-/**
- * Tells the Book as a SCENE (CCB-S5-005, D-159).
- *
- * ── WHY THIS NO LONGER GOES THROUGH THE RECITAL RUNNER ───────────────────────
- *
- * CCB-S4-050 built the story on top of the runner, correctly, because a paced multi-message
- * answer needs a durable chain and the runner already had one. A scene is ONE message, so
- * there is no chain, no queue and no next beat to book; borrowing the runner for it would
- * mean carrying a plan, a pacing setting and a scheduler for a performance that never uses
- * any of them.
- *
- * What it still shares is the part that mattered: her voice comes from a brief, the facts do
- * not come from her, and a model failure reads as an authored line rather than as silence.
- *
- * ── AND WHY THE TWO HALVES ARE TWO CALLS ─────────────────────────────────────
- *
- * The law sits BETWEEN them, and the law is not hers to write. One call could not put a
- * verbatim rule in the middle of its own paragraph without being handed the rule, and handing
- * it over is exactly what the one-law bound is built to avoid. So she speaks, the application
- * reads the law out, and she closes. Two short calls, one message, and no path by which a
- * second law can appear.
- *
- * ── AND WHY IT SENDS THROUGH THE REPLY PATH RATHER THAN THE RECITAL PORT ─────
- *
- * It used to use the recital port, inherited from CCB-S4-050's story, and that was wrong on
- * every count. The port exists for ONE reason: beats two onward are sent by a queue job
- * minutes after the message object is gone, so they have a group id and nothing else. A scene
- * is one message sent synchronously while the message is still in hand, so it needs none of
- * that, and taking it cost three things that path already had: the send was not archived (her
- * own messages are captured on the reply path, so a scene left no trace anywhere, which is
- * what made the production failure invisible), it did not carry the name prefix or the
- * mention bookkeeping every other reply carries, and its failures were reported by nobody.
- *
- * Production: `[INFO] Book scene: reading law 2/60 ... in group 4` twice, nothing sent, no
- * error. The rendered text was 620 characters, reproduced exactly, so the message was fine
- * and the transport swallowed it. What follows is written so that can never be the shape of
- * the evidence again.
- *
- * Returns whether a scene was told. `false` from a DECISION (no law she may show, a member
- * who has already had one this minute) is not a failure and the caller answers with the
- * conversational overview. `false` from a FAULT is logged as an error and raised to the
- * admin, because a member asked for something the application had and did not get it.
- */
-export async function tellBookScene(
-  deps: RecitalDeps,
-  msg: CapturedMessage,
-  lang: string,
-  opts: {
-    previousLawId: string | null;
-    openingChars: number;
-    closingChars: number;
-    /**
-     * Sends the scene as an ordinary reply, returning whether it left.
-     *
-     * The caller supplies it rather than this function reaching for a transport, because the
-     * only correct transport is the one that answers THIS message: bot-scoped, archived, and
-     * already loud about its own failures.
-     */
-    send: (text: string) => Promise<boolean>;
-    onLawShown?: (lawId: string) => void;
-  },
-): Promise<boolean> {
-  const german = lang.toLowerCase().startsWith('de');
-  const scene = planBookScene(deps.rules(), {
-    german,
-    values: deps.renderableValues(),
-    previousLawId: opts.previousLawId,
-  });
-  if (!scene) {
-    log.debug('Book scene: no law she may show, so the overview is given instead.');
-    return false;
-  }
-
-  // The member's allowance, taken before a word is spoken, exactly as a recital takes it.
-  // A DECISION rather than a fault, so it is logged plainly and the overview answers instead.
-  if (!deps.reserve(msg.groupId, msg.senderMemberId)) {
-    log.info(
-      `Book scene: member ${msg.senderMemberId} has already had one this minute in group ` +
-        `${String(msg.groupId)}; the overview is given instead.`,
-    );
-    return false;
-  }
-
-  const speak = async (
-    voice: BookScene['opening'],
-    maxChars: number,
-    requiredLiterals: string[],
-  ): Promise<string | null> => {
-    if (!deps.sceneVoice) return null;
-    try {
-      return await deps.sceneVoice(voice.brief, lang, { maxChars, requiredLiterals });
-    } catch (err) {
-      // The model may fail and may not stop this. The authored line takes its place.
-      log.warn(
-        `Book scene: the model failed (${
-          err instanceof Error ? err.message : String(err)
-        }); the authored line is read instead.`,
-      );
-      return null;
-    }
-  };
-
-  const opening = await speak(scene.opening, opts.openingChars, []);
-  const closing = await speak(scene.closing, opts.closingChars, [String(scene.lawTotal)]);
-
-  // THE LAW IS RENDERED HERE, by the application, from `scene.law`, which holds exactly one.
-  // `renderRule` throws on a law it cannot fill in for a member, and that is a fault rather
-  // than a quiet fall-through: the law was selected from a candidate set already filtered on
-  // renderability, so reaching this and failing means those two disagree.
-  let text: string;
-  try {
-    text = renderBookScene(scene, { opening, closing }, deps.renderRule(scene.law));
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    log.error(`Book scene: law ${scene.law.id} could not be rendered for a member (${detail}).`);
-    status.error(`The Book scene could not render law ${scene.law.id}: ${detail}`);
-    return false;
-  }
-
-  /**
-   * ── A BLANK SCENE IS A FAULT, NOT A MESSAGE ────────────────────────────────
-   *
-   * It cannot happen as the code stands: both halves fall back to an authored line and the
-   * law is application text, which is why the production symptom turned out NOT to be this.
-   * It is checked anyway because the alternative failure is an empty send, and an empty send
-   * is the one outcome that looks exactly like success from in here.
-   */
-  if (text.trim().length === 0) {
-    log.error(
-      `Book scene: assembled an empty scene for law ${scene.law.id} in group ` +
-        `${String(msg.groupId)}; nothing was sent.`,
-    );
-    status.error(`The Book scene assembled an empty message for law ${scene.law.id}.`);
-    return false;
-  }
-
-  log.info(
-    `Book scene: reading law ${String(scene.lawNumber)}/${String(scene.lawTotal)} ` +
-      `(${scene.law.id}) in group ${String(msg.groupId)}, ${String(text.length)} characters.`,
-  );
-
-  /**
-   * ── AND IF IT DOES NOT LEAVE, SOMEBODY IS TOLD ─────────────────────────────
-   *
-   * The send bypasses the reply limit (the scene's own allowance above is what bounds it), so
-   * `false` here means the transport declined or failed rather than that a budget was spent.
-   * That is a fault: a member asked for something the application was holding, the application
-   * had it rendered, and it did not arrive. It goes to the log AND to the admin dashboard,
-   * because the production failure this replaces produced neither.
-   */
-  let sent = false;
-  try {
-    sent = await opts.send(text);
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    log.error(
-      `Book scene: the send threw for law ${scene.law.id} in group ${String(msg.groupId)} ` +
-        `(${detail}).`,
-    );
-    status.error(`The Book scene could not be sent to group ${String(msg.groupId)}: ${detail}`);
-    return false;
-  }
-
-  if (!sent) {
-    log.error(
-      `Book scene: law ${scene.law.id} was rendered (${String(text.length)} characters) and ` +
-        `did not leave for group ${String(msg.groupId)}.`,
-    );
-    status.error(
-      `The Book scene was rendered and not delivered to group ${String(msg.groupId)}.`,
-    );
-    return false;
-  }
-
-  log.info(`Book scene: law ${scene.law.id} sent to group ${String(msg.groupId)}.`);
-  opts.onLawShown?.(scene.law.id);
-  return true;
 }
 
 /**

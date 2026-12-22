@@ -497,6 +497,8 @@ const PERSONA_META: Record<PersonaKey, { label: string; vars: string }> = {
   bookIsRules: { label: 'Asked what the Book of Elii (two i) is', vars: '{artist}' },
   bookIsSong: { label: 'Asked what The Book of Eli (one i) is', vars: '{artist}' },
   bookIsRulesOnly: { label: 'Asked what the Book is, when she holds no song of that name', vars: '' },
+  bookOpening: { label: 'Asked for the Book by name: what it holds and how to ask for a law', vars: '{total} {quotable}' },
+  bookNoSuchSubject: { label: 'Asked for a law on a subject she has none to read for', vars: '{quotable}' },
   musicUploadTooLarge: { label: 'Member upload: refused, over the size bound (the live bound, so raising it cannot stale the line)', vars: '{limit}' },
   musicUploadNoFile: { label: 'Member upload: asked to play back with no file of theirs in sight', vars: '' },
   musicUploadOff: { label: 'Member upload: the capability is off for this bot', vars: '' },

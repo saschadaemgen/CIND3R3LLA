@@ -1069,10 +1069,16 @@ function resolveView(
 ): { enabledTypes: ArchiveType[]; filters: PublicFilters } {
   const enabledTypes = ARCHIVE_TYPES.filter((t) => s.media[t]);
   const rawType = typeof qs.type === 'string' ? qs.type : '';
-  const type: ArchiveType | undefined =
-    s.filters.byType && (ARCHIVE_TYPES as readonly string[]).includes(rawType)
-      ? (rawType as ArchiveType)
-      : undefined;
+  // 'music' is a kind of its own (CCB-S6-006): song posts, which are text rows.
+  const type: ArchiveType | 'music' | undefined = !s.filters.byType
+    ? undefined
+    : rawType === 'music'
+      ? s.media.text
+        ? 'music'
+        : undefined
+      : (ARCHIVE_TYPES as readonly string[]).includes(rawType)
+        ? (rawType as ArchiveType)
+        : undefined;
   const since = s.filters.byTime && qs.since && validDate(qs.since) ? qs.since : undefined;
   const until = s.filters.byTime && qs.until && validDate(qs.until) ? qs.until : undefined;
   const q =
