@@ -4463,3 +4463,9 @@ fuzzy one-word price forms; consent outranks PRICE), `interaction/ollama-resolve
 disagreement over consent never yields PRICE), and `interaction/engine.ts` (no carry-over for a
 consent word; a resolved PRICE needs a price word, amount or pinned asset).
 `CryptoPriceService.unavailableSince` logs why a lookup found nothing.
+
+## 64. Follow-ups, placeholders and the Book route (CCB-S6-003, D-265)
+
+In `interaction/engine.ts`: `SPEAKS_TO_HER` lets a second-person follow-up reach free
+conversation; `withoutRawSlots` in `sendReply` is the last guard against an unfilled
+placeholder; the direct definition-question route to web search skips anything about her rules.

@@ -1002,6 +1002,25 @@ reasoning for not building it now is part of the fix, not an oversight.
 - [ ] `verify:revocation` fails two checks ("the literal word destroys", "the mode is recorded
       as delete") on the code as it stood before CCB-S6-001. Cause not examined.
 
+## Conversation test of 2026-12-22 (CCB-S6-003, D-265)
+
+Test sentences for a model comparison (all answered badly by `qwen3:14b`):
+
+1. "I saw the man with the telescope. Who has the telescope?" Missed the ambiguity: "The man
+   with the telescope is the one who holds it. Want me to find him?"
+2. "My colleague said my code is \"interesting\". Should I be worried?" Contradicted itself:
+   "a compliment, not a warning ... good or bad".
+3. "kannst du mir kurz erklären, what a race condition is, aber so dass es meine Oma versteht?"
+   Wrote "Ein Rennbedingung".
+
+Open:
+
+- [ ] The memory hedge fires on a true or harmless sentence with a capitalised name and low
+      confidence (a Rust/Python comparison; a track she really holds). As built in D-255/D-256.
+- [ ] "What is the Book of Eli" (her song, one i) is read as the Book of Elii (rule book) and
+      the song is not mentioned.
+- [ ] An unknown slash command (`/puplish`) gets no reply at all.
+
 ## Publish answered as price (CCB-S6-002, D-264) — fixed, and what it leaves
 
 - [x] A publish request is no longer answered by the price plugin.

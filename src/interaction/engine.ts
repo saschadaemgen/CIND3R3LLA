@@ -813,6 +813,13 @@ export function isInterjection(text: string, stopWords: readonly string[]): bool
  * business in. Spelled out rather than reusing `CONSENT_INTENTS`, which is PUBLISH and
  * UNPUBLISH only and is used elsewhere for a narrower question.
  */
+/** A follow-up that addresses her in the second person, in either language (CCB-S6-003). */
+const SPEAKS_TO_HER = /(?<![\p{L}\p{N}])(you|your|yours|du|dich|dir|dein(e|en|em|er|es)?)(?![\p{L}\p{N}])/iu;
+
+/** A play request that names a kind of thing and no title (CCB-S6-003). */
+const MUSIC_NO_TITLE =
+  /^(?:(?:one|some|any)\s+of\s+(?:your|the)\s+|(?:your|a|an|any|some|the|dein(?:e|en)?|ein(?:e|en)?|irgendein(?:e|en)?)\s+)?(?:favou?rite\s+|own\s+)?(?:songs?|tracks?|tunes?|music|lied(?:er)?|titel|musik)(?:\s+(?:please|bitte|now|for\s+(?:us|me)))?$/;
+
 const NEVER_OVERRIDDEN: ReadonlySet<string> = new Set(['PUBLISH', 'UNPUBLISH', 'RESTORE']);
 
 export class InteractionEngine {
@@ -1530,6 +1537,10 @@ export class InteractionEngine {
         if (
           this.deps.capabilities().includes('LOOKUP') &&
           asksWhatSomethingIs(instruction) &&
+          // A question about her rules or her Book is conversation (D-150), and this route
+          // went round that: "what is the book of eli?" was searched on the web (CCB-S6-003).
+          !this.aboutHerRules(msg, now, true) &&
+          !asksForRecital(msg.text) &&
           (this.deps.webSearch?.()?.available() ?? false)
         ) {
           return await this.answerLookup(msg, s, lang, { query: instruction }, instruction);
@@ -1538,7 +1549,16 @@ export class InteractionEngine {
         // Inside the follow-up window an unrecognised message is far more likely
         // to be ordinary conversation than a failed instruction, so she says
         // nothing and lets it be archived like any other message.
-        if (!explicit) return false;
+        // ...EXCEPT one that speaks TO her inside the follow-up window (CCB-S6-003). The
+        // help text promises "you can follow up briefly without repeating my name", and
+        // "and what would you do in my place?" was met with silence seconds after her reply.
+        // Second person is the deterministic bar; a card left open is not enough.
+        if (
+          !explicit &&
+          !(this.state.inFollowUp(msg.groupId, msg.senderMemberId, now) && SPEAKS_TO_HER.test(instruction))
+        ) {
+          return false;
+        }
 
         // CCB-S4-028. The order of these two used to be the other way round, and it
         // made relaxed mode mean nothing: `detectAddress` correctly returns `wake` for
@@ -1564,6 +1584,9 @@ export class InteractionEngine {
         // is exactly the message a member sends when answering one of her cards.
 
         if (await this.freeConversation(msg, s, lang)) return true;
+
+        // A follow-up she could not answer stays silent: nobody named her.
+        if (!explicit) return false;
 
         if (s.addressing.silenceOnUnknown && !strong) {
           this.noteNearMiss(msg, s, now, 'weak-signal-unknown', instruction, result);
@@ -3195,6 +3218,13 @@ export class InteractionEngine {
       // each one through the assignments), and the honest unknown only when
       // every rung misses. 'busy' and 'unavailable' STOP the ladder: the
       // thing was found and could not go out, and saying otherwise would lie.
+      // "play your song", "play one of your tracks": no title was named, so anything from
+      // her playlists (CCB-S6-003). A title of exactly those words is still tried first.
+      if (MUSIC_NO_TITLE.test(arg)) {
+        const named = await music.playByTitle(msg.groupId, arg);
+        await playOutcomeReply(named === 'unknown' ? await music.playSomething(msg.groupId) : named);
+        return true;
+      }
       const courtesy = /\s+(?:for\s+(?:us|me|the\s+room)|fuer\s+(?:uns|mich)|f\u00fcr\s+(?:uns|mich)|please|bitte)\s*$/i;
       let bare = arg;
       for (let pass = 0; pass < 3 && courtesy.test(bare); pass++) bare = bare.replace(courtesy, '').trim();
@@ -5075,7 +5105,12 @@ ${this.persona(s, lang, 'unsureNote')}`;
     // happens here rather than inside sendReply's try/catch, so a broken prefix
     // template fails loudly instead of being swallowed as a failed send.
     const suffix = opts.suffix?.trim();
-    const deterministicDraft = fillPersona(this.persona(s, lang, key), vars);
+    // `{wake}` is available to EVERY line (CCB-S6-003): the publish confirmation was sent
+    // with no values at all, and a member read a raw "{wake}".
+    const deterministicDraft = fillPersona(this.persona(s, lang, key), {
+      wake: s.wakeWord,
+      ...vars,
+    });
     let core = deterministicDraft;
 
     if (AI_PERSONALIZED_KEYS.has(key)) {
@@ -5253,8 +5288,9 @@ ${this.persona(s, lang, 'unsureNote')}`;
       return false;
     }
 
+    const text = this.withoutRawSlots(s, out.text, String(meta.category));
     try {
-      await this.deps.send(msg, out.text, { quote: out.quote, ...meta });
+      await this.deps.send(msg, text, { quote: out.quote, ...meta });
     } catch (err) {
       // ERROR and status.error, not a warning (CCB-S5-006 regression hunt). A reply that was
       // worded, formatted and then failed to leave is a fault on the capture path in the
@@ -5290,6 +5326,33 @@ ${this.persona(s, lang, 'unsureNote')}`;
   }
 
   /* ── Helpers ───────────────────────────────────────────────────────────── */
+
+  /**
+   * THE LAST LINE OF DEFENCE (CCB-S6-003): a member never reads a raw `{slot}`.
+   *
+   * Only names that some persona template actually uses are treated as slots, so a model
+   * answer that happens to show braces around another word is left alone. `{wake}` can
+   * still be filled here; any other slot is removed. Both are reported as faults, because
+   * reaching this means a caller forgot a value.
+   */
+  private withoutRawSlots(s: InteractionSettings, text: string, category: string): string {
+    const known = new Set<string>();
+    for (const strings of [...Object.values(s.persona), ...Object.values(DEFAULT_INTERACTION.persona)]) {
+      for (const template of Object.values(strings as Record<string, string>)) {
+        for (const m of template.matchAll(/\{(\w+)\}/g)) known.add(m[1] ?? '');
+      }
+    }
+    const found = [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? '').filter((n) => known.has(n));
+    if (found.length === 0) return text;
+    const detail = `A "${category}" reply still held the placeholder(s) ${[...new Set(found)]
+      .map((n) => `{${n}}`)
+      .join(', ')}; they were filled or removed before sending.`;
+    log.error(`Interaction: ${detail}`);
+    status.error(detail);
+    return text.replace(/\{(\w+)\}/g, (m, n: string) =>
+      n === 'wake' ? s.wakeWord : known.has(n) ? '' : m,
+    );
+  }
 
   /**
    * Does a short answer begin with one of the configured words? Used for the

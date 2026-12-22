@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 263 decisions</strong> — newest first. Highest allocated: <strong>D-264</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 264 decisions</strong> — newest first. Highest allocated: <strong>D-265</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-265 | What the operator's conversation test changed | IMPLEMENTED |
 | D-264 | A consent sentence is never a price question, and PRICE has a deterministic bar | IMPLEMENTED |
 | D-263 | A stream can be limited to groups, and the limit is on every read of the instance | IMPLEMENTED |
 | D-262 | The rungs wear the names of what they do, a finished announcement's file has a bound, and two checks hold the docs to the code | IMPLEMENTED |
@@ -292,6 +293,25 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-265 - What the operator's conversation test changed
+
+**Status: IMPLEMENTED** (CCB-S6-003, no migration; `verify:conversation-findings`).
+
+- **No raw placeholder reaches a member.** `{wake}` is now filled in every persona line (the
+  publish confirmation was sent with no values), and the send path removes any known slot that
+  is still there and reports it as a fault.
+- **A follow-up that addresses her needs no name.** Inside the follow-up window a message in
+  the second person (you, your, du, dich, dir, dein...) is answered as conversation. Before,
+  only commands were heard there, although the help text promises more. The cost: a "you" meant
+  for somebody else, from the member she just answered, can be answered too. A follow-up she
+  cannot answer stays silent.
+- **A play request with no title plays something** ("play your song"); a track of exactly that
+  name is tried first.
+- **A question about her Book is not searched on the web.** The definition-question route went
+  round D-150; the web answer then failed the rule-count literals and was thrown away.
+
 ---
 
 ### D-264 - A consent sentence is never a price question, and PRICE has a deterministic bar
