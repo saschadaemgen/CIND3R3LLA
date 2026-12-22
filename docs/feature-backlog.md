@@ -1002,6 +1002,14 @@ reasoning for not building it now is part of the fix, not an oversight.
 - [ ] `verify:revocation` fails two checks ("the literal word destroys", "the mode is recorded
       as delete") on the code as it stood before CCB-S6-001. Cause not examined.
 
+## Listen along (CCB-S6-005, D-269): what it leaves
+
+- [ ] Not tried in Safari or on a real phone.
+- [ ] Changing a filter reloads the page, which switches Listen along off.
+- [ ] A playing YouTube video cannot be followed; a song arriving while one is open asks for a tap.
+- [ ] A stream that was empty when the page loaded offers no switch until it is reloaded.
+- [ ] The rest of the public stream is English only.
+
 ## The seamless stream (CCB-S6-004, D-268): what it leaves
 
 - [ ] Source Sans 3 and JetBrains Mono are not shipped; they are used only where installed.

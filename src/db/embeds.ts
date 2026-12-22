@@ -25,6 +25,8 @@ export interface EmbedSettings {
    * and reads as part of the host page. Off by default.
    */
   seamless: boolean;
+  /** Offer "Listen along": the stream plays what she plays (CCB-S6-005). Off by default. */
+  listenAlong: boolean;
   /**
    * The groups this stream shows (CCB-S6-001), as the archive's own `messages.group_id`
    * values. EMPTY means every group, which is what every instance stored before this field
@@ -147,6 +149,7 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
   },
   layout: 'list',
   seamless: false,
+  listenAlong: false,
   groupIds: [],
   filters: { byType: true, byTime: true, search: true },
   media: { text: true, image: true, video: true, voice: true, file: true, link: true },
@@ -388,6 +391,7 @@ export function normalizeEmbedSettings(input: unknown): EmbedSettings {
     },
     layout,
     seamless: bool(o['seamless'], d.seamless),
+    listenAlong: bool(o['listenAlong'], d.listenAlong),
     groupIds: normalizeGroupIds(o['groupIds']),
     filters: {
       byType: bool(filters['byType'], d.filters.byType),

@@ -21,12 +21,14 @@ import {
   fmtTime,
   itemLinks,
   itemMedia,
+  listeningStream,
   queryString,
   renderBody,
   reportControl,
   type CardOpts,
   type RenderContext,
 } from './render.js';
+import { LISTEN_SCRIPT, PLAYER_SCRIPT, listenBar } from './player.js';
 
 export const TEASER_SIZE = 5;
 
@@ -240,6 +242,7 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
     <html lang="en" data-theme="${mode}">
       ${documentHead(ctx.seo, ctx.nonce, seamlessCss(theme), theme.colorBackground, false)}
       <body>
+        ${!teaser && ctx.listenAlong ? listenBar(ctx.basePath, new Date().toISOString()) : null}
         ${teaser ? null : filterBar(ctx, 'frame')}
         ${!teaser && ctx.reported
           ? html`<p class="report-ok">Thank you, your report was received and will be reviewed.</p>`
@@ -248,10 +251,18 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
         <script nonce="${ctx.nonce}">
           ${raw(SEAMLESS_HEIGHT_SCRIPT)};
         </script>
+        <script nonce="${ctx.nonce}">
+          ${raw(PLAYER_SCRIPT)};
+        </script>
+        ${!teaser && ctx.listenAlong
+          ? html`<script nonce="${ctx.nonce}">
+              ${raw(LISTEN_SCRIPT)};
+            </script>`
+          : null}
         ${teaser
           ? null
           : html`<script nonce="${ctx.nonce}">
-              ${raw(SEAMLESS_STREAM_SCRIPT)};
+              ${raw(ctx.listenAlong ? listeningStream(SEAMLESS_STREAM_SCRIPT) : SEAMLESS_STREAM_SCRIPT)};
             </script>`}
         <script nonce="${ctx.nonce}">
           ${raw(VIDEO_SCRIPT)};

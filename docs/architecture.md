@@ -4478,3 +4478,11 @@ placeholder; the direct definition-question route to web search skips anything a
 and the quoted parent. New public reads in `embed.ts`: `media/:msgId?part=cover|audio` (through
 `getPublishedItem` with the group list) and `avatar` (her picture, seamless instances only).
 `messages.music_track_id` (migration 079) links a song post to its track.
+
+## 66. Listen along and the player (CCB-S6-005, D-269)
+
+`web/front/player.ts`: `PLAYER_SCRIPT` replaces the native control and enforces one sound;
+`RADIO_CORE` is the listen-along rule with no DOM in it (driven by `verify:listen-along`);
+`LISTEN_SCRIPT` wires it to the cards the live stream adds. `listeningStream()` in
+`render.ts` patches the stream client so a hidden tab keeps polling while listening.
+New route: `/embed/:id/silence.wav`, only where the switch is offered.

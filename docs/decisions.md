@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 267 decisions</strong> — newest first. Highest allocated: <strong>D-268</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 268 decisions</strong> — newest first. Highest allocated: <strong>D-269</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-269 | Listen along, and the stream's own player | IMPLEMENTED |
 | D-268 | A stream can read as part of the host page, and shows its media | IMPLEMENTED |
 | D-267 | Her song and her rule book are told apart | IMPLEMENTED |
 | D-266 | A save keeps the old values until the new ones arrive, and music is not raised unasked | IMPLEMENTED |
@@ -296,6 +297,26 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-269 - Listen along, and the stream's own player
+
+**Status: IMPLEMENTED** (CCB-S6-005, no migration; `verify:listen-along`).
+
+A per-instance switch, off by default, never on the teaser. After a visitor presses it, songs
+she posts from that moment start by themselves. One sound at a time on the page: a post started
+by hand stops the listen-along song; an arriving song waits for the current sound to end, only
+the newest; switching off leaves a hand-started post playing. Nothing is stored.
+
+The press plays a short silence through the one element later songs use, which is what browsers
+accept as permission. A background tab keeps polling only while the visitor is listening. The
+poll interval is unchanged (18 s, plus the 5 s cache on the state read), so a song is heard
+about 8 to 23 s after it is posted.
+
+Every song and voice message gets a flat player in the stream's colours; the server markup keeps
+the native control, which is what a visitor without scripts gets. Controls and listen-along
+texts are English, German with `?lang=de`.
+
 ---
 
 ### D-268 - A stream can read as part of the host page, and shows its media

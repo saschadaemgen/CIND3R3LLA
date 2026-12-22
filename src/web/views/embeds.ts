@@ -47,6 +47,7 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
     },
     layout: s('layout'),
     seamless: s('seamless') === 'on',
+    listenAlong: s('listenAlong') === 'on',
     // One checkbox per group, each carrying every record id of that group. Several ticked
     // arrive as an array, one as a string, none at all as nothing, which means every group.
     groupIds: [s('groups')]
@@ -323,6 +324,16 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
               </p>
               <p class="text-sm text-slate-500">
                 Short view for a home page: add <code>?view=teaser</code> to the frame address.
+              </p>
+            </div>`,
+          )}
+          ${card(
+            'Listen along',
+            html`<div class="flex flex-col gap-2">
+              ${checkbox('listenAlong', 'Offer visitors a "Listen along" switch', s.listenAlong)}
+              <p class="text-sm text-slate-500">
+                Off when a page loads. Once a visitor presses it, songs she plays from then on start by
+                themselves in the stream. Needs the Voice media type; not offered in the teaser form.
               </p>
             </div>`,
           )}

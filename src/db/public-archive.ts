@@ -156,6 +156,8 @@ export interface PublicSong {
   hasCover: boolean;
   /** False where the instance shows no voice/audio. */
   hasAudio: boolean;
+  /** The library's figure, so the player can show the length before anything loads. */
+  durationSeconds: number | null;
 }
 
 export interface PublicPage {
@@ -185,7 +187,13 @@ interface ItemRow {
   bridge_channel_public_id: string | null;
   bridge_channel_name: string | null;
   links: unknown;
-  song: { id: number; title: string; artist: string | null; cover: boolean } | null;
+  song: {
+    id: number;
+    title: string;
+    artist: string | null;
+    cover: boolean;
+    duration: number | null;
+  } | null;
 }
 
 /** Decoded pagination cursor: the exact `(sent_at, id)` sort key of a boundary row. */
@@ -269,7 +277,7 @@ const ITEM_COLUMNS = `m.id, m.sender_display_name, m.sent_at, m.sent_at::text AS
               '[]'::json
             ) AS links,
             (SELECT json_build_object('id', t.id, 'title', t.title, 'artist', t.artist,
-                                      'cover', t.cover_path IS NOT NULL)
+                                      'cover', t.cover_path IS NOT NULL, 'duration', t.duration_seconds)
                FROM messages x JOIN cinderella_tracks t ON t.id = x.music_track_id
               WHERE x.id = m.id) AS song`;
 
@@ -310,6 +318,7 @@ function mapItem(r: ItemRow): PublicItem {
           artist: r.song.artist,
           hasCover: r.song.cover === true,
           hasAudio: true,
+          durationSeconds: r.song.duration,
         }
       : null,
   };

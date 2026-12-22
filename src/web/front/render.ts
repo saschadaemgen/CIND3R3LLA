@@ -29,6 +29,7 @@ import type {
 } from '../../db/public-archive.js';
 import { COPY_ICON, COPY_OK_ICON, SHARE_ICONS, SHARE_LABELS, shareUrl } from '../share.js';
 import type { SeoHead } from './seo.js';
+import { LISTEN_SCRIPT, PLAYER_CSS, PLAYER_SCRIPT, listenBar } from './player.js';
 
 /** Per-card share-bar config (CCB-S3-025), constant across an instance's cards. */
 export interface ShareCardOpts {
@@ -141,6 +142,8 @@ export interface RenderContext {
    * nothing else, embeddable without the stream.
    */
   scope?: PublicScope;
+  /** "Listen along" is offered on this page (CCB-S6-005). Never on the teaser. */
+  listenAlong?: boolean;
 }
 
 /**
@@ -456,7 +459,7 @@ function songCard(
       : null}
     <p class="song-title">${song.title}${by ? html`<span class="song-artist">${by}</span>` : null}</p>
     ${song.hasAudio
-      ? html`<audio src="${mediaUrl}?part=audio" controls preload="none" aria-label="Play ${song.title}${by}"${raw(noDl)}></audio>`
+      ? html`<audio src="${mediaUrl}?part=audio" controls preload="none" data-duration="${song.durationSeconds ?? ''}" aria-label="Play ${song.title}${by}"${raw(noDl)}></audio>`
       : null}
   </div>`;
 }
@@ -825,6 +828,24 @@ function renderStreamRegion(ctx: StreamRegionCtx): SafeHtml {
   return html`${items} ${pager}`;
 }
 
+/**
+ * The stream client of a page that offers "Listen along": it keeps asking for new posts in
+ * a background tab while the visitor is listening, and only then.
+ */
+export function listeningStream(script: string): string {
+  let out = script;
+  for (const [find, replace] of [
+    ['if(busy||document.hidden||!loaded.length)return;', 'if(busy||(document.hidden&&!window.cinderellaListening)||!loaded.length)return;'],
+    ['if(document.hidden)stop();else{start();tick();}', 'if(document.hidden&&!window.cinderellaListening)stop();else{start();tick();}'],
+  ] as const) {
+    if (out.split(find).length !== 2) {
+      throw new Error(`listen along: the stream client no longer contains "${find}".`);
+    }
+    out = out.replace(find, () => replace);
+  }
+  return out;
+}
+
 /** Songs, players and pictures (CCB-S6-004), for both appearances. */
 const MEDIA_CSS = `.item .song{margin-top:8px;max-width:300px;border-radius:14px;overflow:hidden;background:var(--bg-dark);border:1px solid var(--border)}
 .item .song-cover{display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:cover}
@@ -832,7 +853,8 @@ const MEDIA_CSS = `.item .song{margin-top:8px;max-width:300px;border-radius:14px
 .item .song audio{display:block;width:100%}
 .item audio.media{display:block;width:100%;max-width:420px;margin-top:8px}
 .item a.zoom{display:inline-block;max-width:100%}
-.item video.media{aspect-ratio:16/9}`;
+.item video.media{aspect-ratio:16/9}
+${PLAYER_CSS}`;
 
 /**
  * The document `<head>` — meta/robots/canonical/OG/Twitter/JSON-LD/feed/analytics
@@ -926,6 +948,7 @@ export function renderEmbedPage(ctx: RenderContext): string {
               ${raw(THEME_TOGGLE)}
             </div>
           </header>
+          ${ctx.listenAlong ? listenBar(ctx.basePath, new Date().toISOString()) : null}
           ${filterBar(ctx)}
           ${
             ctx.reported
@@ -964,7 +987,15 @@ export function renderEmbedPage(ctx: RenderContext): string {
           ${raw(THEME_TOGGLE_SCRIPT)};
         </script>
         <script nonce="${ctx.nonce}">
-          ${raw(STREAM_SCRIPT)};
+          ${raw(PLAYER_SCRIPT)};
+        </script>
+        ${ctx.listenAlong
+          ? html`<script nonce="${ctx.nonce}">
+              ${raw(LISTEN_SCRIPT)};
+            </script>`
+          : null}
+        <script nonce="${ctx.nonce}">
+          ${raw(ctx.listenAlong ? listeningStream(STREAM_SCRIPT) : STREAM_SCRIPT)};
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(VIDEO_SCRIPT)};
@@ -1092,6 +1123,9 @@ export function renderChannelBlockPage(ctx: RenderContext): string {
           ${raw(THEME_TOGGLE_SCRIPT)};
         </script>
         <script nonce="${ctx.nonce}">
+          ${raw(PLAYER_SCRIPT)};
+        </script>
+        <script nonce="${ctx.nonce}">
           ${raw(VIDEO_SCRIPT)};
         </script>
         <script nonce="${ctx.nonce}">
@@ -1165,6 +1199,9 @@ export function renderItemPage(ctx: ItemPageContext): string {
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(THEME_TOGGLE_SCRIPT)};
+        </script>
+        <script nonce="${ctx.nonce}">
+          ${raw(PLAYER_SCRIPT)};
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(VIDEO_SCRIPT)};

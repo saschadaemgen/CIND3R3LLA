@@ -67,6 +67,7 @@ import {
 } from './render.js';
 import { GlobalRateLimiter } from '../auth.js';
 import { decorateItems } from './media.js';
+import { SILENCE_WAV } from './player.js';
 import {
   TEASER_SIZE,
   renderSeamlessCards,
@@ -316,6 +317,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       reported: req.query.reported === '1',
       channels,
       scope: 'stream',
+      listenAlong: s.listenAlong && view !== 'teaser',
     };
 
     applyEmbedHeaders(reply, nonce, analyticsHost, hasVideoCard);
@@ -839,6 +841,18 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     reply.header('content-disposition', 'inline');
     return await sendFileRange(req, reply, filePath, skip, size);
   }
+
+  // The silence a press on "Listen along" plays, which is what lets later songs sound.
+  app.get<{ Params: { id: string } }>('/embed/:id/silence.wav', async (req, reply) => {
+    const instance = await getEmbedInstance(ctx.db, req.params.id);
+    if (!instance?.settings.listenAlong) {
+      return reply.code(404).type('text/plain').send('Not found');
+    }
+    reply.header('cache-control', 'public, max-age=86400');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.type('audio/wav');
+    return reply.send(SILENCE_WAV);
+  });
 
   // Her face, for the seamless look (CCB-S6-004): the picture the group already sees.
   app.get<{ Params: { id: string } }>('/embed/:id/avatar', async (req, reply) => {
