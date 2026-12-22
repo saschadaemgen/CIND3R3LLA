@@ -536,13 +536,24 @@ export function createOllamaIntentResolver(
             rules.confidence < ctx.threshold ||
             model.confidence < Math.max(ctx.threshold, CONSENT_CONFIDENCE)
           ) {
+            // Never PRICE (CCB-S6-002, D-264): a message the model reads as a consent
+            // request must not be answered with a market lookup because the two resolvers
+            // disagreed. Production did exactly that with "please publish my content".
             result =
-              rules.intent !== 'UNKNOWN' && !isConsentIntent(rules.intent)
+              rules.intent !== 'UNKNOWN' && rules.intent !== 'PRICE' && !isConsentIntent(rules.intent)
                 ? rules
                 : unknownResult(model.lang);
           } else {
             result = mergeMatching(model, rules);
           }
+        } else if (
+          model.intent === 'PRICE' &&
+          isConsentIntent(rules.intent) &&
+          rules.confidence >= ctx.threshold
+        ) {
+          // The mirror of the branch above (CCB-S6-002): the rules found a consent request
+          // and the model did not get to turn it into a price question. It still only ASKS.
+          result = rules;
         } else if (model.intent === 'LOOKUP' && !asksToLookItUp(text) && !asksWhatSomethingIs(text)) {
           // ── THE WEB IS EXPLICIT-ONLY FOR THE MODEL TOO (D-183, counted since
           // D-226) ──

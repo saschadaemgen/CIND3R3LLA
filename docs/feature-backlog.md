@@ -1002,6 +1002,15 @@ reasoning for not building it now is part of the fix, not an oversight.
 - [ ] `verify:revocation` fails two checks ("the literal word destroys", "the mode is recorded
       as delete") on the code as it stood before CCB-S6-001. Cause not examined.
 
+## Publish answered as price (CCB-S6-002, D-264) — fixed, and what it leaves
+
+- [x] A publish request is no longer answered by the price plugin.
+- [ ] A symbol is pinned as soon as it resolves, even when no price can be fetched for it, so an
+      ordinary word can become a permanent "coin". Production holds such pins (`PUBLISH`,
+      probably `SHOW`); they can be removed on the Crypto Prices page.
+- [ ] Other short intent phrases still match with typo tolerance and may claim ordinary words.
+      Not swept.
+
 ## Observed live on 2026-12-22, recorded only (CCB-S6-001 Part 2)
 
 Seen by the operator in the running system. None of these is built or diagnosed here.

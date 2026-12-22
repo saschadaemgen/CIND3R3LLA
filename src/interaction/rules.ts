@@ -61,6 +61,8 @@ const LEXICON: LexEntry[] = [
       'publish my stuff',
       'publish my words',
       'publish my posts',
+      'publish my content',
+      'publish my contents',
       'publish everything',
       'opt me in',
       'opt in',
@@ -84,6 +86,10 @@ const LEXICON: LexEntry[] = [
       'veröffentliche mich',
       'veröffentliche meine nachrichten',
       'veröffentliche meine sachen',
+      'veröffentliche meine inhalte',
+      'veröffentliche meinen content',
+      'veröffentliche meine beiträge',
+      'veröffentliche meine posts',
       'veröffentliche alles',
       'nimm mich auf',
       'melde mich an',
@@ -767,6 +773,10 @@ const COMMON_WORDS = new Set(
     'words',
     'post',
     'posts',
+    'content',
+    'contents',
+    'inhalt',
+    'inhalte',
     'text',
     'texts',
     'data',
@@ -998,6 +1008,29 @@ function scoreOf(pattern: Pattern, m: Match): number {
   }
   return m.fuzzy ? 0.6 : 0.75;
 }
+
+/**
+ * A one-word PRICE form must be spelled out (CCB-S6-002, D-264).
+ *
+ * Observed in production: "please publish my content" was answered as a price question,
+ * because `content` is two edits from `convert`, and a typo-tolerant phrase (0.82) outranks
+ * the consent keyword `publish` (0.75). A price word is what sends a lookup to a third party,
+ * so an ordinary word that merely resembles one is not a price word. Longer phrases keep
+ * their typo tolerance: two or more words in a row are not met by accident.
+ */
+function misspeltPriceWord(pattern: Pattern, m: Match): boolean {
+  return pattern.intent === 'PRICE' && pattern.tokens.length === 1 && m.fuzzy;
+}
+
+/** The intents that change what is public. Never answered as anything else. */
+const CONSENT_CHANGES: ReadonlySet<Intent> = new Set<Intent>(['PUBLISH', 'UNPUBLISH', 'RESTORE']);
+
+/** Words that make a consent verb about the speaker's own things ("publish MY posts"). */
+const OWN_WORDS = new Set(
+  ['my', 'mine', 'mein', 'meine', 'meinen', 'meinem', 'meiner', 'meins', 'mich'].flatMap((w) =>
+    normTokens(w),
+  ),
+);
 
 /** Does the whole instruction contain a hypothetical framing? */
 function isHypothetical(instr: string[]): boolean {
@@ -1543,6 +1576,7 @@ function resolveRules(text: string, ctx: IntentContext): IntentResult {
   const webVerb = asksToLookItUp(text);
 
   let best: { pattern: Pattern; match: Match; score: number } | null = null;
+  let bestConsent: { pattern: Pattern; match: Match; score: number } | null = null;
   // Best score achieved per language (CCB-S3-005 Addendum A). The reply language a
   // match implies is authoritative only when its language strictly beats every
   // other's here; a keyword identical in both (status, undo) ties and stays a job
@@ -1555,7 +1589,7 @@ function resolveRules(text: string, ctx: IntentContext): IntentResult {
     // catalog is the asking bot's, not the deployment's, since CCB-S5-021.
     if (!inCatalog(ctx.intents, pattern.intent)) continue;
     const match = findWindow(instr, pattern.tokens);
-    if (!match) continue;
+    if (!match || misspeltPriceWord(pattern, match)) continue;
 
     let score = scoreOf(pattern, match);
 
@@ -1576,6 +1610,24 @@ function resolveRules(text: string, ctx: IntentContext): IntentResult {
     ) {
       best = { pattern, match, score };
     }
+    if (CONSENT_CHANGES.has(pattern.intent) && (!bestConsent || score > bestConsent.score)) {
+      bestConsent = { pattern, match, score };
+    }
+  }
+
+  // ── CONSENT OUTRANKS PRICE (CCB-S6-002, D-264) ──────────────────────────────
+  //
+  // "publish my posts, it is worth it" holds a price phrase that outscores the consent verb.
+  // Somebody asking for their own words to be published or taken down is not asking what a
+  // coin costs. A bare keyword with nothing of the speaker's in the sentence stays a price
+  // question, so "what is the price of publish" is still one.
+  if (
+    best?.pattern.intent === 'PRICE' &&
+    bestConsent &&
+    bestConsent.score >= ctx.threshold &&
+    (bestConsent.pattern.phrase || instr.some((t) => OWN_WORDS.has(t)))
+  ) {
+    best = bestConsent;
   }
 
   // ── THE WEB VERB WINS, OR SAYS SO (CCB-S4-041) ──────────────────────────────
@@ -1904,9 +1956,26 @@ export function asksForMusic(text: string): boolean {
 function matchesIntentPattern(text: string, intent: Exclude<Intent, 'UNKNOWN'>): boolean {
   const instr = normTokens(text);
   if (instr.length === 0) return false;
-  return PATTERNS.some(
-    (pattern) => pattern.intent === intent && findWindow(instr, pattern.tokens) !== null,
+  return PATTERNS.some((pattern) => {
+    if (pattern.intent !== intent) return false;
+    const match = findWindow(instr, pattern.tokens);
+    return match !== null && !misspeltPriceWord(pattern, match);
+  });
+}
+
+/** Does this message carry a word that could change what is public (CCB-S6-002)? */
+export function mentionsConsent(text: string): boolean {
+  return [...CONSENT_CHANGES].some((intent) =>
+    matchesIntentPattern(text, intent as Exclude<Intent, 'UNKNOWN'>),
   );
+}
+
+/** Does this message carry a price word, an amount or a conversion (CCB-S6-002)? */
+export function namesAPrice(text: string): boolean {
+  if (matchesIntentPattern(text, 'PRICE')) return true;
+  const tokens = tokenize(text);
+  const norms = tokens.map((t) => t.norm);
+  return norms.some((_, i) => parseAmountAt(norms, i) !== undefined) || looksLikeConversion(tokens);
 }
 
 /**

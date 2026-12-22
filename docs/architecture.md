@@ -4455,3 +4455,11 @@ announcements; the `channels` scope keeps those delivered into the chosen groups
 side is `web/views/embed-groups.ts`, which builds its checkboxes from the capture room index
 (one per room, carrying all its record ids). **A new public read of an instance has to take the
 group list**, and `verify:stream-groups` has to sweep its route.
+
+## 63. A consent sentence and the price lane (CCB-S6-002, D-264)
+
+Three places keep a publish or unpublish request out of PRICE: `interaction/rules.ts` (no
+fuzzy one-word price forms; consent outranks PRICE), `interaction/ollama-resolver.ts` (a
+disagreement over consent never yields PRICE), and `interaction/engine.ts` (no carry-over for a
+consent word; a resolved PRICE needs a price word, amount or pinned asset).
+`CryptoPriceService.unavailableSince` logs why a lookup found nothing.

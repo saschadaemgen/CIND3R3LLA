@@ -1037,6 +1037,9 @@ in-script twin shows it selecting the standing announcement),
 a filtered instance swept for another group's content with the unfiltered instance as positive
 control, 404 on a foreign permalink, card and media, and the console operated. **A new public
 read of an instance must take the group list and be added to the sweep**),
+`verify:publish-routing` (CCB-S6-002, D-264: the production sentence through the real engine
+against every answer the model can give, directly and after a price question, ending in the
+publish confirmation with no price lookup),
 `verify:env-docs` and `verify:doc-links` (the two CCB-S5-063-proposed checks, D-262:
 every assignment-shaped variable `.env.example` documents must be READ somewhere under
 `src/` - scoped wider than config.ts because MEDIA_SECRET is read in the at-rest layer on

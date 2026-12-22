@@ -52,6 +52,7 @@
     "verify:ai-replies": "tsx scripts/verify-ai-replies.ts",
     "verify:ai-live": "tsx scripts/verify-local-ai.ts",
     "verify:price": "tsx scripts/verify-price.ts",
+    "verify:publish-routing": "tsx scripts/verify-publish-routing.ts",
     "verify:archive": "tsx scripts/verify-archive.ts",
     "verify:support-scope": "tsx scripts/verify-support-scope.ts",
     "verify:revocation": "tsx scripts/verify-revocation.ts",

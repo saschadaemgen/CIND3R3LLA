@@ -46,7 +46,13 @@ import { getConsent } from '../db/consent.js';
 import { loadConfig } from '../config.js';
 import type { CapturedMessage } from '../capture/message.js';
 import { detectAddress } from './addressing.js';
-import { asksWhatSomethingIs, carryOverSlots, resolveIntent } from './resolver.js';
+import {
+  asksWhatSomethingIs,
+  carryOverSlots,
+  mentionsConsent,
+  namesAPrice,
+  resolveIntent,
+} from './resolver.js';
 import { ConversationState, type PendingChoice, type PendingConfirmation, readingAllowanceMs } from './state.js';
 import {
   NEAR_MISS_EXCERPT,
@@ -1135,6 +1141,9 @@ export class InteractionEngine {
       // Applause is not a ticker (§1). Checked before anything is looked up, so
       // an interjection never reaches a provider at all.
       !isInterjection(instruction, s.carryOverStopWords) &&
+      // A consent word is never an elliptical price question (CCB-S6-002, D-264), whatever
+      // the pin table holds: production had pinned a token called "publish".
+      !mentionsConsent(instruction) &&
       // An elliptical follow-up is SHORT — "monero?", "and of monero?". Without
       // this bound, any ordinary sentence inside the window that happened to
       // contain a noun became a price question, which is the same
@@ -1280,6 +1289,28 @@ export class InteractionEngine {
           'as conversation instead (D-150).',
       );
       result = { ...result, intent: 'UNKNOWN', slots: {} };
+    }
+
+    // ── NO PRICE WORD, NO AMOUNT, NO COIN: NOT A PRICE QUESTION (CCB-S6-002) ───
+    //
+    // PRICE had no deterministic bar, so a model could claim it for any sentence and the
+    // lookup would resolve whatever word it offered, and pin it for good. "Coin" means an
+    // asset this instance already knows; a consent word never counts as one.
+    if (result.intent === 'PRICE' && !carried && !namesAPrice(instruction)) {
+      const words = [result.slots.base, ...(result.slots.baseAlternates ?? [])];
+      let knownCoin = false;
+      if (!mentionsConsent(instruction)) {
+        for (const word of words) {
+          if (word !== undefined && (await this.isPinnedAsset(word))) knownCoin = true;
+        }
+      }
+      if (!knownCoin) {
+        log.info(
+          'Interaction: a price question was claimed for a message with no price word, amount ' +
+            'or known asset; answering it as conversation (D-264).',
+        );
+        result = { ...result, intent: 'UNKNOWN', slots: {} };
+      }
     }
 
     // ONE place decides what kind of message this was for the archive
@@ -3283,6 +3314,7 @@ export class InteractionEngine {
     if (!prices || !cfg) {
       // The plugin is off or unconfigured. PRICE should not even be in the
       // active catalog in that case, so this is the second line of defence.
+      log.warn('Price: not answered, the plugin is off or has no settings for this bot.');
       await this.reply(msg, s, lang, 'priceUnavailable', {});
       return true;
     }

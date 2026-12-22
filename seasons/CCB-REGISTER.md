@@ -343,6 +343,7 @@ is which.
 | ID | Title | Type | Status |
 |---|---|---|---|
 | CCB-S6-001 | A stream can show one group | Briefing | **Delivered** 2026-12-22 (D-263). An embed instance can be limited to chosen groups, filtered in SQL on every public route of the instance; nothing chosen means everything, as before. Briefing text in `briefings/CCB-S6-001-stream-per-group.md`; its Part 2 (six live observations) is recorded in the backlog and not built. |
+| CCB-S6-002 | "please publish my content" was answered as a price question | Fault | **Delivered** 2026-12-22 (D-264). A fuzzy match of "content" to "convert" plus a fallback in the consent gate; both closed, and a failed lookup now logs its case. Briefing text in `briefings/CCB-S6-002-publish-sentence-answered-as-price.md`. |
 
 ## Planning documents (not Claude Code Briefings — they inform Season 2)
 

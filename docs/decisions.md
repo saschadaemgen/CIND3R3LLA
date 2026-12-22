@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 262 decisions</strong> — newest first. Highest allocated: <strong>D-263</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 263 decisions</strong> — newest first. Highest allocated: <strong>D-264</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-264 | A consent sentence is never a price question, and PRICE has a deterministic bar | IMPLEMENTED |
 | D-263 | A stream can be limited to groups, and the limit is on every read of the instance | IMPLEMENTED |
 | D-262 | The rungs wear the names of what they do, a finished announcement's file has a bound, and two checks hold the docs to the code | IMPLEMENTED |
 | D-261 | Everything that said something no longer true, and what would catch the next one | IMPLEMENTED |
@@ -291,6 +292,34 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-264 - A consent sentence is never a price question, and PRICE has a deterministic bar
+
+**Status: IMPLEMENTED** (CCB-S6-002, no migration; `verify:publish-routing`).
+
+Production, 2026-12-22 17:17 Berlin: "cinderella please publish my content" was answered "The
+markets are out of earshot". Reproduced on the host. The RULE engine read it as PRICE, because
+"content" is two edits from the price phrase "convert" and a fuzzy phrase (0.82) outranks the
+keyword "publish" (0.75). The model said PUBLISH; the consent gate requires the rules to agree,
+and on disagreement handed over the rules' answer, PRICE. `NEVER_OVERRIDDEN` did not apply: it
+only protects a result that already IS a consent intent from the her-own-rules precedence.
+
+The lookup then resolved "publish" as a ticker, pinned an unrelated token of that name for good,
+and found no market for it above the liquidity floor.
+
+Decided:
+- A one-word price form is never matched with typo tolerance.
+- A consent phrase, or a consent verb beside the speaker's own "my/mine/mein...", outranks PRICE.
+- Where the two resolvers disagree over a consent request, PRICE is never the outcome.
+- A message with a consent word is never carried into PRICE from the turn before.
+- A resolved PRICE needs a price word, an amount, a conversion, or an asset already pinned.
+- A failed lookup logs which case it was.
+
+Nothing about consent changed: every route still ends in the same confirmation question.
+Given up: a misspelt single price word ("pric of btc") is no longer matched by the rules; the
+model can still classify it, and it then needs a known asset.
+
 ---
 
 ### D-263 - A stream can be limited to groups, and the limit is on every read of the instance

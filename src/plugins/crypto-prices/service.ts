@@ -18,6 +18,7 @@
  */
 
 import { log } from '../../log.js';
+import { status } from '../../web/status.js';
 import type { Queryable } from '../../db/pool.js';
 import {
   findMapping,
@@ -514,10 +515,29 @@ export class CryptoPriceService {
     const mine = recentAttempts().filter(
       (a) => a.at >= since && wanted.has(a.symbol.trim().toUpperCase()),
     );
-    if (mine.some((a) => a.outcome === 'throttled' || a.outcome === 'skipped-rate-limit')) {
-      return { kind: 'unavailable', reason: 'throttled' };
-    }
-    return { kind: 'unavailable', reason: 'unreachable' };
+    const has = (...o: AttemptOutcome[]): boolean => mine.some((a) => o.includes(a.outcome));
+    // WHICH CASE IT WAS, IN THE LOG (CCB-S6-002, D-264). The member gets one of two lines; an
+    // operator needs to know whether to fix a key, wait, or do nothing at all. Carries the
+    // tickers and the providers' own short causes, never a key.
+    const cause = has('throttled', 'skipped-rate-limit')
+      ? 'throttled'
+      : has('unauthorized')
+        ? 'a provider rejected its key, or the key is missing'
+        : has('unreachable', 'bad-response')
+          ? 'a provider was unreachable or answered unusably'
+          : mine.length === 0
+            ? 'no provider is enabled and configured'
+            : 'the providers answered and none of them has a usable market for it';
+    const tried = mine
+      .map((a) => `${a.provider} ${a.op} ${a.outcome}${a.detail ? ` (${a.detail})` : ''}`)
+      .join('; ');
+    const line = `Price: no answer for "${[...wanted].join('/')}": ${cause}.${tried ? ` Tried: ${tried}` : ''}`;
+    log.warn(line);
+    if (has('unauthorized', 'unreachable', 'bad-response') || mine.length === 0) status.error(line);
+    return {
+      kind: 'unavailable',
+      reason: has('throttled', 'skipped-rate-limit') ? 'throttled' : 'unreachable',
+    };
   }
 
   /** One place that writes the attempt log, so no branch can forget a field. */
