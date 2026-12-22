@@ -1033,6 +1033,10 @@ the count proven equal to what the sweep acts on, containment refusing a path ou
 root loudly, and the Retention page driven through its real routes. The terminal-state
 clause is mutation-proven: neutered at the source it turns four checks red, and the
 in-script twin shows it selecting the standing announcement),
+`verify:stream-groups` (an embed limited to groups, CCB-S6-001, D-263: every public route of
+a filtered instance swept for another group's content with the unfiltered instance as positive
+control, 404 on a foreign permalink, card and media, and the console operated. **A new public
+read of an instance must take the group list and be added to the sweep**),
 `verify:env-docs` and `verify:doc-links` (the two CCB-S5-063-proposed checks, D-262:
 every assignment-shaped variable `.env.example` documents must be READ somewhere under
 `src/` - scoped wider than config.ts because MEDIA_SECRET is read in the at-rest layer on

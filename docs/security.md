@@ -1785,3 +1785,11 @@ the core, would be trading a precise guarantee for a blunt one.
 only going forward. Its handler runs `expireChatItems` immediately whenever the new TTL is
 shorter than the old one or the old one was 0, which is every first use. The first press
 deletes everything already older than the chosen age, at once, for every profile on the host.
+
+## An instance limited to groups narrows every read (CCB-S6-001, D-263)
+
+The group limit of an embed is enforced in SQL on every public route of the instance,
+including the single-item and media routes and the report gate, and it is taken from the
+stored settings, so a visitor cannot lift it. It is applied on top of the published views and
+cannot widen publication. It is a presentation boundary between streams, **not** an access
+control: the same published message stays reachable through any instance that is not limited.

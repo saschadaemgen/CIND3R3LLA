@@ -20,6 +20,8 @@ import { html, page, raw, type SafeHtml } from '../html.js';
 import { SHARE_LABELS, SHARE_NETWORKS } from '../share.js';
 import type { ViewContext } from '../server.js';
 import { badge, card, fmtDate, pageHeader } from './ui.js';
+import { captureRoomState } from '../../capture/room-service.js';
+import { groupChoices, groupsCard } from './embed-groups.js';
 
 /** Builds the ready-to-paste host-page snippet for an instance. */
 export function embedSnippet(publicOrigin: string, instanceId: string): string {
@@ -44,6 +46,11 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
       colorText: s('colorText'),
     },
     layout: s('layout'),
+    // One checkbox per group, each carrying every record id of that group. Several ticked
+    // arrive as an array, one as a string, none at all as nothing, which means every group.
+    groupIds: [s('groups')]
+      .flat()
+      .flatMap((v) => (typeof v === 'string' ? v.split(',') : [])),
     // Unchecked checkboxes are absent from form posts — absent means FALSE here,
     // so pass explicit booleans instead of letting defaults kick in.
     filters: {
@@ -231,6 +238,21 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       const csrf = req.session?.csrfToken ?? '';
       const s = instance.settings;
       const snippet = embedSnippet(ctx.adminCfg.publicOrigin, instance.id);
+      const { rooms, decisions } = captureRoomState();
+      const channels = await ctx.db.query<{ id: string | number }>(
+        'SELECT source_group_id AS id FROM cinderella_bridge_channels',
+      );
+      // The name a group had when a bot last joined it, for a stored id no bot holds now.
+      const names = await ctx.db.query<{ id: string | number; name: string }>(
+        'SELECT group_id AS id, group_name AS name FROM cinderella_bot_group_memberships ORDER BY at',
+      );
+      const choices = groupChoices(
+        rooms,
+        decisions,
+        new Set(channels.rows.map((r) => Number(r.id))),
+        s.groupIds,
+        new Map(names.rows.map((r) => [Number(r.id), r.name])),
+      );
 
       const body = html`
         ${pageHeader(`Embed: ${instance.name}`, `Instance ${instance.id}`)}
@@ -255,6 +277,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
               class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm sm:max-w-md"
             />`,
           )}
+          ${groupsCard(instance.id, choices, s.groupIds, rooms.length > 0)}
           ${card(
             'Theme',
             html`<div class="flex flex-col gap-4">

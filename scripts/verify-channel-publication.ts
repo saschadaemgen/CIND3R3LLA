@@ -694,7 +694,7 @@ async function main(): Promise<void> {
     link: OTHER_LINK,
   });
   await setChannelPublication(db, OTHER_KEY, { publish: true }, 'test');
-  const selectable = await listPublishedChannels(db, ALL_TYPES, 'channels');
+  const selectable = await listPublishedChannels(db, ALL_TYPES, 'channels', []);
   check(
     'the channel selector offers only channels that have actually published',
     selectable.length === 1 && selectable[0]?.name === 'TownCrier',
@@ -779,7 +779,7 @@ async function main(): Promise<void> {
     'the block id is unchanged, so an embed keeps working and is not the link-derived key',
     anon.rows[0]?.pid === named.rows[0]?.pid && !(anon.rows[0]?.pid ?? '').includes('link:'),
   );
-  const anonSelector = await listPublishedChannels(db, ALL_TYPES, 'channels');
+  const anonSelector = await listPublishedChannels(db, ALL_TYPES, 'channels', []);
   check(
     'the selector still offers it, unnamed rather than absent',
     anonSelector.length === 1 && anonSelector[0]?.name === null && anonSelector[0]?.count === 1,

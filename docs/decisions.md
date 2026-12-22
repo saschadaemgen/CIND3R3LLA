@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 261 decisions</strong> — newest first. Highest allocated: <strong>D-262</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 262 decisions</strong> — newest first. Highest allocated: <strong>D-263</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-263 | A stream can be limited to groups, and the limit is on every read of the instance | IMPLEMENTED |
 | D-262 | The rungs wear the names of what they do, a finished announcement's file has a bound, and two checks hold the docs to the code | IMPLEMENTED |
 | D-261 | Everything that said something no longer true, and what would catch the next one | IMPLEMENTED |
 | D-260 | The three serious ones: a rollback stays in its space, the critical off-switch is refused per bot, and names leave the journal | IMPLEMENTED |
@@ -291,6 +292,38 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-263 - A stream can be limited to groups, and the limit is on every read of the instance
+
+**Status: IMPLEMENTED** (CCB-S6-001, no migration; `verify:stream-groups`).
+
+An embed instance carries `groupIds`, the archive's own `messages.group_id` values. Empty
+means every group, and then no predicate is added at all, so an existing embed reads exactly
+what it read before.
+
+**Every read, not the list.** The filter is in the SQL of each public read of the instance:
+list, count, state poll, cursor page, card, permalink, media, the report gate, the derivative
+self-heal, preview image, sitemap, feed, channel list. A filtered list with an unfiltered
+permalink would leave every other group one URL away. It only narrows what the published views
+already allow.
+
+**Channel announcements leave a limited stream**, although each one was delivered into a group:
+they have their own block. That block, `/embed/:id/channels`, is a surface of the same
+instance, so it is narrowed to announcements delivered into the chosen groups, and their
+permalinks resolve. An announcement delivered elsewhere answers 404 like any foreign message.
+
+**One checkbox is one room, not one id.** The core keeps a record per bot and per membership
+(D-190), so a checkbox carries every record id its room has. A stored id that no room holds is
+shown as gone and stays ticked: dropping it on Save could empty the list, and empty means
+everything. **What is deliberately not automatic:** a record that appears later (a rejoin, or a
+bot the group did not have) is not added by itself. The page says part of the group is missing
+and Save includes it. Until then the stream stops at the old record, which fails narrow.
+
+**Speed, measured on the production database** (5,659 messages; median of 15, two runs):
+unfiltered list 191-224 ms; limited to the demo chat 229-239 ms, state poll 213-229 ms against
+170-200 ms; limited to the largest group 205-216 ms. No index was added: the cost is in
+`message_publish_state` evaluating the whole table before the group predicate, and
+`messages` already has an index leading with `group_id`.
 
 ### D-262 - The rungs wear the names of what they do, a finished announcement's file has a bound, and two checks hold the docs to the code
 

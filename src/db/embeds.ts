@@ -20,6 +20,12 @@ export interface EmbedSettings {
     colorText: string;
   };
   layout: 'list' | 'grid';
+  /**
+   * The groups this stream shows (CCB-S6-001), as the archive's own `messages.group_id`
+   * values. EMPTY means every group, which is what every instance stored before this field
+   * existed gets. Ids rather than names, because groups are renamed.
+   */
+  groupIds: number[];
   filters: {
     byType: boolean;
     byTime: boolean;
@@ -135,6 +141,7 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
     colorText: '#0f172a',
   },
   layout: 'list',
+  groupIds: [],
   filters: { byType: true, byTime: true, search: true },
   media: { text: true, image: true, video: true, voice: true, file: true, link: true },
   player: { showDownload: true },
@@ -344,6 +351,15 @@ function normalizeVideo(
   };
 }
 
+/** Whole positive numbers only; anything else is dropped (CCB-S6-001). */
+function normalizeGroupIds(input: unknown): number[] {
+  if (!Array.isArray(input)) return [];
+  const ids = (input as unknown[])
+    .map((v) => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v))
+    .filter((v): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0);
+  return [...new Set(ids)].sort((a, b) => a - b);
+}
+
 export function normalizeEmbedSettings(input: unknown): EmbedSettings {
   const d = DEFAULT_EMBED_SETTINGS;
   const o = asRecord(input);
@@ -365,6 +381,7 @@ export function normalizeEmbedSettings(input: unknown): EmbedSettings {
       colorText: color(theme['colorText'], d.theme.colorText),
     },
     layout,
+    groupIds: normalizeGroupIds(o['groupIds']),
     filters: {
       byType: bool(filters['byType'], d.filters.byType),
       byTime: bool(filters['byTime'], d.filters.byTime),

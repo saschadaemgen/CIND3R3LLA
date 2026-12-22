@@ -53,6 +53,14 @@ export interface PublicFilters {
    * post came from. These values reach URLs and embed snippets.
    */
   channels?: readonly string[];
+  /**
+   * The groups this embed instance is limited to (CCB-S6-001), as `messages.group_id`.
+   * Absent or empty means every group.
+   *
+   * Set from the INSTANCE'S settings, never from a query string: a visitor cannot choose it
+   * and cannot lift it.
+   */
+  groups?: readonly number[];
   page: number;
   pageSize: number;
 }
@@ -202,6 +210,33 @@ export function decodeCursor(s: string): Cursor | null {
   return { sentAt, id };
 }
 
+/* ── ONE INSTANCE, SOME GROUPS (CCB-S6-001) ─────────────────────────────────
+ *
+ * An embed instance may be limited to chosen groups. This only ever NARROWS a set the
+ * published views already gated; consent is decided before any of it.
+ *
+ * Every public read of an instance takes the list, including the single-item ones: a filtered
+ * list with an unfiltered permalink would leave every other group's posts one URL away. The
+ * parameter is REQUIRED on those reads so that a new one cannot forget it without saying so.
+ */
+
+/** `AND group_id = ANY($n)`, pushing the bind value. Empty list adds nothing at all. */
+function groupAnd(groups: readonly number[], params: unknown[]): string {
+  if (groups.length === 0) return '';
+  params.push([...groups]);
+  return ` AND group_id = ANY($${params.length}::bigint[])`;
+}
+
+/**
+ * The same, for reads that describe the STREAM. A limited stream also leaves channel
+ * announcements out, although each one was delivered into some group: they have their own
+ * block.
+ */
+function streamGroupAnd(groups: readonly number[], params: unknown[]): string {
+  if (groups.length === 0) return '';
+  return `${groupAnd(groups, params)} AND bridge_channel_public_id IS NULL`;
+}
+
 /** Shared SELECT list for a public item row (includes the full-precision sort key). */
 const ITEM_COLUMNS = `m.id, m.sender_display_name, m.sent_at, m.sent_at::text AS sort_ts,
             md5(coalesce(m.text_body, '') || ':' || coalesce(m.media_path, '')) AS marker,
@@ -288,7 +323,7 @@ function toLinks(v: unknown): PublicLink[] {
  */
 function buildPublishedWhere(
   enabledTypes: readonly ArchiveType[],
-  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels'>,
+  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels' | 'groups'>,
   scope: PublicScope = 'stream',
 ): { whereSql: string; params: unknown[] } {
   const where: string[] = [];
@@ -309,6 +344,13 @@ function buildPublishedWhere(
     where.push('m.in_stream');
   } else {
     where.push('m.bridge_channel_public_id IS NOT NULL');
+  }
+
+  // The instance's groups (CCB-S6-001). A limited STREAM also leaves announcements out; the
+  // channel block keeps them and shows those delivered into the chosen groups.
+  if (f.groups !== undefined && f.groups.length > 0) {
+    add('m.group_id = ANY(?::bigint[])', [...f.groups]);
+    if (scope === 'stream') where.push('m.bridge_channel_public_id IS NULL');
   }
 
   // Instance media visibility (always applied) — never show a disabled type.
@@ -382,16 +424,22 @@ export async function listPublishedItems(
  * no-consent / unknown id returns null — the permalink 404s exactly like the media
  * route, with the same consent gate and no existence oracle beyond publication.
  */
-export async function getPublishedItem(db: Queryable, messageId: number): Promise<PublicItem | null> {
+export async function getPublishedItem(
+  db: Queryable,
+  messageId: number,
+  groups: readonly number[],
+): Promise<PublicItem | null> {
   // Upper bound too (CCB-S3-025 review): an id above the safe range cannot match a
   // real BIGINT row and would raise a bigint out-of-range error in the query, so
   // reject it here and let the caller 404 cleanly rather than surface a 500.
   if (!Number.isInteger(messageId) || messageId < 1 || messageId > Number.MAX_SAFE_INTEGER) {
     return null;
   }
+  const params: unknown[] = [messageId];
+  const inGroups = groupAnd(groups, params);
   const { rows } = await db.query<ItemRow>(
-    `SELECT ${ITEM_COLUMNS} FROM published_messages m WHERE m.id = $1`,
-    [messageId],
+    `SELECT ${ITEM_COLUMNS} FROM published_messages m WHERE m.id = $1${inGroups}`,
+    params,
   );
   return rows[0] ? mapItem(rows[0]) : null;
 }
@@ -415,7 +463,7 @@ export interface CursorPage {
 export async function listPublishedItemsByCursor(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
-  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels'>,
+  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels' | 'groups'>,
   cursor: Cursor | null,
   dir: CursorDir,
   step: number,
@@ -573,7 +621,7 @@ export interface SpanState {
 export async function listPublishedSpanState(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
-  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels'>,
+  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels' | 'groups'>,
   bottom: Cursor,
   top: Cursor | null,
   cap: number,
@@ -640,10 +688,16 @@ export async function listPublishedSpanState(
  * unpublished / recalled / deleted / no-consent / unknown id is non-reportable,
  * with no existence oracle (the caller returns the same neutral confirmation).
  */
-export async function isPublished(db: Queryable, messageId: number): Promise<boolean> {
+export async function isPublished(
+  db: Queryable,
+  messageId: number,
+  groups: readonly number[],
+): Promise<boolean> {
+  const params: unknown[] = [messageId];
+  const inGroups = groupAnd(groups, params);
   const { rows } = await db.query<{ one: number }>(
-    'SELECT 1 AS one FROM published_message_index WHERE id = $1',
-    [messageId],
+    `SELECT 1 AS one FROM published_message_index WHERE id = $1${inGroups}`,
+    params,
   );
   return rows.length > 0;
 }
@@ -669,7 +723,10 @@ export interface PublishedMedia {
 export async function getPublishedMedia(
   db: Queryable,
   messageId: number,
+  groups: readonly number[],
 ): Promise<PublishedMedia | null> {
+  const params: unknown[] = [messageId];
+  const inGroups = groupAnd(groups, params);
   const { rows } = await db.query<{
     media_path: string | null;
     media_derived_path: string | null;
@@ -679,8 +736,8 @@ export async function getPublishedMedia(
   }>(
     `SELECT media_path, media_derived_path, media_strip_skipped, media_mime, type::text AS type
      FROM published_messages
-     WHERE id = $1`,
-    [messageId],
+     WHERE id = $1${inGroups}`,
+    params,
   );
   const r = rows[0];
   if (!r || !r.media_path) return null;
@@ -717,12 +774,16 @@ export async function getPublishedMedia(
 export async function publishedLastmod(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
+  groups: readonly number[],
 ): Promise<string | null> {
   if (enabledTypes.length === 0) return null;
   const list = enabledTypes.map((t) => `'${t}'`).join(', ');
+  const params: unknown[] = [];
+  const inGroups = streamGroupAnd(groups, params);
   const { rows } = await db.query<{ ts: string | null }>(
     `SELECT max(sent_at) AS ts FROM published_message_index
-      WHERE in_stream AND type IN (${list})`,
+      WHERE in_stream AND type IN (${list})${inGroups}`,
+    params,
   );
   const ts = rows[0]?.ts;
   return ts ? new Date(ts).toISOString() : null;
@@ -805,15 +866,18 @@ export async function listPublishedItemRefs(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
   limit: number,
+  groups: readonly number[],
 ): Promise<{ id: number; lastmod: string }[]> {
   if (enabledTypes.length === 0) return [];
   const list = enabledTypes.map((t) => `'${t}'`).join(', ');
+  const params: unknown[] = [Math.max(0, Math.floor(limit))];
+  const inGroups = streamGroupAnd(groups, params);
   const { rows } = await db.query<{ id: string; ts: string }>(
     `SELECT id, sent_at::text AS ts FROM published_message_index
-      WHERE in_stream AND type IN (${list})
+      WHERE in_stream AND type IN (${list})${inGroups}
       ORDER BY sent_at DESC, id DESC
       LIMIT $1`,
-    [Math.max(0, Math.floor(limit))],
+    params,
   );
   return rows.map((r) => ({ id: Number(r.id), lastmod: new Date(r.ts).toISOString() }));
 }
@@ -844,10 +908,13 @@ export interface PublicChannel {
 export async function listPublishedChannels(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
-  scope: PublicScope = 'stream',
+  scope: PublicScope,
+  groups: readonly number[],
 ): Promise<PublicChannel[]> {
   if (enabledTypes.length === 0) return [];
   const list = enabledTypes.map((t) => `'${t}'`).join(', ');
+  const params: unknown[] = [];
+  const inGroups = scope === 'stream' ? streamGroupAnd(groups, params) : groupAnd(groups, params);
   const { rows } = await db.query<{ pid: string; name: string | null; n: string | number }>(
     `SELECT bridge_channel_public_id AS pid,
             max(bridge_channel_name) AS name,
@@ -855,9 +922,10 @@ export async function listPublishedChannels(
        FROM published_message_index
       WHERE bridge_channel_public_id IS NOT NULL
         AND type IN (${list})
-        ${scope === 'stream' ? 'AND in_stream' : ''}
+        ${scope === 'stream' ? 'AND in_stream' : ''}${inGroups}
       GROUP BY bridge_channel_public_id
       ORDER BY max(bridge_channel_name) NULLS LAST, bridge_channel_public_id`,
+    params,
   );
   // `max(name)` rather than a name per row: the name is stamped per announcement, so a
   // channel renamed mid-life has several, and one label has to win. NULL throughout means
@@ -869,13 +937,17 @@ export async function listPublishedChannels(
 export async function latestPublishedImageId(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
+  groups: readonly number[],
 ): Promise<number | null> {
   if (!enabledTypes.includes('image')) return null;
+  const params: unknown[] = [];
+  const inGroups = streamGroupAnd(groups, params);
   const { rows } = await db.query<{ id: string }>(
     `SELECT id FROM published_message_index
-     WHERE in_stream AND type = 'image'::message_type AND media_path IS NOT NULL
+     WHERE in_stream AND type = 'image'::message_type AND media_path IS NOT NULL${inGroups}
      ORDER BY sent_at DESC, id DESC
      LIMIT 1`,
+    params,
   );
   return rows[0] ? Number(rows[0].id) : null;
 }

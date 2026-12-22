@@ -550,13 +550,13 @@ async function main(): Promise<void> {
   const { getPublishedMedia } = await import('../src/db/public-archive.js');
   check(
     'an image with no derivative is NOT served publicly',
-    (await getPublishedMedia(db, mediaId)) === null,
+    (await getPublishedMedia(db, mediaId, [])) === null,
   );
   await db.query('UPDATE messages SET media_derived_path = $2 WHERE id = $1', [
     mediaId,
     'derived/2026/07/9.jpg',
   ]);
-  const servedNow = await getPublishedMedia(db, mediaId);
+  const servedNow = await getPublishedMedia(db, mediaId, []);
   check(
     'once stripped, the DERIVATIVE is what gets served',
     servedNow?.mediaPath === 'derived/2026/07/9.jpg' && servedNow.stripped,
@@ -675,7 +675,7 @@ async function main(): Promise<void> {
   await db.query('UPDATE messages SET media_derived_path = NULL WHERE id = $1', [mediaId]);
   check(
     'an image whose derivative went missing is withheld, not served unstripped',
-    (await getPublishedMedia(db, mediaId)) === null,
+    (await getPublishedMedia(db, mediaId, [])) === null,
   );
 
   const healedPath = await ensureDerivative(
@@ -686,7 +686,7 @@ async function main(): Promise<void> {
     'image/jpeg',
   );
   check('it is regenerated on demand', healedPath !== null, String(healedPath));
-  const afterHeal = await getPublishedMedia(db, mediaId);
+  const afterHeal = await getPublishedMedia(db, mediaId, []);
   check('and then serves — from the DERIVATIVE, still never the original',
     afterHeal !== null && afterHeal.stripped);
   check(
@@ -714,7 +714,7 @@ async function main(): Promise<void> {
   );
   check(
     'and it is STILL withheld — fail-closed survives the self-heal',
-    (await getPublishedMedia(db, mediaId)) === null,
+    (await getPublishedMedia(db, mediaId, [])) === null,
   );
 
   console.log(

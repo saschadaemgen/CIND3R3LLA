@@ -4443,3 +4443,15 @@ database record, not process memory, so a restart does not re-greet. Status at s
 **delivered in build; live cases unproven and stated as such** (register, CCB-S5-041). The
 known open defect — the once-record cascades away when a bot is deleted — is queued in the
 backlog per D-261, judged a schema change rather than a stale surface.
+
+## 62. One stream per group (CCB-S6-001, D-263)
+
+`EmbedSettings.groupIds` limits an instance to `messages.group_id` values; empty is every
+group. `resolveView` puts it into `PublicFilters.groups` from the SETTINGS, never from the
+query string, and the single-item reads in `db/public-archive.ts` (`getPublishedItem`,
+`getPublishedMedia`, `isPublished`, the lastmod, sitemap-ref, preview-image and channel-list
+reads) take the list as a REQUIRED argument. A limited stream also excludes channel
+announcements; the `channels` scope keeps those delivered into the chosen groups. The console
+side is `web/views/embed-groups.ts`, which builds its checkboxes from the capture room index
+(one per room, carrying all its record ids). **A new public read of an instance has to take the
+group list**, and `verify:stream-groups` has to sweep its route.

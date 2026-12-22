@@ -154,12 +154,12 @@ async function measure(level: number): Promise<void> {
   const timings: Timing[] = [];
   const page = await timeIt('listPublishedItems (count + page)', () => listPublishedItems(db, types, filters), timings);
   await timeIt('listPublishedIds (version hash)', () => listPublishedIds(db, types, filters), timings);
-  await timeIt('latestPublishedImageId (og image)', () => latestPublishedImageId(db, types), timings);
+  await timeIt('latestPublishedImageId (og image)', () => latestPublishedImageId(db, types, []), timings);
   // Present only once the bridge exists; skipped below that so the rig runs at every level.
   if (level >= 57) {
     await timeIt(
       'listPublishedChannels (dropdown)',
-      () => listPublishedChannels(db, types, 'stream'),
+      () => listPublishedChannels(db, types, 'stream', []),
       timings,
     ).catch(() => timings.push({ label: 'listPublishedChannels (dropdown)', ms: -1 }));
   }

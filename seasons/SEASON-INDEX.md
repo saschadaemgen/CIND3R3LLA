@@ -12,7 +12,7 @@ see [`../docs/decisions.md`](../docs/decisions.md) **D-014**.
 | 3 | Interaction layer, plugin framework, public front polish, queue foundation, latent-fault audit, the site split | **Closed** by CCB-S3-043 | [SEASON-3-PROTOCOL.md](SEASON-3-PROTOCOL.md) |
 | 4 | The AI she actually is — character, constitution, memory, backups, moderation, search | **Closed** by CCB-S4-052 | [SEASON-4-PROTOKOLL.md](SEASON-4-PROTOKOLL.md) |
 | 5 | More than one of her, and the Avatar layer | **Closed** by CCB-S5-065 | [SEASON-5-PROTOCOL.md](SEASON-5-PROTOCOL.md) |
-| 6 | Not yet titled | **Not yet opened** | [SEASON-6-HANDOVER.md](SEASON-6-HANDOVER.md) (forward-looking) |
+| 6 | Not yet titled | **Open** since CCB-S6-001 | [SEASON-6-HANDOVER.md](SEASON-6-HANDOVER.md) (handover in) |
 
 > **Two season counts run in parallel.** The above is the *product's* count. The
 > marketing site has its own, beginning at **site Season 1**, in its own repository

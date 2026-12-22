@@ -991,6 +991,41 @@ reasoning for not building it now is part of the fix, not an oversight.
 
 ---
 
+## One stream per group (CCB-S6-001, D-263) — built, and what it leaves
+
+- [x] An embed instance can be limited to chosen groups, on every public route.
+- [ ] A new record of an already chosen group (rejoin, another bot) is pointed out on the embed
+      page and needs a Save; it is not followed automatically.
+- [ ] No switcher between groups on one page (not asked for).
+- [ ] The embed editor still says the public front "goes live with the public-front season" and
+      the list page says the widget ships later. Both are stale.
+- [ ] `verify:revocation` fails two checks ("the literal word destroys", "the mode is recorded
+      as delete") on the code as it stood before CCB-S6-001. Cause not examined.
+
+## Observed live on 2026-12-22, recorded only (CCB-S6-001 Part 2)
+
+Seen by the operator in the running system. None of these is built or diagnosed here.
+
+1. **A true source under a false answer.** Asked why the sntrup761 keypair pool runs empty
+   after the first contact, she named the wrong `entityId` (contact queue recipient id instead
+   of reply queue rcvId) as the cause and cited "SimpleGo Protocol Analysis: Index and Session
+   History". The `entityId` mistake is real but belongs to Session 35 and has nothing to do with
+   the pool. The documented cause of the second-contact failure is Session 49, Bug #32:
+   `subscribe_all` had been removed in Session 48. She joined two separate facts from one
+   document and the source line made it look verified. The evidence gate of D-256 checks that
+   the document was used, not that the claims belong together. The question carried a false
+   premise, and `docs/release-info/v0.2.0-beta.md` in the SimpleGo repository still states the
+   old theory.
+2. **A calibration example was sent to a member word for word:** "Bot, human, ghost in the
+   wire, pick one..." (`src/interaction/personality.ts:305`).
+3. **With music switched off for the bot she joked** when asked to play a track, instead of
+   saying that she cannot.
+4. **Two web searches ended in "could not check"** (14:28 and 14:39 Berlin) because the
+   embedding call hit its 15 second limit. Later measurements were fast (cold 0.77 s, warm
+   0.03 s). **Unexplained.**
+5. **She searches the web for facts that stand in her own origin** and then denies them.
+6. **An instruction about how to answer was treated as a question** to be answered.
+
 ## Operator-owned open items (carried into Season 2)
 
 These are not code tasks — they are actions only the operator can take. Source:

@@ -230,10 +230,10 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     // the set genuinely changed since render (CCB-S2-006). Same value the state
     // endpoint returns; a cheap ids+hash query, not a re-render.
     const { hash: streamHash } = await listPublishedIds(ctx.db, enabledTypes, filters);
-    const ogImageId = await latestPublishedImageId(ctx.db, enabledTypes);
+    const ogImageId = await latestPublishedImageId(ctx.db, enabledTypes, s.groupIds);
     // The channels that have actually published INTO THE STREAM, so the dropdown cannot
     // offer an entry that selects an empty page (CCB-S5-043).
-    const channels = await listPublishedChannels(ctx.db, enabledTypes, 'stream');
+    const channels = await listPublishedChannels(ctx.db, enabledTypes, 'stream', s.groupIds);
 
     const seoCtx: SeoContext = {
       instance,
@@ -323,7 +323,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
 
       const { items, total } = await listPublishedItems(ctx.db, enabledTypes, filters, 'channels');
       const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-      const channels = await listPublishedChannels(ctx.db, enabledTypes, 'channels');
+      const channels = await listPublishedChannels(ctx.db, enabledTypes, 'channels', s.groupIds);
 
       const seo = resolveSeoHead({
         instance,
@@ -419,7 +419,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     if (!instance) return reply.code(404).type('application/json').send({ error: 'not_found' });
 
     const messageId = Number(req.params.msgId);
-    const item = Number.isSafeInteger(messageId) ? await getPublishedItem(ctx.db, messageId) : null;
+    const item = Number.isSafeInteger(messageId)
+      ? await getPublishedItem(ctx.db, messageId, instance.settings.groupIds)
+      : null;
     if (!item) return reply.code(404).type('application/json').send({ error: 'not_found' });
 
     const { enabledTypes } = resolveView(instance.settings, req.query as EmbedQuery);
@@ -451,14 +453,14 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     if (!Number.isInteger(messageId) || messageId < 1 || messageId > Number.MAX_SAFE_INTEGER) {
       return reply.code(404).type('text/plain').send('Not found');
     }
-    const item = await getPublishedItem(ctx.db, messageId);
+    const item = await getPublishedItem(ctx.db, messageId, instance.settings.groupIds);
     if (!item) return reply.code(404).type('text/plain').send('Not found');
     const s = instance.settings;
     if (!s.media[item.type]) return reply.code(404).type('text/plain').send('Not found');
 
     const basePath = `${origin}/embed/${instance.id}`;
     const enabledTypes = ARCHIVE_TYPES.filter((t) => s.media[t]);
-    const ogFallbackImageId = await latestPublishedImageId(ctx.db, enabledTypes);
+    const ogFallbackImageId = await latestPublishedImageId(ctx.db, enabledTypes, s.groupIds);
     const seo = itemSeoHead({
       instance,
       seo: s.seo,
@@ -615,8 +617,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       // Upper bound too (CCB-S3-021 follow-up): an out-of-BIGINT-range id would raise
       // in isPublished's query; the neutral confirm keeps it from being a 500 oracle.
       if (!Number.isInteger(msgId) || msgId < 1 || msgId > Number.MAX_SAFE_INTEGER) return confirm();
-      // Consent gate: only currently-published items are reportable (D-016).
-      if (!(await isPublished(ctx.db, msgId))) return confirm();
+      // Consent gate: only currently-published items are reportable (D-016), and only
+      // those this instance shows (CCB-S6-001).
+      if (!(await isPublished(ctx.db, msgId, instance.settings.groupIds))) return confirm();
 
       const noteRaw = typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : '';
       const note = noteRaw.length > 0 ? noteRaw : null;
@@ -697,7 +700,8 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       if (!Number.isInteger(messageId) || messageId < 1 || messageId > Number.MAX_SAFE_INTEGER) {
         return reply.code(404).type('text/plain').send('Not found');
       }
-      let media = await getPublishedMedia(ctx.db, messageId);
+      const { groupIds } = instance.settings;
+      let media = await getPublishedMedia(ctx.db, messageId, groupIds);
       if (!media) {
         // SELF-HEAL (CCB-S3-011 Addendum A). A missing derivative used to be a
         // permanent 404: the gate withheld the image and nothing ever tried
@@ -705,7 +709,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         // photograph invisible forever while the stream just looked empty.
         // Retrying the STRIP is the fix; falling back to the original is not,
         // so this stays fail-closed when stripping genuinely cannot be done.
-        const healed = await healMissingDerivative(ctx, messageId);
+        const healed = await healMissingDerivative(ctx, messageId, groupIds);
         if (!healed) return reply.code(404).type('text/plain').send('Not found');
         media = healed;
       }
@@ -792,9 +796,10 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const { total } = await listPublishedItems(ctx.db, enabledTypes, {
       page: 1,
       pageSize: PAGE_SIZE,
+      groups: s.groupIds,
     });
-    const lastmod = await publishedLastmod(ctx.db, enabledTypes);
-    const items = await listPublishedItemRefs(ctx.db, enabledTypes, SITEMAP_ITEM_CAP);
+    const lastmod = await publishedLastmod(ctx.db, enabledTypes, s.groupIds);
+    const items = await listPublishedItemRefs(ctx.db, enabledTypes, SITEMAP_ITEM_CAP, s.groupIds);
     const canonicalBase = (s.seo.canonicalBase || origin).replace(/\/+$/, '');
     const xml = buildSitemapXml({
       seo: s.seo,
@@ -823,8 +828,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const { items } = await listPublishedItems(ctx.db, enabledTypes, {
       page: 1,
       pageSize: FEED_SIZE,
+      groups: s.groupIds,
     });
-    const lastmod = await publishedLastmod(ctx.db, enabledTypes);
+    const lastmod = await publishedLastmod(ctx.db, enabledTypes, s.groupIds);
     const title = (s.seo.titleTemplate || '{instance}')
       .replaceAll('{instance}', instance.name)
       .replaceAll('{section}', '');
@@ -903,6 +909,8 @@ function resolveView(
   const filters: PublicFilters = {
     page,
     pageSize: PAGE_SIZE,
+    // The instance's own limit (CCB-S6-001), from settings and never from the query.
+    ...(s.groupIds.length > 0 ? { groups: s.groupIds } : {}),
     ...(type ? { type } : {}),
     ...(since ? { since } : {}),
     ...(until ? { until } : {}),
@@ -950,7 +958,10 @@ function resolveChannelSelection(raw: string | string[] | undefined): string[] {
 async function healMissingDerivative(
   ctx: ViewContext,
   messageId: number,
+  groupIds: readonly number[],
 ): Promise<Awaited<ReturnType<typeof getPublishedMedia>>> {
+  // Never do work for a message this instance does not show (CCB-S6-001).
+  if (!(await isPublished(ctx.db, messageId, groupIds))) return null;
   const { rows } = await ctx.db.query<{
     media_path: string | null;
     media_mime: string | null;
@@ -971,7 +982,7 @@ async function healMissingDerivative(
     r.media_mime,
   );
   if (!made) return null;
-  return getPublishedMedia(ctx.db, messageId);
+  return getPublishedMedia(ctx.db, messageId, groupIds);
 }
 
 function dispositionFor(type: ArchiveType): string {
