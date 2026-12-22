@@ -21,6 +21,11 @@ export interface EmbedSettings {
   };
   layout: 'list' | 'grid';
   /**
+   * The seamless appearance (CCB-S6-004): inside a frame the stream has no chrome of its own
+   * and reads as part of the host page. Off by default.
+   */
+  seamless: boolean;
+  /**
    * The groups this stream shows (CCB-S6-001), as the archive's own `messages.group_id`
    * values. EMPTY means every group, which is what every instance stored before this field
    * existed gets. Ids rather than names, because groups are renamed.
@@ -141,6 +146,7 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
     colorText: '#0f172a',
   },
   layout: 'list',
+  seamless: false,
   groupIds: [],
   filters: { byType: true, byTime: true, search: true },
   media: { text: true, image: true, video: true, voice: true, file: true, link: true },
@@ -381,6 +387,7 @@ export function normalizeEmbedSettings(input: unknown): EmbedSettings {
       colorText: color(theme['colorText'], d.theme.colorText),
     },
     layout,
+    seamless: bool(o['seamless'], d.seamless),
     groupIds: normalizeGroupIds(o['groupIds']),
     filters: {
       byType: bool(filters['byType'], d.filters.byType),

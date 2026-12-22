@@ -16,11 +16,12 @@
  * admin strict headers are skipped for the public front in the server onSend hook.
  */
 
-import { stat } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { getTrack } from '../../plugins/music/store.js';
 import { getEmbedInstance, listEmbedInstances, type EmbedSettings } from '../../db/embeds.js';
 import { VIDEO_FRAME_ORIGIN } from '../../media/video.js';
 import { ensureDerivative } from '../../media/pipeline.js';
@@ -65,6 +66,13 @@ import {
   type RenderContext,
 } from './render.js';
 import { GlobalRateLimiter } from '../auth.js';
+import { decorateItems } from './media.js';
+import {
+  TEASER_SIZE,
+  renderSeamlessCards,
+  renderSeamlessPage,
+  type SeamlessView,
+} from './seamless.js';
 import {
   buildFeedXml,
   buildOgSvg,
@@ -140,6 +148,8 @@ interface EmbedQuery {
   top?: string;
   /** `/page` direction: 'older' (default) or 'newer'. */
   dir?: string;
+  /** The seamless look's two forms: 'frame' or 'teaser' (CCB-S6-004). */
+  view?: string;
   /** Set to '1' after a report is filed (renders the confirmation banner). */
   reported?: string;
 }
@@ -221,10 +231,24 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
 
     const s = instance.settings;
     const basePath = `${origin}/embed/${instance.id}`;
-    const { enabledTypes, filters } = resolveView(s, req.query);
+    // Seamless only where the setting is on AND the page is framed or asks for it: the
+    // instance's own address opened directly stays a complete page (CCB-S6-004).
+    const view = seamlessView(s, req.query, req.headers['sec-fetch-dest']);
+    const resolved = resolveView(s, req.query);
+    const enabledTypes = resolved.enabledTypes;
+    // The teaser is the newest five and nothing else: a visitor's filters do not apply.
+    const filters: PublicFilters =
+      view === 'teaser'
+        ? {
+            page: 1,
+            pageSize: TEASER_SIZE,
+            ...(s.groupIds.length > 0 ? { groups: s.groupIds } : {}),
+          }
+        : resolved.filters;
     const page = filters.page;
 
     const { items, total } = await listPublishedItems(ctx.db, enabledTypes, filters);
+    await decorateItems(ctx.db, ctx.cfg.mediaRoot, items, s, view !== null);
     const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
     // Initial version hash so the live-update client's first poll is a no-op unless
     // the set genuinely changed since render (CCB-S2-006). Same value the state
@@ -296,7 +320,8 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
 
     applyEmbedHeaders(reply, nonce, analyticsHost, hasVideoCard);
     reply.type('text/html; charset=utf-8');
-    return renderEmbedPage(renderCtx);
+    if (s.seamless) reply.header('vary', 'sec-fetch-dest');
+    return view ? renderSeamlessPage(renderCtx, view) : renderEmbedPage(renderCtx);
   });
 
   // --- The standalone channel block (CCB-S5-043, D-215) ---
@@ -322,6 +347,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       const page = filters.page;
 
       const { items, total } = await listPublishedItems(ctx.db, enabledTypes, filters, 'channels');
+      await decorateItems(ctx.db, ctx.cfg.mediaRoot, items, s, false);
       const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
       const channels = await listPublishedChannels(ctx.db, enabledTypes, 'channels', s.groupIds);
 
@@ -440,10 +466,14 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       share: instance.settings.share,
       attribution: instance.settings.attribution,
     };
+    const seamless =
+      seamlessView(instance.settings, req.query as EmbedQuery, undefined) !== null;
+    await decorateItems(ctx.db, ctx.cfg.mediaRoot, [item], instance.settings, seamless);
+    const render = seamless ? renderSeamlessCards : renderCards;
     reply.header('cache-control', 'no-store');
     reply.header('x-content-type-options', 'nosniff');
     reply.type('application/json; charset=utf-8');
-    return { html: renderCards([item], `${origin}/embed/${instance.id}`, cardOpts).toString() };
+    return { html: render([item], `${origin}/embed/${instance.id}`, cardOpts).toString() };
   });
 
   app.get<{ Params: { id: string; msgId: string } }>('/embed/:id/m/:msgId', async (req, reply) => {
@@ -458,6 +488,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const s = instance.settings;
     if (!s.media[item.type]) return reply.code(404).type('text/plain').send('Not found');
 
+    await decorateItems(ctx.db, ctx.cfg.mediaRoot, [item], s, false);
     const basePath = `${origin}/embed/${instance.id}`;
     const enabledTypes = ARCHIVE_TYPES.filter((t) => s.media[t]);
     const ogFallbackImageId = await latestPublishedImageId(ctx.db, enabledTypes, s.groupIds);
@@ -574,8 +605,11 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         share: instance.settings.share,
         attribution: instance.settings.attribution,
       };
+      const seamless = seamlessView(instance.settings, req.query, undefined) !== null;
+      await decorateItems(ctx.db, ctx.cfg.mediaRoot, chunk.items, instance.settings, seamless);
+      const render = seamless ? renderSeamlessCards : renderCards;
       return {
-        html: renderCards(chunk.items, `${origin}/embed/${instance.id}`, cardOpts).toString(),
+        html: render(chunk.items, `${origin}/embed/${instance.id}`, cardOpts).toString(),
         nextCursor: chunk.nextCursor,
         hasMore: chunk.hasMore,
       };
@@ -701,6 +735,10 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         return reply.code(404).type('text/plain').send('Not found');
       }
       const { groupIds } = instance.settings;
+      const part = (req.query as { part?: string }).part;
+      if (part === 'cover' || part === 'audio') {
+        return await sendSongPart(req, reply, instance.settings, messageId, part);
+      }
       let media = await getPublishedMedia(ctx.db, messageId, groupIds);
       if (!media) {
         // SELF-HEAL (CCB-S3-011 Addendum A). A missing derivative used to be a
@@ -751,41 +789,82 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         return reply.code(404).type('text/plain').send('Not found');
       }
       reply.header('content-type', media.mediaMime ?? 'application/octet-stream');
-      reply.header('x-content-type-options', 'nosniff');
       reply.header('content-disposition', dispositionFor(media.type));
-      reply.header('cache-control', 'no-store');
-      // Byte-range support (CCB-S2-008): WebKit REQUIRES it to play inline <video>,
-      // and it enables seeking everywhere. The consent gate (getPublishedMedia) and
-      // the path-containment guard already ran above, so a recalled/unpublished id
-      // still 404s before any bytes — the range branch only reshapes an allowed body.
-      reply.header('accept-ranges', 'bytes');
-      const rangeHeader = req.headers.range;
-      const m =
-        typeof rangeHeader === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim()) : null;
-      if (m && (m[1] || m[2])) {
-        let start: number;
-        let end: number;
-        if (m[1]) {
-          start = Number.parseInt(m[1], 10);
-          end = m[2] ? Number.parseInt(m[2], 10) : size - 1;
-        } else {
-          // Suffix range `bytes=-N` → the last N bytes.
-          start = Math.max(0, size - Number.parseInt(m[2] as string, 10));
-          end = size - 1;
-        }
-        end = Math.min(end, size - 1);
-        if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= size) {
-          return reply.code(416).header('content-range', `bytes */${size}`).send();
-        }
-        reply.code(206);
-        reply.header('content-range', `bytes ${start}-${end}/${size}`);
-        reply.header('content-length', String(end - start + 1));
-        return reply.send(await readMediaRange(filePath, start, end));
-      }
-      reply.header('content-length', String(size));
-      return reply.send(await readMediaRange(filePath));
+      // The consent gate (getPublishedMedia) and the path-containment guard already ran
+      // above, so a recalled/unpublished id still 404s before any bytes.
+      return await sendFileRange(req, reply, filePath, 0, size);
     },
   );
+
+  /**
+   * A song's cover or audio (CCB-S6-004). Public exactly when the post is: the track is
+   * looked up through the published item and the instance's groups, never by track id.
+   */
+  async function sendSongPart(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    s: EmbedSettings,
+    messageId: number,
+    part: 'cover' | 'audio',
+  ): Promise<unknown> {
+    const gone = (): unknown => reply.code(404).type('text/plain').send('Not found');
+    const item = await getPublishedItem(ctx.db, messageId, s.groupIds);
+    if (!item?.song || !s.media[item.type]) return gone();
+    if (part === 'cover' ? !s.media.image : !s.media.voice) return gone();
+    const track = await getTrack(ctx.db, item.song.trackId);
+    const stored = part === 'cover' ? track?.coverPath : track?.filePath;
+    if (!track || !stored) return gone();
+    const root = resolve(ctx.cfg.musicRoot);
+    const filePath = resolve(root, stored);
+    if (!filePath.startsWith(root + sep)) return gone();
+    let size: number;
+    let skip = 0;
+    try {
+      size = (await stat(filePath)).size;
+      // An MP3's tags carry whatever the source file carried; only the sound is served.
+      if (part === 'audio' && track.mime === 'audio/mpeg') {
+        const span = await mp3AudioSpan(filePath, size);
+        skip = span.start;
+        size = span.length;
+      }
+    } catch (error) {
+      log.warn(
+        `Media: a published song is unserveable on disk (message ${messageId}: ${
+          error instanceof Error ? error.message : String(error)
+        }).`,
+      );
+      return gone();
+    }
+    reply.header('content-type', part === 'cover' ? 'image/jpeg' : (track.mime ?? 'audio/mpeg'));
+    reply.header('content-disposition', 'inline');
+    return await sendFileRange(req, reply, filePath, skip, size);
+  }
+
+  // Her face, for the seamless look (CCB-S6-004): the picture the group already sees.
+  app.get<{ Params: { id: string } }>('/embed/:id/avatar', async (req, reply) => {
+    const instance = await getEmbedInstance(ctx.db, req.params.id);
+    const gone = (): unknown => reply.code(404).type('text/plain').send('Not found');
+    if (!instance?.settings.seamless) return gone();
+    const { rows } = await ctx.db.query<{ avatar_path: string | null }>(
+      'SELECT avatar_path FROM cinderella_bot_profiles WHERE enabled ORDER BY id LIMIT 1',
+    );
+    const own = rows[0]?.avatar_path;
+    const file = own ? resolve(ctx.cfg.assetRoot, own) : ctx.cfg.avatarPath;
+    try {
+      const png = await sharp(file).rotate().resize(96, 96, { fit: 'cover' }).png().toBuffer();
+      reply.header('content-type', 'image/png');
+      reply.header('x-content-type-options', 'nosniff');
+      reply.header('cache-control', 'public, max-age=300');
+      return reply.send(png);
+    } catch (error) {
+      log.warn(
+        `Media: the bot picture for the public stream is unreadable (${
+          error instanceof Error ? error.message : String(error)
+        }).`,
+      );
+      return gone();
+    }
+  });
 
   // --- Per-instance sitemap (published URLs only) ---
   app.get<{ Params: { id: string } }>('/embed/:id/sitemap.xml', async (req, reply) => {
@@ -881,6 +960,88 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       origin,
     );
   });
+}
+
+/**
+ * Which seamless form a request is for, or null for the ordinary page (CCB-S6-004).
+ *
+ * `view=teaser` and `view=frame` ask for it; otherwise the browser says whether this is a
+ * frame (`Sec-Fetch-Dest`). Never with the setting off.
+ */
+function seamlessView(
+  s: EmbedSettings,
+  qs: EmbedQuery,
+  fetchDest: string | string[] | undefined,
+): SeamlessView | null {
+  if (!s.seamless) return null;
+  if (qs.view === 'teaser') return 'teaser';
+  if (qs.view === 'frame') return 'frame';
+  return fetchDest === 'iframe' || fetchDest === 'frame' ? 'frame' : null;
+}
+
+/** Sends one file, honouring a byte range (WebKit needs it to play and seek). */
+async function sendFileRange(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  filePath: string,
+  offset: number,
+  size: number,
+): Promise<unknown> {
+  reply.header('x-content-type-options', 'nosniff');
+  reply.header('cache-control', 'no-store');
+  reply.header('accept-ranges', 'bytes');
+  const rangeHeader = req.headers.range;
+  const m =
+    typeof rangeHeader === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim()) : null;
+  if (m && (m[1] || m[2])) {
+    let start: number;
+    let end: number;
+    if (m[1]) {
+      start = Number.parseInt(m[1], 10);
+      end = m[2] ? Number.parseInt(m[2], 10) : size - 1;
+    } else {
+      // Suffix range `bytes=-N` → the last N bytes.
+      start = Math.max(0, size - Number.parseInt(m[2] as string, 10));
+      end = size - 1;
+    }
+    end = Math.min(end, size - 1);
+    if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= size) {
+      return reply.code(416).header('content-range', `bytes */${size}`).send();
+    }
+    reply.code(206);
+    reply.header('content-range', `bytes ${start}-${end}/${size}`);
+    reply.header('content-length', String(end - start + 1));
+    return reply.send(await readMediaRange(filePath, offset + start, offset + end));
+  }
+  reply.header('content-length', String(size));
+  return reply.send(
+    offset === 0 && size === (await mediaPlaintextSize(filePath))
+      ? await readMediaRange(filePath)
+      : await readMediaRange(filePath, offset, offset + size - 1),
+  );
+}
+
+/** Where the sound of an MP3 lies: past a leading ID3v2 tag, before a trailing ID3v1 one. */
+async function mp3AudioSpan(path: string, size: number): Promise<{ start: number; length: number }> {
+  const file = await open(path, 'r');
+  try {
+    const head = Buffer.alloc(10);
+    await file.read(head, 0, 10, 0);
+    let start = 0;
+    if (head.toString('latin1', 0, 3) === 'ID3') {
+      const n = (i: number): number => (head[i] ?? 0) & 0x7f;
+      start = 10 + (n(6) << 21) + (n(7) << 14) + (n(8) << 7) + n(9) + ((head[5] ?? 0) & 0x10 ? 10 : 0);
+    }
+    let end = size;
+    if (size >= 128) {
+      const tail = Buffer.alloc(3);
+      await file.read(tail, 0, 3, size - 128);
+      if (tail.toString('latin1') === 'TAG') end = size - 128;
+    }
+    return start < end ? { start, length: end - start } : { start: 0, length: size };
+  } finally {
+    await file.close();
+  }
 }
 
 /**

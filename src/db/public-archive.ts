@@ -138,6 +138,24 @@ export interface PublicItem {
    * GROUP by, and what the standalone block names its selection with.
    */
   channel: { publicId: string; name: string | null } | null;
+  /**
+   * The library track this post is (CCB-S6-004), or null. Cover and audio are served only
+   * through the post, so they are public exactly when it is.
+   */
+  song: PublicSong | null;
+  /** Pixel size of the picture (image or cover), so its space is reserved before it loads. */
+  mediaSize?: { width: number; height: number } | null;
+  /** The published message this one answers, for the quiet line of the seamless look. */
+  replyTo?: { name: string; text: string } | null;
+}
+
+export interface PublicSong {
+  trackId: number;
+  title: string;
+  artist: string | null;
+  hasCover: boolean;
+  /** False where the instance shows no voice/audio. */
+  hasAudio: boolean;
 }
 
 export interface PublicPage {
@@ -167,6 +185,7 @@ interface ItemRow {
   bridge_channel_public_id: string | null;
   bridge_channel_name: string | null;
   links: unknown;
+  song: { id: number; title: string; artist: string | null; cover: boolean } | null;
 }
 
 /** Decoded pagination cursor: the exact `(sent_at, id)` sort key of a boundary row. */
@@ -248,7 +267,11 @@ const ITEM_COLUMNS = `m.id, m.sender_display_name, m.sent_at, m.sent_at::text AS
               (SELECT json_agg(json_build_object('url', l.url, 'title', l.title) ORDER BY l.id)
                FROM links l WHERE l.message_id = m.id),
               '[]'::json
-            ) AS links`;
+            ) AS links,
+            (SELECT json_build_object('id', t.id, 'title', t.title, 'artist', t.artist,
+                                      'cover', t.cover_path IS NOT NULL)
+               FROM messages x JOIN cinderella_tracks t ON t.id = x.music_track_id
+              WHERE x.id = m.id) AS song`;
 
 /** Maps a DB row to a PublicItem (TIMESTAMPTZ → ISO for display; sort_ts → cursor). */
 function mapItem(r: ItemRow): PublicItem {
@@ -280,6 +303,15 @@ function mapItem(r: ItemRow): PublicItem {
       r.bridge_channel_public_id === null
         ? null
         : { publicId: r.bridge_channel_public_id, name: r.bridge_channel_name },
+    song: r.song
+      ? {
+          trackId: Number(r.song.id),
+          title: r.song.title,
+          artist: r.song.artist,
+          hasCover: r.song.cover === true,
+          hasAudio: true,
+        }
+      : null,
   };
 }
 

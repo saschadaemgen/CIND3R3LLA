@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 266 decisions</strong> — newest first. Highest allocated: <strong>D-267</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 267 decisions</strong> — newest first. Highest allocated: <strong>D-268</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-268 | A stream can read as part of the host page, and shows its media | IMPLEMENTED |
 | D-267 | Her song and her rule book are told apart | IMPLEMENTED |
 | D-266 | A save keeps the old values until the new ones arrive, and music is not raised unasked | IMPLEMENTED |
 | D-265 | What the operator's conversation test changed | IMPLEMENTED |
@@ -295,6 +296,29 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-268 - A stream can read as part of the host page, and shows its media
+
+**Status: IMPLEMENTED** (CCB-S6-004, migration 079; `verify:seamless`).
+
+**Seamless appearance.** A per-instance setting, off by default. It applies only to a framed
+request (`Sec-Fetch-Dest`) or one with `?view=frame` / `?view=teaser`, so the instance's own
+address stays a complete page. It is a second renderer over the same reads, not a theme: no
+header, footer, theme switch or share bar, one button for older posts instead of scrolling,
+and a reported height taken from the content so a frame can shrink again. A host that ignores
+the height keeps a scrollbar.
+
+**Songs.** The archived post named only "title - artist". It now names the library track
+(backfilled from the play log where track, room, time and caption agree). Cover and audio are
+served only through the published post, under the instance's group list and its Images and
+Voice switches, so they are public exactly when the post is. An MP3 is served without its ID3
+tags.
+
+**Media in both appearances.** Voice messages play in place, pictures reserve their size and
+open larger, a song shows as a card. An instance with the setting off therefore changes where
+it holds such posts, and by one added style block.
+
 ---
 
 ### D-267 - Her song and her rule book are told apart

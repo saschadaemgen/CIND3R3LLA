@@ -1,0 +1,264 @@
+/**
+ * The seamless appearance (CCB-S6-004, D-268): the stream as part of the host page.
+ *
+ * Used only for a framed (or explicitly asked) view of an instance with the setting on. No
+ * title, intro, theme switch or padding; flat rows on the instance's Background colour; the
+ * document is as tall as its content and reports that height to the parent. `teaser` is the
+ * five newest posts with nothing around them, for a home page.
+ *
+ * The data is exactly what the ordinary page shows: the same reads, the same group filter,
+ * the same consent gate. Only the markup differs.
+ */
+
+import { html, raw, type SafeHtml } from '../html.js';
+import type { PublicItem } from '../../db/public-archive.js';
+import {
+  COPY_SCRIPT,
+  STREAM_SCRIPT,
+  VIDEO_SCRIPT,
+  documentHead,
+  filterBar,
+  fmtTime,
+  itemLinks,
+  itemMedia,
+  queryString,
+  renderBody,
+  reportControl,
+  type CardOpts,
+  type RenderContext,
+} from './render.js';
+
+export const TEASER_SIZE = 5;
+
+/** Which of the two seamless forms a request is for. */
+export type SeamlessView = 'frame' | 'teaser';
+
+function initial(name: string): string {
+  return [...name.trim()][0]?.toUpperCase() ?? '?';
+}
+
+export function renderSeamlessCards(
+  items: PublicItem[],
+  basePath: string,
+  opts: CardOpts,
+): SafeHtml {
+  return html`${items.map(
+    (it) =>
+      html`<li class="item${it.isBot ? ' from-bot' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}">
+        ${it.isBot
+          ? html`<img class="ava" src="${basePath}/avatar" alt="" width="48" height="48" />`
+          : html`<span class="ava ava-ini" aria-hidden="true">${initial(it.senderDisplayName)}</span>`}
+        <div class="main">
+          <div class="meta">
+            <strong class="who">${it.senderDisplayName}</strong>
+            <time datetime="${it.sentAt}">${fmtTime(it.sentAt)}</time>
+          </div>
+          ${it.replyToId === null
+            ? null
+            : html`<a class="reply-to" href="#msg-${it.replyToId}"
+                >${it.replyTo
+                  ? `↩ ${it.replyTo.name}: ${it.replyTo.text}`
+                  : '↩ in reply'}</a
+              >`}
+          ${renderBody(it)}
+          ${itemMedia(it, `${basePath}/media/${it.id}`, opts.showDownload, opts.video)}
+          ${itemLinks(it, opts.video)}
+        </div>
+        ${reportControl(it, basePath)}
+      </li>`,
+  )}`;
+}
+
+/** Relative luminance, to tell the browser which native controls suit the background. */
+function isDark(hex: string): boolean {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255) < 128;
+}
+
+function seamlessCss(t: RenderContext['presentation']['theme']): string {
+  const bg = t.colorBackground;
+  const fg = t.colorText;
+  return `
+:root{color-scheme:${isDark(bg) ? 'dark' : 'light'};--bg:${bg};--fg:${fg};--accent:${t.colorAccent};--accent-bright:${t.colorAccent};
+--muted:color-mix(in srgb,${fg} 66%,${bg});--hair:color-mix(in srgb,${fg} 10%,transparent);--line:color-mix(in srgb,${fg} 25%,transparent);
+--border:color-mix(in srgb,${fg} 25%,transparent);--bg-dark:color-mix(in srgb,${fg} 10%,${bg});--bg-card:${bg};--radius-sm:8px;--tr:.15s}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg)}
+html.embedded{overflow:hidden}
+body{color:var(--fg);font:400 18px/1.45 'Source Sans 3','Segoe UI',system-ui,sans-serif;display:flow-root}
+a{color:var(--accent)}
+form.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0;padding:0 0 26px}
+form.filters input,form.filters select{min-width:0;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--fg);font:400 17px 'Source Sans 3','Segoe UI',system-ui,sans-serif}
+form.filters select option{background:var(--bg);color:var(--fg)}
+form.filters input[type=search]{flex:3 1 240px}
+form.filters select{flex:1 1 140px}
+form.filters label.date{flex:1 1 170px;min-width:0;display:flex;align-items:center;gap:8px;color:var(--muted);font-size:16px}
+form.filters label.date input{flex:1;width:100%}
+form.filters button,.pager a,.stream-status button{min-height:48px;padding:0 26px;border:0;border-radius:8px;box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--fg) 50%,transparent);background:transparent;color:var(--fg);font:700 17px 'Source Sans 3','Segoe UI',system-ui,sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+form.filters a.reset{color:var(--muted);font-size:15px;min-height:44px;display:inline-flex;align-items:center}
+.items{list-style:none;margin:0;padding:0}
+.item{position:relative;display:grid;grid-template-columns:48px minmax(0,1fr) auto;column-gap:16px;align-items:start;padding:20px 0;border-top:1px solid var(--hair);overflow-wrap:anywhere}
+.ava{width:48px;height:48px;border-radius:50%;object-fit:cover;display:flex;align-items:center;justify-content:center;background:var(--bg-dark);color:var(--fg);font-weight:700}
+img.ava{border:2px solid var(--accent)}
+.main{min-width:0}
+.meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px}
+.who{color:var(--fg);font-weight:700}
+.from-bot .who{color:var(--accent)}
+time{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:13px;color:var(--muted)}
+.reply-to{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:15px;color:var(--muted);text-decoration:none}
+.body{white-space:pre-wrap;margin:2px 0 0}
+.body .secret{background:var(--fg);color:transparent;border-radius:3px}
+.body .secret:hover,.body .secret:focus{background:transparent;color:inherit}
+.body code{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:.85em}
+.item img.media{display:block;max-width:min(100%,640px);height:auto;border-radius:8px;margin-top:8px}
+.item video.media{display:block;width:100%;max-width:640px;margin-top:8px;border-radius:8px;background:#000}
+.item .dl-btn,.item .filelink{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--accent);text-decoration:none;font-size:16px}
+.item .dl-btn svg{width:16px;height:16px}
+.item .video-card{margin-top:8px;max-width:640px}
+.item .video-play{position:relative;display:block;width:100%;padding:0;border:0;border-radius:8px;overflow:hidden;background:#000;cursor:pointer;aspect-ratio:16/9}
+.item .video-thumb,.item .video-thumb-placeholder{display:block;width:100%;height:100%;object-fit:cover}
+.item .video-play-icon{position:absolute;top:50%;left:50%;width:64px;height:64px;transform:translate(-50%,-50%);border-radius:50%;background:rgba(0,0,0,.55);border:2px solid #fff}
+.item .video-play-icon::after{content:"";position:absolute;top:50%;left:54%;transform:translate(-50%,-50%);border-style:solid;border-width:12px 0 12px 20px;border-color:transparent transparent transparent #fff}
+.item .video-frame{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:8px;background:#000}
+.item .video-meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:15px}
+.item .video-notice{color:var(--muted)}
+.item .video-open{margin-left:auto;text-decoration:none}
+.item .links{margin:8px 0 0;padding:0;list-style:none}
+.item details.report{margin:-8px 0 0}
+.item details.report>summary{list-style:none;cursor:pointer;min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:flex-end;padding:0 4px;color:var(--muted);font-size:15px}
+.item details.report>summary::-webkit-details-marker{display:none}
+.item details.report[open]{grid-column:1/-1;margin:8px 0 0}
+.item details.report[open]>summary{justify-content:flex-start}
+.item details.report form{display:flex;flex-direction:column;gap:8px;max-width:360px}
+.item details.report .rlabel{display:flex;flex-direction:column;gap:4px;font-size:15px;color:var(--muted)}
+.item details.report select,.item details.report textarea{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;font-size:16px}
+.item details.report button{align-self:flex-start;min-height:44px;padding:0 20px;border:0;border-radius:8px;box-shadow:inset 0 0 0 2px var(--line);background:transparent;color:var(--fg);font:inherit;cursor:pointer}
+.report-ok{margin:0 0 16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+.pager,.stream-status{display:flex;justify-content:flex-start;gap:12px 24px;align-items:center;margin:0;padding-top:26px;border-top:1px solid var(--hair);color:var(--muted);font-size:15px}
+.stream-status button{min-height:52px;padding:0 30px;font-size:18px}
+.stream-status[hidden]{display:none}
+.empty{color:var(--muted);padding:20px 0;margin:0}
+.skeleton-card{display:none}
+@media (max-width:520px){.item{grid-template-columns:40px minmax(0,1fr) auto;column-gap:12px}.ava{width:40px;height:40px}form.filters input[type=search],form.filters select{flex:1 1 100%}form.filters label.date{flex:1 1 150px}form.filters label.date input{padding:0 8px}form.filters button{flex:1 1 100%;justify-content:center}}
+`.trim();
+}
+
+/** Replaces one fragment of the shared stream client, and refuses to do it quietly. */
+function patch(source: string, find: string, replace: string): string {
+  if (source.split(find).length !== 2) {
+    throw new Error(`seamless: the stream client no longer contains "${find.slice(0, 60)}".`);
+  }
+  return source.replace(find, () => replace);
+}
+
+/**
+ * The shared stream client with three differences: its requests say this is the seamless
+ * view, older posts come by one button instead of by scrolling (a frame as tall as its
+ * content would otherwise load everything at once), and the height it reports is the
+ * content's, which can shrink.
+ */
+export const SEAMLESS_STREAM_SCRIPT: string = [
+  [
+    'var qs=location.search;',
+    "var qs=location.search;if(!/[?&]view=/.test(qs))qs+=(qs?'&':'?')+'view=frame';",
+  ],
+  [
+    'parent.postMessage({cinderellaEmbedHeight:document.documentElement.scrollHeight}',
+    'parent.postMessage({cinderellaEmbedHeight:Math.ceil(document.body.getBoundingClientRect().height)}',
+  ],
+  ["base+'/card/'+encodeURIComponent(it.id)", "base+'/card/'+encodeURIComponent(it.id)+'?view=frame'"],
+  ['if(hasMoreOlder)io.observe(botSent);\n  io.observe(topSent);', 'enterManual();\n  io.observe(topSent);'],
+  [
+    "setStatus('',hasMoreOlder?'Load older messages':null,exitManual);",
+    "setStatus('',hasMoreOlder?'Older posts':null,function(){loadOlder(false);});",
+  ],
+  ['function exitManual(){if(!manual)return;', 'function exitManual(){return;'],
+  ['else{autoBurst=0;}', 'else{autoBurst=0;}if(manual)enterManual();'],
+].reduce((script, [find, replace]) => patch(script, find as string, replace as string), STREAM_SCRIPT);
+
+/**
+ * Tells the parent how tall the content is, after everything that can change it.
+ *
+ * The body's own height, not the document's scroll height: that is never smaller than the
+ * frame, so a filter that shortens the stream would leave the frame tall. A host that does
+ * not follow the message keeps a scrollbar, so nothing is ever unreachable.
+ */
+export const SEAMLESS_HEIGHT_SCRIPT = `(function(){var de=document.documentElement;function size(){return Math.ceil(document.body.getBoundingClientRect().height);}var last=-1;function h(){var v=size();if(v!==last){last=v;try{parent.postMessage({cinderellaEmbedHeight:v},'*')}catch(e){}}if(de.style.overflowY==='auto'&&window.innerHeight+4>=v)de.style.overflowY='';}addEventListener('load',h);addEventListener('resize',h);document.addEventListener('load',h,true);document.addEventListener('loadedmetadata',h,true);document.addEventListener('toggle',h,true);document.addEventListener('fullscreenchange',h);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(h);if(window.ResizeObserver){new ResizeObserver(h).observe(document.body)}h();if(de.classList.contains('embedded')){setTimeout(function(){if(size()>window.innerHeight+4)de.style.overflowY='auto';},2500);}})();`;
+
+export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): string {
+  const theme = ctx.presentation.theme;
+  const teaser = view === 'teaser';
+  const cards = renderSeamlessCards(ctx.items, ctx.basePath, {
+    showDownload: ctx.showDownload,
+    video: ctx.video,
+    share: ctx.share,
+    attribution: ctx.attribution,
+  });
+  const items =
+    ctx.items.length > 0
+      ? html`<ul class="items">
+          ${cards}
+        </ul>`
+      : html`<p class="empty">Nothing has been published here yet.</p>`;
+
+  // Without script this is the way to older posts; the client hides it and shows a button.
+  const pageLink = (page: number, rel: string, label: string): SafeHtml =>
+    html`<a
+      rel="${rel}"
+      href="${ctx.basePath}${queryString(ctx.filters, { page })}${queryString(ctx.filters, { page }) ? '&' : '?'}view=frame"
+      >${label}</a
+    >`;
+  const pager =
+    !teaser && ctx.pageCount > 1
+      ? html`<nav class="pager" aria-label="Pagination">
+          ${ctx.page > 1 ? pageLink(ctx.page - 1, 'prev', 'Newer posts') : null}
+          ${ctx.page < ctx.pageCount ? pageLink(ctx.page + 1, 'next', 'Older posts') : null}
+        </nav>`
+      : null;
+
+  const stream = teaser
+    ? items
+    : html`<div
+        id="stream-list"
+        data-hash="${ctx.streamHash ?? ''}"
+        data-poll="18000"
+        data-next-cursor="${ctx.nextCursor}"
+        data-has-more="${ctx.hasMore ? '1' : '0'}"
+        data-at-top="${ctx.page === 1 ? '1' : '0'}"
+        data-page-size="${ctx.cursorPageSize}"
+        data-window-cap="${ctx.windowCap}"
+      >
+        <div id="stream-top-spacer"></div>
+        <div id="stream-top-sentinel" aria-hidden="true"></div>
+        ${items} ${pager}
+        <div id="stream-bottom-sentinel" aria-hidden="true"></div>
+        <p class="stream-status" role="status" hidden></p>
+      </div>`;
+
+  const mode = theme.mode === 'light' ? 'light' : 'dark';
+  return html`<!doctype html>
+    <html lang="en" data-theme="${mode}">
+      ${documentHead(ctx.seo, ctx.nonce, seamlessCss(theme), theme.colorBackground, false)}
+      <body>
+        ${teaser ? null : filterBar(ctx, 'frame')}
+        ${!teaser && ctx.reported
+          ? html`<p class="report-ok">Thank you, your report was received and will be reviewed.</p>`
+          : null}
+        ${stream}
+        <script nonce="${ctx.nonce}">
+          ${raw(SEAMLESS_HEIGHT_SCRIPT)};
+        </script>
+        ${teaser
+          ? null
+          : html`<script nonce="${ctx.nonce}">
+              ${raw(SEAMLESS_STREAM_SCRIPT)};
+            </script>`}
+        <script nonce="${ctx.nonce}">
+          ${raw(VIDEO_SCRIPT)};
+        </script>
+        <script nonce="${ctx.nonce}">
+          ${raw(COPY_SCRIPT)};
+        </script>
+      </body>
+    </html>`.toString();
+}

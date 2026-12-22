@@ -66,6 +66,8 @@ export interface BotMessageRow {
    */
   bridgeChannelKey?: string | null;
   bridgeChannelName?: string | null;
+  /** The library track, for a `music` row that is a song (CCB-S6-004, migration 079). */
+  musicTrackId?: number | null;
   rawJson: unknown;
 }
 
@@ -86,9 +88,9 @@ export async function insertBotMessage(db: Queryable, row: BotMessageRow): Promi
        (group_id, group_msg_id, shared_msg_id, sender_member_id, sender_display_name,
         sent_at, type, text_body, links_text, raw_json,
         is_bot, bot_category, bot_lang, search_body, mentions_scanned, reply_to_id,
-        bridge_channel_key, bridge_channel_name)
+        bridge_channel_key, bridge_channel_name, music_track_id)
      VALUES ($1, $2, $3, $4, $5, $6, 'text', $7, NULL, $8::jsonb, TRUE, $9, $10, $11, TRUE, $12,
-             $13, $14)
+             $13, $14, $15)
      ON CONFLICT (group_id, group_msg_id) DO NOTHING
      RETURNING id`,
     [
@@ -106,6 +108,7 @@ export async function insertBotMessage(db: Queryable, row: BotMessageRow): Promi
       row.replyToId ?? null,
       row.bridgeChannelKey ?? null,
       row.bridgeChannelName ?? null,
+      row.musicTrackId ?? null,
     ],
   );
   // DO NOTHING rather than DO UPDATE, deliberately: an UPDATE here could set

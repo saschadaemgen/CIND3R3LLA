@@ -165,6 +165,7 @@
     "verify:lookup-honesty-live": "tsx scripts/verify-lookup-honesty-live.ts",
     "verify:welcome": "tsx scripts/verify-welcome.ts",
     "verify:scope-copy": "tsx scripts/verify-scope-copy.ts",
+    "verify:seamless": "tsx scripts/verify-seamless.ts",
     "verify:stream-groups": "tsx scripts/verify-stream-groups.ts"
   },
   "dependencies": {

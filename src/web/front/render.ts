@@ -166,7 +166,7 @@ type StreamRegionCtx = Pick<
 >;
 
 /** Builds a query string from the active filters, with overrides (e.g. page). */
-function queryString(f: PublicFilters, overrides: Partial<PublicFilters> = {}): string {
+export function queryString(f: PublicFilters, overrides: Partial<PublicFilters> = {}): string {
   const m = { ...f, ...overrides };
   const parts: string[] = [];
   if (m.type) parts.push(`type=${encodeURIComponent(m.type)}`);
@@ -388,7 +388,7 @@ function downloadButton(it: PublicItem, mediaUrl: string): SafeHtml {
 }
 
 /** Renders one published item's media/body into the card. */
-function itemMedia(
+export function itemMedia(
   it: PublicItem,
   mediaUrl: string,
   showDownload: boolean,
@@ -405,13 +405,22 @@ function itemMedia(
   ) {
     return videoCard(it, mediaUrl, video);
   }
+  if (it.song) return songCard(it.song, mediaUrl, showDownload);
   if (it.type === 'image' && it.hasMedia) {
-    return html`<img
+    // The size reserves the space before the picture loads; the link opens it larger.
+    const size = it.mediaSize
+      ? html` width="${it.mediaSize.width}" height="${it.mediaSize.height}"`
+      : html``;
+    return html`<a class="zoom" href="${mediaUrl}" target="_blank" rel="noopener"><img
       class="media"
       src="${mediaUrl}"
       alt="Image from ${it.senderDisplayName}"
-      loading="lazy"
-    />`;
+      loading="lazy"${size}
+    /></a>`;
+  }
+  if (it.type === 'voice' && it.hasMedia) {
+    const noDl = showDownload ? '' : ' controlslist="nodownload"';
+    return html`<audio class="media" src="${mediaUrl}" controls preload="metadata" aria-label="Voice message from ${it.senderDisplayName}"${raw(noDl)}></audio>`;
   }
   // Video plays INLINE (CCB-S2-008): native controls (play/seek/volume/fullscreen),
   // no autoplay, metadata-only preload so a stream of videos doesn't fetch everything.
@@ -427,11 +436,29 @@ function itemMedia(
     ></video>`;
     return showDownload ? html`${player}${downloadButton(it, mediaUrl)}` : player;
   }
-  if (it.hasMedia && (it.type === 'voice' || it.type === 'file')) {
-    const label = it.type === 'voice' ? 'Play voice' : 'Download file';
-    return html`<a class="filelink" href="${mediaUrl}" rel="noopener">${label} →</a>`;
+  if (it.hasMedia && it.type === 'file') {
+    return html`<a class="filelink" href="${mediaUrl}" rel="noopener">Download file →</a>`;
   }
   return html``;
+}
+
+/** Her song as the group saw it: cover, title and artist, player (CCB-S6-004). */
+function songCard(
+  song: NonNullable<PublicItem['song']>,
+  mediaUrl: string,
+  showDownload: boolean,
+): SafeHtml {
+  const by = song.artist ? ` by ${song.artist}` : '';
+  const noDl = showDownload ? '' : ' controlslist="nodownload"';
+  return html`<div class="song">
+    ${song.hasCover
+      ? html`<img class="song-cover" src="${mediaUrl}?part=cover" alt="Cover of ${song.title}${by}" width="300" height="300" loading="lazy" />`
+      : null}
+    <p class="song-title">${song.title}${by ? html`<span class="song-artist">${by}</span>` : null}</p>
+    ${song.hasAudio
+      ? html`<audio src="${mediaUrl}?part=audio" controls preload="none" aria-label="Play ${song.title}${by}"${raw(noDl)}></audio>`
+      : null}
+  </div>`;
 }
 
 /**
@@ -486,7 +513,7 @@ function canonicalVideoUrl(v: NonNullable<PublicItem['video']>): string {
   return `https://www.youtube.com/watch?v=${v.videoId}${t}`;
 }
 
-function itemLinks(it: PublicItem, video: VideoCardOpts): SafeHtml {
+export function itemLinks(it: PublicItem, video: VideoCardOpts): SafeHtml {
   // If this link rendered as a video card, do not repeat it as a plain link.
   const asVideo =
     it.video && video.embed && video.providers.includes(it.video.provider) && it.type === 'link';
@@ -511,7 +538,7 @@ function itemLinks(it: PublicItem, video: VideoCardOpts): SafeHtml {
 const UNNAMED_CHANNEL_LABEL = 'A channel that is not named';
 
 /** The SSR filter/search bar (only the enabled controls). */
-function filterBar(ctx: RenderContext): SafeHtml {
+export function filterBar(ctx: RenderContext, view?: 'frame'): SafeHtml {
   const { enabledFilters: ef, filters: f } = ctx;
   const channels = ctx.channels ?? [];
   // The channel control is never gated on `enabledFilters`: those are the instance's
@@ -522,7 +549,13 @@ function filterBar(ctx: RenderContext): SafeHtml {
   if (!ef.byType && !ef.byTime && !ef.search && !showChannels) return html``;
   const typeOptions: [string, string][] = [['', 'All types'], ...ARCHIVE_TYPE_ENTRIES];
   const selected = f.channels ?? [];
-  return html`<form class="filters" method="get" action="${ctx.basePath}">
+  // The seamless look (CCB-S6-004) keeps its view through a filter and labels its dates.
+  const dated = (label: string, name: string, value: string): SafeHtml =>
+    view
+      ? html`<label class="date">${label}<input type="date" name="${name}" value="${value}" /></label>`
+      : html`<input type="date" name="${name}" value="${value}" aria-label="${label} date" />`;
+  const reset = view ? `${ctx.basePath}?view=${view}` : ctx.basePath;
+  return html`<form class="filters" method="get" action="${ctx.basePath}">${view ? html`<input type="hidden" name="view" value="${view}" />` : null}
     ${
       ef.search
         ? html`<input
@@ -564,14 +597,16 @@ function filterBar(ctx: RenderContext): SafeHtml {
     }
     ${
       ef.byTime
-        ? html`<input type="date" name="since" value="${f.since ?? ''}" aria-label="From date" />
+        ? view
+          ? html`${dated('From', 'since', f.since ?? '')} ${dated('To', 'until', f.until ?? '')}`
+          : html`<input type="date" name="since" value="${f.since ?? ''}" aria-label="From date" />
             <input type="date" name="until" value="${f.until ?? ''}" aria-label="Until date" />`
         : null
     }
     <button type="submit">Filter</button>
     ${
       f.type || f.since || f.until || f.q || selected.length > 0
-        ? html`<a class="reset" href="${ctx.basePath}">Reset</a>`
+        ? html`<a class="reset" href="${reset}">Reset</a>`
         : null
     }
   </form>`;
@@ -639,8 +674,9 @@ function whoBlock(it: PublicItem, attribution: AttributionOpts): SafeHtml {
  * rows already redaction-checked) text renders as before. Whitespace/newlines are
  * preserved by `.body { white-space: pre-wrap }`.
  */
-function renderBody(it: PublicItem): SafeHtml {
-  if (!it.textBody) return html``;
+export function renderBody(it: PublicItem): SafeHtml {
+  // A song's text IS its title line, which the card under it already shows.
+  if (!it.textBody || it.song) return html``;
   if (!it.formatted) return html`<p class="body">${it.textBody}</p>`;
   const parts = it.formatted.map((run) => {
     const tag = run.f ? FORMAT_TAG[run.f] : undefined;
@@ -715,7 +751,7 @@ const REASON_OPTIONS: [string, string][] = [
  * rate-limited server-side. Lives in each card, so it survives infinite-scroll appends
  * and the live reconcile (which removes/adds whole cards, never rewriting one in place).
  */
-function reportControl(it: PublicItem, basePath: string): SafeHtml {
+export function reportControl(it: PublicItem, basePath: string): SafeHtml {
   return html`<details class="report">
     <summary>Report</summary>
     <form method="post" action="${basePath}/report">
@@ -789,6 +825,15 @@ function renderStreamRegion(ctx: StreamRegionCtx): SafeHtml {
   return html`${items} ${pager}`;
 }
 
+/** Songs, players and pictures (CCB-S6-004), for both appearances. */
+const MEDIA_CSS = `.item .song{margin-top:8px;max-width:300px;border-radius:14px;overflow:hidden;background:var(--bg-dark);border:1px solid var(--border)}
+.item .song-cover{display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:cover}
+.item .song-title{margin:0;padding:11px 16px 13px}
+.item .song audio{display:block;width:100%}
+.item audio.media{display:block;width:100%;max-width:420px;margin-top:8px}
+.item a.zoom{display:inline-block;max-width:100%}
+.item video.media{aspect-ratio:16/9}`;
+
 /**
  * The document `<head>` — meta/robots/canonical/OG/Twitter/JSON-LD/feed/analytics
  * plus the inlined theme CSS and no-flash boot. Shared by the stream page and the
@@ -796,7 +841,7 @@ function renderStreamRegion(ctx: StreamRegionCtx): SafeHtml {
  * one SeoHead. `feedUrl`, `prevUrl`, `nextUrl` are omitted when empty, so the item
  * page (which sets them '') simply carries none.
  */
-function documentHead(
+export function documentHead(
   seo: SeoHead,
   nonce: string,
   css: string,
@@ -849,6 +894,7 @@ function documentHead(
         <style nonce="${nonce}">
           ${raw(css)}
         </style>
+        <style nonce="${nonce}">${raw(MEDIA_CSS)}</style>
         ${seo.analyticsScriptUrl ? html`<script src="${seo.analyticsScriptUrl}" async></script>` : null}
       </head>`;
 }
@@ -1145,7 +1191,7 @@ export function renderItemPage(ctx: ItemPageContext): string {
  * then is the nocookie iframe written, with autoplay (user-initiated) and
  * fullscreen. It is the only place a third-party URL becomes live.
  */
-const VIDEO_SCRIPT = `(function(){document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)return;var btn=t.closest('.video-play');if(!btn)return;var card=btn.closest('.video-card');if(!card)return;var src=card.getAttribute('data-embed');if(!src)return;e.preventDefault();var sep=src.indexOf('?')<0?'?':'&';var f=document.createElement('iframe');f.className='video-frame';f.src=src+sep+'autoplay=1';f.title=card.getAttribute('data-title')||'Video';f.setAttribute('allow','autoplay; fullscreen; encrypted-media; picture-in-picture');f.setAttribute('allowfullscreen','');f.setAttribute('referrerpolicy','strict-origin-when-cross-origin');btn.parentNode.replaceChild(f,btn);try{f.focus();}catch(_){}});})();`;
+export const VIDEO_SCRIPT = `(function(){document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)return;var btn=t.closest('.video-play');if(!btn)return;var card=btn.closest('.video-card');if(!card)return;var src=card.getAttribute('data-embed');if(!src)return;e.preventDefault();var sep=src.indexOf('?')<0?'?':'&';var f=document.createElement('iframe');f.className='video-frame';f.src=src+sep+'autoplay=1';f.title=card.getAttribute('data-title')||'Video';f.setAttribute('allow','autoplay; fullscreen; encrypted-media; picture-in-picture');f.setAttribute('allowfullscreen','');f.setAttribute('referrerpolicy','strict-origin-when-cross-origin');btn.parentNode.replaceChild(f,btn);try{f.focus();}catch(_){}});})();`;
 
 /**
  * Copy-link (CCB-S3-025). Delegated on the document so it covers SSR cards, ones
@@ -1154,7 +1200,7 @@ const VIDEO_SCRIPT = `(function(){document.addEventListener('click',function(e){
  * ~1.6s. Uses the async Clipboard API (the front is served over HTTPS) with a
  * hidden-textarea execCommand fallback. Loads nothing external; no share widget.
  */
-const COPY_SCRIPT = `(function(){document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)return;var b=t.closest('.share-copy');if(!b)return;e.preventDefault();var url=b.getAttribute('data-url');if(!url)return;function ok(){b.classList.add('copied');setTimeout(function(){b.classList.remove('copied');},1600);}function fb(){try{var a=document.createElement('textarea');a.value=url;a.setAttribute('readonly','');a.style.position='absolute';a.style.left='-9999px';document.body.appendChild(a);a.select();document.execCommand('copy');document.body.removeChild(a);ok();}catch(_){}}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(ok).catch(fb);}else{fb();}});})();`;
+export const COPY_SCRIPT = `(function(){document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)return;var b=t.closest('.share-copy');if(!b)return;e.preventDefault();var url=b.getAttribute('data-url');if(!url)return;function ok(){b.classList.add('copied');setTimeout(function(){b.classList.remove('copied');},1600);}function fb(){try{var a=document.createElement('textarea');a.value=url;a.setAttribute('readonly','');a.style.position='absolute';a.style.left='-9999px';document.body.appendChild(a);a.select();document.execCommand('copy');document.body.removeChild(a);ok();}catch(_){}}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(ok).catch(fb);}else{fb();}});})();`;
 
 const HEIGHT_SCRIPT = `(function(){function h(){try{parent.postMessage({cinderellaEmbedHeight:document.documentElement.scrollHeight},'*')}catch(e){}}addEventListener('load',h);addEventListener('resize',h);document.addEventListener('loadedmetadata',h,true);document.addEventListener('fullscreenchange',h);if(window.ResizeObserver){new ResizeObserver(h).observe(document.documentElement)}h();if(document.documentElement.classList.contains('embedded')){setTimeout(function(){if(document.documentElement.scrollHeight>window.innerHeight+4)document.documentElement.style.overflowY='auto';},1500);}})();`;
 
@@ -1175,7 +1221,7 @@ const HEIGHT_SCRIPT = `(function(){function h(){try{parent.postMessage({cinderel
  *    bottom sentinel is always in view, so auto-loads are burst-capped, then a
  *    "Load older" button takes over (the SSR pager is the ultimate fallback).
  */
-const STREAM_SCRIPT = `(function(){
+export const STREAM_SCRIPT = `(function(){
   var root=document.getElementById('stream-list');
   if(!root||!window.fetch)return;
   var base=location.pathname.replace(/\\/+$/,'');
@@ -1337,7 +1383,7 @@ const STREAM_SCRIPT = `(function(){
 })();`;
 
 /** Compact UTC timestamp for display (deterministic, locale-independent). */
-function fmtTime(iso: string): string {
+export function fmtTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';

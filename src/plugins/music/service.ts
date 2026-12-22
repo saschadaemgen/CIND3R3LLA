@@ -171,7 +171,7 @@ export async function playTrackToGroup(
       playedAt: nowOf(deps),
     });
     noteMusicSend();
-    await archiveOwnSend(deps, botProfileId, sent, caption);
+    await archiveOwnSend(deps, botProfileId, sent, caption, track.id);
     // D-224: the command returning is not the file arriving. Book the watch
     // that reads the item's own fileStatus back out of the core, because a
     // file stuck in `new` fires no event and the absence is the signal.
@@ -198,6 +198,7 @@ async function archiveOwnSend(
   botProfileId: number,
   sent: MusicSentMessage,
   caption: string,
+  trackId: number,
 ): Promise<void> {
   if (sent.raw === null) return;
   try {
@@ -215,6 +216,7 @@ async function archiveOwnSend(
       lang: deps.langFor(botProfileId),
       searchBody: caption,
       mentions: [],
+      musicTrackId: trackId,
       rawJson: sent.raw,
     });
   } catch (error) {

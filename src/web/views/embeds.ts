@@ -46,6 +46,7 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
       colorText: s('colorText'),
     },
     layout: s('layout'),
+    seamless: s('seamless') === 'on',
     // One checkbox per group, each carrying every record id of that group. Several ticked
     // arrive as an array, one as a string, none at all as nothing, which means every group.
     groupIds: [s('groups')]
@@ -310,6 +311,20 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
                   html`<option value="${l}" ${l === s.layout ? raw('selected') : ''}>${l}</option>`,
               )}
             </select>`,
+          )}
+          ${card(
+            'Seamless appearance',
+            html`<div class="flex flex-col gap-2">
+              ${checkbox('seamless', 'Make the stream part of the host page', s.seamless)}
+              <p class="text-sm text-slate-500">
+                Inside a frame: no title, intro or theme switch, flat posts on the Background colour,
+                and a height that follows the content. Opening the address directly still shows the
+                complete page. The Mode, Layout and share bar settings do not apply inside the frame.
+              </p>
+              <p class="text-sm text-slate-500">
+                Short view for a home page: add <code>?view=teaser</code> to the frame address.
+              </p>
+            </div>`,
           )}
           ${card(
             'Enabled filters (visitor-facing)',

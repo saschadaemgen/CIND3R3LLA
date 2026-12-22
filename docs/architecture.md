@@ -4469,3 +4469,12 @@ consent word; a resolved PRICE needs a price word, amount or pinned asset).
 In `interaction/engine.ts`: `SPEAKS_TO_HER` lets a second-person follow-up reach free
 conversation; `withoutRawSlots` in `sendReply` is the last guard against an unfilled
 placeholder; the direct definition-question route to web search skips anything about her rules.
+
+## 65. The seamless stream and its media (CCB-S6-004, D-268)
+
+`web/front/seamless.ts` renders the framed look and derives its stream client from
+`STREAM_SCRIPT` by checked replacements (it throws at load if a fragment moves).
+`web/front/media.ts` adds what a row lacks: the instance's switches on a song, picture sizes,
+and the quoted parent. New public reads in `embed.ts`: `media/:msgId?part=cover|audio` (through
+`getPublishedItem` with the group list) and `avatar` (her picture, seamless instances only).
+`messages.music_track_id` (migration 079) links a song post to its track.

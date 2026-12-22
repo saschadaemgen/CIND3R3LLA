@@ -789,7 +789,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (currently **078**, since 078 reworded the music rules). Stated
+  (currently **079**, since 079 linked a song post to its track). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
   075. See D-069.
@@ -1037,6 +1037,9 @@ in-script twin shows it selecting the standing announcement),
 a filtered instance swept for another group's content with the unfiltered instance as positive
 control, 404 on a foreign permalink, card and media, and the console operated. **A new public
 read of an instance must take the group list and be added to the sweep**),
+`verify:seamless` (CCB-S6-004, D-268: no chrome in the framed view, the direct address and a
+setting-off instance unchanged, the five-post teaser, the group filter and consent on every
+seamless read, and a song's cover and audio public exactly when its post is),
 `verify:conversation-findings` (CCB-S6-003, D-265: no reply carries a raw placeholder, a
 second-person follow-up is answered and chatter is not, a play request without a title plays,
 a Book question reaches no web search, a save leaves no reply without its personality,

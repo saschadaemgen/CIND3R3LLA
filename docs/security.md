@@ -1793,3 +1793,10 @@ including the single-item and media routes and the report gate, and it is taken 
 stored settings, so a visitor cannot lift it. It is applied on top of the published views and
 cannot widen publication. It is a presentation boundary between streams, **not** an access
 control: the same published message stays reachable through any instance that is not limited.
+
+## Library music on the public stream (CCB-S6-004)
+
+A published song post now serves its library cover and audio file. They are reached only
+through the post (published view, instance group list, media switches), never by track id. The
+file is under `MUSIC_ROOT` and path-contained. MP3 ID3 tags are not served; other audio formats
+are served as stored. Withdrawing the post's publication withdraws both.

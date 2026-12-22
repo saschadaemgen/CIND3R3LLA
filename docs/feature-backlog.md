@@ -1002,6 +1002,15 @@ reasoning for not building it now is part of the fix, not an oversight.
 - [ ] `verify:revocation` fails two checks ("the literal word destroys", "the mode is recorded
       as delete") on the code as it stood before CCB-S6-001. Cause not examined.
 
+## The seamless stream (CCB-S6-004, D-268): what it leaves
+
+- [ ] Source Sans 3 and JetBrains Mono are not shipped; they are used only where installed.
+      Shipping them means adding the two woff2 families to the product, a public route for
+      them and `font-src 'self'` in the embed CSP.
+- [ ] Only MP3 files have their tags removed before being served.
+- [ ] A song posted before migration 079 whose caption or time no longer matches its play stays
+      a text line.
+
 ## Conversation test of 2026-12-22 (CCB-S6-003, D-265)
 
 Test sentences for a model comparison (all answered badly by `qwen3:14b`):
