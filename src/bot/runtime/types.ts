@@ -137,6 +137,7 @@ export const ROUTED_TAGS = [
   'userJoinedGroup',
   'newChatItems',
   'chatItemUpdated',
+  'chatItemReaction',
   'groupChatItemsDeleted',
   'chatItemsDeleted',
   'rcvFileComplete',

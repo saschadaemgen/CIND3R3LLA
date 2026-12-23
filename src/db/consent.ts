@@ -3,6 +3,7 @@
  * the display name (briefing §9). All functions take a `Queryable`.
  */
 
+import { dropReactionsOfMember } from './reactions.js';
 import type { Queryable } from './pool.js';
 import { withdrawPictureConsent } from './member-pictures.js';
 
@@ -52,6 +53,8 @@ export async function recordOptIn(db: Queryable, memberId: string, at: string): 
 export async function recordOptOut(db: Queryable, memberId: string, at: string): Promise<boolean> {
   // The picture goes first and with its permission (CCB-S6-008): a later opt-in starts without.
   await withdrawPictureConsent(db, memberId);
+  // And the counts under their posts go with the posts (CCB-S6-011).
+  await dropReactionsOfMember(db, memberId);
   const { rowCount } = await db.query(
     // The revocation itself hides everything immediately, whatever the member
     // goes on to choose. 'pending' is the interim: hidden, and not consent to

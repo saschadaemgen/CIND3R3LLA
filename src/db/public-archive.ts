@@ -13,6 +13,7 @@
  * editor CCB-S2-006) change rendering without touching consent logic.
  */
 
+import { REACTIONS, type ReactionCount } from './reactions.js';
 import { createHash } from 'node:crypto';
 import type { Queryable } from './pool.js';
 import type { MediaFrame } from '../web/front/media.js';
@@ -89,6 +90,10 @@ export interface FormattedRun {
 }
 
 export interface PublicItem {
+  /** What the post itself holds, without its reactions: the live update compares it. */
+  contentMarker: string;
+  /** Reaction totals, in the fixed order (CCB-S6-011). Never who. */
+  reactions: ReactionCount[];
   /** The box its file is shown in, and how far that file is (CCB-S6-009). */
   frame?: MediaFrame | undefined;
   /** The sender's picture address, when they agreed to one and the stream shows them. */
@@ -184,6 +189,8 @@ interface ItemRow {
   type: string;
   text_body: string | null;
   formatted_text: unknown;
+  content_marker: string;
+  reactions: ReactionCount[] | null;
   has_media: boolean;
   media_mime: string | null;
   is_bot: boolean;
@@ -272,9 +279,16 @@ function streamGroupAnd(groups: readonly number[], params: unknown[]): string {
   return `${groupAnd(groups, params)} AND bridge_channel_public_id IS NULL`;
 }
 
+function orderedReactions(rows: ReactionCount[] | null): ReactionCount[] {
+  return rows ? [...rows].sort((a, b) => REACTIONS.indexOf(a.reaction) - REACTIONS.indexOf(b.reaction)) : [];
+}
+
 /** Shared SELECT list for a public item row (includes the full-precision sort key). */
-const ITEM_COLUMNS = `m.id, m.sender_display_name, m.sent_at, m.sent_at::text AS sort_ts,
-            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error)) AS marker,
+const ITEM_COLUMNS = `md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error)) AS content_marker,
+            (SELECT json_agg(json_build_object('reaction', r.reaction, 'total', r.total))
+               FROM message_reactions r WHERE r.message_id = m.id) AS reactions,
+            m.id, m.sender_display_name, m.sent_at, m.sent_at::text AS sort_ts,
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reactions r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker,
             m.type::text AS type, m.text_body, m.formatted_text,
             (m.media_path IS NOT NULL) AS has_media, m.media_mime, m.is_bot, m.reply_to_id,
             m.video_provider, m.video_id, m.video_start, m.video_title,
@@ -294,6 +308,8 @@ function mapItem(r: ItemRow): PublicItem {
   return {
     id: Number(r.id),
     marker: r.marker,
+    contentMarker: r.content_marker,
+    reactions: orderedReactions(r.reactions),
     senderDisplayName: r.sender_display_name,
     // TIMESTAMPTZ comes back as a Date (pg/PGlite) — normalize to an ISO string
     // so it renders and serializes (JSON-LD) deterministically.
@@ -686,7 +702,7 @@ export async function listPublishedIds(
   const offsetParam = `$${params.length + 2}`;
   const res = await db.query<StateRow>(
     `SELECT m.id,
-            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error)) AS marker
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reactions r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker
      FROM published_messages m
      ${whereSql}
      ORDER BY m.sent_at DESC, m.id DESC
@@ -756,7 +772,7 @@ export async function listPublishedSpanState(
   const limitP = `$${params.length + 1}`;
   const res = await db.query<StateRow>(
     `SELECT m.id,
-            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error)) AS marker
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reactions r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker
      FROM published_messages m
      ${whereSql}${clause}
      ORDER BY m.sent_at DESC, m.id DESC

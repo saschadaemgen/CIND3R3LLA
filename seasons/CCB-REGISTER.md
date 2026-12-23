@@ -352,6 +352,7 @@ is which.
 | CCB-S6-008 | One Book of Eli, her title song, and faces in the stream | Briefing | **Delivered** 2026-12-23 (D-273). Briefing text in `briefings/CCB-S6-008-one-book-of-eli-and-avatars.md`. |
 | CCB-S6-009 | Videos in their own shape, and media that arrives without a jolt | Briefing | **Delivered** 2026-12-23 (D-274). Briefing text in `briefings/CCB-S6-009-media-arrives-gracefully.md`. |
 | CCB-S6-010 | Sharing is back, and the filters work and look like today | Briefing | **Delivered** 2026-12-23 (D-275). Briefing text in `briefings/CCB-S6-010-share-and-modern-filters.md`. |
+| CCB-S6-011 | Reactions show in the stream, as counts without names | Briefing | **Delivered** 2026-12-23 (D-276). Briefing text in `briefings/CCB-S6-011-reactions-in-the-stream.md`. |
 
 ## Planning documents (not Claude Code Briefings — they inform Season 2)
 

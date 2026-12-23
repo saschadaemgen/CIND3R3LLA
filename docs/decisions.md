@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 274 decisions</strong> — newest first. Highest allocated: <strong>D-275</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 275 decisions</strong> — newest first. Highest allocated: <strong>D-276</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-276 | Reactions show as counts, and only counts are kept | IMPLEMENTED |
 | D-275 | Filters as tags, and sharing back in the seamless stream | IMPLEMENTED |
 | D-274 | A file's box has its final shape from the first moment | IMPLEMENTED |
 | D-273 | One Book of Eli, and members' pictures only with a consent that names them | IMPLEMENTED |
@@ -303,6 +304,23 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-276 - Reactions show as counts, and only counts are kept
+
+**Status: IMPLEMENTED** (CCB-S6-011; `verify:reactions`).
+
+- **Totals from the core.** The core's reaction event carries the message with its reaction
+  totals freshly counted, on adding and on removing (`Subscriber.hs`, read upstream). Only those
+  totals are read; who reacted is neither read, stored nor logged.
+- **`message_reactions`** holds message, reaction and total. No column for a person or a time.
+- **Only for published posts**, and only while a stream instance that would show the post has
+  "Show reactions" on. Withdrawal and deletion remove the rows.
+- **The eight SimpleX reactions**; anything else is dropped.
+- **Counts start now.** Nothing was read back from the core. A post's next reaction brings its
+  full total, earlier ones included.
+- The live update replaces only the row of counts, so a playing video is not disturbed.
+
 ---
 
 ### D-275 - Filters as tags, and sharing back in the seamless stream

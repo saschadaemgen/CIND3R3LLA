@@ -483,6 +483,30 @@ function frameMediaCard(
   return html`${box}${ready ? downloadButton(it, mediaUrl) : html`<span class="dl-btn reserve" aria-hidden="true">${raw(DL_ICON)} Download</span>`}`;
 }
 
+const REACTION_WORDS: Record<string, [en: string, de: string]> = {
+  '👍': ['thumbs up', 'Daumen hoch'],
+  '👎': ['thumbs down', 'Daumen runter'],
+  '😀': ['smile', 'Lächeln'],
+  '😂': ['laugh', 'Lachen'],
+  '😢': ['sad', 'traurig'],
+  '❤': ['heart', 'Herz'],
+  '🚀': ['rocket', 'Rakete'],
+  '✅': ['check mark', 'Häkchen'],
+};
+
+/** Reaction totals under a post: counts, not buttons, and no names (CCB-S6-011). */
+export function itemReactions(it: PublicItem, lang: string | undefined): SafeHtml {
+  if (it.reactions.length === 0) return html``;
+  const de = lang === 'de';
+  const sentence = `${de ? 'Reaktionen' : 'Reactions'}: ${it.reactions
+    .map((r) => `${String(r.total)} ${REACTION_WORDS[r.reaction]?.[de ? 1 : 0] ?? r.reaction}`)
+    .join(', ')}`;
+  return html`<div class="reactions" role="img" aria-label="${sentence}">${it.reactions.map(
+    (r) =>
+      html`<span data-r="${r.reaction}" data-n="${r.total}" aria-hidden="true">${r.reaction === '❤' ? '❤\uFE0F' : r.reaction} <b>${r.total}</b></span>`,
+  )}</div>`;
+}
+
 /** Her song as the group saw it: cover, title and artist, player (CCB-S6-004). */
 function songCard(
   song: NonNullable<PublicItem['song']>,
@@ -683,7 +707,7 @@ const ARCHIVE_TYPE_ENTRIES: [string, string][] = Object.entries(TYPE_LABELS);
 export function renderCards(items: PublicItem[], basePath: string, opts: CardOpts): SafeHtml {
   return html`${items.map(
     (it) =>
-      html`<li class="item${it.isBot ? ' from-bot' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}">
+      html`<li class="item${it.isBot ? ' from-bot' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}" data-content="${it.contentMarker}">
         <div class="meta">
           ${whoBlock(it, opts.attribution)}
           ${it.isBot ? html`<span class="badge-bot" title="Written by CIND3R3LLA">✦</span>` : html``}
@@ -698,7 +722,7 @@ export function renderCards(items: PublicItem[], basePath: string, opts: CardOpt
         </div>
         ${renderBody(it)}
         ${itemMedia(it, `${basePath}/media/${it.id}`, opts.showDownload, opts.video)}
-        ${itemLinks(it, opts.video)}
+        ${itemLinks(it, opts.video)} ${itemReactions(it, opts.lang)}
         ${shareBar(it, basePath, opts.share)}
         ${reportControl(it, basePath)}
       </li>`,
@@ -912,7 +936,12 @@ const MEDIA_CSS = `.item .song{margin-top:8px;max-width:300px;border-radius:14px
 .item video.media{aspect-ratio:16/9}
 ${PLAYER_CSS}
 ${ARRIVE_CSS}
-${FILTER_CSS}`;
+${FILTER_CSS}
+.item .reactions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.item .reactions span{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 9px;border:1px solid var(--border);border-radius:3px;font-size:15px;line-height:1}
+.item .reactions b{font:500 13px 'JetBrains Mono',ui-monospace,monospace}
+@media (prefers-reduced-motion:no-preference){.item .reactions span.changed{animation:counted .5s ease-out}}
+@keyframes counted{from{opacity:.2;border-color:var(--accent)}to{opacity:1}}`;
 
 /**
  * The document `<head>` — meta/robots/canonical/OG/Twitter/JSON-LD/feed/analytics
@@ -1447,11 +1476,19 @@ export const STREAM_SCRIPT = `(function(){
       if(!d||!d.html){it.marker=was;return;}
       var li=parseCards(d.html)[0];
       if(!li||!it.el.parentNode){it.marker=was;return;}
+      if(li.getAttribute('data-content')===it.el.getAttribute('data-content')){swapReactions(it.el,li);it.el.setAttribute('data-marker',marker);postHeight();return;}
       if(window.cinderellaMedia&&window.cinderellaMedia(it.el,li)){it.el.setAttribute('data-marker',marker);return;}
       li.setAttribute('data-marker',marker);
       it.el.parentNode.replaceChild(li,it.el);it.el=li;it.cursor=li.getAttribute('data-cursor')||it.cursor;
       watchMedia(li);postHeight();
     }).catch(function(){it.marker=was;});
+  }
+  // Only the counts changed: the row alone is replaced, so nothing playing is disturbed.
+  function swapReactions(old,fresh){
+    var a=old.querySelector('.reactions'),b=fresh.querySelector('.reactions'),had={};
+    if(a)Array.prototype.forEach.call(a.children,function(s){had[s.getAttribute('data-r')]=s.getAttribute('data-n');});
+    if(b)Array.prototype.forEach.call(b.children,function(s){if(had[s.getAttribute('data-r')]!==s.getAttribute('data-n'))s.className='changed';});
+    if(a&&b)a.parentNode.replaceChild(b,a);else if(a)a.parentNode.removeChild(a);else if(b)(old.querySelector('.main')||old).appendChild(b);
   }
   var wanted=null;
   window.cinderellaFilter=function(query){

@@ -4524,3 +4524,8 @@ preview is served at `/embed/:id/media/:msgId?part=preview`.
 `web/front/filters.ts` draws the tags and drives `window.cinderellaFilter` in the shared
 stream client, which refetches the first chunk of `/page` (now answering with the number of
 matches). `web/front/share-panel.ts` draws "Share" at a seamless card.
+
+## 72. Reaction totals (CCB-S6-011, D-276)
+
+`chatItemReaction` is routed to the capture handler, which passes the item's totals to
+`db/reactions.ts`. The stream reads them with each card.

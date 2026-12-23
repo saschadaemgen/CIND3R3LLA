@@ -29,6 +29,8 @@ export interface EmbedSettings {
   listenAlong: boolean;
   /** Show the profile pictures of members who agreed to it (CCB-S6-008). */
   memberPictures: boolean;
+  /** Show reaction totals under published posts (CCB-S6-011). */
+  showReactions: boolean;
   /**
    * The groups this stream shows (CCB-S6-001), as the archive's own `messages.group_id`
    * values. EMPTY means every group, which is what every instance stored before this field
@@ -153,6 +155,7 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
   seamless: false,
   listenAlong: false,
   memberPictures: true,
+  showReactions: true,
   groupIds: [],
   filters: { byType: true, byTime: true, search: true },
   media: { text: true, image: true, video: true, voice: true, file: true, link: true },
@@ -396,6 +399,7 @@ export function normalizeEmbedSettings(input: unknown): EmbedSettings {
     seamless: bool(o['seamless'], d.seamless),
     listenAlong: bool(o['listenAlong'], d.listenAlong),
     memberPictures: bool(o['memberPictures'], d.memberPictures),
+    showReactions: bool(o['showReactions'], d.showReactions),
     groupIds: normalizeGroupIds(o['groupIds']),
     filters: {
       byType: bool(filters['byType'], d.filters.byType),

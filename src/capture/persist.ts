@@ -4,6 +4,7 @@
  * store with its path recorded.
  */
 
+import { setReactionTotals } from '../db/reactions.js';
 import type { Config } from '../config.js';
 import { log } from '../log.js';
 import { getPool, withTransaction } from '../db/pool.js';
@@ -190,6 +191,10 @@ export function makePersistenceHooks(cfg: Config): CaptureHooks {
         reason: error.message,
       });
       await recordMediaError(getPool(), msg.groupId, msg.itemId, error.message);
+    },
+
+    onReactions: async (groupId, groupMsgId, totals) => {
+      await setReactionTotals(getPool(), groupId, groupMsgId, totals);
     },
 
     onDeleted: async (groupId, groupMsgIds) => {

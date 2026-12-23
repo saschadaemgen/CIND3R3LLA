@@ -49,6 +49,7 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
     seamless: s('seamless') === 'on',
     listenAlong: s('listenAlong') === 'on',
     memberPictures: s('memberPictures') === 'on',
+    showReactions: s('showReactions') === 'on',
     // One checkbox per group, each carrying every record id of that group. Several ticked
     // arrive as an array, one as a string, none at all as nothing, which means every group.
     groupIds: [s('groups')]
@@ -333,6 +334,8 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
             html`<div class="flex flex-col gap-2">
               ${checkbox('listenAlong', 'Offer visitors a "Listen along" switch', s.listenAlong)}
               ${checkbox('memberPictures', 'Show the profile pictures of members who agreed to it (seamless view)', s.memberPictures)}
+              ${checkbox('showReactions', 'Show reactions', s.showReactions)}
+              <p class="text-sm">Shows how often each of the eight reactions was given to a published post. Only the counts are stored, never who reacted.</p>
               <p class="text-sm text-slate-500">
                 Off when a page loads. Once a visitor presses it, songs she plays from then on start by
                 themselves in the stream. Needs the Voice media type; not offered in the teaser form.

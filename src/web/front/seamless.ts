@@ -28,6 +28,7 @@ import {
   queryString,
   renderBody,
   reportControl,
+  itemReactions,
   shareTitle,
   streamFilters,
   type CardOpts,
@@ -53,7 +54,7 @@ export function renderSeamlessCards(
 ): SafeHtml {
   return html`${items.map((it) => {
     const sharing = sharePanel(`${basePath}/m/${it.id}`, shareTitle(it), opts.share, opts.lang);
-    return html`<li class="item${it.isBot ? ' from-bot' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}">
+    return html`<li class="item${it.isBot ? ' from-bot' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}" data-content="${it.contentMarker}">
         ${it.isBot
           ? html`<img class="ava" src="${basePath}/avatar" alt="" width="48" height="48" />`
           : it.picture
@@ -73,7 +74,7 @@ export function renderSeamlessCards(
               >`}
           ${renderBody(it)}
           ${itemMedia(it, `${basePath}/media/${it.id}`, opts.showDownload, opts.video)}
-          ${itemLinks(it, opts.video)} ${sharing.inline}
+          ${itemLinks(it, opts.video)} ${sharing.inline} ${itemReactions(it, opts.lang)}
         </div>
         <div class="acts">${sharing.action} ${reportControl(it, basePath)}</div>
       </li>`;

@@ -1813,3 +1813,9 @@ message record the capture keeps, which is never served.
 The preview a message carries is served only for a published post in the instance's groups, and
 only re-encoded. A video original is still served as it arrived: this instance has no stripper
 for video containers, so its container tags are public with it.
+
+## Reaction counts (CCB-S6-011, D-276)
+
+Reactions come from members who need not have agreed to publication. Only the number per
+reaction and published message is stored; no identity and no time. With very small numbers a
+reader inside the group could guess who reacted, as they already see it in the group itself.

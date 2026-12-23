@@ -72,6 +72,7 @@ export async function decorateItems(
       : new Map<number, string>();
   for (const it of items) {
     it.picture = pictures.get(it.id);
+    if (!s.showReactions) it.reactions = [];
     if (it.song) {
       if (!s.media.image) it.song.hasCover = false;
       if (!s.media.voice) it.song.hasAudio = false;

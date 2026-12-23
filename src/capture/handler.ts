@@ -8,6 +8,7 @@
  * wiring: Stage 1 logs, Stage 2 persists, etc.
  */
 
+import { reactionTotals, type ReactionCount } from '../db/reactions.js';
 import type { Config } from '../config.js';
 import { log } from '../log.js';
 import { status } from '../web/status.js';
@@ -67,6 +68,8 @@ export interface CaptureHooks {
   isAddressed?: (msg: CapturedMessage) => boolean;
   /** Called when messages are deleted in-group (by SimpleX group_msg_id). */
   onDeleted?: (groupId: number, groupMsgIds: number[]) => Promise<void> | void;
+  /** The reaction totals of a group message changed. Totals only: never who (CCB-S6-011). */
+  onReactions?: (groupId: number, groupMsgId: number, totals: ReactionCount[]) => Promise<void>;
 }
 
 export interface CaptureOptions {
@@ -303,6 +306,24 @@ export function registerCapture(
     // not archive content, so it is dropped rather than persisted.
     if (hooks.isAddressed?.(msg)) return;
     await persist(msg);
+  });
+
+  // Reactions (CCB-S6-011). The event names the member who reacted; nothing here reads that.
+  // The message it carries holds the core's own current totals, and only those go on.
+  botHandle.chat.on('chatItemReaction', async (ev) => {
+    const { chatInfo, chatReaction } = ev.reaction;
+    if (!isPublicGroupChat(chatInfo) || chatInfo.type !== 'group') return;
+    const { groupId } = chatInfo.groupInfo;
+    const itemId = chatReaction.chatItem.meta.itemId;
+    try {
+      await hooks.onReactions?.(groupId, itemId, reactionTotals(chatReaction.chatItem.reactions));
+    } catch (err) {
+      log.warn(
+        `Could not record reaction totals (group ${groupId}, item ${itemId}): ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   });
 
   // In-group deletions: mirror SimpleX's channel webpage — deleted messages are
