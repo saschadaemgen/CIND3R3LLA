@@ -168,6 +168,7 @@
     "verify:reactions": "tsx scripts/verify-reactions.ts",
     "verify:filters": "tsx scripts/verify-filters.ts",
     "verify:arrive": "tsx scripts/verify-arrive.ts",
+    "verify:gifs": "tsx scripts/verify-gifs.ts",
     "verify:one-book": "tsx scripts/verify-one-book.ts",
     "verify:smooth": "tsx scripts/verify-smooth.ts",
     "verify:seamless": "tsx scripts/verify-seamless.ts",

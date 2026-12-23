@@ -5,6 +5,8 @@
  */
 
 import { ARRIVAL_LIMIT_MINUTES, ARRIVAL_WORDS } from './arrive.js';
+import { GIF_WORDS } from './gifs.js';
+import { animationOf, tooLargeToPlay } from '../../media/animation.js';
 import { memberPictureIds } from '../../db/member-pictures.js';
 import { resolve, sep } from 'node:path';
 import sharp from 'sharp';
@@ -18,7 +20,7 @@ import type { Queryable } from '../../db/pool.js';
 import { readMediaFile } from '../../media/at-rest.js';
 import { log } from '../../log.js';
 
-type Size = { width: number; height: number };
+type Size = { width: number; height: number; tooLarge?: boolean };
 
 const sizes = new Map<string, Size | null>();
 const SIZE_CACHE_MAX = 2000;
@@ -31,13 +33,16 @@ async function pictureSize(mediaRoot: string, mediaPath: string): Promise<Size |
   let size: Size | null = null;
   if (file.startsWith(root + sep)) {
     try {
-      const meta = await sharp(await readMediaFile(file)).metadata();
+      const bytes = await readMediaFile(file);
+      const meta = await sharp(bytes).metadata();
       if (meta.width && meta.height) {
         // Orientations 5 to 8 turn the picture a quarter, and the browser honours them.
         const turned = (meta.orientation ?? 1) >= 5;
         size = turned
           ? { width: meta.height, height: meta.width }
           : { width: meta.width, height: meta.height };
+        const animation = animationOf(bytes);
+        if (animation) size.tooLarge = tooLargeToPlay(animation, bytes.length);
       }
     } catch (error) {
       // The picture still shows; only its space is not reserved. The media route reports a
@@ -79,7 +84,14 @@ export async function decorateItems(
     }
     if (it.type === 'image' && it.hasMedia && s.media.image) {
       const media = await getPublishedMedia(db, it.id, s.groupIds);
-      it.mediaSize = media ? await pictureSize(mediaRoot, media.mediaPath) : null;
+      const size = media ? await pictureSize(mediaRoot, media.mediaPath) : null;
+      it.mediaSize = size && { width: size.width, height: size.height };
+      if (size?.tooLarge !== undefined) {
+        it.animation = {
+          tooLarge: size.tooLarge,
+          words: GIF_WORDS[opts.lang === 'de' ? 'de' : 'en'],
+        };
+      }
     }
     if (seamless && it.replyToId !== null) {
       const parent = parents.get(it.replyToId);

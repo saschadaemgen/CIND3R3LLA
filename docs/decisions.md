@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 275 decisions</strong> — newest first. Highest allocated: <strong>D-276</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 276 decisions</strong> — newest first. Highest allocated: <strong>D-277</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-277 | Animated GIFs stay animated, by filtering blocks rather than re-encoding | IMPLEMENTED |
 | D-276 | Reactions show as counts, and only counts are kept | IMPLEMENTED |
 | D-275 | Filters as tags, and sharing back in the seamless stream | IMPLEMENTED |
 | D-274 | A file's box has its final shape from the first moment | IMPLEMENTED |
@@ -304,6 +305,25 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-277 - Animated GIFs stay animated, by filtering blocks rather than re-encoding
+
+**Status: IMPLEMENTED** (CCB-S6-012; `verify:gifs`).
+
+- **Before:** the stripper re-encoded with sharp, which reads the first frame only, so an
+  animation would have been published as a still. None had ever been stored.
+- **How it arrives** (client source, stable): Android, desktop and iPhone send it as a picture
+  message, file copied unchanged. iPhone names every animation `.gif`; Android keeps `.webp`.
+  So it is recognised by content.
+- **Stripping keeps named blocks** and drops the rest, without decoding: frames and timing stay
+  byte for byte. Comments, XMP, EXIF, colour profile, application data beyond the loop count and
+  trailing bytes go. A file that cannot be read that way gets the old re-encode, a clean still.
+- **Limits:** 8 MiB, 500 frames, 1,000,000 pixels a frame. Above any, the first frame, a label,
+  and a link to the file where the instance allows downloads.
+- **The page is served with the still**; the script swaps the animation in while it is on screen.
+  It restarts when it comes back. With reduced motion it waits for "Play".
+
 ---
 
 ### D-276 - Reactions show as counts, and only counts are kept

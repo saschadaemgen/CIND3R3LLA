@@ -7,6 +7,8 @@
  * file did not arrive.
  */
 
+import { GIF_CSS, GIF_SCRIPT } from './gifs.js';
+
 /** Minutes after which a file that has not completed counts as not arrived. */
 export const ARRIVAL_LIMIT_MINUTES = 10;
 
@@ -25,7 +27,7 @@ export const ARRIVAL_WORDS = {
   },
 } as const;
 
-export const ARRIVE_CSS = `.item .mbox{position:relative;width:fit-content;max-width:100%;margin-top:8px;overflow:hidden;border-radius:8px;background:var(--bg-dark)}
+const BOX_CSS = `.item .mbox{position:relative;width:fit-content;max-width:100%;margin-top:8px;overflow:hidden;border-radius:8px;background:var(--bg-dark)}
 .item .mbox>.sizer{display:block;width:auto;height:auto;max-width:100%}
 .item .mbox.tall>.sizer{max-height:560px}
 .item .mbox .fill,.item .mbox .soft{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;border-radius:0;aspect-ratio:auto;object-fit:cover;background:transparent}
@@ -51,7 +53,7 @@ export const ARRIVE_CSS = `.item .mbox{position:relative;width:fit-content;max-w
 @media (prefers-reduced-motion:reduce){.item .mbox .fade{transition:none}}
 @keyframes arriving{from{transform:translateX(0)}to{transform:translateX(300%)}}`;
 
-export const ARRIVE_SCRIPT = `(function(){
+const ARRIVAL_SCRIPT = `(function(){
 var base=location.pathname.replace(/\\/$/,''),root=document.querySelector('[data-seamless]');
 var qs=location.search;if(root&&!/[?&]view=/.test(qs))qs+=(qs?'&':'?')+'view=frame';
 function state(box){return box.getAttribute('data-state');}
@@ -96,3 +98,7 @@ function poll(){
 }
 setInterval(poll,3000);
 })();`;
+
+// Animated pictures live in the same boxes and on the same pages (CCB-S6-012).
+export const ARRIVE_CSS = `${BOX_CSS}\n${GIF_CSS}`;
+export const ARRIVE_SCRIPT = `${ARRIVAL_SCRIPT}\n${GIF_SCRIPT}`;

@@ -1819,3 +1819,10 @@ for video containers, so its container tags are public with it.
 Reactions come from members who need not have agreed to publication. Only the number per
 reaction and published message is stored; no identity and no time. With very small numbers a
 reader inside the group could guess who reacted, as they already see it in the group itself.
+
+## Animated pictures (CCB-S6-012, D-277)
+
+The published copy of an animation is built from an allow-list of blocks, so comments, XMP, EXIF
+and appended bytes do not reach the public. The frame data itself is not re-encoded: bytes hidden
+inside a frame's compressed stream would survive. The still is generated per request behind the
+post's gate and is never cached.

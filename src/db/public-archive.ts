@@ -17,6 +17,7 @@ import { REACTIONS, type ReactionCount } from './reactions.js';
 import { createHash } from 'node:crypto';
 import type { Queryable } from './pool.js';
 import type { MediaFrame } from '../web/front/media.js';
+import type { PublicAnimation } from '../web/front/gifs.js';
 
 /** Message types the archive understands (matches the `message_type` enum). */
 export const ARCHIVE_TYPES = ['text', 'image', 'video', 'voice', 'link', 'file'] as const;
@@ -158,6 +159,8 @@ export interface PublicItem {
   song: PublicSong | null;
   /** Pixel size of the picture (image or cover), so its space is reserved before it loads. */
   mediaSize?: { width: number; height: number } | null;
+  /** Set when the picture is animated (CCB-S6-012). */
+  animation?: PublicAnimation;
   /** The published message this one answers, for the quiet line of the seamless look. */
   replyTo?: { name: string; text: string } | null;
 }

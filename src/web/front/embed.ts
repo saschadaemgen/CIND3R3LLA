@@ -28,7 +28,7 @@ import { getEmbedInstance, listEmbedInstances, type EmbedSettings } from '../../
 import { VIDEO_FRAME_ORIGIN } from '../../media/video.js';
 import { ensureDerivative } from '../../media/pipeline.js';
 import { recordMediaFailure } from '../../media/failures.js';
-import { mediaPlaintextSize, readMediaRange } from '../../media/at-rest.js';
+import { mediaPlaintextSize, readMediaFile, readMediaRange } from '../../media/at-rest.js';
 import { log } from '../../log.js';
 import {
   ARCHIVE_TYPES,
@@ -796,6 +796,14 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       if (filePath !== root && !filePath.startsWith(root + sep)) {
         return reply.code(404).type('text/plain').send('Not found');
       }
+      // The first frame of an animation (CCB-S6-012), behind the same gate as the file.
+      if (part === 'still') {
+        const still = media.type === 'image' ? await firstFrame(filePath, messageId) : null;
+        reply.header('cache-control', 'no-store');
+        reply.header('x-content-type-options', 'nosniff');
+        if (!still) return reply.code(404).type('text/plain').send('Not found');
+        return reply.type('image/png').send(still);
+      }
       let size: number;
       // The PLAINTEXT size, not the on-disk size (CCB-S3-012). An encrypted
       // original is 34 bytes longer than the image it holds, so serving
@@ -1194,6 +1202,19 @@ function resolveChannelSelection(raw: string | string[] | undefined): string[] {
     if (out.length >= MAX_CHANNEL_SELECTION) break;
   }
   return out;
+}
+
+async function firstFrame(filePath: string, messageId: number): Promise<Buffer | null> {
+  try {
+    return await sharp(await readMediaFile(filePath)).png().toBuffer();
+  } catch (error) {
+    log.warn(
+      `Media: no still for published item ${messageId} (${
+        error instanceof Error ? error.message : String(error)
+      }).`,
+    );
+    return null;
+  }
 }
 
 /** Images render inline; everything else downloads. */

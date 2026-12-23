@@ -1026,6 +1026,8 @@ control, 404 on a foreign permalink, card and media, and the console operated. *
 read of an instance must take the group list and be added to the sweep**),
 `verify:listen-along` (CCB-S6-005, D-269: one sound at a time driven through the very code the
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
+`verify:gifs` (CCB-S6-012, D-277: the published copy keeps every frame and its timing and no
+metadata block, the limits, the still behind the post's gate; movement is seen only in a browser),
 `verify:reactions` (CCB-S6-011: counts only, no member identity in any table or log line,
 removed with withdrawal and deletion),
 `verify:filters` (CCB-S6-010: every filter alone and combined, the next page under a filter,

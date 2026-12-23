@@ -4529,3 +4529,11 @@ matches). `web/front/share-panel.ts` draws "Share" at a seamless card.
 
 `chatItemReaction` is routed to the capture handler, which passes the item's totals to
 `db/reactions.ts`. The stream reads them with each card.
+
+## 73. Animated pictures (CCB-S6-012, D-277)
+
+`media/animation.ts` filters GIF and WebP blocks to make the published derivative and holds the
+limits. `?part=still` on the media route renders the first frame on request, behind the same
+gate. `web/front/gifs.ts` holds the markup and the script; it ships with the arrival script, so
+every page that shows a card has it. No schema change: whether a picture moves is read from the
+derivative and cached by path.

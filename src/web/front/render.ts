@@ -19,6 +19,7 @@
 
 import { filterUi, FILTER_CSS, FILTER_HEAD, FILTER_SCRIPT } from './filters.js';
 import { ARRIVE_CSS, ARRIVE_SCRIPT } from './arrive.js';
+import { animatedPicture } from './gifs.js';
 import { html, raw, type SafeHtml } from '../html.js';
 import { THEME_TOGGLE, THEME_TOGGLE_SCRIPT, THEME_VARS_CSS, themeBootScript } from '../theme.js';
 import { DEFAULT_EMBED_SETTINGS, type EmbedSettings } from '../../db/embeds.js';
@@ -468,7 +469,15 @@ function frameMediaCard(
   const previewUrl = `${mediaUrl}?part=preview`;
   const media = !ready
     ? null
-    : frame.kind === 'image'
+    : frame.kind === 'image' && it.animation
+      ? animatedPicture(
+          it.animation,
+          mediaUrl,
+          `Image from ${it.senderDisplayName}`,
+          frame,
+          showDownload,
+        )
+      : frame.kind === 'image'
       ? html`<a class="zoom fill" href="${mediaUrl}" target="_blank" rel="noopener"><img class="media" src="${mediaUrl}" alt="Image from ${it.senderDisplayName}" loading="lazy" width="${frame.width}" height="${frame.height}" /></a>`
       : frame.kind === 'video'
         ? html`<video class="media video fill" src="${mediaUrl}"${frame.preview ? html` poster="${previewUrl}"` : null} controls preload="metadata" playsinline${raw(noDl)}></video>`

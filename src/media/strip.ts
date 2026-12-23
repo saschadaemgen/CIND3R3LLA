@@ -27,6 +27,7 @@ import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import sharp from 'sharp';
 import { log } from '../log.js';
+import { stripAnimation } from './animation.js';
 import { readMediaFile } from './at-rest.js';
 import { readExifSummary, type ExifSummary } from './exif.js';
 
@@ -116,9 +117,19 @@ export async function stripToDerivative(
     // `.rotate()` with no argument bakes the EXIF orientation into the pixels.
     // Re-encoding without `withMetadata()` is what drops EXIF, IPTC and XMP —
     // sharp keeps metadata only when explicitly asked to.
-    const out = await sharp(source, { failOn: 'none' })
-      .rotate()
-      .toBuffer();
+    // An animation is filtered block by block instead (CCB-S6-012): sharp would keep only
+    // its first frame. One that cannot be read that way still gets the re-encode, a clean
+    // still, and says so.
+    let animated: Buffer | null = null;
+    try {
+      animated = stripAnimation(source)?.out ?? null;
+    } catch (err) {
+      log.warn(
+        `Media strip: message ${messageId} is published as a still, its animation could not be ` +
+          `read (${err instanceof Error ? err.message : String(err)}).`,
+      );
+    }
+    const out = animated ?? (await sharp(source, { failOn: 'none' }).rotate().toBuffer());
     // Written to a temporary name and renamed, so a crash midway cannot leave a
     // truncated derivative that would then be served as though it were complete.
     const tmp = `${absDest}.tmp`;
