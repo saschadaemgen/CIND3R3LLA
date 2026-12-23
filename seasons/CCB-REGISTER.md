@@ -348,6 +348,7 @@ is which.
 | CCB-S6-004 | The stream reads as part of the host page and shows its media | Briefing | **Delivered** 2026-12-22 (D-268, migration 079). A seamless appearance per instance with a teaser form, and songs, pictures, voice messages in the stream. Briefing text in `briefings/CCB-S6-004-stream-as-part-of-the-page.md`. |
 | CCB-S6-005 | "Listen along": the stream plays what she plays | Briefing | **Delivered** 2026-12-22 (D-269). The switch, one sound at a time, and the stream's own player. Tried in Chrome and Firefox, not Safari. Briefing text in `briefings/CCB-S6-005-listen-along.md`. |
 | CCB-S6-006 | The stream uses the host's typefaces, and the Book opens gently | Briefing | **Delivered** 2026-12-23 (D-270, D-271): the Book opening, the "Music" kind and the two typefaces. Briefing text in `briefings/CCB-S6-006-stream-typefaces-and-book-scene.md`. |
+| CCB-S6-007 | The stream loads and moves smoothly | Briefing | **Delivered** 2026-12-23 (D-272): entrances, endless loading, "New posts", the ready message. Briefing text in `briefings/CCB-S6-007-smooth-stream.md`. |
 
 ## Planning documents (not Claude Code Briefings — they inform Season 2)
 

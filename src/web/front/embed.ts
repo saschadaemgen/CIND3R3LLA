@@ -105,6 +105,9 @@ const POLL_RATE_PER_MIN = 120;
  * a client can never request a huge chunk. Distinct from the SSR `PAGE_SIZE` (30);
  * the cursor is an exact row boundary, so mixing sizes never dupes/skips. */
 const CURSOR_PAGE_SIZE = 40;
+/** The seamless view's chunk (CCB-S6-007): putting 40 cards in at once cost a slow phone a
+ * visible hitch, and it loads by itself anyway. */
+const SEAMLESS_PAGE_SIZE = 16;
 /** DOM windowing cap the client enforces + the span-state LIMIT ceiling. */
 const WINDOW_CAP = 200;
 /** `/state` span LIMIT — WINDOW_CAP plus margin. The client always sends `top`, so
@@ -596,7 +599,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         filters,
         cursor,
         dir,
-        CURSOR_PAGE_SIZE,
+        seamlessView(instance.settings, req.query, undefined) === null
+          ? CURSOR_PAGE_SIZE
+          : SEAMLESS_PAGE_SIZE,
       );
       reply.header('cache-control', 'no-store');
       reply.header('x-content-type-options', 'nosniff');

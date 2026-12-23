@@ -1026,6 +1026,9 @@ control, 404 on a foreign permalink, card and media, and the console operated. *
 read of an instance must take the group list and be added to the sweep**),
 `verify:listen-along` (CCB-S6-005, D-269: one sound at a time driven through the very code the
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
+`verify:smooth` (CCB-S6-007, D-272: each older page fetched once and in order, the ready
+message once, nothing hidden under reduced motion or without scripts; movement and frames are
+seen only in a browser, framed from another origin),
 `verify:seamless` (CCB-S6-004, D-268: no chrome in the framed view, the direct address and a
 setting-off instance unchanged, the five-post teaser, the group filter and consent on every
 seamless read, and a song's cover and audio public exactly when its post is),

@@ -4493,3 +4493,15 @@ New route: `/embed/:id/silence.wav`, only where the switch is offered.
 `pickRandomLaw`, `nextSoftLaw`, `lawOnSubject`, `renderBookPage`). The engine answers these
 before the model is asked. Where earlier sections describe the Book scene, this replaces them.
 The kind filter `type=music` selects rows with a `music_track_id`.
+
+## 68. The stream's arrival and loading (CCB-S6-007, D-272)
+
+`src/web/front/motion.ts` is browser code served under the page nonce: a head script that
+marks the page as animating (never under reduced motion), the styles, and the script that
+runs the entrances, paces older pages through `window.cinderellaPager`, holds live posts
+while the reader is further down and sends the ready message. Loading, windowing and the
+removal of withdrawn posts remain the shared stream client, patched for this view in
+`seamless.ts`.
+
+Messages to the parent window: `{ cinderellaEmbedHeight: <px> }` on every change of height,
+and `{ cinderellaEmbedReady: true }` exactly once per load.

@@ -10,7 +10,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { brotliCompressSync } from 'node:zlib';
+import { brotliCompressSync, constants } from 'node:zlib';
 
 /** The only names the font route serves: what a page asks for, and the file behind it. */
 const FILES: ReadonlyMap<string, string> = new Map([
@@ -29,7 +29,12 @@ export async function loadFont(name: string): Promise<{ plain: Buffer; br: Buffe
   const hit = cache.get(name);
   if (hit) return hit;
   const plain = await readFile(join(DIR, file));
-  const font = { plain, br: brotliCompressSync(plain) };
+  // Quality 9: the last two levels cost about a second for a few kilobytes, and this runs on a
+  // visitor's request.
+  const font = {
+    plain,
+    br: brotliCompressSync(plain, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }),
+  };
   cache.set(name, font);
   return font;
 }

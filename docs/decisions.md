@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 270 decisions</strong> — newest first. Highest allocated: <strong>D-271</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 271 decisions</strong> — newest first. Highest allocated: <strong>D-272</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-272 | How the seamless stream arrives, loads and waits | IMPLEMENTED |
 | D-271 | The seamless stream ships its own two typefaces | IMPLEMENTED |
 | D-270 | Asked for the Book she quotes no law, and songs have a kind of their own | IMPLEMENTED |
 | D-269 | Listen along, and the stream's own player | IMPLEMENTED |
@@ -299,6 +300,32 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-272 - How the seamless stream arrives, loads and waits
+
+**Status: IMPLEMENTED** (CCB-S6-007; `verify:smooth`, and watched framed from another
+origin at 1280 and 390 px).
+
+- **Where.** The seamless view and its teaser only. Standalone pages keep paging as before.
+- **The frame cannot read the host's scroll**, so "in view", "near the end" and "back at the
+  start" are IntersectionObserver with no root, which sees the host's viewport from a frame of
+  another origin. `rootMargin` does not apply there, so nearness is a 1200 px invisible
+  sentinel.
+- **Pages of 16** in this view (30 on first load). 40 at once cost a slow phone a visible
+  hitch, and loading is automatic anyway.
+- **Bounded by the client's existing window**: at most 200 entries are in the document, the
+  rest a blank spacer that is refilled on the way up. A host can jump, so back at the start the
+  newest posts are fetched afresh. Keeping removed entries in memory to restore at once was
+  rejected: a withdrawn post would come back for up to one poll.
+- **A live post waits** while the reader is further down. The "New posts" line is placed by the
+  entries on screen, since a frame has no fixed position against the host's window. "Listen
+  along" is told about a waiting song, and asks the server about one it holds.
+- **Only opacity and transform move**, entries keep their space, and a reduced-motion or
+  script-less visitor never has anything hidden.
+- **Ready** is one message to the parent, `{ cinderellaEmbedReady: true }`, after the height
+  message, when the first screen's pictures are decoded and the fonts are in, or after 2.5 s.
+
 ---
 
 ### D-271 - The seamless stream ships its own two typefaces

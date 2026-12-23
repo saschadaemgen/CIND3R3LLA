@@ -1002,6 +1002,14 @@ reasoning for not building it now is part of the fix, not an oversight.
 - [ ] `verify:revocation` fails two checks ("the literal word destroys", "the mode is recorded
       as delete") on the code as it stood before CCB-S6-001. Cause not examined.
 
+## The stream's movement (CCB-S6-007, D-272): what it leaves
+
+- **A short hitch remains on a slow phone when a page is put in.** At four times slower, about
+  4 of 800 frames took over 50 ms while scrolling through all pages.
+- **A jump into the middle of a very long stream shows blank space briefly** while the entries
+  above are fetched back.
+- **The standalone pages** have no entrance and keep their own paging.
+
 ## The Book and the kind menu (CCB-S6-006, D-270): what it leaves
 
 - [x] The typefaces are shipped (D-271).

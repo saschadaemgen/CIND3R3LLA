@@ -158,7 +158,7 @@ var T=P.T;
 ${RADIO_CORE}
 var toggle=bar.querySelector('.listen-toggle'),now=bar.querySelector('.listen-now'),img=now.querySelector('img'),label=now.querySelector('.label'),title=now.querySelector('.title'),tap=bar.querySelector('.listen-tap'),say=bar.querySelector('.listen-say'),skip=now.querySelector('.listen-skip');
 var audio=new Audio();audio.preload='auto';
-var skew=Date.parse(bar.getAttribute('data-now'))-Date.now();var since=Infinity,seen={},announced='';
+var skew=Date.parse(bar.getAttribute('data-now'))-Date.now();var since=Infinity,seen={},announced='',heard='';
 var line=P.strip(audio,function(){return radio&&radio.state.current?radio.state.current.name:'';},{compact:true,toggle:function(){var c=radio.state.current;if(!c)return;if(audio.paused){play();}else audio.pause();}});
 now.insertBefore(line.box,skip);
 toggle.textContent=T.listen;tap.textContent=T.tap;skip.innerHTML=P.ICON.skip;skip.setAttribute('aria-label',T.skip);
@@ -180,12 +180,16 @@ function songOf(li){var card=li.querySelector('.song');var a=card&&card.querySel
 function items(nodes){var out=[];Array.prototype.forEach.call(nodes,function(n){if(n.nodeType===1&&n.matches('li.item'))out.push(n);});return out;}
 new MutationObserver(function(records){
   var added=[],removed=[];records.forEach(function(r){added=added.concat(items(r.addedNodes));removed=removed.concat(items(r.removedNodes));});
-  var fresh=added.map(songOf).filter(function(x){if(!x||seen[x.id])return false;seen[x.id]=1;return x.at>since;}).sort(function(a,b){return a.at-b.at;});
+  var fresh=added.map(songOf).filter(function(x){if(!x||seen[x.id]||heard===x.id)return false;seen[x.id]=1;return x.at>since;}).sort(function(a,b){return a.at-b.at;});
   if(fresh.length)radio.arrive(fresh[fresh.length-1]);
   // A card gone from the list may have been withdrawn: ask the server, then stop it.
   removed.forEach(function(li){var id=li.id.replace('msg-','');var s=radio.state;var held=s.current&&s.current.id===id?s.current:s.waiting&&s.waiting.id===id?s.waiting:null;if(!held||document.getElementById(li.id))return;fetch(held.src,{headers:{range:'bytes=0-0'},credentials:'omit'}).then(function(r){if(r.status===404)radio.removed(id);}).catch(function(){});});
 }).observe(list,{childList:true});
 items(list.children).forEach(function(li){seen[li.id.replace('msg-','')]=1;});
+// Cards held back while the reader is further down still count as arrived (CCB-S6-007).
+document.addEventListener('cinderella:arrived',function(e){var fresh=e.detail.map(songOf).filter(function(x){if(!x||seen[x.id])return false;return x.at>since;}).sort(function(a,b){return a.at-b.at;});if(fresh.length){var x=fresh[fresh.length-1];var s=radio.state;if(!(s.current&&s.current.id===x.id)&&!(s.waiting&&s.waiting.id===x.id)&&heard!==x.id){heard=x.id;radio.arrive(x);}}});
+// A held song has no card to disappear, so a change in the stream asks the server about it.
+document.addEventListener('cinderella:changed',function(){var s=radio.state;[s.current,s.waiting].forEach(function(x){if(!x||document.getElementById('msg-'+x.id))return;fetch(x.src,{headers:{range:'bytes=0-0'},credentials:'omit'}).then(function(r){if(r.status===404)radio.removed(x.id);}).catch(function(){});});});
 audio.addEventListener('ended',function(){if(radio.state.current&&audio.src.indexOf(radio.state.current.src)!==-1)radio.ended();});
 document.addEventListener('cinderella:hand',function(){radio.hand();});
 document.addEventListener('cinderella:handended',function(){radio.handEnded();});

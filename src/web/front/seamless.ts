@@ -29,6 +29,7 @@ import {
   type RenderContext,
 } from './render.js';
 import { FONT_FACE_CSS } from './fonts.js';
+import { MOTION_CSS, MOTION_HEAD, MOTION_SCRIPT } from './motion.js';
 import { LISTEN_SCRIPT, PLAYER_SCRIPT, listenBar } from './player.js';
 
 export const TEASER_SIZE = 5;
@@ -144,6 +145,7 @@ time{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:13px
 .empty{color:var(--muted);padding:20px 0;margin:0}
 .skeleton-card{display:none}
 @media (max-width:520px){.item{grid-template-columns:40px minmax(0,1fr) auto;column-gap:12px}.ava{width:40px;height:40px}form.filters input[type=search],form.filters select{flex:1 1 100%}form.filters label.date{flex:1 1 150px}form.filters label.date input{padding:0 8px}form.filters button{flex:1 1 100%;justify-content:center}}
+${MOTION_CSS}
 `.trim();
 }
 
@@ -156,10 +158,14 @@ function patch(source: string, find: string, replace: string): string {
 }
 
 /**
- * The shared stream client with three differences: its requests say this is the seamless
- * view, older posts come by one button instead of by scrolling (a frame as tall as its
- * content would otherwise load everything at once), and the height it reports is the
- * content's, which can shrink.
+ * The shared stream client as the seamless view runs it: its requests say which view this
+ * is, its height is the content's (which can shrink), it loads older posts when the motion
+ * layer asks (`window.cinderellaPager`), and a live post waits while the reader is further
+ * down, with its cards handed to "Listen along" meanwhile.
+ *
+ * The document stays bounded by the client's window (200 entries, the rest a blank spacer).
+ * The host scrolls, so it can jump: back at the start the newest posts are fetched afresh, and
+ * anywhere in the spacer the entries above are restored chunk by chunk.
  */
 export const SEAMLESS_STREAM_SCRIPT: string = [
   [
@@ -171,13 +177,39 @@ export const SEAMLESS_STREAM_SCRIPT: string = [
     'parent.postMessage({cinderellaEmbedHeight:Math.ceil(document.body.getBoundingClientRect().height)}',
   ],
   ["base+'/card/'+encodeURIComponent(it.id)", "base+'/card/'+encodeURIComponent(it.id)+'?view=frame'"],
-  ['if(hasMoreOlder)io.observe(botSent);\n  io.observe(topSent);', 'enterManual();\n  io.observe(topSent);'],
   [
-    "setStatus('',hasMoreOlder?'Load older messages':null,exitManual);",
-    "setStatus('',hasMoreOlder?'Older posts':null,function(){loadOlder(false);});",
+    'if(hasMoreOlder)io.observe(botSent);\n  io.observe(topSent);',
+    'manual=true;window.cinderellaPager={more:function(){return hasMoreOlder&&!!nextCursor;},load:function(){loadOlder(false);}};\n  io.observe(topSent);',
   ],
+  // The motion layer paces the loading; the client's own scroll heuristics stay off.
   ['function exitManual(){if(!manual)return;', 'function exitManual(){return;'],
-  ['else{autoBurst=0;}', 'else{autoBurst=0;}if(manual)enterManual();'],
+  [
+    'if(Date.now()-lastLoad<MIN_INTERVAL)return;\n    busy=true;lastLoad=Date.now();if(!manual)showSkeleton();',
+    "if(Date.now()-lastLoad<MIN_INTERVAL){setTimeout(function(){loadOlder(false);},MIN_INTERVAL);return;}\n    busy=true;lastLoad=Date.now();",
+  ],
+  [
+    'if(auto){autoBurst++;if(autoBurst>=MAX_BURST)enterManual();}else{autoBurst=0;}',
+    "document.dispatchEvent(new CustomEvent('cinderella:page'));",
+  ],
+  [
+    'if(atTop()&&s.hasNewer&&loaded.length)doPrepend(loaded[0].cursor,false);',
+    'if(atTop()&&s.hasNewer&&loaded.length){if(window.cinderellaHold&&window.cinderellaHold())peek();else doPrepend(loaded[0].cursor,false);}',
+  ],
+  [
+    'function tick(){',
+    "window.cinderellaToStart=function(){if(!hasWindowedNewer)return;if(busy){setTimeout(window.cinderellaToStart,300);return;}busy=true;get(fwd('/page','dir=older')).then(function(r){return r.ok?r.json():null;}).then(function(d){busy=false;if(!d)return;loaded.forEach(function(it){if(it.el.parentNode)it.el.parentNode.removeChild(it.el);});loaded=[];idset={};spacer.style.height='0';hasWindowedNewer=false;Array.prototype.forEach.call(parseCards(d.html),function(li){var id=li.id.replace('msg-','');ul.appendChild(li);loaded.push({id:id,cursor:li.getAttribute('data-cursor'),marker:li.getAttribute('data-marker'),el:li});idset[id]=1;});nextCursor=d.nextCursor||'';hasMoreOlder=!!d.hasMore;postHeight();}).catch(function(){busy=false;});};\n  window.cinderellaRelease=function(){if(loaded.length)doPrepend(loaded[0].cursor,false);};\n  function peek(){get(fwd('/page','dir=newer&cursor='+encodeURIComponent(loaded[0].cursor))).then(function(r){return r.ok?r.json():null;}).then(function(d){if(d)document.dispatchEvent(new CustomEvent('cinderella:arrived',{detail:Array.prototype.slice.call(parseCards(d.html))}));}).catch(function(){});}\n  function tick(){",
+  ],
+  ['lastHash=s.hash;reconcile(s);', "lastHash=s.hash;reconcile(s);document.dispatchEvent(new CustomEvent('cinderella:changed'));"],
+  [
+    'else if(e.target===topSent){',
+    'else if(e.target===topSent||e.target===spacer){',
+  ],
+  ['io.observe(topSent);', 'io.observe(topSent);io.observe(spacer);'],
+  // An observer reports a change only, so it is asked again while there is more to restore.
+  [
+    'trimBottom();postHeight();\n    }).catch(function(){busy=false;onError(null);});',
+    'trimBottom();postHeight();\n      if(restore&&hasWindowedNewer)setTimeout(function(){io.unobserve(topSent);io.observe(topSent);io.unobserve(spacer);io.observe(spacer);},MIN_INTERVAL+50);\n    }).catch(function(){busy=false;onError(null);});',
+  ],
 ].reduce((script, [find, replace]) => patch(script, find as string, replace as string), STREAM_SCRIPT);
 
 /**
@@ -237,6 +269,7 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
         ${items} ${pager}
         <div id="stream-bottom-sentinel" aria-hidden="true"></div>
         <p class="stream-status" role="status" hidden></p>
+        <button type="button" class="fresh" hidden></button>
       </div>`;
 
   const mode = theme.mode === 'light' ? 'light' : 'dark';
@@ -244,6 +277,10 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
     <html lang="en" data-theme="${mode}">
       ${documentHead(ctx.seo, ctx.nonce, seamlessCss(theme), theme.colorBackground, false)}
       <body>
+        <script nonce="${ctx.nonce}">
+          ${raw(MOTION_HEAD)};
+        </script>
+        <div id="stream-top-mark" aria-hidden="true"></div>
         ${!teaser && ctx.listenAlong ? listenBar(ctx.basePath, new Date().toISOString()) : null}
         ${teaser ? null : filterBar(ctx, 'frame')}
         ${!teaser && ctx.reported
@@ -266,6 +303,9 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
           : html`<script nonce="${ctx.nonce}">
               ${raw(ctx.listenAlong ? listeningStream(SEAMLESS_STREAM_SCRIPT) : SEAMLESS_STREAM_SCRIPT)};
             </script>`}
+        <script nonce="${ctx.nonce}">
+          ${raw(MOTION_SCRIPT)};
+        </script>
         <script nonce="${ctx.nonce}">
           ${raw(VIDEO_SCRIPT)};
         </script>
