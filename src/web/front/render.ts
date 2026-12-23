@@ -17,6 +17,7 @@
  * iframe-height script are inlined under a per-response CSP nonce.
  */
 
+import { ARRIVE_CSS, ARRIVE_SCRIPT } from './arrive.js';
 import { html, raw, type SafeHtml } from '../html.js';
 import { THEME_TOGGLE, THEME_TOGGLE_SCRIPT, THEME_VARS_CSS, themeBootScript } from '../theme.js';
 import { DEFAULT_EMBED_SETTINGS, type EmbedSettings } from '../../db/embeds.js';
@@ -409,6 +410,7 @@ export function itemMedia(
     return videoCard(it, mediaUrl, video);
   }
   if (it.song) return songCard(it.song, mediaUrl, showDownload);
+  if (it.frame) return frameMediaCard(it, it.frame, mediaUrl, showDownload);
   if (it.type === 'image' && it.hasMedia) {
     // The size reserves the space before the picture loads; the link opens it larger.
     const size = it.mediaSize
@@ -443,6 +445,36 @@ export function itemMedia(
     return html`<a class="filelink" href="${mediaUrl}" rel="noopener">Download file →</a>`;
   }
   return html``;
+}
+
+/** A file in a box of its final shape, whether or not it has arrived (CCB-S6-009). */
+function frameMediaCard(
+  it: PublicItem,
+  frame: NonNullable<PublicItem['frame']>,
+  mediaUrl: string,
+  showDownload: boolean,
+): SafeHtml {
+  if (frame.state === 'gone') return html``;
+  const ready = frame.state === 'ready';
+  const pictured = frame.kind === 'image' || frame.kind === 'video';
+  const noDl = showDownload ? '' : ' controlslist="nodownload"';
+  const tall = pictured && frame.height >= frame.width ? ' tall' : '';
+  const previewUrl = `${mediaUrl}?part=preview`;
+  const media = !ready
+    ? null
+    : frame.kind === 'image'
+      ? html`<a class="zoom fill" href="${mediaUrl}" target="_blank" rel="noopener"><img class="media" src="${mediaUrl}" alt="Image from ${it.senderDisplayName}" loading="lazy" width="${frame.width}" height="${frame.height}" /></a>`
+      : frame.kind === 'video'
+        ? html`<video class="media video fill" src="${mediaUrl}"${frame.preview ? html` poster="${previewUrl}"` : null} controls preload="metadata" playsinline${raw(noDl)}></video>`
+        : frame.kind === 'voice'
+          ? html`<audio class="media" src="${mediaUrl}" controls preload="metadata" aria-label="Voice message from ${it.senderDisplayName}"${raw(noDl)}></audio>`
+          : html`<a class="filelink" href="${mediaUrl}" rel="noopener">Download file →</a>`;
+  const box = html`<div class="mbox ${frame.kind}${tall}" data-state="${frame.state}" data-id="${it.id}" data-until="${frame.until}" data-failed="${frame.failedNote}">${pictured ? html`<svg class="sizer" width="${frame.width}" height="${frame.height}" viewBox="0 0 ${frame.width} ${frame.height}" aria-hidden="true"></svg>` : null}${!ready && pictured && frame.preview ? html`<img class="soft" src="${previewUrl}" alt="" />` : null}${media}${ready
+    ? null
+    : html`${frame.state === 'arriving' ? html`<span class="bar" aria-hidden="true"></span>` : null}<p class="note" role="status">${frame.state === 'arriving' ? frame.note : frame.failedNote}</p>`}</div>`;
+  if (frame.kind !== 'video' || !showDownload) return box;
+  // The button's room is held while the video is on its way, so nothing moves when it comes.
+  return html`${box}${ready ? downloadButton(it, mediaUrl) : html`<span class="dl-btn reserve" aria-hidden="true">${raw(DL_ICON)} Download</span>`}`;
 }
 
 /** Her song as the group saw it: cover, title and artist, player (CCB-S6-004). */
@@ -859,7 +891,8 @@ const MEDIA_CSS = `.item .song{margin-top:8px;max-width:300px;border-radius:14px
 .item audio.media{display:block;width:100%;max-width:420px;margin-top:8px}
 .item a.zoom{display:inline-block;max-width:100%}
 .item video.media{aspect-ratio:16/9}
-${PLAYER_CSS}`;
+${PLAYER_CSS}
+${ARRIVE_CSS}`;
 
 /**
  * The document `<head>` — meta/robots/canonical/OG/Twitter/JSON-LD/feed/analytics
@@ -1004,6 +1037,7 @@ export function renderEmbedPage(ctx: RenderContext): string {
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(VIDEO_SCRIPT)};
+          ${raw(ARRIVE_SCRIPT)};
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(COPY_SCRIPT)};
@@ -1132,6 +1166,7 @@ export function renderChannelBlockPage(ctx: RenderContext): string {
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(VIDEO_SCRIPT)};
+          ${raw(ARRIVE_SCRIPT)};
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(COPY_SCRIPT)};
@@ -1210,6 +1245,7 @@ export function renderItemPage(ctx: ItemPageContext): string {
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(VIDEO_SCRIPT)};
+          ${raw(ARRIVE_SCRIPT)};
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(COPY_SCRIPT)};
@@ -1385,6 +1421,7 @@ export const STREAM_SCRIPT = `(function(){
       if(!d||!d.html){it.marker=was;return;}
       var li=parseCards(d.html)[0];
       if(!li||!it.el.parentNode){it.marker=was;return;}
+      if(window.cinderellaMedia&&window.cinderellaMedia(it.el,li)){it.el.setAttribute('data-marker',marker);return;}
       li.setAttribute('data-marker',marker);
       it.el.parentNode.replaceChild(li,it.el);it.el=li;it.cursor=li.getAttribute('data-cursor')||it.cursor;
       watchMedia(li);postHeight();

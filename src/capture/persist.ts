@@ -130,6 +130,13 @@ export function makePersistenceHooks(cfg: Config): CaptureHooks {
       );
 
       const id = await messageIdFor(getPool(), msg.groupId, msg.itemId);
+      if (id !== null && media.videoSize) {
+        await getPool().query('UPDATE messages SET media_width = $2, media_height = $3 WHERE id = $1', [
+          id,
+          media.videoSize.width,
+          media.videoSize.height,
+        ]);
+      }
 
       // SCREENING IS ENQUEUED BEFORE THE DERIVATIVE IS MADE (CCB-S3-012 §3).
       //

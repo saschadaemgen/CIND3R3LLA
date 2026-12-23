@@ -789,7 +789,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (currently **081**, since 081 made the two Books of Eli one name). Stated
+  (currently **082**, since 082 added a video its size). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
   075. See D-069.
@@ -1026,6 +1026,8 @@ control, 404 on a foreign permalink, card and media, and the console operated. *
 read of an instance must take the group list and be added to the sweep**),
 `verify:listen-along` (CCB-S6-005, D-269: one sound at a time driven through the very code the
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
+`verify:arrive` (CCB-S6-009: a box in the video's own ratio before and after it arrives, the
+failed state after ten minutes, the preview behind the post's gate),
 `verify:one-book` (CCB-S6-008: no two-i spelling in any reply, console string or prompt),
 `verify:smooth` (CCB-S6-007, D-272: each older page fetched once and in order, the ready
 message once, nothing hidden under reduced motion or without scripts; movement and frames are

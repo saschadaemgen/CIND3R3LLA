@@ -67,7 +67,7 @@ import {
   type RenderContext,
 } from './render.js';
 import { GlobalRateLimiter } from '../auth.js';
-import { decorateItems } from './media.js';
+import { decorateItems, publishedPreview } from './media.js';
 import { SILENCE_WAV } from './player.js';
 import { loadFont } from './fonts.js';
 import {
@@ -257,7 +257,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const page = filters.page;
 
     const { items, total } = await listPublishedItems(ctx.db, enabledTypes, filters);
-    await decorateItems(ctx.db, ctx.cfg.mediaRoot, items, s, view !== null);
+    await decorateItems(ctx.db, ctx.cfg.mediaRoot, items, s, view !== null, {
+      lang: (req.query as { lang?: string }).lang,
+    });
     const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
     // Initial version hash so the live-update client's first poll is a no-op unless
     // the set genuinely changed since render (CCB-S2-006). Same value the state
@@ -478,7 +480,10 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     };
     const seamless =
       seamlessView(instance.settings, req.query as EmbedQuery, undefined) !== null;
-    await decorateItems(ctx.db, ctx.cfg.mediaRoot, [item], instance.settings, seamless);
+    await decorateItems(ctx.db, ctx.cfg.mediaRoot, [item], instance.settings, seamless, {
+      lang: (req.query as { lang?: string }).lang,
+      live: true,
+    });
     const render = seamless ? renderSeamlessCards : renderCards;
     reply.header('cache-control', 'no-store');
     reply.header('x-content-type-options', 'nosniff');
@@ -618,7 +623,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         attribution: instance.settings.attribution,
       };
       const seamless = seamlessView(instance.settings, req.query, undefined) !== null;
-      await decorateItems(ctx.db, ctx.cfg.mediaRoot, chunk.items, instance.settings, seamless);
+      await decorateItems(ctx.db, ctx.cfg.mediaRoot, chunk.items, instance.settings, seamless, {
+        lang: (req.query as { lang?: string }).lang,
+      });
       const render = seamless ? renderSeamlessCards : renderCards;
       return {
         html: render(chunk.items, `${origin}/embed/${instance.id}`, cardOpts).toString(),
@@ -750,6 +757,16 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       const part = (req.query as { part?: string }).part;
       if (part === 'cover' || part === 'audio') {
         return await sendSongPart(req, reply, instance.settings, messageId, part);
+      }
+      // The preview the message carried (CCB-S6-009): behind the same gate as the post.
+      if (part === 'preview') {
+        const item = await getPublishedItem(ctx.db, messageId, groupIds);
+        const preview =
+          item && instance.settings.media[item.type] ? await publishedPreview(ctx.db, messageId) : null;
+        reply.header('cache-control', 'no-store');
+        reply.header('x-content-type-options', 'nosniff');
+        if (!preview) return reply.code(404).type('text/plain').send('Not found');
+        return reply.type('image/jpeg').send(preview);
       }
       let media = await getPublishedMedia(ctx.db, messageId, groupIds);
       if (!media) {

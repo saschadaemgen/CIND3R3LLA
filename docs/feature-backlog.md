@@ -1002,6 +1002,22 @@ reasoning for not building it now is part of the fix, not an oversight.
 - [ ] `verify:revocation` fails two checks ("the literal word destroys", "the mode is recorded
       as delete") on the code as it stood before CCB-S6-001. Cause not examined.
 
+## Media arriving (CCB-S6-009, D-274): what it leaves
+
+- **Video container tags are published.** No stripper exists for video here; the operator's
+  video of 2026-12-23 carries container tags (no GPS). Deserves a decision.
+- **A new post can take up to about 20 seconds to appear**, which is the live update's pace.
+- **A video without a preview and not MP4 or MOV** gets a 16:9 box.
+
+## A lookup refused for one extra word (recorded, 2026-12-23)
+
+"Cinderella who is Richard Heart Win?" was answered with the off-topic line at 09:01 UTC; the
+same question without "Win" was answered at 09:03. The log records neither the query searched
+nor the scores, only that a lookup was announced, so why cannot be read from it. The likely
+reading is that the extra word pulled the question away from every result, under the measured
+floor of D-183. No guard was changed. Logging the query and top score of a refused lookup
+would settle the next one, and is a privacy decision of its own.
+
 ## Member pictures (CCB-S6-008, D-273): what it leaves
 
 - **Only the seamless view shows them**; the standalone pages have no avatar column.

@@ -12,12 +12,15 @@ import { extname, join } from 'node:path';
 import type { ReceivedFile } from '../bot/files.js';
 import type { CapturedMessage } from './message.js';
 import { encryptFileInPlace } from '../media/at-rest.js';
+import { readVideoSize, type VideoSize } from './video-size.js';
 
 export interface StoredMedia {
   /** Path relative to MEDIA_ROOT, using forward slashes. */
   mediaPath: string;
   mediaMime: string;
   mediaSize: number;
+  /** A video's own size, when its header could be read before encryption (CCB-S6-009). */
+  videoSize?: VideoSize | null;
 }
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -100,6 +103,8 @@ export async function storeMedia(
 
   await mkdir(absDir, { recursive: true });
   await moveFile(received.path, absPath);
+  const mediaMime = mimeForFileName(received.fileName);
+  const videoSize = mediaMime.startsWith('video/') ? await readVideoSize(absPath) : null;
   // Encrypted the moment it lands (CCB-S3-012). The move is an OS-level rename, so
   // this is the first point at which the bytes are ours and addressable; from here
   // on every reader goes through the at-rest layer. `media_size` below is therefore
@@ -110,7 +115,8 @@ export async function storeMedia(
   const info = await stat(absPath);
   return {
     mediaPath: relPath,
-    mediaMime: mimeForFileName(received.fileName),
+    mediaMime,
     mediaSize: info.size,
+    videoSize,
   };
 }

@@ -1807,3 +1807,9 @@ A profile picture is published only after a yes to a question that names it. The
 are re-encoded by the application (no metadata, raster inputs only), under a random id, never
 cached, and checked against consent on every request. The picture is also part of the raw
 message record the capture keeps, which is never served.
+
+## Previews of arriving media (CCB-S6-009, D-274)
+
+The preview a message carries is served only for a published post in the instance's groups, and
+only re-encoded. A video original is still served as it arrived: this instance has no stripper
+for video containers, so its container tags are public with it.

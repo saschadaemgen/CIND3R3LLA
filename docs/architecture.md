@@ -4511,3 +4511,10 @@ and `{ cinderellaEmbedReady: true }` exactly once per load.
 `db/member-pictures.ts` is the only writer and reader. A picture arrives with a member's
 message (`senderPicture`), is kept only when `consent.picture_consented_at` is set, and is
 served at `/embed/:id/picture/:publicId` for the seamless cards.
+
+## 70. Media on its way (CCB-S6-009, D-274)
+
+`web/front/media.ts` gives each file item a frame (ready, arriving, failed, gone) and shape;
+`render.ts` draws it; `web/front/arrive.ts` polls `/card` for waiting boxes and swaps the
+media in; `capture/video-size.ts` reads a video's dimensions at receipt (migration 082). The
+preview is served at `/embed/:id/media/:msgId?part=preview`.

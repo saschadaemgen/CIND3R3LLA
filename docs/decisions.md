@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 272 decisions</strong> — newest first. Highest allocated: <strong>D-273</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 273 decisions</strong> — newest first. Highest allocated: <strong>D-274</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-274 | A file's box has its final shape from the first moment | IMPLEMENTED |
 | D-273 | One Book of Eli, and members' pictures only with a consent that names them | IMPLEMENTED |
 | D-272 | How the seamless stream arrives, loads and waits | IMPLEMENTED |
 | D-271 | The seamless stream ships its own two typefaces | IMPLEMENTED |
@@ -301,6 +302,27 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-274 - A file's box has its final shape from the first moment
+
+**Status: IMPLEMENTED** (CCB-S6-009; `verify:arrive`, and watched framed at 1280 and 390 px
+with locally recorded clips).
+
+- **The cause.** A post is public the moment its message arrives; the file follows. The card
+  drew nothing until it did, and then a fixed 16:9 video box.
+- **The preview that comes with the message is usable**, so the post is shown at once with a
+  placeholder and is not held back.
+- **Shape**: the preview's ratio; the file's own header (MP4 and MOV, rotation applied, read
+  before encryption) where there is no preview or the two disagree by more than 3 percent. The
+  box is sized by an SVG with those numbers, because the stream's policy allows no inline style.
+- **Portrait and square are at most 560 px high**, on phones too: the frame is as tall as its
+  content, so a share of the screen height cannot be expressed inside it.
+- **Arrival** is asked for every 3 seconds while a box waits, and fades into the same box.
+- **Ten minutes** and it counts as not arrived. On the next load a post with nothing else is
+  left out.
+- **The preview** is behind the same consent and group gate as its post, and re-encoded.
+
 ---
 
 ### D-273 - One Book of Eli, and members' pictures only with a consent that names them

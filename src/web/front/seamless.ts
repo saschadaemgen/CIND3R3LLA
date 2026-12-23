@@ -10,6 +10,7 @@
  * the same consent gate. Only the markup differs.
  */
 
+import { ARRIVE_SCRIPT } from './arrive.js';
 import { html, raw, type SafeHtml } from '../html.js';
 import type { PublicItem } from '../../db/public-archive.js';
 import {
@@ -282,7 +283,7 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
         <script nonce="${ctx.nonce}">
           ${raw(MOTION_HEAD)};
         </script>
-        <div id="stream-top-mark" aria-hidden="true"></div>
+        <div id="stream-top-mark" aria-hidden="true" data-seamless></div>
         ${!teaser && ctx.listenAlong ? listenBar(ctx.basePath, new Date().toISOString()) : null}
         ${teaser ? null : filterBar(ctx, 'frame')}
         ${!teaser && ctx.reported
@@ -310,6 +311,7 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(VIDEO_SCRIPT)};
+          ${raw(ARRIVE_SCRIPT)};
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(COPY_SCRIPT)};

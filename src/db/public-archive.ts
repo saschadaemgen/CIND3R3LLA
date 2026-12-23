@@ -15,6 +15,7 @@
 
 import { createHash } from 'node:crypto';
 import type { Queryable } from './pool.js';
+import type { MediaFrame } from '../web/front/media.js';
 
 /** Message types the archive understands (matches the `message_type` enum). */
 export const ARCHIVE_TYPES = ['text', 'image', 'video', 'voice', 'link', 'file'] as const;
@@ -88,6 +89,8 @@ export interface FormattedRun {
 }
 
 export interface PublicItem {
+  /** The box its file is shown in, and how far that file is (CCB-S6-009). */
+  frame?: MediaFrame | undefined;
   /** The sender's picture address, when they agreed to one and the stream shows them. */
   picture?: string | undefined;
   id: number;
@@ -271,7 +274,7 @@ function streamGroupAnd(groups: readonly number[], params: unknown[]): string {
 
 /** Shared SELECT list for a public item row (includes the full-precision sort key). */
 const ITEM_COLUMNS = `m.id, m.sender_display_name, m.sent_at, m.sent_at::text AS sort_ts,
-            md5(coalesce(m.text_body, '') || ':' || coalesce(m.media_path, '')) AS marker,
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error)) AS marker,
             m.type::text AS type, m.text_body, m.formatted_text,
             (m.media_path IS NOT NULL) AS has_media, m.media_mime, m.is_bot, m.reply_to_id,
             m.video_provider, m.video_id, m.video_start, m.video_title,
@@ -649,7 +652,7 @@ export async function listPublishedIds(
   const offsetParam = `$${params.length + 2}`;
   const res = await db.query<StateRow>(
     `SELECT m.id,
-            md5(coalesce(m.text_body, '') || ':' || coalesce(m.media_path, '')) AS marker
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error)) AS marker
      FROM published_messages m
      ${whereSql}
      ORDER BY m.sent_at DESC, m.id DESC
@@ -719,7 +722,7 @@ export async function listPublishedSpanState(
   const limitP = `$${params.length + 1}`;
   const res = await db.query<StateRow>(
     `SELECT m.id,
-            md5(coalesce(m.text_body, '') || ':' || coalesce(m.media_path, '')) AS marker
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error)) AS marker
      FROM published_messages m
      ${whereSql}${clause}
      ORDER BY m.sent_at DESC, m.id DESC

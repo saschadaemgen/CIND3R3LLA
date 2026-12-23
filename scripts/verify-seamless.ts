@@ -340,7 +340,7 @@ async function main(): Promise<void> {
   check('older posts come in the seamless form', older.includes('class="ava') && !older.includes('share-bar'));
   const card = (await get(`/embed/${seam.id}/card/${String(picture)}?view=frame`)).json<{ html: string }>().html;
   check('a refreshed card does too', card.includes('class="ava'));
-  check('the picture has its size reserved', card.includes('width="40" height="20"') && card.includes('class="zoom"'));
+  check('the picture has its size reserved', card.includes('width="40" height="20"') && card.includes('class="zoom fill"') && card.includes('class="sizer" width="40" height="20"'));
 
   console.log('\n7. A song shows cover, title and player, public only with its post');
   check('cover, title and artist', seen.includes(`media/${String(oldSong)}?part=cover`) && seen.includes('Cover of The Book of Eli by cannatoshi'));
