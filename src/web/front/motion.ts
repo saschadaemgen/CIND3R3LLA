@@ -37,7 +37,7 @@ export const MOTION_CSS = `.items{overflow-x:clip}
 .anim .item.push{transition:transform .35s cubic-bezier(.22,.61,.36,1)}
 .anim img.media,.anim img.song-cover{opacity:0;transition:opacity .25s ease-out}
 .anim img.media.ok,.anim img.song-cover.ok{opacity:1}
-#stream-list{position:relative}
+#stream-list{position:relative;display:flow-root}
 #stream-top-sentinel,#stream-bottom-sentinel{height:1200px;margin-top:-1200px;pointer-events:none;visibility:hidden}
 #stream-top-mark{height:1px;margin-bottom:-1px}
 .fresh{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:4;min-height:44px;padding:0 20px;border:0;border-radius:2px;background:var(--accent);color:#fff;font:700 15px 'Source Sans 3','Segoe UI',system-ui,sans-serif;cursor:pointer}
