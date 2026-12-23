@@ -7,7 +7,11 @@
  * means or about what gets written down.
  */
 
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { log } from '../log.js';
+import { animationOf, tooLargeToPlay } from './animation.js';
+import { canBecomeVideo, hasGifVideo, makeGifVideo } from './gif-video.js';
 import { isQuarantined } from '../db/holds.js';
 import type { Queryable } from '../db/pool.js';
 import { isStrippable, stripToDerivative } from './strip.js';
@@ -88,7 +92,34 @@ export async function checkPublishedMedia(
     if (made) healed++;
     else broken++;
   }
+  await makeMissingGifVideos(db, mediaRoot);
   return { checked: rows.length, healed, broken };
+}
+
+/** Large GIFs published before they were turned into videos (CCB-S6-014). */
+async function makeMissingGifVideos(db: Queryable, mediaRoot: string): Promise<void> {
+  const { rows } = await db.query<{ id: string; media_derived_path: string }>(
+    `SELECT m.id::text, m.media_derived_path
+       FROM messages m JOIN published_messages p ON p.id = m.id
+      WHERE m.media_derived_path ILIKE '%.gif'`,
+  );
+  for (const r of rows) {
+    const file = join(mediaRoot, r.media_derived_path);
+    try {
+      if (await hasGifVideo(file)) continue;
+      const bytes = await readFile(file);
+      const info = animationOf(bytes);
+      if (info && tooLargeToPlay(info, bytes.length) && canBecomeVideo(info, bytes.length)) {
+        await makeGifVideo(file, Number(r.id));
+      }
+    } catch (err) {
+      log.warn(
+        `Media: could not check the animation of message ${r.id} (${
+          (err as NodeJS.ErrnoException).code ?? 'unreadable'
+        }).`,
+      );
+    }
+  }
 }
 
 /** Resolves a captured (group, item) to its archive row id. */

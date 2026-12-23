@@ -292,6 +292,11 @@ export interface ConsentView {
   memberId: string;
   optedInAt: string;
   revokedAt: string | null;
+  /** When the member confirmed the picture and reactions, or null (CCB-S6-014). */
+  pictureAt: string | null;
+  reactionsAt: string | null;
+  displayName: string | null;
+  groupIds: number[];
   messageCount: number;
   publishedCount: number;
 }
@@ -301,10 +306,19 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
     member_id: string;
     opted_in_at: string;
     revoked_at: string | null;
+    picture_consented_at: string | null;
+    reactions_consented_at: string | null;
+    display_name: string | null;
+    group_ids: (string | number)[] | null;
     message_count: string;
     published_count: string;
   }>(
-    `SELECT c.member_id, c.opted_in_at, c.revoked_at,
+    `SELECT c.member_id, c.opted_in_at, c.revoked_at, c.picture_consented_at,
+            c.reactions_consented_at,
+            (SELECT m.sender_display_name FROM messages m WHERE m.sender_member_id = c.member_id
+              ORDER BY m.sent_at DESC LIMIT 1)                                               AS display_name,
+            (SELECT array_agg(DISTINCT m.group_id) FROM messages m
+              WHERE m.sender_member_id = c.member_id)                                        AS group_ids,
             (SELECT count(*) FROM messages m WHERE m.sender_member_id = c.member_id)          AS message_count,
             (SELECT count(*) FROM published_messages p WHERE p.sender_member_id = c.member_id) AS published_count
      FROM consent c
@@ -314,6 +328,10 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
     memberId: r.member_id,
     optedInAt: r.opted_in_at,
     revokedAt: r.revoked_at,
+    pictureAt: r.picture_consented_at,
+    reactionsAt: r.reactions_consented_at,
+    displayName: r.display_name,
+    groupIds: (r.group_ids ?? []).map(Number),
     messageCount: Number(r.message_count),
     publishedCount: Number(r.published_count),
   }));

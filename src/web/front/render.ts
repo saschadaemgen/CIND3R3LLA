@@ -1397,6 +1397,16 @@ export const STREAM_SCRIPT = `(function(){
     var id=li.id.replace('msg-','');loaded.push({id:id,cursor:li.getAttribute('data-cursor'),marker:li.getAttribute('data-marker'),el:li});idset[id]=1;
   });
   var hasWindowedNewer=false,busy=false,lastLoad=0,autoBurst=0,manual=false,timer=null,backoff=800,skeletons=[];
+  // A short view keeps the newest LIMIT posts, and fetches the next one when a post goes.
+  var LIMIT=parseInt(root.getAttribute('data-limit'),10)||0;
+  function capNewest(){
+    if(!LIMIT)return;
+    while(loaded.length>LIMIT){var it=loaded.pop();if(it.el.parentNode)it.el.parentNode.removeChild(it.el);delete idset[it.id];hasMoreOlder=true;}
+    if(!loaded.length)return;
+    var empty=document.querySelector('p.empty');if(empty)empty.parentNode.removeChild(empty);
+    nextCursor=loaded[loaded.length-1].cursor;
+    if(loaded.length<LIMIT&&hasMoreOlder)setTimeout(function(){loadOlder(false);},MIN_INTERVAL+50);
+  }
   // At the true stream head only when the SSR entry was page 1 AND nothing is
   // windowed above (a deep ?page=N entry must NOT auto-prepend newer cards).
   function atTop(){return atStreamTop&&!hasWindowedNewer;}
@@ -1423,6 +1433,7 @@ export const STREAM_SCRIPT = `(function(){
       Array.prototype.forEach.call(parseCards(d.html),function(li){var id=li.id.replace('msg-','');if(idset[id])return;li.className+=' card-in';ul.appendChild(li);loaded.push({id:id,cursor:li.getAttribute('data-cursor'),marker:li.getAttribute('data-marker'),el:li});idset[id]=1;});
       nextCursor=d.nextCursor||'';hasMoreOlder=!!d.hasMore;
       if(!hasMoreOlder)io.unobserve(botSent);
+      if(LIMIT)capNewest();
       trimTop();postHeight();
       if(auto){autoBurst++;if(autoBurst>=MAX_BURST)enterManual();}else{autoBurst=0;}
     }).catch(function(){busy=false;onError(function(){loadOlder(false);});});
@@ -1448,7 +1459,7 @@ export const STREAM_SCRIPT = `(function(){
         if(restore){var h=0;for(k=0;k<fresh.length;k++)h+=fresh[k].el.offsetHeight;spacer.style.height=Math.max(0,(parseInt(spacer.style.height,10)||0)-h)+'px';for(k=0;k<fresh.length;k++)watchMedia(fresh[k].el);}
       }
       if(restore&&(!d.hasMore||(parseInt(spacer.style.height,10)||0)<=0)){spacer.style.height='0';hasWindowedNewer=false;}
-      trimBottom();postHeight();
+      trimBottom();capNewest();postHeight();
     }).catch(function(){busy=false;onError(null);});
   }
   function trimTop(){
@@ -1475,7 +1486,7 @@ export const STREAM_SCRIPT = `(function(){
     var live={},mark={};for(var i=0;i<s.ids.length;i++){var sid=String(s.ids[i]);live[sid]=1;if(s.markers&&s.markers[i]!=null)mark[sid]=s.markers[i];}
     var changed=false;
     for(var j=loaded.length-1;j>=0;j--){var it=loaded[j];if(!live[it.id]){if(it.el.parentNode)it.el.parentNode.removeChild(it.el);loaded.splice(j,1);delete idset[it.id];changed=true;}}
-    if(changed)postHeight();
+    if(changed){capNewest();postHeight();}
     for(var k=0;k<loaded.length;k++){var c=loaded[k];var m=mark[c.id];if(m!=null&&c.marker!=null&&m!==c.marker)refreshCard(c,m);}
     if(atTop()&&s.hasNewer&&loaded.length)doPrepend(loaded[0].cursor,false);
   }
@@ -1510,7 +1521,7 @@ export const STREAM_SCRIPT = `(function(){
       loaded=[];idset={};spacer.style.height='0';hasWindowedNewer=false;atStreamTop=true;lastHash='';
       document.dispatchEvent(new CustomEvent('cinderella:filtered',{detail:{total:d.total||0}}));
       Array.prototype.forEach.call(parseCards(d.html),function(li){var id=li.id.replace('msg-','');ul.appendChild(li);loaded.push({id:id,cursor:li.getAttribute('data-cursor'),marker:li.getAttribute('data-marker'),el:li});idset[id]=1;});
-      nextCursor=d.nextCursor||'';hasMoreOlder=!!d.hasMore;
+      nextCursor=d.nextCursor||'';hasMoreOlder=!!d.hasMore;capNewest();
       if(hasMoreOlder&&!manual)io.observe(botSent);
       Array.prototype.forEach.call(root.querySelectorAll('nav.pager'),function(n){n.style.display='none';});
       document.dispatchEvent(new CustomEvent('cinderella:page'));

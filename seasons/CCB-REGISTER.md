@@ -355,6 +355,7 @@ is which.
 | CCB-S6-011 | Reactions show in the stream, as counts without names | Briefing | **Delivered** 2026-12-23 (D-276). Briefing text in `briefings/CCB-S6-011-reactions-in-the-stream.md`. |
 | CCB-S6-012 | Animated GIFs stay animated in the stream | Briefing | **Delivered** 2026-12-23 (D-277). Not yet tried with a GIF posted from a member's app. Briefing text in `briefings/CCB-S6-012-animated-gifs.md`. |
 | CCB-S6-013 | Only the reactions of members who opted in are counted | Briefing | **Delivered** 2026-12-23 (D-278), after S6-012, which was already finished. Briefing text in `briefings/CCB-S6-013-reactions-only-from-members-who-opted-in.md`. |
+| CCB-S6-014 | Reaction notice, large GIFs as video, the teaser shows what the stream shows | Briefing | **Delivered** 2026-12-23 (D-279). Briefing text in `briefings/CCB-S6-014-reactions-gif-teaser-parity.md`. |
 
 ## Planning documents (not Claude Code Briefings — they inform Season 2)
 

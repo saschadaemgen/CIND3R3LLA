@@ -1828,3 +1828,10 @@ The published copy of an animation is built from an allow-list of blocks, so com
 and appended bytes do not reach the public. The frame data itself is not re-encoded: bytes hidden
 inside a frame's compressed stream would survive. The still is generated per request behind the
 post's gate and is never cached.
+
+## Large GIF videos and the reaction notice (CCB-S6-014, D-279)
+
+ffmpeg runs on a member's file only after it has been parsed and stripped, without a shell, with
+a time limit, and its failure log carries no path. `?part=video` is behind the post's gate and is
+not cached. The reaction notice is private; in the support thread the group's admins can read
+it, and they can already see the reaction. It stores one time on the member's own consent row.

@@ -4539,3 +4539,11 @@ limits. `?part=still` on the media route renders the first frame on request, beh
 gate. `web/front/gifs.ts` holds the markup and the script; it ships with the arrival script, so
 every page that shows a card has it. No schema change: whether a picture moves is read from the
 derivative and cached by path.
+
+## 74. Large GIFs, a live teaser and the reaction notice (CCB-S6-014, D-279)
+
+`media/gif-video.ts` writes `derived/<bucket>/<id>.mp4`; `owned-files.ts` already treats every
+id-named file under `derived/` as the message's, so deletion, quarantine and retention take it.
+The boot media check makes videos for GIFs published earlier. The teaser renders the stream
+wrapper with `data-limit`, and the shared client trims to it. `consent/reaction-hint.ts` sends the
+notice through the welcome feature's private routes.

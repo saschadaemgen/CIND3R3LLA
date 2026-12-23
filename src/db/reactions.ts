@@ -31,6 +31,9 @@ export interface MemberReaction {
   /** When it was given (ISO 8601). */
   at: string;
   added: boolean;
+  /** How to reach the member privately, as this bot knows them. */
+  groupMemberId?: number | undefined;
+  contactId?: number | undefined;
 }
 
 /**
@@ -105,4 +108,37 @@ export async function withdrawReactionConsent(db: Queryable, memberId: string): 
     [memberId],
   );
   await db.query('UPDATE consent SET reactions_consented_at = NULL WHERE member_id = $1', [memberId]);
+}
+
+/**
+ * Takes the one notice for a member who publishes, has not confirmed reactions, and has just
+ * reacted to a public post. True once; a member without a consent row is never written to.
+ */
+export async function claimReactionHint(
+  db: Queryable,
+  memberId: string,
+  groupId: number,
+  groupMsgId: number,
+): Promise<boolean> {
+  const { rows } = await db.query(
+    `UPDATE consent c SET reactions_hint_at = now()
+      WHERE c.member_id = $1 AND c.revoked_at IS NULL
+        AND c.reactions_consented_at IS NULL AND c.reactions_hint_at IS NULL
+        AND EXISTS (
+          SELECT 1 FROM messages m
+            JOIN published_message_index p ON p.id = m.id
+            JOIN embed_instances e
+              ON coalesce((e.settings->>'showReactions')::boolean, TRUE)
+             AND (coalesce(jsonb_array_length(e.settings->'groupIds'), 0) = 0
+                  OR e.settings->'groupIds' @> to_jsonb(m.group_id))
+           WHERE m.group_id = $2 AND m.group_msg_id = $3)
+      RETURNING c.member_id`,
+    [memberId, groupId, groupMsgId],
+  );
+  return rows.length > 0;
+}
+
+/** The notice could not be delivered: the next reaction tries again. */
+export async function releaseReactionHint(db: Queryable, memberId: string): Promise<void> {
+  await db.query('UPDATE consent SET reactions_hint_at = NULL WHERE member_id = $1', [memberId]);
 }

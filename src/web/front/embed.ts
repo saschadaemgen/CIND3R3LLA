@@ -70,6 +70,7 @@ import {
 } from './render.js';
 import { GlobalRateLimiter } from '../auth.js';
 import { decorateItems, publishedPreview } from './media.js';
+import { gifVideoPath, hasGifVideo } from '../../media/gif-video.js';
 import { SILENCE_WAV } from './player.js';
 import { loadFont } from './fonts.js';
 import {
@@ -649,7 +650,10 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
   // (visible-until-review): it only writes the reports table. Protections: a strict rate
   // limit, the published-only gate (no existence oracle), a per-item-per-day dedup, and
   // enum/length validation. Same-origin plain <form> POST (CSP form-action 'self').
-  app.post<{ Params: { id: string }; Body: { msg?: string; reason?: string; note?: string } }>(
+  app.post<{
+    Params: { id: string };
+    Body: { msg?: string; reason?: string; note?: string; view?: string };
+  }>(
     '/embed/:id/report',
     async (req, reply) => {
       if (!reportAllowed(reply, req.ip)) return 'Too many reports. Please try again shortly.';
@@ -667,7 +671,8 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       const basePath = `${origin}/embed/${instance.id}`;
       // PRG: identical neutral confirmation whether or not a row was stored — a reporter
       // (or an attacker) can never tell published from unpublished/nonexistent/deduped.
-      const confirm = (): FastifyReply => reply.redirect(`${basePath}?reported=1`, 303);
+      const back = req.body?.view === 'teaser' ? '?view=teaser&reported=1' : '?reported=1';
+      const confirm = (): FastifyReply => reply.redirect(`${basePath}${back}`, 303);
 
       const body = req.body ?? {};
       const reason = typeof body.reason === 'string' ? body.reason : '';
@@ -795,6 +800,17 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       const filePath = resolve(root, media.mediaPath);
       if (filePath !== root && !filePath.startsWith(root + sep)) {
         return reply.code(404).type('text/plain').send('Not found');
+      }
+      // The video made of a large GIF (CCB-S6-014), behind the same gate as the file.
+      if (part === 'video') {
+        const video = media.type === 'image' ? gifVideoPath(filePath) : null;
+        const length = video && (await hasGifVideo(filePath)) ? (await stat(video)).size : null;
+        reply.header('cache-control', 'no-store');
+        reply.header('x-content-type-options', 'nosniff');
+        if (!video || length === null) return reply.code(404).type('text/plain').send('Not found');
+        reply.header('content-type', 'video/mp4');
+        reply.header('content-disposition', 'inline');
+        return await sendFileRange(req, reply, video, 0, length);
       }
       // The first frame of an animation (CCB-S6-012), behind the same gate as the file.
       if (part === 'still') {
@@ -1141,6 +1157,8 @@ function resolveView(
   qs: EmbedQuery,
 ): { enabledTypes: ArchiveType[]; filters: PublicFilters } {
   const enabledTypes = ARCHIVE_TYPES.filter((t) => s.media[t]);
+  // The teaser is the newest posts and nothing else, in every request it makes (CCB-S6-014).
+  if (qs.view === 'teaser') qs = { view: 'teaser' };
   const rawType = typeof qs.type === 'string' ? qs.type : '';
   // 'music' is a kind of its own (CCB-S6-006): song posts, which are text rows.
   const type: ArchiveType | 'music' | undefined = !s.filters.byType

@@ -18,6 +18,7 @@ import { upsertMessage, markDeleted } from '../src/db/messages.js';
 import { recordOptIn, recordOptOut } from '../src/db/consent.js';
 import { undoLastConsentAction } from '../src/db/consent-actions.js';
 import { applyConsentChange } from '../src/consent/apply.js';
+import { hintAboutReactions, reactionHintText } from '../src/consent/reaction-hint.js';
 import { applyReaction, dropReactionsBy, grantReactionConsent } from '../src/db/reactions.js';
 import { createEmbedInstance, DEFAULT_EMBED_SETTINGS, updateEmbedInstance } from '../src/db/embeds.js';
 import { registerCapture, type CaptureHost, type CaptureHooks } from '../src/capture/handler.js';
@@ -189,6 +190,38 @@ async function main(): Promise<void> {
   await updateEmbedInstance(db, inst.id, 'S', settings);
   await recordOptOut(db, 'ann', '2026-08-20T00:00:00Z');
   check('withdrawal takes the counts under their own posts too', (await rows()).every((r) => r.member_id !== 'ann' && Number(r.message_id) !== third.id));
+
+  console.log('\n6. Told once, privately, when a reaction does not count');
+  const sent: { route: string; member: number; text: string }[] = [];
+  let deliver = true;
+  const send = async (route: 'direct' | 'support', to: { groupMemberId: number; text: string }): Promise<boolean> => {
+    if (deliver) sent.push({ route, member: to.groupMemberId, text: to.text });
+    return deliver;
+  };
+  await recordOptIn(db, 'gina', '2026-07-01T00:00:00Z');
+  const fourth = await post('gina', 'a fourth published line');
+  const hint = (memberId: string, item: number, extra: { contactId?: number; added?: boolean } = {}): Promise<void> =>
+    hintAboutReactions(db, { groupId: 1, groupMsgId: item, memberId, reaction: '👍', at: '2026-08-21T00:00:00Z', added: extra.added ?? true, groupMemberId: 7, contactId: extra.contactId }, reactionHintText('cinderella', 'en'), send);
+  await recordOptIn(db, 'dora', '2026-07-01T00:00:00Z');
+  await hint('dora', fourth.item, { added: false });
+  await hint('dora', hidden.item);
+  await hint(STRANGER, fourth.item);
+  check('nothing for a removed reaction, an unpublished post, or a member who never opted in', sent.length === 0);
+  deliver = false;
+  await hint('dora', fourth.item);
+  deliver = true;
+  await hint('dora', fourth.item);
+  await hint('dora', fourth.item);
+  check('once, and again only after a failed delivery', sent.length === 1 && sent[0]?.route === 'support' && sent[0].text.includes('publish me'), JSON.stringify(sent));
+  await recordOptIn(db, 'emil', '2026-07-01T00:00:00Z');
+  await hint('emil', fourth.item, { contactId: 3 });
+  check('over the direct connection where there is one', sent[1]?.route === 'direct');
+  await yes('fay', '2026-07-01T00:00:00Z');
+  await hint('fay', fourth.item);
+  check('never to a member whose reactions count', sent.length === 2);
+  check('still nothing written about the member who never opted in', (await db.query(`SELECT 1 FROM consent WHERE member_id = $1`, [STRANGER])).rows.length === 0);
+  const consentPage = await app.inject({ method: 'GET', url: '/consent' });
+  check('the console page is behind sign-in', consentPage.statusCode !== 200);
 
   await app.close();
   await pg.close();

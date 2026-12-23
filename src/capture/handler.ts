@@ -329,6 +329,8 @@ export function registerCapture(
         reaction,
         at: chatReaction.sentAt,
         added: ev.added,
+        groupMemberId: chatReaction.chatDir.groupMember.groupMemberId,
+        contactId: chatReaction.chatDir.groupMember.memberContactId,
       });
     } catch (err) {
       log.warn(

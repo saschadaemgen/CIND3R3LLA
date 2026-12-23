@@ -319,8 +319,10 @@ async function main(): Promise<void> {
   check('five posts', (teaser.match(/<li class="item/g) ?? []).length === 5);
   check(
     'no filter, pager or older-posts button',
-    !teaser.includes('class="filters"') && !teaser.includes('class="pager"') && !teaser.includes('stream-list'),
+    !teaser.includes('class="filters"') && !teaser.includes('class="pager"'),
   );
+  const asked = (await get(`/embed/${seam.id}/page?view=teaser&q=BRAVO&dir=older`)).body;
+  check('the live requests of a teaser ignore filters too', asked.includes('ALPHA answer'));
   check('newest of the group, visitor filters ignored', teaser.includes('ALPHA answer') && !teaser.includes('BRAVO'));
 
   console.log('\n6. Group filter and consent hold for every seamless read');

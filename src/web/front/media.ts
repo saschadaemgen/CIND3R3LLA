@@ -7,12 +7,12 @@
 import { ARRIVAL_LIMIT_MINUTES, ARRIVAL_WORDS } from './arrive.js';
 import { GIF_WORDS } from './gifs.js';
 import { animationOf, tooLargeToPlay } from '../../media/animation.js';
+import { hasGifVideo } from '../../media/gif-video.js';
 import { memberPictureIds } from '../../db/member-pictures.js';
 import { resolve, sep } from 'node:path';
 import sharp from 'sharp';
 import {
   getPublishedItemsById,
-  getPublishedMedia,
   type PublicItem,
 } from '../../db/public-archive.js';
 import type { EmbedSettings } from '../../db/embeds.js';
@@ -20,7 +20,7 @@ import type { Queryable } from '../../db/pool.js';
 import { readMediaFile } from '../../media/at-rest.js';
 import { log } from '../../log.js';
 
-type Size = { width: number; height: number; tooLarge?: boolean };
+type Size = { width: number; height: number; anim?: 'plays' | 'large' };
 
 const sizes = new Map<string, Size | null>();
 const SIZE_CACHE_MAX = 2000;
@@ -42,7 +42,7 @@ async function pictureSize(mediaRoot: string, mediaPath: string): Promise<Size |
           ? { width: meta.height, height: meta.width }
           : { width: meta.width, height: meta.height };
         const animation = animationOf(bytes);
-        if (animation) size.tooLarge = tooLargeToPlay(animation, bytes.length);
+        if (animation) size.anim = tooLargeToPlay(animation, bytes.length) ? 'large' : 'plays';
       }
     } catch (error) {
       // The picture still shows; only its space is not reserved. The media route reports a
@@ -82,17 +82,6 @@ export async function decorateItems(
       if (!s.media.image) it.song.hasCover = false;
       if (!s.media.voice) it.song.hasAudio = false;
     }
-    if (it.type === 'image' && it.hasMedia && s.media.image) {
-      const media = await getPublishedMedia(db, it.id, s.groupIds);
-      const size = media ? await pictureSize(mediaRoot, media.mediaPath) : null;
-      it.mediaSize = size && { width: size.width, height: size.height };
-      if (size?.tooLarge !== undefined) {
-        it.animation = {
-          tooLarge: size.tooLarge,
-          words: GIF_WORDS[opts.lang === 'de' ? 'de' : 'en'],
-        };
-      }
-    }
     if (seamless && it.replyToId !== null) {
       const parent = parents.get(it.replyToId);
       const text = parent?.textBody?.replace(/\s+/g, ' ').trim() || parent?.song?.title || '';
@@ -104,7 +93,7 @@ export async function decorateItems(
         : null;
     }
   }
-  await frameMedia(db, items, s, opts);
+  await frameMedia(db, mediaRoot, items, s, opts);
   return items;
 }
 
@@ -163,6 +152,7 @@ function shape(
 
 async function frameMedia(
   db: Queryable,
+  mediaRoot: string,
   items: PublicItem[],
   s: EmbedSettings,
   opts: { lang?: unknown; live?: boolean; now?: number },
@@ -181,11 +171,14 @@ async function frameMedia(
     captured_at: string | Date;
     media_width: number | null;
     media_height: number | null;
+    media_derived_path: string | null;
+    media_strip_skipped: string | null;
   }>(
     `SELECT m.id, m.raw_json #>> '{chatItem,content,msgContent,image}' AS preview,
             (m.raw_json #> '{chatItem,file}') IS NOT NULL AS has_file, m.media_path,
             (m.media_derived_path IS NOT NULL OR m.media_strip_skipped IS NOT NULL) AS servable,
-            m.media_error, m.captured_at, m.media_width, m.media_height
+            m.media_error, m.captured_at, m.media_width, m.media_height,
+            m.media_derived_path, m.media_strip_skipped
        FROM messages m
        JOIN published_messages p ON p.id = m.id
       WHERE m.id = ANY($1::bigint[])`,
@@ -202,11 +195,29 @@ async function frameMedia(
     // A file stored before derivatives existed is made servable on request: after the limit
     // it is left to that, rather than called missing.
     let state: MediaFrame['state'];
-    if (row.media_path !== null && (row.servable || late)) state = 'ready';
+    // An animation is never shown before its stripped copy exists: how it plays is read from
+    // that copy, in this same pass.
+    const moves = /\.(gif|webp)$/i.test(row.media_path ?? '');
+    if (row.media_path !== null && (row.servable || (late && !(moves && kind === 'image')))) {
+      state = 'ready';
+    }
     else if (row.media_path === null && (row.media_error !== null || late)) {
       state = opts.live === true && row.has_file ? 'failed' : 'gone';
     } else if (row.media_path === null && !row.has_file) continue;
     else state = 'arriving';
+    const served = row.media_derived_path ?? (row.media_strip_skipped ? row.media_path : null);
+    if (kind === 'image' && state === 'ready' && served !== null) {
+      const picture = await pictureSize(mediaRoot, served);
+      item.mediaSize = picture && { width: picture.width, height: picture.height };
+      if (picture?.anim) {
+        const video =
+          picture.anim === 'large' && (await hasGifVideo(resolve(mediaRoot, served)));
+        item.animation = {
+          mode: picture.anim === 'plays' ? 'plays' : video ? 'video' : 'too-large',
+          words: GIF_WORDS[opts.lang === 'de' ? 'de' : 'en'],
+        };
+      }
+    }
     const bytes = previewBytes(row.preview);
     const meta = bytes ? await sharp(bytes).metadata().catch(() => null) : null;
     const size = shape(

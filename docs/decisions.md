@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 277 decisions</strong> — newest first. Highest allocated: <strong>D-278</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 278 decisions</strong> — newest first. Highest allocated: <strong>D-279</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-279 | Large GIFs play as video, the teaser is the stream, and a member is told once | IMPLEMENTED |
 | D-278 | Only the reactions of members who opted in are counted | IMPLEMENTED |
 | D-277 | Animated GIFs stay animated, by filtering blocks rather than re-encoding | IMPLEMENTED |
 | D-276 | Reactions show as counts, and only counts are kept | Superseded by D-278 |
@@ -306,6 +307,24 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-279 - Large GIFs play as video, the teaser is the stream, and a member is told once
+
+**Status: IMPLEMENTED** (CCB-S6-014; `verify:gifs`, `verify:teaser`, `verify:reactions`).
+
+- **A GIF above the play limits becomes a silent looping MP4** beside its stripped copy, made
+  before the post is ready. First frame and label only where no video can be made: animated
+  WebP (ffmpeg cannot read it) or above 64 MiB, 3000 frames or 16 megapixels a frame.
+- **How a picture plays is read in the same query that says it is ready.** Two reads let a card
+  show the animation and then call it too large.
+- **The teaser runs the stream's own client**, capped at its newest posts. It had none, so
+  nothing on it changed after loading.
+- **The private notice** goes once to a member who publishes, has not confirmed reactions and
+  reacts to a public post: a direct message where a connection exists, else the member support
+  thread. **Members who never opted in are not told:** remembering that they were would be a
+  record about their reaction, which D-278 rules out.
+
 ---
 
 ### D-278 - Only the reactions of members who opted in are counted

@@ -190,7 +190,7 @@ export const SEAMLESS_STREAM_SCRIPT: string = [
   ["base+'/card/'+encodeURIComponent(it.id)", "base+'/card/'+encodeURIComponent(it.id)+'?view=frame'"],
   [
     'if(hasMoreOlder)io.observe(botSent);\n  io.observe(topSent);',
-    'manual=true;window.cinderellaPager={more:function(){return hasMoreOlder&&!!nextCursor;},load:function(){loadOlder(false);}};\n  io.observe(topSent);',
+    'manual=true;if(!LIMIT)window.cinderellaPager={more:function(){return hasMoreOlder&&!!nextCursor;},load:function(){loadOlder(false);}};\n  io.observe(topSent);',
   ],
   // The motion layer paces the loading; the client's own scroll heuristics stay off.
   ['function exitManual(){if(!manual)return;', 'function exitManual(){return;'],
@@ -218,8 +218,8 @@ export const SEAMLESS_STREAM_SCRIPT: string = [
   ['io.observe(topSent);', 'io.observe(topSent);io.observe(spacer);'],
   // An observer reports a change only, so it is asked again while there is more to restore.
   [
-    'trimBottom();postHeight();\n    }).catch(function(){busy=false;onError(null);});',
-    'trimBottom();postHeight();\n      if(restore&&hasWindowedNewer)setTimeout(function(){io.unobserve(topSent);io.observe(topSent);io.unobserve(spacer);io.observe(spacer);},MIN_INTERVAL+50);\n    }).catch(function(){busy=false;onError(null);});',
+    'trimBottom();capNewest();postHeight();\n    }).catch(function(){busy=false;onError(null);});',
+    'trimBottom();capNewest();postHeight();\n      if(restore&&hasWindowedNewer)setTimeout(function(){io.unobserve(topSent);io.observe(topSent);io.unobserve(spacer);io.observe(spacer);},MIN_INTERVAL+50);\n    }).catch(function(){busy=false;onError(null);});',
   ],
 ].reduce((script, [find, replace]) => patch(script, find as string, replace as string), STREAM_SCRIPT);
 
@@ -231,6 +231,9 @@ export const SEAMLESS_STREAM_SCRIPT: string = [
  * not follow the message keeps a scrollbar, so nothing is ever unreachable.
  */
 export const SEAMLESS_HEIGHT_SCRIPT = `(function(){var de=document.documentElement;function size(){return Math.ceil(document.body.getBoundingClientRect().height);}var last=-1;function h(){var v=size();if(v!==last){last=v;try{parent.postMessage({cinderellaEmbedHeight:v},'*')}catch(e){}}if(de.style.overflowY==='auto'&&window.innerHeight+4>=v)de.style.overflowY='';}addEventListener('load',h);addEventListener('resize',h);document.addEventListener('load',h,true);document.addEventListener('loadedmetadata',h,true);document.addEventListener('toggle',h,true);document.addEventListener('fullscreenchange',h);if(document.fonts){if(document.fonts.ready)document.fonts.ready.then(h);if(document.fonts.addEventListener)document.fonts.addEventListener('loadingdone',h);}if(window.ResizeObserver){new ResizeObserver(h).observe(document.body)}h();if(de.classList.contains('embedded')){setTimeout(function(){if(size()>window.innerHeight+4)de.style.overflowY='auto';},2500);}})();`;
+
+/** A report from the teaser comes back to the teaser, not to the whole stream. */
+const TEASER_REPORT_SCRIPT = `document.addEventListener('submit',function(e){var i=document.createElement('input');i.type='hidden';i.name='view';i.value='teaser';e.target.appendChild(i);},true);`;
 
 export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): string {
   const theme = ctx.presentation.theme;
@@ -265,10 +268,10 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
         </nav>`
       : null;
 
-  const stream = teaser
-    ? items
-    : html`<div
+  // Both views are one stream; the teaser keeps the newest few and has no way to older posts.
+  const stream = html`<div
         id="stream-list"
+        data-limit="${teaser ? TEASER_SIZE : ''}"
         data-hash="${ctx.streamHash ?? ''}"
         data-poll="18000"
         data-next-cursor="${ctx.nextCursor}"
@@ -299,7 +302,7 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
           ${raw(FILTER_HEAD)}
         </script>
         ${teaser ? null : streamFilters(ctx)} ${teaser ? null : filterBar(ctx, 'frame')}
-        ${!teaser && ctx.reported
+        ${ctx.reported
           ? html`<p class="report-ok">Thank you, your report was received and will be reviewed.</p>`
           : null}
         ${stream}
@@ -314,11 +317,14 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
               ${raw(LISTEN_SCRIPT)};
             </script>`
           : null}
+        <script nonce="${ctx.nonce}">
+          ${raw(ctx.listenAlong ? listeningStream(SEAMLESS_STREAM_SCRIPT) : SEAMLESS_STREAM_SCRIPT)};
+        </script>
         ${teaser
-          ? null
-          : html`<script nonce="${ctx.nonce}">
-              ${raw(ctx.listenAlong ? listeningStream(SEAMLESS_STREAM_SCRIPT) : SEAMLESS_STREAM_SCRIPT)};
-            </script>`}
+          ? html`<script nonce="${ctx.nonce}">
+              ${raw(TEASER_REPORT_SCRIPT)};
+            </script>`
+          : null}
         <script nonce="${ctx.nonce}">
           ${raw(MOTION_SCRIPT)};
         </script>

@@ -27,7 +27,8 @@ import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import sharp from 'sharp';
 import { log } from '../log.js';
-import { stripAnimation } from './animation.js';
+import { stripAnimation, tooLargeToPlay } from './animation.js';
+import { canBecomeVideo, makeGifVideo } from './gif-video.js';
 import { readMediaFile } from './at-rest.js';
 import { readExifSummary, type ExifSummary } from './exif.js';
 
@@ -120,21 +121,29 @@ export async function stripToDerivative(
     // An animation is filtered block by block instead (CCB-S6-012): sharp would keep only
     // its first frame. One that cannot be read that way still gets the re-encode, a clean
     // still, and says so.
-    let animated: Buffer | null = null;
+    let animated: ReturnType<typeof stripAnimation> = null;
     try {
-      animated = stripAnimation(source)?.out ?? null;
+      animated = stripAnimation(source);
     } catch (err) {
       log.warn(
         `Media strip: message ${messageId} is published as a still, its animation could not be ` +
           `read (${err instanceof Error ? err.message : String(err)}).`,
       );
     }
-    const out = animated ?? (await sharp(source, { failOn: 'none' }).rotate().toBuffer());
+    const out = animated?.out ?? (await sharp(source, { failOn: 'none' }).rotate().toBuffer());
     // Written to a temporary name and renamed, so a crash midway cannot leave a
     // truncated derivative that would then be served as though it were complete.
     const tmp = `${absDest}.tmp`;
     await writeFile(tmp, out);
     await rename(tmp, absDest);
+    // Before the path is recorded: the post is not ready until its way of playing is settled.
+    if (
+      animated &&
+      tooLargeToPlay(animated.info, out.length) &&
+      canBecomeVideo(animated.info, out.length)
+    ) {
+      await makeGifVideo(absDest, messageId);
+    }
     return { stripped: true, derivedPath: derivedRel, found };
   } catch (err) {
     // Same redaction as the read failure above: the id, never the name-bearing path.

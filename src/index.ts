@@ -87,6 +87,8 @@ import { registerCapture } from './capture/handler.js';
 import { makePersistenceHooks } from './capture/persist.js';
 import { withBotCapture, type BotReplyMeta } from './capture/bot-message.js';
 import { checkPublishedMedia } from './media/pipeline.js';
+import { hintAboutReactions, reactionHintText } from './consent/reaction-hint.js';
+import { attemptPrivate } from './bot/welcome-port.js';
 import { describeMediaEncryption } from './media/at-rest.js';
 import { sampleEncryptedOriginal } from './media/at-rest-check.js';
 import { makeConsentHandler } from './consent/commands.js';
@@ -748,6 +750,19 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     );
   };
   hooks.isAddressed = (msg) => engine.isExplicitAddress(msg);
+  // A reaction that does not count is said so once, privately (CCB-S6-014).
+  const countReaction = hooks.onReaction;
+  hooks.onReaction = async (reaction) => {
+    await countReaction?.(reaction);
+    const s = interaction.get(botProfileId);
+    await hintAboutReactions(
+      getPool(),
+      reaction,
+      reactionHintText(s.wakeWord, s.defaultLanguage),
+      async (route, to) =>
+        (await attemptPrivate(botProfileId, route, { ...to, memberContactId: to.contactId })).ok,
+    );
+  };
 
   // Receiving is attached NOW, before readiness, deliberately. A message that
   // arrives while the core is still subscribing is a real member's message and must
