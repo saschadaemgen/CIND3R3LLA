@@ -12,6 +12,7 @@
 import * as argon2 from 'argon2';
 import sharp from 'sharp';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { brotliDecompressSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
@@ -270,6 +271,35 @@ async function main(): Promise<void> {
   check('the reply says what it answers', seen.includes('↩ Ada: ALPHA the oldest'));
   check('?view=frame gives it without the header', body((await get(`/embed/${seam.id}?view=frame`)).body) === seen);
   check('a filter keeps the view', seen.includes('name="view" value="frame"'));
+
+  console.log('\n3b. Its own typefaces, from its own origin');
+  const res = await framed(`/embed/${seam.id}`);
+  const teaserRes = await get(`/embed/${seam.id}?view=teaser`);
+  for (const [label, r] of [['framed', res], ['teaser', teaserRes]] as const) {
+    const urls = [...r.body.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1] ?? '');
+    check(
+      `${label}: asks for both families, from this origin`,
+      urls.join() === '/embed/fonts/source-sans-3.ttf,/embed/fonts/jetbrains-mono.ttf' && r.body.includes('font-display:swap'),
+      urls.join(),
+    );
+    check(`${label}: the policy allows fonts from itself only`, String(r.headers['content-security-policy']).includes("font-src 'self';"));
+    check(`${label}: nothing is loaded from elsewhere`, !/fonts\.(googleapis|gstatic)|url\(\s*['"]?https?:/.test(r.body));
+  }
+  const directRes = await get(`/embed/${seam.id}`);
+  check(
+    'the standalone page keeps its type',
+    !directRes.body.includes('@font-face') && !String(directRes.headers['content-security-policy']).includes('font-src'),
+  );
+  for (const name of ['source-sans-3.ttf', 'jetbrains-mono.ttf']) {
+    const br = await get(`/embed/fonts/${name}`, { 'accept-encoding': 'br, gzip' });
+    const plain = await get(`/embed/fonts/${name}`);
+    check(
+      `${name} is served, compressed when asked`,
+      br.statusCode === 200 && br.headers['content-encoding'] === 'br' && br.rawPayload.length < plain.rawPayload.length &&
+        brotliDecompressSync(br.rawPayload).equals(plain.rawPayload) && plain.rawPayload.readUInt32BE(0) === 0x00010000,
+    );
+  }
+  check('no other file is reachable', (await get('/embed/fonts/OFL.txt')).statusCode === 404 && (await get('/embed/fonts/..%2F..%2Fpackage.json')).statusCode === 404);
 
   console.log('\n4. The direct address and a setting-off instance stay as they were');
   const direct = (await get(`/embed/${seam.id}`)).body;

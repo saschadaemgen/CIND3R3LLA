@@ -28,6 +28,7 @@ import {
   type CardOpts,
   type RenderContext,
 } from './render.js';
+import { FONT_FACE_CSS } from './fonts.js';
 import { LISTEN_SCRIPT, PLAYER_SCRIPT, listenBar } from './player.js';
 
 export const TEASER_SIZE = 5;
@@ -81,6 +82,7 @@ function seamlessCss(t: RenderContext['presentation']['theme']): string {
   const bg = t.colorBackground;
   const fg = t.colorText;
   return `
+${FONT_FACE_CSS}
 :root{color-scheme:${isDark(bg) ? 'dark' : 'light'};--bg:${bg};--fg:${fg};--accent:${t.colorAccent};--accent-bright:${t.colorAccent};
 --muted:color-mix(in srgb,${fg} 66%,${bg});--hair:color-mix(in srgb,${fg} 10%,transparent);--line:color-mix(in srgb,${fg} 25%,transparent);
 --border:color-mix(in srgb,${fg} 25%,transparent);--bg-dark:color-mix(in srgb,${fg} 10%,${bg});--bg-card:${bg};--radius-sm:8px;--tr:.15s}
@@ -185,7 +187,7 @@ export const SEAMLESS_STREAM_SCRIPT: string = [
  * frame, so a filter that shortens the stream would leave the frame tall. A host that does
  * not follow the message keeps a scrollbar, so nothing is ever unreachable.
  */
-export const SEAMLESS_HEIGHT_SCRIPT = `(function(){var de=document.documentElement;function size(){return Math.ceil(document.body.getBoundingClientRect().height);}var last=-1;function h(){var v=size();if(v!==last){last=v;try{parent.postMessage({cinderellaEmbedHeight:v},'*')}catch(e){}}if(de.style.overflowY==='auto'&&window.innerHeight+4>=v)de.style.overflowY='';}addEventListener('load',h);addEventListener('resize',h);document.addEventListener('load',h,true);document.addEventListener('loadedmetadata',h,true);document.addEventListener('toggle',h,true);document.addEventListener('fullscreenchange',h);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(h);if(window.ResizeObserver){new ResizeObserver(h).observe(document.body)}h();if(de.classList.contains('embedded')){setTimeout(function(){if(size()>window.innerHeight+4)de.style.overflowY='auto';},2500);}})();`;
+export const SEAMLESS_HEIGHT_SCRIPT = `(function(){var de=document.documentElement;function size(){return Math.ceil(document.body.getBoundingClientRect().height);}var last=-1;function h(){var v=size();if(v!==last){last=v;try{parent.postMessage({cinderellaEmbedHeight:v},'*')}catch(e){}}if(de.style.overflowY==='auto'&&window.innerHeight+4>=v)de.style.overflowY='';}addEventListener('load',h);addEventListener('resize',h);document.addEventListener('load',h,true);document.addEventListener('loadedmetadata',h,true);document.addEventListener('toggle',h,true);document.addEventListener('fullscreenchange',h);if(document.fonts){if(document.fonts.ready)document.fonts.ready.then(h);if(document.fonts.addEventListener)document.fonts.addEventListener('loadingdone',h);}if(window.ResizeObserver){new ResizeObserver(h).observe(document.body)}h();if(de.classList.contains('embedded')){setTimeout(function(){if(size()>window.innerHeight+4)de.style.overflowY='auto';},2500);}})();`;
 
 export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): string {
   const theme = ctx.presentation.theme;

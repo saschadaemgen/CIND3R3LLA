@@ -41,9 +41,14 @@ THIRD-PARTY COMPONENTS
     - dotenv ......................................................... BSD-2-Clause
     - lucide-static .................................................. ISC
 
-  Self-hosted webfonts (Source Sans 3, JetBrains Mono, SIL Open Font License)
-  shipped with the marketing site moved out of this repository with it; they
-  are attributed in the site repository, which is delivered separately.
+  Fonts shipped with the application and served by the public stream, both
+  under the SIL Open Font License 1.1, unmodified (licence texts in assets/fonts/):
+    - Source Sans 3, Copyright Adobe, release 3.052R (adobe-fonts/source-sans)
+    - JetBrains Mono, Copyright The JetBrains Mono Project Authors, v2.304
+      (JetBrains/JetBrainsMono)
+
+  The marketing site carries its own copies and attributes them in its own
+  repository, which is delivered separately.
 
   Development-only tooling (TypeScript, ESLint, Prettier, tsx, PGlite,
   Tailwind) is not distributed with the application. See each package's own

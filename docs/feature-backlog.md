@@ -1004,7 +1004,7 @@ reasoning for not building it now is part of the fix, not an oversight.
 
 ## The Book and the kind menu (CCB-S6-006, D-270): what it leaves
 
-- [ ] The typefaces (part 1) wait for permission to download the font files.
+- [x] The typefaces are shipped (D-271).
 - [ ] None of the laws she may read out is about music, consent or honesty.
 - [ ] A subject in German finds nothing: the law texts are English.
 
@@ -1018,9 +1018,7 @@ reasoning for not building it now is part of the fix, not an oversight.
 
 ## The seamless stream (CCB-S6-004, D-268): what it leaves
 
-- [ ] Source Sans 3 and JetBrains Mono are not shipped; they are used only where installed.
-      Shipping them means adding the two woff2 families to the product, a public route for
-      them and `font-src 'self'` in the embed CSP.
+- [x] Source Sans 3 and JetBrains Mono are shipped (D-271).
 - [ ] Only MP3 files have their tags removed before being served.
 - [ ] A song posted before migration 079 whose caption or time no longer matches its play stays
       a text line.

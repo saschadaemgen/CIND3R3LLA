@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 269 decisions</strong> — newest first. Highest allocated: <strong>D-270</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 270 decisions</strong> — newest first. Highest allocated: <strong>D-271</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-271 | The seamless stream ships its own two typefaces | IMPLEMENTED |
 | D-270 | Asked for the Book she quotes no law, and songs have a kind of their own | IMPLEMENTED |
 | D-269 | Listen along, and the stream's own player | IMPLEMENTED |
 | D-268 | A stream can read as part of the host page, and shows its media | IMPLEMENTED |
@@ -300,9 +301,22 @@ This has gone wrong twice.
 ---
 ---
 
+### D-271 - The seamless stream ships its own two typefaces
+
+**Status: IMPLEMENTED** (CCB-S6-006 part 1; `verify:seamless`).
+
+Source Sans 3 (`adobe-fonts/source-sans` 3.052R) and JetBrains Mono
+(`JetBrains/JetBrainsMono` v2.304), SIL OFL 1.1, the releases' variable TrueType files,
+unmodified, with their licences in `assets/fonts/`. Downloaded with the operator's
+permission. Served by exact name from `/embed/fonts/`, Brotli-compressed (about 180 and
+125 KB); the Source Sans download holds no WOFF2. Only the framed and teaser views ask for
+them, and only their policy gains `font-src 'self'`.
+
+---
+
 ### D-270 - Asked for the Book she quotes no law, and songs have a kind of their own
 
-**Status: IMPLEMENTED** (CCB-S6-006 parts 2 and 3; part 1, the typefaces, is not built).
+**Status: IMPLEMENTED** (CCB-S6-006 parts 2 and 3; part 1 is D-271).
 Supersedes the scene of D-159.
 
 The scene read one law unasked, starting at the hard limit. Asked for the Book by name the

@@ -68,6 +68,7 @@ import {
 import { GlobalRateLimiter } from '../auth.js';
 import { decorateItems } from './media.js';
 import { SILENCE_WAV } from './player.js';
+import { loadFont } from './fonts.js';
 import {
   TEASER_SIZE,
   renderSeamlessCards,
@@ -166,6 +167,7 @@ function applyEmbedHeaders(
   nonce: string,
   analyticsHost: string,
   hasVideoCard = false,
+  ownFonts = false,
 ): void {
   const scriptSrc = analyticsHost ? `'nonce-${nonce}' ${analyticsHost}` : `'nonce-${nonce}'`;
   // frame-src is added ONLY on a page that actually contains a video card, and
@@ -184,6 +186,8 @@ function applyEmbedHeaders(
       "img-src 'self'",
       // Inline <video>/<audio> playback (CCB-S2-008) — own consent-gated media only.
       "media-src 'self'",
+      // The seamless look's two typefaces, from this origin only (CCB-S6-006).
+      ...(ownFonts ? ["font-src 'self'"] : []),
       frameSrc,
       `style-src 'nonce-${nonce}'`,
       `script-src ${scriptSrc}`,
@@ -320,7 +324,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       listenAlong: s.listenAlong && view !== 'teaser',
     };
 
-    applyEmbedHeaders(reply, nonce, analyticsHost, hasVideoCard);
+    applyEmbedHeaders(reply, nonce, analyticsHost, hasVideoCard, view !== null);
     reply.type('text/html; charset=utf-8');
     if (s.seamless) reply.header('vary', 'sec-fetch-dest');
     return view ? renderSeamlessPage(renderCtx, view) : renderEmbedPage(renderCtx);
@@ -841,6 +845,19 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     reply.header('content-disposition', 'inline');
     return await sendFileRange(req, reply, filePath, skip, size);
   }
+
+  // The stream's typefaces (CCB-S6-006). Public files under an open licence, by exact name.
+  app.get<{ Params: { name: string } }>('/embed/fonts/:name', async (req, reply) => {
+    const font = await loadFont(req.params.name);
+    if (!font) return reply.code(404).type('text/plain').send('Not found');
+    const br = /\bbr\b/.test(String(req.headers['accept-encoding'] ?? ''));
+    reply.header('cache-control', 'public, max-age=31536000, immutable');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('vary', 'accept-encoding');
+    if (br) reply.header('content-encoding', 'br');
+    reply.type('font/ttf');
+    return reply.send(br ? font.br : font.plain);
+  });
 
   // The silence a press on "Listen along" plays, which is what lets later songs sound.
   app.get<{ Params: { id: string } }>('/embed/:id/silence.wav', async (req, reply) => {
