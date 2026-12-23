@@ -750,6 +750,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     );
   };
   hooks.isAddressed = (msg) => engine.isExplicitAddress(msg);
+  hooks.mayBeConsent = (msg) => engine.mayBeConsent(msg);
   // A reaction that does not count is said so once, privately (CCB-S6-014).
   const countReaction = hooks.onReaction;
   hooks.onReaction = async (reaction) => {

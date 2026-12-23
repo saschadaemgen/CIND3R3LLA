@@ -20,6 +20,7 @@ export interface MessageRow {
   textBody: string | null;
   linksText: string | null;
   rawJson: unknown;
+  memberCategory?: string | null;
 }
 
 export interface LinkInput {
@@ -45,8 +46,8 @@ export async function upsertMessage(db: Queryable, row: MessageRow): Promise<num
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO messages
        (group_id, group_msg_id, shared_msg_id, sender_member_id, sender_display_name,
-        sent_at, type, text_body, links_text, raw_json)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+        sent_at, type, text_body, links_text, raw_json, member_category)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11)
      ON CONFLICT (group_id, group_msg_id) DO UPDATE SET
        shared_msg_id       = EXCLUDED.shared_msg_id,
        sender_member_id    = EXCLUDED.sender_member_id,
@@ -77,6 +78,8 @@ export async function upsertMessage(db: Queryable, row: MessageRow): Promise<num
       row.textBody,
       row.linksText,
       JSON.stringify(row.rawJson),
+      // Only on the first write: a later edit keeps what the message was found to be.
+      row.memberCategory ?? null,
     ],
   );
   const first = rows[0];

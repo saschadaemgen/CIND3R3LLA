@@ -200,7 +200,7 @@ async function main(): Promise<void> {
   section('3. The leak guard');
 
   const refusal = await sheSays('🕯️ Only Robin may open that door.', {
-    category: 'consent',
+    category: 'price',
     minute: 3,
     mentions: [{ displayName: 'Robin' }],
   });
@@ -246,7 +246,7 @@ async function main(): Promise<void> {
 
   // A name that cannot be tied to a member has no consent to point at.
   const stranger = await sheSays('🕯️ Only Mallory may open that door.', {
-    category: 'consent',
+    category: 'price',
     minute: 5,
     mentions: [{ displayName: 'Mallory' }],
   });
@@ -272,8 +272,8 @@ async function main(): Promise<void> {
 
   for (const c of REPLY_CATEGORIES) {
     check(
-      `default for "${c}" is ${DEFAULT_ARCHIVE.categories[c] ? 'publish' : 'exclude'}`,
-      (await published(ids[c] as number)) === DEFAULT_ARCHIVE.categories[c],
+      `default for "${c}" is ${DEFAULT_ARCHIVE.categories[c] && c !== 'consent' ? 'publish' : 'exclude'}`,
+      (await published(ids[c] as number)) === (DEFAULT_ARCHIVE.categories[c] && c !== 'consent'),
     );
   }
   check('an UNCLASSIFIED reply is never published (fails safe)', !(await published(unclassified)));
@@ -335,7 +335,7 @@ async function main(): Promise<void> {
     ROBIN,
   ]);
   const metaName = await sheSays('🕯️ Only Ro[b]in.* may pass, nobody else.', {
-    category: 'consent',
+    category: 'price',
     minute: 7,
     mentions: [{ displayName: 'Ro[b]in.*' }],
   });
@@ -443,7 +443,7 @@ async function main(): Promise<void> {
     senderDisplayName: 'Cinderella',
     sentAt: at(3),
     text: '🕯️ Only Robin may open that door.',
-    category: 'consent',
+    category: 'price',
     lang: 'en',
     searchBody: '🕯️ Only that member may open that door.',
     mentions: [{ memberId: null, displayName: 'Robin' }],

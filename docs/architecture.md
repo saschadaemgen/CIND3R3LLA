@@ -4547,3 +4547,9 @@ id-named file under `derived/` as the message's, so deletion, quarantine and ret
 The boot media check makes videos for GIFs published earlier. The teaser renders the stream
 wrapper with `data-limit`, and the shared client trims to it. `consent/reaction-hint.ts` sends the
 notice through the welcome feature's private routes.
+
+## 75. Consent talk and held messages (CCB-S6-015, D-280)
+
+`InteractionEngine.mayBeConsent` is asked before a member message is stored; such a message is
+inserted with `member_category = 'pending'` and released after she has handled it. Migration 086
+rebuilds `message_publish_state` so that consent talk has no publishing switch.

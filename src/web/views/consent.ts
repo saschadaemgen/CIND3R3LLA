@@ -54,6 +54,9 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
                         <td class="px-3 py-2" title="${c.memberId}">
                           <span class="text-sm">${c.displayName ?? 'no message yet'}</span>
                           <span class="block font-mono text-xs text-slate-400">${truncate(c.memberId, 12)}</span>
+                          ${c.declared
+                            ? html`<span class="block max-w-xs text-xs text-amber-600">${c.declared}</span>`
+                            : ''}
                         </td>
                         <td class="px-3 py-2 text-sm">${groupsOf(c.groupIds)}</td>
                         <td class="px-3 py-2">

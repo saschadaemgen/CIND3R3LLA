@@ -13,6 +13,7 @@ import {
   recordMediaError,
   replaceLinks,
   updateMedia,
+  setMemberCategory,
   upsertMessage,
   type LinkInput,
 } from '../db/messages.js';
@@ -54,6 +55,7 @@ export function makePersistenceHooks(cfg: Config): CaptureHooks {
             textBody: msg.text.length > 0 ? msg.text : null,
             linksText,
             rawJson: msg.raw,
+            memberCategory: msg.holdAs ?? null,
           });
           await replaceLinks(db, id, links);
           return id;
@@ -191,6 +193,10 @@ export function makePersistenceHooks(cfg: Config): CaptureHooks {
         reason: error.message,
       });
       await recordMediaError(getPool(), msg.groupId, msg.itemId, error.message);
+    },
+
+    onRelease: async (msg) => {
+      await setMemberCategory(getPool(), msg.groupId, msg.itemId, null);
     },
 
     onReaction: async (reaction) => {

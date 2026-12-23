@@ -565,6 +565,8 @@ const PERSONA_EN: PersonaStrings = {
   // later: revocation hides everything at once and the member then chooses hide
   // (restorable by them, whenever) or delete. Consent copy is the one surface where
   // accuracy is the whole promise, so it states what actually happens and no more.
+  // Consent texts. Anything NEW that would become public about a member: ask the operator how
+  // to handle it, never add another round of confirming on your own (CCB-S6-015).
   publishConfirm:
     '🕯️ Shall I carry your words into the light? Say *yes* and it is done. Only what you say ' +
     'from this moment on, never anything from before. It stays public until you take it back; ' +

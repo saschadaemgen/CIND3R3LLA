@@ -1835,3 +1835,10 @@ ffmpeg runs on a member's file only after it has been parsed and stripped, witho
 a time limit, and its failure log carries no path. `?part=video` is behind the post's gate and is
 not cached. The reaction notice is private; in the support thread the group's admins can read
 it, and they can already see the reaction. It stores one time on the member's own consent row.
+
+## Consent talk and declared consent (CCB-S6-015, D-280)
+
+Consent requests, questions, answers and confirmations cannot be published. A message held for
+this and never released, after a crash for example, stays private. A consent that did not come
+from the member's own yes is marked on the row, shown on the Consent page, audited, and cleared
+on withdrawal. No route or command can create one.

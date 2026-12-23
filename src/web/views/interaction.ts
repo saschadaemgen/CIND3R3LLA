@@ -386,7 +386,11 @@ function archiveCard(a: ArchiveSettings, csrf: string): SafeHtml {
           An answer whose question is excluded is excluded with it, so the archive never shows
           her answering nobody.
         </span>
-        ${MEMBER_CATEGORIES.map(
+        <span class="text-xs text-slate-500">
+          Consent talk (a request, her question, the yes or no, her confirmation) is never
+          published.
+        </span>
+        ${MEMBER_CATEGORIES.filter((c) => c !== 'consent' && c !== 'confirmation').map(
           (c) => html`<div class="flex flex-col">
             ${checkbox(`mcat:${c}`, MEMBER_CATEGORY_LABELS[c].label, a.memberCategories[c])}
             <span class="ml-6 text-xs text-slate-500">${MEMBER_CATEGORY_LABELS[c].help}</span>
@@ -396,7 +400,7 @@ function archiveCard(a: ArchiveSettings, csrf: string): SafeHtml {
 
       <div class="flex flex-col gap-2">
         <span class="text-sm font-medium text-slate-700">Which of her replies are archived</span>
-        ${REPLY_CATEGORIES.map(
+        ${REPLY_CATEGORIES.filter((c) => c !== 'consent').map(
           (c) => html`<div class="flex flex-col">
             ${checkbox(`cat:${c}`, CATEGORY_LABELS[c].label, a.categories[c])}
             <span class="ml-6 text-xs text-slate-500">${CATEGORY_LABELS[c].help}</span>

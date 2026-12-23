@@ -70,6 +70,10 @@ export interface CaptureHooks {
   onDeleted?: (groupId: number, groupMsgIds: number[]) => Promise<void> | void;
   /** The reaction totals of a group message changed. Totals only: never who (CCB-S6-011). */
   onReaction?: (reaction: MemberReaction) => Promise<void>;
+  /** Might this message be part of a consent exchange? Asked before it is stored. */
+  mayBeConsent?: (msg: CapturedMessage) => boolean;
+  /** A held message turned out to be ordinary. */
+  onRelease?: (msg: CapturedMessage) => Promise<void>;
   /** A member left the group or was removed. */
   onMemberGone?: (memberId: string) => Promise<void>;
 }
@@ -183,7 +187,8 @@ export function registerCapture(
    * with it — on failure we fall back to treating the message as ordinary
    * content, which archives it rather than losing it.
    */
-  const interacted = async (msg: CapturedMessage): Promise<boolean> => {
+  /** null when she could not tell: a held message then stays held. */
+  const interacted = async (msg: CapturedMessage): Promise<boolean | null> => {
     if (!hooks.onInteraction) return false;
     try {
       return await hooks.onInteraction(msg);
@@ -193,7 +198,7 @@ export function registerCapture(
           err instanceof Error ? err.message : String(err)
         }`,
       );
-      return false;
+      return null;
     }
   };
 
@@ -236,6 +241,7 @@ export function registerCapture(
         // EXCLUDED. Capturing it and then excluding it is what makes the
         // operator's switch mean something — dropping it at the door would leave
         // a setting with nothing behind it.
+        msg.holdAs = 'consent';
         await persist(msg);
         try {
           await hooks.onInstruction?.(msg, 'consent');
@@ -276,8 +282,21 @@ export function registerCapture(
       //
       // Persist runs FIRST so the row exists before she answers: her reply is
       // linked to it, and the pair publishes or withholds together.
+      // A consent answer is never public, not even for the moment before she has read it.
+      if (hooks.mayBeConsent?.(msg)) msg.holdAs = 'pending';
       const persisted = await persist(msg);
       const handled = await interacted(msg);
+      if (handled === false && msg.holdAs === 'pending' && persisted) {
+        try {
+          await hooks.onRelease?.(msg);
+        } catch (err) {
+          log.error(
+            `Could not release item ${msg.itemId}; it stays out of the public stream: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        }
+      }
       if (handled) {
         try {
           await hooks.onInstruction?.(msg);

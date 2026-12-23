@@ -44,7 +44,7 @@ export async function removeMemberPicture(db: Queryable, memberId: string): Prom
 /** Takes the picture and the permission back, leaving the consent for words as it is. */
 export async function withdrawPictureConsent(db: Queryable, memberId: string): Promise<void> {
   await removeMemberPicture(db, memberId);
-  await db.query('UPDATE consent SET picture_consented_at = NULL WHERE member_id = $1', [memberId]);
+  await db.query('UPDATE consent SET picture_consented_at = NULL, extras_declared = NULL WHERE member_id = $1', [memberId]);
 }
 
 /**

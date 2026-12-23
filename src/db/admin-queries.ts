@@ -295,6 +295,8 @@ export interface ConsentView {
   /** When the member confirmed the picture and reactions, or null (CCB-S6-014). */
   pictureAt: string | null;
   reactionsAt: string | null;
+  /** Set when picture or reactions came from a declaration and not from a yes in the chat. */
+  declared: string | null;
   displayName: string | null;
   groupIds: number[];
   messageCount: number;
@@ -308,13 +310,14 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
     revoked_at: string | null;
     picture_consented_at: string | null;
     reactions_consented_at: string | null;
+    extras_declared: string | null;
     display_name: string | null;
     group_ids: (string | number)[] | null;
     message_count: string;
     published_count: string;
   }>(
     `SELECT c.member_id, c.opted_in_at, c.revoked_at, c.picture_consented_at,
-            c.reactions_consented_at,
+            c.reactions_consented_at, c.extras_declared,
             (SELECT m.sender_display_name FROM messages m WHERE m.sender_member_id = c.member_id
               ORDER BY m.sent_at DESC LIMIT 1)                                               AS display_name,
             (SELECT array_agg(DISTINCT m.group_id) FROM messages m
@@ -330,6 +333,7 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
     revokedAt: r.revoked_at,
     pictureAt: r.picture_consented_at,
     reactionsAt: r.reactions_consented_at,
+    declared: r.extras_declared,
     displayName: r.display_name,
     groupIds: (r.group_ids ?? []).map(Number),
     messageCount: Number(r.message_count),

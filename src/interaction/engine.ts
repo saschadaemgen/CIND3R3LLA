@@ -834,7 +834,13 @@ function asksWhoSongIsAbout(text: string): boolean {
   return WHO_SONG_ABOUT.test(text);
 }
 
-/** The sentences a publish confirmation must carry, whatever its own text says. */
+/**
+ * The sentences a publish confirmation must carry, whatever its own text says.
+ *
+ * THEY NAME WORDS, NAME, PROFILE PICTURE AND REACTIONS. If a task would make anything else
+ * about a member public: do NOT build another round of confirming. Stop and ask the operator
+ * how he wants it handled (CCB-S6-015).
+ */
 function publishNotice(lang: string): string {
   return lang.toLowerCase().startsWith('de')
     ? 'Dein Name und dein Profilbild erscheinen neben deinen Beiträgen. Deine Reaktionen auf öffentliche Beiträge werden dort auch gezählt, ohne deinen Namen.'
@@ -1060,6 +1066,15 @@ export class InteractionEngine {
    * it is safe to ask about a message EDIT (which must not re-run the dialogue
    * but must not be archived either).
    */
+  /** May this be a consent request or an answer to one she asked (CCB-S6-015)? */
+  mayBeConsent(msg: CapturedMessage): boolean {
+    if (msg.type !== 'text' || msg.file) return false;
+    return (
+      this.state.getPending(msg.groupId, msg.senderMemberId, this.now()) !== undefined ||
+      mentionsConsent(msg.text)
+    );
+  }
+
   isExplicitAddress(msg: CapturedMessage): boolean {
     const s = this.deps.settings();
     if (!s.naturalAddressing) return false;

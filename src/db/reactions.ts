@@ -107,7 +107,7 @@ export async function withdrawReactionConsent(db: Queryable, memberId: string): 
          OR message_id IN (SELECT id FROM messages WHERE sender_member_id = $1)`,
     [memberId],
   );
-  await db.query('UPDATE consent SET reactions_consented_at = NULL WHERE member_id = $1', [memberId]);
+  await db.query('UPDATE consent SET reactions_consented_at = NULL, extras_declared = NULL WHERE member_id = $1', [memberId]);
 }
 
 /**

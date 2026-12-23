@@ -23,6 +23,7 @@
     "migrate": "tsx src/db/migrate.ts",
     "verify:db": "tsx scripts/verify-db.ts",
     "verify:consent": "tsx scripts/verify-consent.ts",
+    "verify:consent-talk": "tsx scripts/verify-consent-talk.ts",
     "verify:admin": "tsx scripts/verify-admin.ts",
     "verify:admin-views": "tsx scripts/verify-admin-views.ts",
     "verify:admin-navigation-shell": "tsx scripts/verify-admin-navigation-shell.ts",

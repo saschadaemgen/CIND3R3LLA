@@ -677,7 +677,8 @@ async function main(): Promise<void> {
   check(
     'archiving section offers the bot-message switches',
     sectionPages['archiving']!.includes('Her own messages in the archive') &&
-      sectionPages['archiving']!.includes('cat:consent'),
+      sectionPages['archiving']!.includes('cat:price') &&
+      !sectionPages['archiving']!.includes('cat:consent'),
   );
   check(
     'and says plainly that no consent record is involved',

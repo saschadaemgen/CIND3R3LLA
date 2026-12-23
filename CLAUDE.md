@@ -789,7 +789,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (currently **085**, since 085 added the reaction notice). Stated
+  (currently **086**, since 086 took consent talk out of the archive). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
   075. See D-069.
@@ -1028,6 +1028,8 @@ read of an instance must take the group list and be added to the sweep**),
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
 `verify:gifs` (CCB-S6-012, D-277: the published copy keeps every frame and its timing and no
 metadata block, the limits, the still behind the post's gate; movement is seen only in a browser),
+`verify:consent-talk` (CCB-S6-015: a full consent exchange in both languages is never public,
+not even before she answers, with every category switch on; an ordinary "yes" still is),
 `verify:teaser` (CCB-S6-014: every post identical in the teaser and the framed stream, the
 same scripts but filters and "listen along", and what an open teaser is told),
 `verify:reactions` (CCB-S6-013, D-278: only members whose consent names reactions are counted,

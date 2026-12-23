@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 278 decisions</strong> — newest first. Highest allocated: <strong>D-279</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 279 decisions</strong> — newest first. Highest allocated: <strong>D-280</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-280 | Consent talk is never published, and one consent correction on the operator's declaration | IMPLEMENTED |
 | D-279 | Large GIFs play as video, the teaser is the stream, and a member is told once | IMPLEMENTED |
 | D-278 | Only the reactions of members who opted in are counted | IMPLEMENTED |
 | D-277 | Animated GIFs stay animated, by filtering blocks rather than re-encoding | IMPLEMENTED |
@@ -307,6 +308,25 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-280 - Consent talk is never published, and one consent correction on the operator's declaration
+
+**Status: IMPLEMENTED** (CCB-S6-015; `verify:consent-talk`).
+
+- **Consent talk is not archive content.** The publication view excludes her `consent` replies
+  and a member's `consent`, `confirmation` and `pending` messages, whatever the category
+  switches say. The switches for consent are gone from the console.
+- **Held before it is understood.** A command, a message with consent wording, or any message
+  from a member who has an open consent question is stored not public and released only when she
+  has found it to be something else. Before, it was public for the seconds she took to answer.
+- **One data correction, not a feature.** On 2026-12-23 the operator declared that all members
+  of archive group 10 are his own profiles and gave picture and reaction consent for them. Seven
+  opted-in members were updated once, forward only, each row carrying `consent.extras_declared`
+  and an audit entry. There is no control that lets an operator consent for a member; nobody can
+  opt in on another person's behalf.
+- **No further rounds of confirming without asking the operator.**
+
 ---
 
 ### D-279 - Large GIFs play as video, the teaser is the stream, and a member is told once
