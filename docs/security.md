@@ -1814,11 +1814,13 @@ The preview a message carries is served only for a published post in the instanc
 only re-encoded. A video original is still served as it arrived: this instance has no stripper
 for video containers, so its container tags are public with it.
 
-## Reaction counts (CCB-S6-011, D-276)
+## Reaction counts (CCB-S6-013, D-278)
 
-Reactions come from members who need not have agreed to publication. Only the number per
-reaction and published message is stored; no identity and no time. With very small numbers a
-reader inside the group could guess who reacted, as they already see it in the group itself.
+For members who opted in to it, the archive stores which reaction they gave to which published
+message, and deletes it on withdrawal or when they leave. For everybody else it stores and logs
+nothing. No time is stored. The stream shows numbers only; with very small numbers a reader
+inside the group could guess who reacted, as they already see it there. The SimpleX core's own
+database holds every member's reactions, bounded by the same retention as its messages.
 
 ## Animated pictures (CCB-S6-012, D-277)
 

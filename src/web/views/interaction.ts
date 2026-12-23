@@ -415,8 +415,8 @@ function archiveCard(a: ArchiveSettings, csrf: string): SafeHtml {
 /** Human labels and the placeholders each persona string may use. */
 const PERSONA_META: Record<PersonaKey, { label: string; vars: string }> = {
   publishConfirm: { label: 'Publish — asking for confirmation', vars: '' },
-  pictureConfirm: { label: 'Publish — asking a publishing member for their picture', vars: '' },
-  pictureShown: { label: 'Publish — the picture now shows', vars: '{wake}' },
+  extrasConfirm: { label: 'Publish — asking a publishing member for picture or reactions', vars: '' },
+  extrasShown: { label: 'Publish — picture and reactions now included', vars: '{wake}' },
   songAboutMe: { label: 'Asked who her title song is about', vars: '{artist} {count}' },
   published: { label: 'Publish — done', vars: '' },
   unpublishConfirm: { label: 'Unpublish — asking for confirmation', vars: '' },

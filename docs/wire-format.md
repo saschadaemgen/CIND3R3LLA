@@ -545,7 +545,7 @@ nothing private ever reaches the public archive.
 | Forward | **core-only** | no `apiForward*` in the SDK; the core knows forwarding (error `invalidForward`, `t:890`) — reachable only by a raw `sendChatCmd` string | re-post an archived item; low priority |
 | **Reactions** | | | |
 | Add / remove an emoji reaction | **core-only** | The SDK wrapper is defective in **both** directions — `apiChatItemReaction` (`a:228`) tests the response against `"chatItemsDeleted"` and throws on success, and its declared return type is wrong. Reachable only by a raw `sendChatCmd` accepting `chatItemReaction`. See **D-086** | 👍 a member's message; a lightweight "seen/heard" ack |
-| Read reactions others add | usable, **not subscribed** | `chatItemReaction` event (`e ChatItemReaction{added,reaction}`) — Cinderella does not listen for it | react-to-react; sentiment/among-members signal |
+| Read reactions others add | usable, subscribed | `chatItemReaction` event (`e ChatItemReaction{added,reaction}`), counted for members who opted in (D-278) | react-to-react; sentiment/among-members signal |
 | Emoji set constrained? | core-enforced | `MsgReaction.Emoji{emoji:string}` (`t`) is an *unvalidated string* in the SDK; the core restricts to its known set and returns `MsgReaction.Unknown` otherwise | must send only known emoji; the SDK will not catch a bad one |
 | **Moderation** | | | |
 | Delete another member's message (for everyone) | usable | `apiDeleteMemberChatItem(groupId,itemIds)` (`a:223`) — already the moderation-takedown primitive | remove illegal/abuse content |

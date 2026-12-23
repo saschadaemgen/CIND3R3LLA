@@ -138,6 +138,9 @@ export const ROUTED_TAGS = [
   'newChatItems',
   'chatItemUpdated',
   'chatItemReaction',
+  // A member gone from the group takes their reactions out of the counts (CCB-S6-013).
+  'leftMember',
+  'deletedMember',
   'groupChatItemsDeleted',
   'chatItemsDeleted',
   'rcvFileComplete',

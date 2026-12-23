@@ -8,7 +8,7 @@
  * wiring: Stage 1 logs, Stage 2 persists, etc.
  */
 
-import { reactionTotals, type ReactionCount } from '../db/reactions.js';
+import { knownReaction, type MemberReaction } from '../db/reactions.js';
 import type { Config } from '../config.js';
 import { log } from '../log.js';
 import { status } from '../web/status.js';
@@ -69,7 +69,9 @@ export interface CaptureHooks {
   /** Called when messages are deleted in-group (by SimpleX group_msg_id). */
   onDeleted?: (groupId: number, groupMsgIds: number[]) => Promise<void> | void;
   /** The reaction totals of a group message changed. Totals only: never who (CCB-S6-011). */
-  onReactions?: (groupId: number, groupMsgId: number, totals: ReactionCount[]) => Promise<void>;
+  onReaction?: (reaction: MemberReaction) => Promise<void>;
+  /** A member left the group or was removed. */
+  onMemberGone?: (memberId: string) => Promise<void>;
 }
 
 export interface CaptureOptions {
@@ -308,23 +310,49 @@ export function registerCapture(
     await persist(msg);
   });
 
-  // Reactions (CCB-S6-011). The event names the member who reacted; nothing here reads that.
-  // The message it carries holds the core's own current totals, and only those go on.
+  // Reactions (CCB-S6-013). Who reacted is passed on to one statement that stores a row only
+  // for a member whose consent names reactions; nothing here logs them. Her own reactions and
+  // a channel's arrive without a member and are not counted.
   botHandle.chat.on('chatItemReaction', async (ev) => {
     const { chatInfo, chatReaction } = ev.reaction;
     if (!isPublicGroupChat(chatInfo) || chatInfo.type !== 'group') return;
+    if (chatReaction.chatDir.type !== 'groupRcv') return;
+    const reaction = knownReaction(chatReaction.reaction);
+    if (!reaction) return;
     const { groupId } = chatInfo.groupInfo;
     const itemId = chatReaction.chatItem.meta.itemId;
     try {
-      await hooks.onReactions?.(groupId, itemId, reactionTotals(chatReaction.chatItem.reactions));
+      await hooks.onReaction?.({
+        groupId,
+        groupMsgId: itemId,
+        memberId: chatReaction.chatDir.groupMember.memberId,
+        reaction,
+        at: chatReaction.sentAt,
+        added: ev.added,
+      });
     } catch (err) {
       log.warn(
-        `Could not record reaction totals (group ${groupId}, item ${itemId}): ${
+        `Could not record a reaction (group ${groupId}, item ${itemId}): ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
     }
   });
+
+  // Leaving or being removed takes the member's reactions out of every count.
+  const gone = async (memberId: string): Promise<void> => {
+    try {
+      await hooks.onMemberGone?.(memberId);
+    } catch (err) {
+      status.error(
+        `A member left and their reactions could not be removed from the counts: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+  };
+  botHandle.chat.on('leftMember', (ev) => gone(ev.member.memberId));
+  botHandle.chat.on('deletedMember', (ev) => gone(ev.deletedMember.memberId));
 
   // In-group deletions: mirror SimpleX's channel webpage — deleted messages are
   // never published. Not scoped by group name: markDeleted is keyed by

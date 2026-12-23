@@ -18,12 +18,13 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 276 decisions</strong> — newest first. Highest allocated: <strong>D-277</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 277 decisions</strong> — newest first. Highest allocated: <strong>D-278</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-278 | Only the reactions of members who opted in are counted | IMPLEMENTED |
 | D-277 | Animated GIFs stay animated, by filtering blocks rather than re-encoding | IMPLEMENTED |
-| D-276 | Reactions show as counts, and only counts are kept | IMPLEMENTED |
+| D-276 | Reactions show as counts, and only counts are kept | Superseded by D-278 |
 | D-275 | Filters as tags, and sharing back in the seamless stream | IMPLEMENTED |
 | D-274 | A file's box has its final shape from the first moment | IMPLEMENTED |
 | D-273 | One Book of Eli, and members' pictures only with a consent that names them | IMPLEMENTED |
@@ -307,6 +308,27 @@ This has gone wrong twice.
 ---
 ---
 
+### D-278 - Only the reactions of members who opted in are counted
+
+**Status: IMPLEMENTED** (CCB-S6-013; `verify:reactions`). Supersedes D-276.
+
+- **Decided by the operator** on 2026-12-23: nothing of a member is published without that
+  member's own opt-in, reactions included.
+- **Its own consent time**, `consent.reactions_consented_at`, set only by a yes to a question
+  that names reactions. A reaction counts only if given at or after it. `/publish` does not
+  set it, as it does not set the picture's.
+- **One row per counted reaction** (message, member, reaction). Nobody else gets a row, and
+  nothing about them is logged. Pages read the `message_reaction_totals` view, which counts
+  only rows whose consent still stands.
+- **Rows go** on withdrawal, on an undone opt-in, and when the member leaves or is removed.
+  Counts under a withdrawn or deleted post go with it. Nothing comes back on a new opt-in.
+- **The totals of D-276 were dropped** by migration 084: they came from members nobody asked.
+- **Her own reactions:** she gives none. One would not be counted.
+- **The chat core keeps reactions** of every member in its own database, as any SimpleX app
+  does. That is not the stream's store and nothing reads it for the stream.
+
+---
+
 ### D-277 - Animated GIFs stay animated, by filtering blocks rather than re-encoding
 
 **Status: IMPLEMENTED** (CCB-S6-012; `verify:gifs`).
@@ -328,7 +350,7 @@ This has gone wrong twice.
 
 ### D-276 - Reactions show as counts, and only counts are kept
 
-**Status: IMPLEMENTED** (CCB-S6-011; `verify:reactions`).
+**Status: Superseded by D-278** (CCB-S6-011; it counted every member's reaction).
 
 - **Totals from the core.** The core's reaction event carries the message with its reaction
   totals freshly counted, on adding and on removing (`Subscriber.hs`, read upstream). Only those

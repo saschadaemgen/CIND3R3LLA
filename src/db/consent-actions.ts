@@ -14,6 +14,7 @@
 import type { RevocationMode } from './consent.js';
 import type { Queryable } from './pool.js';
 import { withdrawPictureConsent } from './member-pictures.js';
+import { withdrawReactionConsent } from './reactions.js';
 
 /**
  * A decision recorded in the journal.
@@ -223,8 +224,9 @@ export async function undoLastConsentAction(
     await db.query('DELETE FROM consent WHERE member_id = $1', [memberId]);
   }
 
-  // An undo never brings a picture permission with it (CCB-S6-008): it is asked for again.
+  // An undo never brings the picture or reaction permission with it (CCB-S6-008, CCB-S6-013).
   await withdrawPictureConsent(db, memberId);
+  await withdrawReactionConsent(db, memberId);
   await db.query('UPDATE consent_actions SET undone_at = $2 WHERE id = $1', [action.id, at]);
   return action;
 }

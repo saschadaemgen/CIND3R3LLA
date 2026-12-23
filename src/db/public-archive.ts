@@ -289,9 +289,9 @@ function orderedReactions(rows: ReactionCount[] | null): ReactionCount[] {
 /** Shared SELECT list for a public item row (includes the full-precision sort key). */
 const ITEM_COLUMNS = `md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error)) AS content_marker,
             (SELECT json_agg(json_build_object('reaction', r.reaction, 'total', r.total))
-               FROM message_reactions r WHERE r.message_id = m.id) AS reactions,
+               FROM message_reaction_totals r WHERE r.message_id = m.id) AS reactions,
             m.id, m.sender_display_name, m.sent_at, m.sent_at::text AS sort_ts,
-            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reactions r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker,
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reaction_totals r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker,
             m.type::text AS type, m.text_body, m.formatted_text,
             (m.media_path IS NOT NULL) AS has_media, m.media_mime, m.is_bot, m.reply_to_id,
             m.video_provider, m.video_id, m.video_start, m.video_title,
@@ -705,7 +705,7 @@ export async function listPublishedIds(
   const offsetParam = `$${params.length + 2}`;
   const res = await db.query<StateRow>(
     `SELECT m.id,
-            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reactions r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reaction_totals r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker
      FROM published_messages m
      ${whereSql}
      ORDER BY m.sent_at DESC, m.id DESC
@@ -775,7 +775,7 @@ export async function listPublishedSpanState(
   const limitP = `$${params.length + 1}`;
   const res = await db.query<StateRow>(
     `SELECT m.id,
-            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reactions r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reaction_totals r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker
      FROM published_messages m
      ${whereSql}${clause}
      ORDER BY m.sent_at DESC, m.id DESC

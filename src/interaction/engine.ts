@@ -43,6 +43,7 @@ import {
   type TxRunner,
 } from '../consent/revocation.js';
 import { getConsent } from '../db/consent.js';
+import { grantReactionConsent, hasReactionConsent } from '../db/reactions.js';
 import {
   grantPictureConsent,
   hasPictureConsent,
@@ -833,11 +834,32 @@ function asksWhoSongIsAbout(text: string): boolean {
   return WHO_SONG_ABOUT.test(text);
 }
 
-/** The one sentence a publish confirmation must carry, whatever its own text says. */
-function pictureNotice(lang: string): string {
+/** The sentences a publish confirmation must carry, whatever its own text says. */
+function publishNotice(lang: string): string {
   return lang.toLowerCase().startsWith('de')
-    ? 'Dein Name und dein Profilbild erscheinen neben deinen Beiträgen.'
-    : 'Your name and your profile picture will appear next to your posts.';
+    ? 'Dein Name und dein Profilbild erscheinen neben deinen Beiträgen. Deine Reaktionen auf öffentliche Beiträge werden dort auch gezählt, ohne deinen Namen.'
+    : 'Your name and your profile picture will appear next to your posts. Your reactions to public posts are counted there too, without your name.';
+}
+
+/** For a member who already publishes: exactly what the yes would add. */
+function extrasNotice(lang: string, picture: boolean, reactions: boolean): string {
+  const de = lang.toLowerCase().startsWith('de');
+  const parts: string[] = [];
+  if (picture) {
+    parts.push(
+      de
+        ? 'Dein Profilbild erscheint neben deinen Beiträgen, auch neben den früheren.'
+        : 'Your profile picture will appear next to your posts, the earlier ones included.',
+    );
+  }
+  if (reactions) {
+    parts.push(
+      de
+        ? 'Deine Reaktionen auf öffentliche Beiträge werden dort von da an gezählt, ohne deinen Namen.'
+        : 'From then on your reactions to public posts are counted there, without your name.',
+    );
+  }
+  return parts.join(' ');
 }
 
 const NEVER_OVERRIDDEN: ReadonlySet<string> = new Set(['PUBLISH', 'UNPUBLISH', 'RESTORE']);
@@ -1365,19 +1387,22 @@ export class InteractionEngine {
           await this.reply(msg, s, lang, 'refuseThirdParty', { name: target });
           return true;
         }
-        // A member who already publishes is asked for the picture alone (CCB-S6-008): opting
-        // in again would move their start date and take earlier posts off the stream.
+        // A member who already publishes is asked only for what their yes did not name yet
+        // (CCB-S6-008, CCB-S6-013): opting in again would move their start date and take
+        // earlier posts off the stream.
         const current =
           result.intent === 'PUBLISH' ? await getConsent(this.deps.db, msg.senderMemberId) : null;
-        const pictureOnly =
-          current !== null &&
-          current.revokedAt === null &&
-          !(await hasPictureConsent(this.deps.db, msg.senderMemberId));
+        const active = current !== null && current.revokedAt === null;
+        const lacksPicture =
+          active && !(await hasPictureConsent(this.deps.db, msg.senderMemberId));
+        const lacksReactions =
+          active && !(await hasReactionConsent(this.deps.db, msg.senderMemberId));
+        const extrasOnly = lacksPicture || lacksReactions;
         const followUpMs = s.followUpSeconds * 1000;
         this.state.setPending(msg.groupId, msg.senderMemberId, {
           kind: 'consent',
           intent: result.intent,
-          pictureOnly,
+          extrasOnly,
           lang,
           // The offer lives exactly as long as the conversation does.
           expiresAt: now + Math.max(followUpMs, 15_000),
@@ -1390,14 +1415,19 @@ export class InteractionEngine {
           lang,
           result.intent === 'UNPUBLISH'
             ? 'unpublishConfirm'
-            : pictureOnly
-              ? 'pictureConfirm'
+            : extrasOnly
+              ? 'extrasConfirm'
               : 'publishConfirm',
           {},
-          // The sentence naming the picture is the application's own, so that no edited
-          // confirmation can ask for a yes without saying it.
-          result.intent === 'PUBLISH' && !pictureOnly
-            ? { neverQuote: true, suffix: pictureNotice(lang) }
+          // The sentences naming picture and reactions are the application's own, so that no
+          // edited confirmation can ask for a yes without saying them.
+          result.intent === 'PUBLISH'
+            ? {
+                neverQuote: true,
+                suffix: extrasOnly
+                  ? extrasNotice(lang, lacksPicture, lacksReactions)
+                  : publishNotice(lang),
+              }
             : { neverQuote: true },
         );
         return true;
@@ -3580,10 +3610,10 @@ export class InteractionEngine {
     pending: PendingConfirmation,
   ): Promise<boolean> {
     const action = pending.intent === 'PUBLISH' ? 'opt_in' : 'opt_out';
-    if (pending.pictureOnly === true) {
-      await this.addPicture(msg);
+    if (pending.extrasOnly === true) {
+      await this.addExtras(msg);
       this.state.clearPending(msg.groupId, msg.senderMemberId);
-      await this.reply(msg, s, pending.lang, 'pictureShown', {}, { bypassLimit: true });
+      await this.reply(msg, s, pending.lang, 'extrasShown', {}, { bypassLimit: true });
       return true;
     }
     try {
@@ -3603,7 +3633,7 @@ export class InteractionEngine {
       return true;
     }
 
-    if (action === 'opt_in') await this.addPicture(msg);
+    if (action === 'opt_in') await this.addExtras(msg);
 
     this.state.clearPending(msg.groupId, msg.senderMemberId);
     log.info(
@@ -3628,14 +3658,15 @@ export class InteractionEngine {
     return true;
   }
 
-  /** The yes named the picture: record that and keep what the profile shows now. */
-  private async addPicture(msg: CapturedMessage): Promise<void> {
+  /** The yes named picture and reactions: record both and keep what the profile shows now. */
+  private async addExtras(msg: CapturedMessage): Promise<void> {
     try {
+      await grantReactionConsent(this.deps.db, msg.senderMemberId, msg.sentAt);
       await grantPictureConsent(this.deps.db, msg.senderMemberId, msg.sentAt);
       await noteMemberPicture(this.deps.db, msg.senderMemberId, msg.senderPicture);
     } catch (err) {
       status.error(
-        `A member agreed to their picture and it could not be stored: ${
+        `A member agreed to their picture and reactions and it could not be stored: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );

@@ -10,6 +10,7 @@ import { log } from '../log.js';
 import { getPool } from '../db/pool.js';
 import { applyConsentChange } from './apply.js';
 import { hasPictureConsent } from '../db/member-pictures.js';
+import { hasReactionConsent } from '../db/reactions.js';
 import { status } from '../web/status.js';
 import { formatOutbound } from '../interaction/reply.js';
 import { DEFAULT_INTERACTION, type InteractionSettings } from '../interaction/settings.js';
@@ -237,10 +238,14 @@ export function makeConsentHandler(
           source: 'slash',
         });
         log.info(`Consent: opt-in recorded for member ${msg.senderMemberId}.`);
-        // The command publishes words. A picture is only shown after a question that names it.
-        const pictureHint = (await hasPictureConsent(db, msg.senderMemberId))
+        // The command publishes words. A picture is only shown, and reactions are only counted,
+        // after a question that names them.
+        const complete =
+          (await hasPictureConsent(db, msg.senderMemberId)) &&
+          (await hasReactionConsent(db, msg.senderMemberId));
+        const pictureHint = complete
           ? ''
-          : ` Your profile picture is not shown by this command. To show it next to your posts, say "${presentation.wakeWord}, publish me" and confirm.`;
+          : ` This command does not show your profile picture or count your reactions. To add both, say "${presentation.wakeWord}, publish me" and confirm.`;
         await reply(msg, PUBLISH_REPLY + pictureHint, presentation, opts.send);
         onReplied?.(msg.groupId, msg.senderMemberId);
       } else {

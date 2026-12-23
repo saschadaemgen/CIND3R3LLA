@@ -789,7 +789,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (currently **083**, since 083 added reaction totals). Stated
+  (currently **084**, since 084 tied reaction counts to consent). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
   075. See D-069.
@@ -1028,8 +1028,8 @@ read of an instance must take the group list and be added to the sweep**),
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
 `verify:gifs` (CCB-S6-012, D-277: the published copy keeps every frame and its timing and no
 metadata block, the limits, the still behind the post's gate; movement is seen only in a browser),
-`verify:reactions` (CCB-S6-011: counts only, no member identity in any table or log line,
-removed with withdrawal and deletion),
+`verify:reactions` (CCB-S6-013, D-278: only members whose consent names reactions are counted,
+forward only, nothing written about anybody else, removed on withdrawal, leaving and deletion),
 `verify:filters` (CCB-S6-010: every filter alone and combined, the next page under a filter,
 the no-script form, Share and its 404 after withdrawal),
 `verify:arrive` (CCB-S6-009: a box in the video's own ratio before and after it arrives, the

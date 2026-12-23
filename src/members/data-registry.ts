@@ -119,6 +119,16 @@ export const MEMBER_DATA_SOURCES: readonly MemberDataSource[] = Object.freeze([
       'posts, and removed when you unpublish.',
   },
 
+  {
+    table: 'message_reactions',
+    memberColumns: ['member_id'],
+    category: 'archive',
+    class: 'archive',
+    label:
+      'Your reactions to public posts, kept only if you agreed to have them counted, and ' +
+      'removed when you unpublish or leave.',
+  },
+
   /* ── consent provenance: the legal backbone, retained by design ─────────── */
   {
     table: 'consent',

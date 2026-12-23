@@ -1,22 +1,24 @@
 /**
- * Reactions as counts without names (CCB-S6-011, D-276).
+ * Only the reactions of members who opted in are counted (CCB-S6-013, D-278).
  *
- * Drives the real capture handler with a core event that names the member who reacted, then
- * reads the stream. The member's identity must reach no table and no log line.
+ * Drives the real capture handler with core events that name the member who reacted, the real
+ * confirmation writes, and reads the stream. Of a member who has not said yes, nothing may
+ * reach any table or log line.
  *
  *   npx tsx scripts/verify-reactions.ts
  */
-
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
-import { readFileSync, mkdtempSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Queryable } from '../src/db/pool.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
 import { upsertMessage, markDeleted } from '../src/db/messages.js';
 import { recordOptIn, recordOptOut } from '../src/db/consent.js';
-import { reactionTotals, setReactionTotals } from '../src/db/reactions.js';
+import { undoLastConsentAction } from '../src/db/consent-actions.js';
+import { applyConsentChange } from '../src/consent/apply.js';
+import { applyReaction, dropReactionsBy, grantReactionConsent } from '../src/db/reactions.js';
 import { createEmbedInstance, DEFAULT_EMBED_SETTINGS, updateEmbedInstance } from '../src/db/embeds.js';
 import { registerCapture, type CaptureHost, type CaptureHooks } from '../src/capture/handler.js';
 import { buildServer, registerNav } from '../src/web/server.js';
@@ -33,7 +35,8 @@ function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${detail ? `: ${detail}` : ''}`);
 }
 
-const REACTOR = 'member-who-reacted-7f3a';
+const STRANGER = 'member-who-never-opted-in-7f3a';
+const OLD = 'member-with-old-consent-51c2';
 
 async function main(): Promise<void> {
   setLogLevel('debug');
@@ -54,7 +57,14 @@ async function main(): Promise<void> {
     },
   } as Queryable;
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
-  await recordOptIn(db, 'author', '2026-07-01T00:00:00Z');
+  const yes = async (member: string, at: string): Promise<void> => {
+    await recordOptIn(db, member, at);
+    await grantReactionConsent(db, member, at);
+  };
+  await yes('author', '2026-07-01T00:00:00Z');
+  await yes('ann', '2026-07-01T00:00:00Z');
+  await yes('ben', '2026-07-01T00:00:00Z');
+  await recordOptIn(db, OLD, '2026-07-01T00:00:00Z');
   let seq = 0;
   const post = async (member: string, text: string, group = 1): Promise<{ id: number; item: number }> => {
     seq += 1;
@@ -80,73 +90,105 @@ async function main(): Promise<void> {
   const host = { chat: { on: (name: string, fn: (ev: unknown) => Promise<void>) => void listeners.set(name, fn) }, fileReceiver: {} } as unknown as CaptureHost;
   const hooks: CaptureHooks = {
     onMessage: () => undefined,
-    onReactions: (group, item, totals) => setReactionTotals(db, group, item, totals),
+    onReaction: (r) => applyReaction(db, r),
+    onMemberGone: (member) => dropReactionsBy(db, member),
   };
   registerCapture(host, { groupName: 't' } as never, hooks);
-  const react = async (item: number, counts: [string, number][], added = true): Promise<void> => {
+  const react = async (member: string, item: number, emoji: string, added = true, at = '2026-08-02T00:00:00Z'): Promise<void> => {
     await listeners.get('chatItemReaction')?.({
       type: 'chatItemReaction',
       added,
       reaction: {
         chatInfo: { type: 'group', groupInfo: { groupId: 1, localDisplayName: 't' } },
         chatReaction: {
-          chatDir: { type: 'groupRcv', groupMember: { memberId: REACTOR, localDisplayName: REACTOR } },
-          sentAt: '2026-08-02T00:00:00Z',
-          reaction: { type: 'emoji', emoji: counts[0]?.[0] ?? '👍' },
-          chatItem: { meta: { itemId: item }, reactions: counts.map(([emoji, n]) => ({ reaction: { type: 'emoji', emoji }, userReacted: false, totalReacted: n })) },
+          chatDir: { type: 'groupRcv', groupMember: { memberId: member, localDisplayName: member } },
+          sentAt: at,
+          reaction: { type: 'emoji', emoji },
+          chatItem: { meta: { itemId: item }, reactions: [{ reaction: { type: 'emoji', emoji }, userReacted: false, totalReacted: 9 }] },
         },
       },
     });
   };
+  const rows = async (): Promise<{ message_id: string; member_id: string }[]> =>
+    (await db.query<{ message_id: string; member_id: string }>('SELECT message_id, member_id FROM message_reactions')).rows;
+  const shown = async (id: number): Promise<string> => row(await card(id));
 
-  console.log('\n1. Counts follow the group');
+  console.log('\n1. A member who said yes is counted');
   const marker = async (): Promise<string> => /data-marker="([^"]+)" data-content="([^"]+)"/.exec(await card(published.id))?.[1] ?? '';
   const before = await marker();
-  await react(published.item, [['👍', 1]]);
-  check('one reaction shows', row(await card(published.id)) === 'Reactions: 1 thumbs up', row(await card(published.id)));
+  await react('ann', published.item, '👍');
+  check('one reaction shows, as one, whatever total the group reports', (await shown(published.id)) === 'Reactions: 1 thumbs up', await shown(published.id));
   check('  and the live update is told', before !== (await marker()));
-  await react(published.item, [['🚀', 1], ['👍', 2], ['❤\uFE0F', 1], ['🦄', 5]]);
-  check('a second adds, in the fixed order, only the eight', row(await card(published.id)) === 'Reactions: 2 thumbs up, 1 heart, 1 rocket', row(await card(published.id)));
-  await react(published.item, [['👍', 1]], false);
-  check('a removed one subtracts, and a tag at zero goes', row(await card(published.id)) === 'Reactions: 1 thumbs up', row(await card(published.id)));
-  check('German', row((JSON.parse(await get(`/embed/${inst.id}/card/${String(published.id)}?view=frame&lang=de`)) as { html: string }).html) === 'Reaktionen: 1 Daumen hoch');
-  const content = /data-content="([^"]+)"/.exec(await card(published.id))?.[1];
-  await react(published.item, [['👍', 4]]);
-  check('only the counts moved, not the post', content === /data-content="([^"]+)"/.exec(await card(published.id))?.[1]);
-  check('no buttons, no links, no names in the row', !/<div class="reactions"[^>]*>(?:(?!<\/div>).)*<(a|button)\b/s.test(await card(published.id)));
+  await react('ben', published.item, '👍');
+  await react('ben', published.item, '❤\uFE0F');
+  await react('ann', published.item, '🚀');
+  await react('ann', published.item, '🦄');
+  await react('ann', published.item, '👍');
+  check('several members add up, in the fixed order, only the eight, never twice', (await shown(published.id)) === 'Reactions: 2 thumbs up, 1 heart, 1 rocket', await shown(published.id));
+  await react('ben', published.item, '👍', false);
+  check('a removed one subtracts', (await shown(published.id)) === 'Reactions: 1 thumbs up, 1 heart, 1 rocket');
+  check('German', row((JSON.parse(await get(`/embed/${inst.id}/card/${String(published.id)}?view=frame&lang=de`)) as { html: string }).html).startsWith('Reaktionen: 1 Daumen hoch'));
+  check('numbers only: no name, id or button in the row', !/<div class="reactions"[^>]*>(?:(?!<\/div>).)*(<(a|button)\b|ann|ben|title=)/s.test(await card(published.id)));
   check('the standalone page shows them too', (await get(`/embed/${inst.id}`)).includes('class="reactions"'));
-
-  console.log('\n2. Only for posts the stream shows');
-  await react(hidden.item, [['👍', 3]]);
-  const stored = async (): Promise<{ message_id: string }[]> => (await db.query<{ message_id: string }>('SELECT message_id FROM message_reactions')).rows;
-  check('an unpublished post: nothing stored, nothing shown', (await stored()).every((r) => Number(r.message_id) === published.id) && !(await get(`/embed/${inst.id}?view=frame`)).includes('an unpublished line'));
   for (const path of ['sitemap.xml', 'feed.xml']) check(`${path} knows nothing of reactions`, !/👍|reaction/i.test(await get(`/embed/${inst.id}/${path}`)));
 
-  console.log('\n3. No identity anywhere');
-  const columns = (await db.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_name = 'message_reactions' ORDER BY ordinal_position`)).rows.map((r) => r.column_name);
-  check('the table has no column for a person or a time', columns.join() === 'message_id,reaction,total', columns.join());
+  console.log('\n2. Nobody else, and nothing written about them');
+  const counted = (await rows()).length;
+  await react(STRANGER, published.item, '😂');
+  await react(OLD, published.item, '😂');
+  await react(STRANGER, published.item, '😂', false);
+  check('a member who did not opt in is not counted', !(await shown(published.id)).includes('laugh') && (await rows()).length === counted);
   const tables = (await db.query<{ table_name: string }>(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`)).rows.map((r) => r.table_name);
   const holding: string[] = [];
-  for (const table of tables) if ((await db.query(`SELECT 1 FROM "${table}" t WHERE t::text LIKE '%${REACTOR}%' LIMIT 1`)).rows.length) holding.push(table);
-  check('no table holds the member who reacted', holding.length === 0, holding.join());
-  check('no log line names them', !logged.some((l) => l.includes(REACTOR)));
-  const handler = readFileSync('src/capture/handler.ts', 'utf8');
-  const body = handler.slice(handler.indexOf("on('chatItemReaction'"), handler.indexOf('// In-group deletions'));
-  check('the handler does not read who it was', !/chatDir|groupMember|memberId/.test(body));
+  for (const table of tables) if ((await db.query(`SELECT 1 FROM "${table}" t WHERE t::text LIKE '%${STRANGER}%' LIMIT 1`)).rows.length) holding.push(table);
+  check('no table holds anything of the member who did not opt in', holding.length === 0, holding.join());
+  check('a member whose consent does not name reactions: no row', (await rows()).every((r) => r.member_id !== OLD));
+  check('no log line names either', !logged.some((l) => l.includes(STRANGER) || l.includes(OLD)));
+  await react('ann', hidden.item, '👍');
+  check('an unpublished post: nothing stored', (await rows()).every((r) => Number(r.message_id) === published.id));
 
-  console.log('\n4. Withdrawal, deletion and the switch');
-  const second = await post('author', 'another published line');
-  await react(second.item, [['✅', 2]]);
+  console.log('\n3. Forward only');
+  await grantReactionConsent(db, OLD, '2026-08-05T00:00:00Z');
+  await react(OLD, published.item, '😢', true, '2026-08-04T00:00:00Z');
+  check('a reaction given before the yes never counts, also when it arrives after it', !(await shown(published.id)).includes('sad'));
+  await react(OLD, published.item, '✅', true, '2026-08-06T00:00:00Z');
+  check('one given after it does', (await shown(published.id)).includes('1 check mark'));
+
+  console.log('\n4. Withdrawing, leaving, being removed');
+  const second = await post('ann', 'a line by ann');
+  await react('ben', second.item, '👍');
+  await react('author', second.item, '👍');
+  await recordOptOut(db, 'ben', '2026-08-10T00:00:00Z');
+  check("withdrawal takes the member's reactions off other members' posts", (await rows()).every((r) => r.member_id !== 'ben') && (await shown(second.id)) === 'Reactions: 1 thumbs up' && !(await shown(published.id)).includes('heart'));
+  await yes('ben', '2026-08-11T00:00:00Z');
+  check('opting in again brings none of them back', (await rows()).every((r) => r.member_id !== 'ben'));
+  await react('ben', second.item, '🚀', true, '2026-08-12T00:00:00Z');
+  await listeners.get('leftMember')?.({ member: { memberId: 'ben' } });
+  check('leaving the group takes them out', (await rows()).every((r) => r.member_id !== 'ben'));
+  await react('author', published.item, '👍', true, '2026-08-12T00:00:00Z');
+  await listeners.get('deletedMember')?.({ deletedMember: { memberId: 'author' } });
+  check('so does being removed', (await rows()).every((r) => r.member_id !== 'author'));
+  await applyConsentChange(db, { memberId: 'cleo', at: '2026-08-13T00:00:00Z', action: 'opt_in', source: 'natural' });
+  await grantReactionConsent(db, 'cleo', '2026-08-13T00:00:00Z');
+  await react('cleo', second.item, '✅', true, '2026-08-14T00:00:00Z');
+  await undoLastConsentAction(db, 'cleo', '2026-08-15T00:00:00Z', null);
+  check('an undone opt-in takes them out', (await rows()).every((r) => r.member_id !== 'cleo'));
+  await react('author', second.item, '😂', true, '2026-08-16T00:00:00Z');
+  await db.query(`UPDATE consent SET revoked_at = '2026-08-17T00:00:00Z', revocation_mode = 'hide' WHERE member_id = 'author'`);
+  check('a row whose consent no longer stands is never counted', !(await shown(second.id)).includes('laugh'));
+
+  console.log('\n5. Deletion, the post withdrawn, and the switch');
+  await react('ann', second.item, '✅', true, '2026-08-18T00:00:00Z');
   await markDeleted(db, 1, [second.item]);
-  check('a deleted message loses its counts', (await stored()).every((r) => Number(r.message_id) !== second.id));
+  check('a deleted message loses its rows', (await rows()).every((r) => Number(r.message_id) !== second.id));
   await updateEmbedInstance(db, inst.id, 'S', { ...settings, showReactions: false });
   check('the switch off: no row in the stream', !(await get(`/embed/${inst.id}?view=frame`)).includes('class="reactions"'));
-  const third = await post('author', 'a third published line');
-  await react(third.item, [['😂', 1]]);
-  check('  and no new totals are stored', (await stored()).every((r) => Number(r.message_id) !== third.id));
+  const third = await post('ann', 'a third published line');
+  await react('ann', third.item, '😂', true, '2026-08-19T00:00:00Z');
+  check('  and nothing new is stored', (await rows()).every((r) => Number(r.message_id) !== third.id));
   await updateEmbedInstance(db, inst.id, 'S', settings);
-  await recordOptOut(db, 'author', '2026-08-20T00:00:00Z');
-  check('withdrawal takes the counts with the post', (await stored()).length === 0);
+  await recordOptOut(db, 'ann', '2026-08-20T00:00:00Z');
+  check('withdrawal takes the counts under their own posts too', (await rows()).every((r) => r.member_id !== 'ann' && Number(r.message_id) !== third.id));
 
   await app.close();
   await pg.close();

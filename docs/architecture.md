@@ -4525,10 +4525,12 @@ preview is served at `/embed/:id/media/:msgId?part=preview`.
 stream client, which refetches the first chunk of `/page` (now answering with the number of
 matches). `web/front/share-panel.ts` draws "Share" at a seamless card.
 
-## 72. Reaction totals (CCB-S6-011, D-276)
+## 72. Reaction counts (CCB-S6-013, D-278)
 
-`chatItemReaction` is routed to the capture handler, which passes the item's totals to
-`db/reactions.ts`. The stream reads them with each card.
+`chatItemReaction` reaches the capture handler, which passes who reacted to one statement in
+`db/reactions.ts` that inserts a row only where the consent names reactions. `leftMember` and
+`deletedMember` delete that member's rows. Every read goes through the view
+`message_reaction_totals`.
 
 ## 73. Animated pictures (CCB-S6-012, D-277)
 

@@ -1,8 +1,9 @@
 /**
- * Reaction totals (CCB-S6-011, D-276). Counts only: nothing here takes or keeps who reacted.
+ * Reactions under published posts (CCB-S6-013, D-278).
  *
- * Stored only for a post the public stream may show, and only while some stream instance that
- * would show it has reactions switched on.
+ * Only those of members whose consent names reactions, given from that moment on. For anybody
+ * else no statement here writes a row, and nothing is logged. Pages read numbers only, from the
+ * `message_reaction_totals` view.
  */
 
 import type { Queryable } from './pool.js';
@@ -16,65 +17,92 @@ export interface ReactionCount {
   total: number;
 }
 
-/** The totals of one item as the core reports them, limited to the eight. */
-export function reactionTotals(
-  counts: readonly { reaction: { type: string; emoji?: string }; totalReacted: number }[],
-): ReactionCount[] {
-  const totals = new Map<string, number>();
-  for (const c of counts) {
-    const emoji = c.reaction.type === 'emoji' ? c.reaction.emoji?.replace(/\uFE0F/g, '') : undefined;
-    if (emoji && c.totalReacted > 0) totals.set(emoji, Math.floor(c.totalReacted));
-  }
-  return REACTIONS.filter((r) => totals.has(r)).map((r) => ({
-    reaction: r,
-    total: totals.get(r) as number,
-  }));
+/** One of the eight, without the variation selector some apps add, or null. */
+export function knownReaction(reaction: { type: string; emoji?: string }): Reaction | null {
+  const emoji = reaction.type === 'emoji' ? reaction.emoji?.replace(/\uFE0F/g, '') : undefined;
+  return REACTIONS.find((r) => r === emoji) ?? null;
+}
+
+export interface MemberReaction {
+  groupId: number;
+  groupMsgId: number;
+  memberId: string;
+  reaction: Reaction;
+  /** When it was given (ISO 8601). */
+  at: string;
+  added: boolean;
 }
 
 /**
- * Replaces the totals of one message. A post that is not published, or that no stream instance
- * with reactions on would show, is left with none.
+ * A reaction given or taken back in the group. It is stored only when the post is public, some
+ * stream instance that would show it has reactions on, and the member who gave it had already
+ * said yes to being counted. One statement, so the consent cannot change in between.
  */
-export async function setReactionTotals(
-  db: Queryable,
-  groupId: number,
-  groupMsgId: number,
-  totals: readonly ReactionCount[],
-): Promise<void> {
-  const { rows } = await db.query<{ id: string | number }>(
-    `SELECT m.id
+export async function applyReaction(db: Queryable, r: MemberReaction): Promise<void> {
+  if (!r.added) {
+    await db.query(
+      `DELETE FROM message_reactions
+        WHERE member_id = $3 AND reaction = $4
+          AND message_id IN (SELECT id FROM messages WHERE group_id = $1 AND group_msg_id = $2)`,
+      [r.groupId, r.groupMsgId, r.memberId, r.reaction],
+    );
+    return;
+  }
+  await db.query(
+    `INSERT INTO message_reactions (message_id, member_id, reaction)
+     SELECT m.id, c.member_id, $4
        FROM messages m
        JOIN published_message_index p ON p.id = m.id
+       JOIN consent c ON c.member_id = $3 AND c.revoked_at IS NULL
+        AND c.reactions_consented_at <= $5::timestamptz
       WHERE m.group_id = $1 AND m.group_msg_id = $2
         AND EXISTS (
           SELECT 1 FROM embed_instances e
            WHERE coalesce((e.settings->>'showReactions')::boolean, TRUE)
              AND (coalesce(jsonb_array_length(e.settings->'groupIds'), 0) = 0
-                  OR e.settings->'groupIds' @> to_jsonb(m.group_id)))`,
-    [groupId, groupMsgId],
-  );
-  const id = rows[0] ? Number(rows[0].id) : null;
-  if (id === null) return;
-  // One statement, so two events for the same message cannot interleave.
-  await db.query(
-    `WITH wanted AS (
-       SELECT reaction, total FROM unnest($2::text[], $3::int[]) AS t(reaction, total)
-     ), gone AS (
-       DELETE FROM message_reactions
-        WHERE message_id = $1 AND reaction NOT IN (SELECT reaction FROM wanted)
-     )
-     INSERT INTO message_reactions (message_id, reaction, total)
-     SELECT $1, reaction, total FROM wanted
-     ON CONFLICT (message_id, reaction) DO UPDATE SET total = EXCLUDED.total`,
-    [id, totals.map((t) => t.reaction), totals.map((t) => t.total)],
+                  OR e.settings->'groupIds' @> to_jsonb(m.group_id)))
+     ON CONFLICT DO NOTHING`,
+    [r.groupId, r.groupMsgId, r.memberId, r.reaction, r.at],
   );
 }
 
-/** A member withdrew: the counts on their messages go at once. */
-export async function dropReactionsOfMember(db: Queryable, memberId: string): Promise<void> {
-  await db.query(
-    `DELETE FROM message_reactions
-      WHERE message_id IN (SELECT id FROM messages WHERE sender_member_id = $1)`,
+export async function hasReactionConsent(db: Queryable, memberId: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT 1 FROM consent
+      WHERE member_id = $1 AND revoked_at IS NULL AND reactions_consented_at IS NOT NULL`,
     [memberId],
   );
+  return rows.length > 0;
+}
+
+/** The member said yes to a question naming reactions. The first yes keeps its time. */
+export async function grantReactionConsent(
+  db: Queryable,
+  memberId: string,
+  at: string,
+): Promise<void> {
+  await db.query(
+    `UPDATE consent SET reactions_consented_at = coalesce(reactions_consented_at, $2)
+      WHERE member_id = $1 AND revoked_at IS NULL`,
+    [memberId, at],
+  );
+}
+
+/** The member left the group or was removed: their reactions leave every count. */
+export async function dropReactionsBy(db: Queryable, memberId: string): Promise<void> {
+  await db.query('DELETE FROM message_reactions WHERE member_id = $1', [memberId]);
+}
+
+/**
+ * Withdrawal, or an undone consent: the member's reactions go from every post, the counts under
+ * their own posts go with the posts, and the permission is asked for again.
+ */
+export async function withdrawReactionConsent(db: Queryable, memberId: string): Promise<void> {
+  await db.query(
+    `DELETE FROM message_reactions
+      WHERE member_id = $1
+         OR message_id IN (SELECT id FROM messages WHERE sender_member_id = $1)`,
+    [memberId],
+  );
+  await db.query('UPDATE consent SET reactions_consented_at = NULL WHERE member_id = $1', [memberId]);
 }

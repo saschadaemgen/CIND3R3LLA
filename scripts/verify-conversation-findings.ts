@@ -265,26 +265,36 @@ async function main(): Promise<void> {
   artist = 'cannatoshi';
 
   console.log('\n4c. The yes that names the picture (CCB-S6-008)');
-  const consentOf = async (member: string): Promise<{ opted: string; picture: string | null } | undefined> =>
-    (await db.query<{ opted: string; picture: string | null }>('SELECT opted_in_at::text AS opted, picture_consented_at::text AS picture FROM consent WHERE member_id = $1', [member])).rows[0];
+  const consentOf = async (member: string): Promise<{ opted: string; picture: string | null; reactions: string | null } | undefined> =>
+    (await db.query<{ opted: string; picture: string | null; reactions: string | null }>('SELECT opted_in_at::text AS opted, picture_consented_at::text AS picture, reactions_consented_at::text AS reactions FROM consent WHERE member_id = $1', [member])).rows[0];
   later();
   const asked = plainly(await say('cinderella publish me', 'member-new'));
   check('before the yes she says that name and picture appear', asked.includes('your profile picture will appear next to your posts'), asked);
+  check('  and that reactions are counted without the name', asked.includes('Your reactions to public posts are counted there too, without your name.'), asked);
   check('  and nothing is recorded yet', (await consentOf('member-new')) === undefined);
   nowMs += 3_000;
   await say('yes', 'member-new');
-  check('the yes records both', Boolean((await consentOf('member-new'))?.picture));
+  const fresh = await consentOf('member-new');
+  check('the yes records picture and reactions', Boolean(fresh?.picture) && Boolean(fresh?.reactions));
   await recordOptIn(db, 'member-old', '2026-01-01T00:00:00Z');
   const startBefore = await consentOf('member-old');
   later();
   const again = plainly(await say('cinderella publish me', 'member-old'));
-  check('a member who already publishes is asked for the picture alone', /already public/.test(again) && /profile picture/.test(again), again);
+  check('a member who already publishes is asked for picture and reactions in one question', /already public/.test(again) && /profile picture/.test(again) && /reactions to public posts/.test(again), again);
   nowMs += 3_000;
   await say('yes', 'member-old');
   const after = await consentOf('member-old');
-  check('  the yes adds it and keeps the start date', Boolean(after?.picture) && after?.opted === startBefore?.opted, JSON.stringify([startBefore, after]));
+  check('  the yes adds both and keeps the start date', Boolean(after?.picture) && Boolean(after?.reactions) && after?.opted === startBefore?.opted, JSON.stringify([startBefore, after]));
+  await db.query(`UPDATE consent SET reactions_consented_at = NULL WHERE member_id = 'member-old'`);
+  later();
+  const only = plainly(await say('cinderella publish me', 'member-old'));
+  check('a member who confirmed the picture earlier is asked for the reactions alone', /reactions to public posts/.test(only) && !/profile picture/.test(only), only);
+  nowMs += 3_000;
+  await say('yes', 'member-old');
+  check('  the yes adds them', Boolean((await consentOf('member-old'))?.reactions));
   await recordOptOut(db, 'member-old', new Date(nowMs).toISOString());
-  check('unpublish takes the permission back', (await consentOf('member-old'))?.picture === null);
+  const gone = await consentOf('member-old');
+  check('unpublish takes both permissions back', gone?.picture === null && gone?.reactions === null);
 
   console.log('\n5. A save leaves no reply without a character, rules or ladders');
   const bot = await db.query(

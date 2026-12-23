@@ -333,12 +333,20 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
             'Listen along',
             html`<div class="flex flex-col gap-2">
               ${checkbox('listenAlong', 'Offer visitors a "Listen along" switch', s.listenAlong)}
-              ${checkbox('memberPictures', 'Show the profile pictures of members who agreed to it (seamless view)', s.memberPictures)}
-              ${checkbox('showReactions', 'Show reactions', s.showReactions)}
-              <p class="text-sm">Shows how often each of the eight reactions was given to a published post. Only the counts are stored, never who reacted.</p>
               <p class="text-sm text-slate-500">
                 Off when a page loads. Once a visitor presses it, songs she plays from then on start by
                 themselves in the stream. Needs the Voice media type; not offered in the teaser form.
+              </p>
+            </div>`,
+          )}
+          ${card(
+            'Members',
+            html`<div class="flex flex-col gap-2">
+              ${checkbox('memberPictures', 'Show the profile pictures of members who agreed to it (seamless view)', s.memberPictures)}
+              ${checkbox('showReactions', 'Show reactions', s.showReactions)}
+              <p class="text-sm text-slate-500">
+                Reactions of members who opted in, as numbers without names. Reactions of everybody
+                else are neither counted nor stored for the stream.
               </p>
             </div>`,
           )}
