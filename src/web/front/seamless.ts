@@ -51,7 +51,9 @@ export function renderSeamlessCards(
       html`<li class="item${it.isBot ? ' from-bot' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}">
         ${it.isBot
           ? html`<img class="ava" src="${basePath}/avatar" alt="" width="48" height="48" />`
-          : html`<span class="ava ava-ini" aria-hidden="true">${initial(it.senderDisplayName)}</span>`}
+          : it.picture
+            ? html`<img class="ava" src="${basePath}/picture/${it.picture}" alt="" width="48" height="48" />`
+            : html`<span class="ava ava-ini" aria-hidden="true">${initial(it.senderDisplayName)}</span>`}
         <div class="main">
           <div class="meta">
             <strong class="who">${it.senderDisplayName}</strong>
@@ -104,7 +106,7 @@ form.filters a.reset{color:var(--muted);font-size:15px;min-height:44px;display:i
 .items{list-style:none;margin:0;padding:0}
 .item{position:relative;display:grid;grid-template-columns:48px minmax(0,1fr) auto;column-gap:16px;align-items:start;padding:20px 0;border-top:1px solid var(--hair);overflow-wrap:anywhere}
 .ava{width:48px;height:48px;border-radius:50%;object-fit:cover;display:flex;align-items:center;justify-content:center;background:var(--bg-dark);color:var(--fg);font-weight:700}
-img.ava{border:2px solid var(--accent)}
+.from-bot img.ava{border:2px solid var(--accent)}
 .main{min-width:0}
 .meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px}
 .who{color:var(--fg);font-weight:700}

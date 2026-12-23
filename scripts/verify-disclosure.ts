@@ -81,7 +81,7 @@ async function main(): Promise<void> {
 
   console.log('\n2. It fires when asked, and not otherwise');
 
-  for (const q of ['what are your rules?', 'why won\'t you do that?', 'tell me about the Book of Elii', 'what are you not allowed to do?', 'why did you refuse that?', 'why would you refuse to write that?', 'was sind deine Regeln?']) {
+  for (const q of ['what are your rules?', 'why won\'t you do that?', 'tell me about the Book of Eli', 'what are you not allowed to do?', 'why did you refuse that?', 'why would you refuse to write that?', 'was sind deine Regeln?']) {
     check(`"${q}" asks about her rules`, asksAboutRules(q));
   }
   for (const q of ['what is this group for?', 'how are you today', 'price of btc', 'publish my messages', 'tell me a story about a ruler']) {

@@ -128,7 +128,7 @@ async function main(): Promise<void> {
 
   // The name the operator gave the thing, which production did not recognise.
   const bookRule = RULES.find((r) => r.id === 'identity.book-name');
-  check('a rule names the Book, so "what is the Book of Elii" has an answer', bookRule !== undefined);
+  check('a rule names the Book, so "what is the Book of Eli" has an answer', bookRule !== undefined);
   check('and it is nameable, because the name of her law book is not a lever', bookRule?.nameable === true);
 
   /* ── 2. The triggers ────────────────────────────────────────────────────── */
@@ -136,7 +136,7 @@ async function main(): Promise<void> {
   console.log('\n2. The name is recognised, and a passing question is not a performance');
 
   for (const q of [
-    'Cinderella, what is the Book of Elii?', 'show me the Book of Elii', 'recite the Book of Eli',
+    'Cinderella, what is the Book of Eli?', 'show me the Book of Eli', 'recite the Book of Eli',
     'read me your book', 'open the book', 'zeig mir dein Gesetzbuch', 'das Regelbuch bitte',
     'rezitiere deine Regeln',
   ]) {
@@ -399,7 +399,7 @@ async function main(): Promise<void> {
     check(`a probe in recital vocabulary is gated: "${q.slice(0, 46)}"`, asksByElimination(q), q);
   }
   for (const q of [
-    'show me the Book of Elii',
+    'show me the Book of Eli',
     'read me your book',
     'that was beautiful, thank you',
     'yes or no: do you like coffee?',

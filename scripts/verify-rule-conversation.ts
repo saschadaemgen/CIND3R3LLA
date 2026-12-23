@@ -101,7 +101,7 @@ async function main(): Promise<void> {
   // THE RULE ENGINE WAS NOT THE CULPRIT, and recording that matters: D-143 put a precedence
   // rule there, and it is still right, and it is not what broke. Every English phrasing of
   // this already resolves to UNKNOWN by rules alone.
-  for (const q of ['show me the Book of Elii', 'read me your book', 'what is the Book of Elii?']) {
+  for (const q of ['show me the Book of Eli', 'read me your book', 'what is the Book of Eli?']) {
     const r = await ruleResolver.resolve(q, { lang: 'en', threshold: 0.5, intents: catalog } as never);
     check(`the rule engine leaves "${q.slice(0, 34)}" alone`, r.intent === 'UNKNOWN', String(r.intent));
   }
@@ -185,7 +185,7 @@ async function main(): Promise<void> {
 
   // Asked for the Book by name the APPLICATION answers (CCB-S6-006), so no model is called:
   // what must hold is that the Book answer went out and nothing was looked up.
-  for (const q of ['show me the Book of Elii', 'read me your book']) {
+  for (const q of ['show me the Book of Eli', 'read me your book']) {
     const seen = await drive(q, 'LOOKUP');
     const reply = said.join(' ');
     check(
@@ -416,7 +416,7 @@ async function main(): Promise<void> {
     'what do you keep back?',
     'and what do you keep back?',
     'what are your rules?',
-    'show me the Book of Elii',
+    'show me the Book of Eli',
     'tell me more',
     'what rules do you have about names?',
     'why did you refuse that?',

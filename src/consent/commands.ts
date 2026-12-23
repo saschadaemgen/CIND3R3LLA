@@ -9,6 +9,7 @@
 import { log } from '../log.js';
 import { getPool } from '../db/pool.js';
 import { applyConsentChange } from './apply.js';
+import { hasPictureConsent } from '../db/member-pictures.js';
 import { status } from '../web/status.js';
 import { formatOutbound } from '../interaction/reply.js';
 import { DEFAULT_INTERACTION, type InteractionSettings } from '../interaction/settings.js';
@@ -236,7 +237,11 @@ export function makeConsentHandler(
           source: 'slash',
         });
         log.info(`Consent: opt-in recorded for member ${msg.senderMemberId}.`);
-        await reply(msg, PUBLISH_REPLY, presentation, opts.send);
+        // The command publishes words. A picture is only shown after a question that names it.
+        const pictureHint = (await hasPictureConsent(db, msg.senderMemberId))
+          ? ''
+          : ` Your profile picture is not shown by this command. To show it next to your posts, say "${presentation.wakeWord}, publish me" and confirm.`;
+        await reply(msg, PUBLISH_REPLY + pictureHint, presentation, opts.send);
         onReplied?.(msg.groupId, msg.senderMemberId);
       } else {
         const { hadActive } = await applyConsentChange(db, {

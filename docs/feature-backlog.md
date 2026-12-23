@@ -1002,6 +1002,13 @@ reasoning for not building it now is part of the fix, not an oversight.
 - [ ] `verify:revocation` fails two checks ("the literal word destroys", "the mode is recorded
       as delete") on the code as it stood before CCB-S6-001. Cause not examined.
 
+## Member pictures (CCB-S6-008, D-273): what it leaves
+
+- **Only the seamless view shows them**; the standalone pages have no avatar column.
+- **A changed or removed profile picture is followed at the member's next message.**
+- **A repeated /publish by a publishing member moves their start date** and takes earlier posts
+  off the stream. This predates the briefing and deserves its own decision.
+
 ## The stream's movement (CCB-S6-007, D-272): what it leaves
 
 - **A short hitch remains on a slow phone when a page is put in.** At four times slower, about
@@ -1051,7 +1058,7 @@ Open:
 - [ ] The memory hedge fires on a true or harmless sentence with a capitalised name and low
       confidence (a Rust/Python comparison; a track she really holds). As built in D-255/D-256.
 - [x] "What is the Book of Eli" tells the song and the rule book apart (D-267).
-- [ ] "Show me the Book of Elii" still plays the scene, whose first page is a hard limit.
+- [ ] "Show me the Book of Eli" still plays the scene, whose first page is a hard limit.
 - [ ] An unknown slash command (`/puplish`) gets no reply at all.
 
 ## Publish answered as price (CCB-S6-002, D-264) — fixed, and what it leaves
@@ -1811,7 +1818,7 @@ gained notes on the close where Season 5 work overlapped them without closing th
 The move landed inert and byte identical. These four are what it surfaced and deliberately
 did not act on, recorded here so none of them is lost.
 
-- [ ] **The Book of Elii console.** Viewing, editing, the tier warnings, the type-to-confirm
+- [ ] **The Book of Eli console.** Viewing, editing, the tier warnings, the type-to-confirm
       on constitutional rules, version history and rollback, and the prompt preview before
       saving. **This is the next briefing**, named as out of scope by CCB-S4-039 itself; the
       registry and its guards exist so it is built on top of something already proven.

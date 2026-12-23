@@ -1800,3 +1800,10 @@ A published song post now serves its library cover and audio file. They are reac
 through the post (published view, instance group list, media switches), never by track id. The
 file is under `MUSIC_ROOT` and path-contained. MP3 ID3 tags are not served; other audio formats
 are served as stored. Withdrawing the post's publication withdraws both.
+
+## Member pictures (CCB-S6-008, D-273)
+
+A profile picture is published only after a yes to a question that names it. The bytes served
+are re-encoded by the application (no metadata, raster inputs only), under a random id, never
+cached, and checked against consent on every request. The picture is also part of the raw
+message record the capture keeps, which is never served.

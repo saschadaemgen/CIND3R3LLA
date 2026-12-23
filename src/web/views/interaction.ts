@@ -415,6 +415,9 @@ function archiveCard(a: ArchiveSettings, csrf: string): SafeHtml {
 /** Human labels and the placeholders each persona string may use. */
 const PERSONA_META: Record<PersonaKey, { label: string; vars: string }> = {
   publishConfirm: { label: 'Publish — asking for confirmation', vars: '' },
+  pictureConfirm: { label: 'Publish — asking a publishing member for their picture', vars: '' },
+  pictureShown: { label: 'Publish — the picture now shows', vars: '{wake}' },
+  songAboutMe: { label: 'Asked who her title song is about', vars: '{artist} {count}' },
   published: { label: 'Publish — done', vars: '' },
   unpublishConfirm: { label: 'Unpublish — asking for confirmation', vars: '' },
   unpublished: { label: 'Unpublish — done', vars: '' },
@@ -494,8 +497,7 @@ const PERSONA_META: Record<PersonaKey, { label: string; vars: string }> = {
   musicNothingToFollow: { label: 'Music: asked for the next one in a room where nothing has played yet', vars: '' },
   musicSendFailed: { label: 'Music: the track was found and the SEND failed (never a caption that reads as success)', vars: '' },
   musicUploadNotAudio: { label: 'Member upload: refused, not an MP3 (the allow-list, both sides)', vars: '' },
-  bookIsRules: { label: 'Asked what the Book of Elii (two i) is', vars: '{artist}' },
-  bookIsSong: { label: 'Asked what The Book of Eli (one i) is', vars: '{artist}' },
+  bookIsRules: { label: 'Asked what the Book of Eli is', vars: '{artist} {count}' },
   bookIsRulesOnly: { label: 'Asked what the Book is, when she holds no song of that name', vars: '' },
   bookOpening: { label: 'Asked for the Book by name: what it holds and how to ask for a law', vars: '{total} {quotable}' },
   bookNoSuchSubject: { label: 'Asked for a law on a subject she has none to read for', vars: '{quotable}' },

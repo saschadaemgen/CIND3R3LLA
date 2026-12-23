@@ -16,6 +16,7 @@ import {
   type LinkInput,
 } from '../db/messages.js';
 import { status } from '../web/status.js';
+import { noteMemberPicture } from '../db/member-pictures.js';
 import { enqueueScreeningScan } from '../queue/index.js';
 import type { CaptureHooks } from './handler.js';
 import { extractLinks, linksToSearchText } from './links.js';
@@ -67,6 +68,14 @@ export function makePersistenceHooks(cfg: Config): CaptureHooks {
       }
 
       status.captured();
+      // Only a member who agreed to it has a picture kept; everybody else is skipped inside.
+      try {
+        await noteMemberPicture(getPool(), msg.senderMemberId, msg.senderPicture);
+      } catch (err) {
+        status.error(
+          `Could not update a member's stream picture: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
       log.info(
         `Saved message ${messageId} [${msg.type}] from ${msg.senderMemberId}` +
           `${links.length ? ` (+${links.length} link(s))` : ''}` +

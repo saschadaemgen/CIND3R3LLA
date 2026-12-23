@@ -11,7 +11,7 @@
  * story about the prompt rather than the prompt, and this script says so and exits non-zero.
  *
  * It reads the SEEDED registry (`scripts/seeded-rules.ts`, PGlite, no server), so it
- * measures what ships. A deployment whose operator has edited a law in the Book of Elii, or
+ * measures what ships. A deployment whose operator has edited a law in the Book of Eli, or
  * whose bot carries per-bot overrides from migration 045, will differ; that difference is
  * exactly what the Book's own drift badge is for, and it is stated in the output.
  *

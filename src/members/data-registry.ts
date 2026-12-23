@@ -109,6 +109,16 @@ export const MEMBER_DATA_SOURCES: readonly MemberDataSource[] = Object.freeze([
     label: 'Places one of her messages mentions a member by name, for redaction.',
   },
 
+  {
+    table: 'member_pictures',
+    memberColumns: ['member_id'],
+    category: 'archive',
+    class: 'archive',
+    label:
+      'A small copy of your profile picture, kept only if you agreed to show it next to your ' +
+      'posts, and removed when you unpublish.',
+  },
+
   /* ── consent provenance: the legal backbone, retained by design ─────────── */
   {
     table: 'consent',

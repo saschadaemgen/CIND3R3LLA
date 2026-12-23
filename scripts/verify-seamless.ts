@@ -21,6 +21,7 @@ import type { Queryable } from '../src/db/pool.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
 import { updateMedia, upsertMessage } from '../src/db/messages.js';
 import { recordOptIn, recordOptOut } from '../src/db/consent.js';
+import { grantPictureConsent, noteMemberPicture } from '../src/db/member-pictures.js';
 import { insertBotMessage } from '../src/db/bot-messages.js';
 import {
   createEmbedInstance,
@@ -385,6 +386,44 @@ async function main(): Promise<void> {
   check('a song withdrawn from publication takes its cover with it', (await media(oldSong, 'cover')).statusCode === 404);
   check('  and its audio', (await media(oldSong, 'audio')).statusCode === 404);
   check('  and "Music" no longer lists it', (await ids(`/embed/${seam.id}?view=frame&type=music`)).length === 0);
+
+  console.log('\n9. Faces: only with a consent that names them (CCB-S6-008)');
+  const face = `data:image/jpg;base64,${(await sharp({ create: { width: 300, height: 200, channels: 3, background: '#336699' } }).withMetadata().jpeg().toBuffer()).toString('base64')}`;
+  await recordOptIn(db, 'old-member', '2026-07-01T00:00:00Z');
+  await recordOptIn(db, 'new-member', '2026-07-01T00:00:00Z');
+  await recordOptIn(db, 'far-member', '2026-07-01T00:00:00Z');
+  const oldPost = await post(10, 'old-member', 'words from before', 21);
+  const newPost = await post(10, 'new-member', 'words with a face', 22);
+  const farPost = await post(77, 'far-member', 'another group', 23);
+  await grantPictureConsent(db, 'new-member', '2026-08-22T00:00:00Z');
+  await grantPictureConsent(db, 'far-member', '2026-08-22T00:00:00Z');
+  for (const member of ['old-member', 'new-member', 'far-member']) await noteMemberPicture(db, member, face);
+  const stored = await db.query<{ member_id: string; public_id: string; picture: Uint8Array }>('SELECT * FROM member_pictures ORDER BY member_id');
+  check('the old consent stores no picture', stored.rows.map((r) => r.member_id).join() === 'far-member,new-member');
+  const mine = stored.rows.find((r) => r.member_id === 'new-member');
+  const meta = await sharp(Buffer.from(mine?.picture ?? [])).metadata();
+  check('kept small, with the metadata gone', meta.width === 96 && meta.height === 96 && meta.exif === undefined && meta.icc === undefined);
+  const entry = async (id: number, instance = seam.id): Promise<string> =>
+    new RegExp(`<li class="item[^"]*" id="msg-${String(id)}"[\\s\\S]*?</li>`).exec((await framed(`/embed/${instance}`)).body)?.[0] ?? '';
+  check('old consent: the letter disc', (await entry(oldPost)).includes('ava-ini'));
+  const address = (id: string, instance = seam.id): string => `/embed/${instance}/picture/${id}`;
+  check('new consent: the picture, with its space reserved', (await entry(newPost)).includes(`picture/${mine?.public_id ?? ''}" alt="" width="48" height="48"`));
+  const served = await get(address(mine?.public_id ?? ''));
+  check('served from the stream itself, never cached', served.statusCode === 200 && served.headers['content-type'] === 'image/jpeg' && served.headers['cache-control'] === 'no-store');
+  const far = stored.rows.find((r) => r.member_id === 'far-member');
+  check('a foreign group: 404 on the filtered instance', (await get(address(far?.public_id ?? ''))).statusCode === 404, String(farPost));
+  check('  control: 200 on an instance that shows every group', (await get(address(far?.public_id ?? '', open.id))).statusCode === 200);
+  const faceless = await createEmbedInstance(db, 'No faces', { ...base, seamless: true, memberPictures: false });
+  check('the setting off: the disc, and the address is 404', (await entry(newPost, faceless.id)).includes('ava-ini') && (await get(address(mine?.public_id ?? '', faceless.id))).statusCode === 404);
+  await noteMemberPicture(db, 'new-member', undefined);
+  check('a picture removed from the profile is removed here', (await get(address(mine?.public_id ?? ''))).statusCode === 404);
+  await noteMemberPicture(db, 'new-member', face);
+  const again = (await db.query<{ public_id: string }>(`SELECT public_id FROM member_pictures WHERE member_id = 'new-member'`)).rows[0]?.public_id ?? '';
+  await recordOptOut(db, 'new-member', '2026-08-24T00:00:00Z');
+  check('after /unpublish the picture address answers 404', (await get(address(again))).statusCode === 404);
+  await recordOptIn(db, 'new-member', '2026-08-25T00:00:00Z');
+  await noteMemberPicture(db, 'new-member', face);
+  check('opting in again brings no picture back by itself', (await db.query(`SELECT 1 FROM member_pictures WHERE member_id = 'new-member'`)).rows.length === 0);
 
   await app.close();
   await pg.close();

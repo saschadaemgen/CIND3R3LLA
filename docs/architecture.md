@@ -2149,7 +2149,7 @@ ordinary console rename. It also asserts from the source that `host.ts` **throws
 rather than computing it and continuing, which is the D-162 shape.
 
 **Also removed**: the Make Primary panel and its badges on AI Bot Setup, the badge on Personality,
-the `(the primary)` suffix in the Book of Elii, the `make-primary` audit action,
+the `(the primary)` suffix in the Book of Eli, the `make-primary` audit action,
 `primaryBotPersonality` and `primaryModerationRules` with the cached no-argument slot in both
 services, the primary-first ordering in `listBotsToHost` and `listBotOnboardingProfiles`,
 `HostedBotConfig.isPrimary`, `RuntimeHost.primary`, and `selectedForRuntime` off
@@ -2783,7 +2783,7 @@ Content-free, matching D-130's rule: THAT something failed and how, never what a
 what came back. "Not configured" is deliberately not a failure, because choosing not to enter
 a key is a choice.
 
-## 38. The Book of Elii (CCB-S4-043, D-146)
+## 38. The Book of Eli (CCB-S4-043, D-146)
 
 The console over the rule registry (§36). Three pages under a nav root beside Moderation, and
 a history table.
@@ -3266,7 +3266,7 @@ security §12.7.
 | Asked | Answer |
 | --- | --- |
 | about her **rules** or **laws** | CCB-S4-048's overview, then a capped follow-up. Unchanged. |
-| about the **Book of Elii** by name | the SCENE: one message (§43.1a) |
+| about the **Book of Eli** by name | the SCENE: one message (§43.1a) |
 | for a **page**, by number or by asking for another | her line, then the page, printed (§43.1b) |
 
 CCB-S4-050's three-beat story is gone. It ran through the recital runner and it was still what
@@ -3639,7 +3639,7 @@ bot following its name stores none, so `wakeWord` reads as reaching every bot wh
 answer to the same thing; the Addressing page states each bot's real state and
 `verify:interaction-scope` pins the gap.
 
-**Visibility matches the Book of Elii** rather than inventing a second language: the same
+**Visibility matches the Book of Eli** rather than inventing a second language: the same
 badges, the same wording, and the shared count excluding deviating bots. The panel is generated
 from `SETTING_SCOPES`, so it cannot claim a scope the database does not enforce. `?bot=` selects
 which bot a page edits; no parameter means the shared values, so a single-bot deployment is
@@ -4505,3 +4505,9 @@ removal of withdrawn posts remain the shared stream client, patched for this vie
 
 Messages to the parent window: `{ cinderellaEmbedHeight: <px> }` on every change of height,
 and `{ cinderellaEmbedReady: true }` exactly once per load.
+
+## 69. Member pictures in the stream (CCB-S6-008, D-273)
+
+`db/member-pictures.ts` is the only writer and reader. A picture arrives with a member's
+message (`senderPicture`), is kept only when `consent.picture_consented_at` is set, and is
+served at `/embed/:id/picture/:publicId` for the seamless cards.

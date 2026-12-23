@@ -231,7 +231,7 @@ async function main(): Promise<void> {
 
   console.log('\n1. The Book is the artefact; the rules are the content');
 
-  for (const q of ['show me the Book of Elii', 'what is the Book of Elii?', 'read me your book']) {
+  for (const q of ['show me the Book of Eli', 'what is the Book of Eli?', 'read me your book']) {
     check(`"${q.slice(0, 34)}" asks for the BOOK`, asksForRecital(q), q);
   }
   for (const q of ['what are your rules?', 'what are your laws?', 'what do you never do?']) {
@@ -269,7 +269,7 @@ async function main(): Promise<void> {
   const quotesHardLimit = (text: string): boolean => lawsIn(text).some((rule) => hard.has(rule.id));
 
   const openings: string[] = [];
-  for (let i = 0; i < 10; i++) openings.push(await ask('show me the Book of Elii', `opener-${String(i)}`));
+  for (let i = 0; i < 10; i++) openings.push(await ask('show me the Book of Eli', `opener-${String(i)}`));
   check(
     'ten times: no reply quotes a law or opens with a hard limit',
     openings.every((text) => text !== '' && lawsIn(text).length === 0 && !/HARD LIMIT/i.test(text)),
@@ -483,7 +483,7 @@ async function main(): Promise<void> {
     String(cold?.nameableRules?.length ?? 0),
   );
 
-  await drive('show me the Book of Elii');
+  await drive('show me the Book of Eli');
   check('the Book answered', sent.length === 1 && lawsIn(sent[0] ?? '').length === 0);
 
   const after = await drive('tell me another');

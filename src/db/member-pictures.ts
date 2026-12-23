@@ -1,0 +1,129 @@
+/**
+ * Members' profile pictures in the public stream (CCB-S6-008, D-273).
+ *
+ * A picture is stored ONLY for a member whose consent names it (`consent.picture_consented_at`),
+ * re-encoded small without metadata, and removed by /unpublish and by any undo of a consent
+ * decision. Every read checks the consent again, so a stale row shows nothing.
+ */
+
+import { createHash, randomBytes } from 'node:crypto';
+import sharp from 'sharp';
+import type { Queryable } from './pool.js';
+
+const SIZE = 96;
+const MAX_URI = 400_000;
+/** Raster formats only: an SVG handed to the image library would be rendered. */
+const DATA_URI = /^data:image\/(?:jpe?g|png|webp);base64,([A-Za-z0-9+/=]+)$/;
+
+const CONSENTED = 'c.revoked_at IS NULL AND c.picture_consented_at IS NOT NULL';
+
+export async function hasPictureConsent(db: Queryable, memberId: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT 1 FROM consent c WHERE c.member_id = $1 AND ${CONSENTED}`,
+    [memberId],
+  );
+  return rows.length > 0;
+}
+
+/** Records that the member said yes to a question naming the picture. Needs an active consent. */
+export async function grantPictureConsent(
+  db: Queryable,
+  memberId: string,
+  at: string,
+): Promise<void> {
+  await db.query(
+    'UPDATE consent SET picture_consented_at = $2 WHERE member_id = $1 AND revoked_at IS NULL',
+    [memberId, at],
+  );
+}
+
+export async function removeMemberPicture(db: Queryable, memberId: string): Promise<void> {
+  await db.query('DELETE FROM member_pictures WHERE member_id = $1', [memberId]);
+}
+
+/** Takes the picture and the permission back, leaving the consent for words as it is. */
+export async function withdrawPictureConsent(db: Queryable, memberId: string): Promise<void> {
+  await removeMemberPicture(db, memberId);
+  await db.query('UPDATE consent SET picture_consented_at = NULL WHERE member_id = $1', [memberId]);
+}
+
+/**
+ * What a member's profile picture is NOW, as their latest message showed it. Stores nothing
+ * without the consent for it; a member who removed their picture has it removed here too.
+ */
+export async function noteMemberPicture(
+  db: Queryable,
+  memberId: string,
+  dataUri: string | undefined,
+): Promise<void> {
+  if (!(await hasPictureConsent(db, memberId))) return;
+  const base64 =
+    dataUri !== undefined && dataUri.length <= MAX_URI ? DATA_URI.exec(dataUri)?.[1] : undefined;
+  if (base64 === undefined) {
+    await removeMemberPicture(db, memberId);
+    return;
+  }
+  const sha = createHash('sha256').update(base64).digest('hex');
+  const same = await db.query(
+    'SELECT 1 FROM member_pictures WHERE member_id = $1 AND source_sha = $2',
+    [memberId, sha],
+  );
+  if (same.rows.length > 0) return;
+  const picture = await sharp(Buffer.from(base64, 'base64'), { limitInputPixels: 16_000_000 })
+    .rotate()
+    .resize(SIZE, SIZE, { fit: 'cover' })
+    .jpeg({ quality: 82 })
+    .toBuffer();
+  await db.query(
+    `INSERT INTO member_pictures (member_id, public_id, picture, source_sha)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (member_id) DO UPDATE SET
+       picture = EXCLUDED.picture, source_sha = EXCLUDED.source_sha, updated_at = now()`,
+    [memberId, randomBytes(16).toString('hex'), picture, sha],
+  );
+}
+
+/** Which of these published items may carry their sender's picture: item id to address. */
+export async function memberPictureIds(
+  db: Queryable,
+  itemIds: readonly number[],
+): Promise<Map<number, string>> {
+  if (itemIds.length === 0) return new Map();
+  const { rows } = await db.query<{ id: string | number; public_id: string }>(
+    `SELECT m.id, mp.public_id
+       FROM published_messages m
+       JOIN member_pictures mp ON mp.member_id = m.sender_member_id
+       JOIN consent c ON c.member_id = mp.member_id AND ${CONSENTED}
+      WHERE m.id = ANY($1::bigint[])`,
+    [[...itemIds]],
+  );
+  return new Map(rows.map((r) => [Number(r.id), r.public_id]));
+}
+
+/**
+ * The bytes behind one address, only while that member has something published in the groups
+ * this stream shows (none named means every group).
+ */
+export async function getMemberPicture(
+  db: Queryable,
+  publicId: string,
+  groups: readonly number[],
+): Promise<Buffer | null> {
+  if (!/^[0-9a-f]{32}$/.test(publicId)) return null;
+  const params: unknown[] = [publicId];
+  let inGroups = '';
+  if (groups.length > 0) {
+    params.push([...groups]);
+    inGroups = ' AND m.group_id = ANY($2::bigint[])';
+  }
+  const { rows } = await db.query<{ picture: Uint8Array }>(
+    `SELECT mp.picture
+       FROM member_pictures mp
+       JOIN consent c ON c.member_id = mp.member_id AND ${CONSENTED}
+      WHERE mp.public_id = $1
+        AND EXISTS (SELECT 1 FROM published_messages m
+                     WHERE m.sender_member_id = mp.member_id${inGroups})`,
+    params,
+  );
+  return rows[0] ? Buffer.from(rows[0].picture) : null;
+}

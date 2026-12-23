@@ -1,5 +1,5 @@
 /**
- * The Book of Elii's reading model (CCB-S4-043, D-146).
+ * The Book of Eli's reading model (CCB-S4-043, D-146).
  *
  * Pure, like the assembler it describes. It answers the three questions the console asks of
  * eighty-two rules and gets no help with from the registry itself:

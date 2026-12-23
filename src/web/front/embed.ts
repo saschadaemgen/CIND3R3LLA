@@ -16,6 +16,7 @@
  * admin strict headers are skipped for the public front in the server onSend hook.
  */
 
+import { getMemberPicture } from '../../db/member-pictures.js';
 import { open, stat } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -877,6 +878,23 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
   });
 
   // Her face, for the seamless look (CCB-S6-004): the picture the group already sees.
+  // A member's picture, only with their consent for it and something of theirs on this stream
+  // (CCB-S6-008). Never cached, so /unpublish takes it away at once.
+  app.get<{ Params: { id: string; publicId: string } }>(
+    '/embed/:id/picture/:publicId',
+    async (req, reply) => {
+      const instance = await getEmbedInstance(ctx.db, req.params.id);
+      const picture =
+        instance?.settings.seamless && instance.settings.memberPictures
+          ? await getMemberPicture(ctx.db, req.params.publicId, instance.settings.groupIds)
+          : null;
+      reply.header('cache-control', 'no-store');
+      reply.header('x-content-type-options', 'nosniff');
+      if (!picture) return reply.code(404).type('text/plain').send('Not found');
+      return reply.type('image/jpeg').send(picture);
+    },
+  );
+
   app.get<{ Params: { id: string } }>('/embed/:id/avatar', async (req, reply) => {
     const instance = await getEmbedInstance(ctx.db, req.params.id);
     const gone = (): unknown => reply.code(404).type('text/plain').send('Not found');

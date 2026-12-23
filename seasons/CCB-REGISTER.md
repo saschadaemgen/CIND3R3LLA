@@ -349,6 +349,7 @@ is which.
 | CCB-S6-005 | "Listen along": the stream plays what she plays | Briefing | **Delivered** 2026-12-22 (D-269). The switch, one sound at a time, and the stream's own player. Tried in Chrome and Firefox, not Safari. Briefing text in `briefings/CCB-S6-005-listen-along.md`. |
 | CCB-S6-006 | The stream uses the host's typefaces, and the Book opens gently | Briefing | **Delivered** 2026-12-23 (D-270, D-271): the Book opening, the "Music" kind and the two typefaces. Briefing text in `briefings/CCB-S6-006-stream-typefaces-and-book-scene.md`. |
 | CCB-S6-007 | The stream loads and moves smoothly | Briefing | **Delivered** 2026-12-23 (D-272): entrances, endless loading, "New posts", the ready message. Briefing text in `briefings/CCB-S6-007-smooth-stream.md`. |
+| CCB-S6-008 | One Book of Eli, her title song, and faces in the stream | Briefing | **Delivered** 2026-12-23 (D-273). Briefing text in `briefings/CCB-S6-008-one-book-of-eli-and-avatars.md`. |
 
 ## Planning documents (not Claude Code Briefings — they inform Season 2)
 

@@ -94,7 +94,7 @@
     "verify:search-live": "tsx scripts/verify-search-live.ts",
     "verify:prompt-identity": "tsx scripts/verify-prompt-identity.ts",
     "verify:lessons-live": "tsx scripts/verify-lessons-live.ts",
-    "verify:book": "tsx scripts/verify-book-of-elii.ts",
+    "verify:book": "tsx scripts/verify-book-of-eli.ts",
     "verify:memory": "tsx scripts/verify-memory.ts",
     "verify:memory-live": "tsx scripts/verify-memory-live.ts",
     "verify:disclosure": "tsx scripts/verify-disclosure.ts",
@@ -165,6 +165,7 @@
     "verify:welcome": "tsx scripts/verify-welcome.ts",
     "verify:scope-copy": "tsx scripts/verify-scope-copy.ts",
     "verify:listen-along": "tsx scripts/verify-listen-along.ts",
+    "verify:one-book": "tsx scripts/verify-one-book.ts",
     "verify:smooth": "tsx scripts/verify-smooth.ts",
     "verify:seamless": "tsx scripts/verify-seamless.ts",
     "verify:stream-groups": "tsx scripts/verify-stream-groups.ts"

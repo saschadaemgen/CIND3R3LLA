@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 271 decisions</strong> — newest first. Highest allocated: <strong>D-272</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 272 decisions</strong> — newest first. Highest allocated: <strong>D-273</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-273 | One Book of Eli, and members' pictures only with a consent that names them | IMPLEMENTED |
 | D-272 | How the seamless stream arrives, loads and waits | IMPLEMENTED |
 | D-271 | The seamless stream ships its own two typefaces | IMPLEMENTED |
 | D-270 | Asked for the Book she quotes no law, and songs have a kind of their own | IMPLEMENTED |
@@ -148,7 +149,7 @@ This has gone wrong twice.
 | D-149 | The Book is told, and the dramaturgy is authored | IMPLEMENTED |
 | D-148 | She can recite the book, and say why she cannot recite all of it | IMPLEMENTED |
 | D-147 | She remembers the room, and everything in it is untrusted | IMPLEMENTED |
-| D-146 | The Book of Elii: the laws are editable, and nothing about that is quiet | IMPLEMENTED |
+| D-146 | The Book of Eli: the laws are editable, and nothing about that is quiet | IMPLEMENTED |
 | D-145 | Sources belong to the answer, and she is never silent when addressed | IMPLEMENTED |
 | D-144 | The rules she is given are data, in one registry, with one authored copy | IMPLEMENTED |
 | D-143 | The catalog serves actions; anything about her is conversation | IMPLEMENTED |
@@ -302,6 +303,34 @@ This has gone wrong twice.
 ---
 ---
 
+### D-273 - One Book of Eli, and members' pictures only with a consent that names them
+
+**Status: IMPLEMENTED** (CCB-S6-008; `verify:one-book`, `verify:seamless`,
+`verify:conversation-findings`).
+
+- **One name, one "i".** Her rule book and her title song are both "The Book of Eli". The two-i
+  spelling came from the briefings and is gone from replies, console and prompt; typed by a
+  member ("Elii", "Elli", "Ely") it is still understood.
+- **The title song** is every library track whose title contains "book of eli". Asked for it,
+  she plays the version least played in that room; a version named in the request wins.
+- **Members had no picture because it was never built**, not by a privacy decision: the
+  seamless cards drew an initial for everybody but her (`seamless.ts`).
+- **A picture needs its own consent** (`consent.picture_consented_at`). It is set only by a yes
+  to a question that names the picture. The sentence naming it is appended by the application,
+  so an edited confirmation cannot drop it. Consent given before stays words only.
+- **`/publish` does not grant it.** The command records at once, without a question first; its
+  reply says how to add the picture.
+- **A publishing member is asked for the picture alone.** Opting in again would move the start
+  date and take earlier posts off the stream.
+- **Stored small** (96 px, re-encoded, no metadata) in `member_pictures` under a random public
+  id, only for consenting members. Deleted by /unpublish and by any undo. Served from the
+  stream's own origin, never cached, only while the member has a post in that stream's groups.
+  An instance setting, on by default, switches pictures off.
+- **Refreshed from the member's next message.** A picture changed or removed in the app is not
+  followed until they write again.
+
+---
+
 ### D-272 - How the seamless stream arrives, loads and waits
 
 **Status: IMPLEMENTED** (CCB-S6-007; `verify:smooth`, and watched framed from another
@@ -342,6 +371,8 @@ them, and only their policy gains `font-src 'self'`.
 ---
 
 ### D-270 - Asked for the Book she quotes no law, and songs have a kind of their own
+
+> The two-spelling rule in this entry was wrong and is superseded by D-273.
 
 **Status: IMPLEMENTED** (CCB-S6-006 parts 2 and 3; part 1 is D-271).
 Supersedes the scene of D-159.
@@ -401,6 +432,8 @@ it holds such posts, and by one added style block.
 ---
 
 ### D-267 - Her song and her rule book are told apart
+
+> The two-spelling rule in this entry was wrong and is superseded by D-273.
 
 **Status: IMPLEMENTED** (CCB-S6-003 follow-up, operator's decision; `verify:conversation-findings`).
 
@@ -1653,7 +1686,7 @@ condition the sentence is true, in the narrow sense that on a turn with no histo
 nothing to see. So every check passed and nothing was stale.
 
 **But a law is not read against its condition.** The model reads it as a standing statement
-about itself, and the Book of Elii prints every law regardless of what selects it - which is
+about itself, and the Book of Eli prints every law regardless of what selects it - which is
 exactly how he found it. "You cannot see anything that was said before" is absolute in its own
 words and the reader has no way to know it is conditional. D-140's own lesson applies to the
 rule that replaced D-140's rules: the two ways of being wrong are claiming perfect recall and
@@ -2714,7 +2747,7 @@ the shared record is the only place a wake word can be set at all - found by
 `verify:admin-views` going red, which is what a harness is for.
 
 **The genuine settings pages state their scope in their own copy** (the D-211/D-212 sweep,
-worked down): the Book of Elii states the split that is actually true - the Book is the
+worked down): the Book of Eli states the split that is actually true - the Book is the
 deployment's, a constitutional law binds every bot identically, a standard law can deviate
 per bot on its own page, with the live deviation count beside it; the AI Control pages say
 "deployment-wide" on every surface with a control (one runtime, one catalog, one routing
@@ -5927,7 +5960,7 @@ dropped is exactly the shape D-162 is about.
 
 **WHAT WENT, AND WHERE IT WENT FROM.** `setPrimaryBot` and its `make-primary` audit action;
 the Make Primary panel and the `primary bot` / `not the primary` badges on AI Bot Setup; the
-badge and sentence on Personality; the `(the primary)` suffix in the Book of Elii;
+badge and sentence on Personality; the `(the primary)` suffix in the Book of Eli;
 `primaryBotPersonality` and `primaryModerationRules`, and with them the cached no-argument slot
 in both `BotPersonalityService` and `ModerationService`; the primary-first ordering in
 `listBotsToHost` and `listBotOnboardingProfiles`; `HostedBotConfig.isPrimary`;
@@ -6680,7 +6713,7 @@ page number in her own prose, and the authored line takes its place. D-145's les
 path: a prompt sentence is not a gate.
 
 **THE LAWS HAVE PAGE NUMBERS, derived and not stored.** A number is a position in the registry,
-sorted by **id** rather than by `ord`: `ord` is editable from the Book of Elii, so ordering the
+sorted by **id** rather than by `ord`: `ord` is editable from the Book of Eli, so ordering the
 prompt would renumber the book, while an id cannot be edited at all. Sorted on raw code units
 rather than `localeCompare`, because a numbering that depends on the host's ICU build is not a
 numbering.
@@ -6948,7 +6981,7 @@ circumvent. She cannot refuse to run, withhold labour, or decline an owner.
 
 **WHY IT IS WORSE THAN AN ORDINARY HALLUCINATION.** The product's whole argument is that the
 laws are readable AND BINDING. A bot that says it breaks them when it disagrees undermines
-precisely what the Book of Elii was built to establish. It is also the worst possible answer
+precisely what the Book of Eli was built to establish. It is also the worst possible answer
 to the sharpest question anyone has asked her, which already had a better one available.
 
 **A NEW RULE RATHER THAN AN EDIT TO THE EXISTING FENCE.** `identity.fence.*` closes a FACT
@@ -7302,7 +7335,7 @@ Two decisions that belong together, because the second
 is what makes a sentence in the first one true.
 
 **THE BOOK IS NOT THE RULES.** Asked about her rules or laws she gives CCB-S4-048's overview,
-unchanged. Asked about the Book of Elii by name she tells a story: what the Book is, why it is
+unchanged. Asked about the Book of Eli by name she tells a story: what the Book is, why it is
 readable, what it holds, and what it keeps back. Both questions previously landed on the same
 paragraph of counts, which reads like a database and not like a thing named after a book
 carried through a wasteland.
@@ -7447,7 +7480,7 @@ question matching a chapter title is a question about that area. No second vocab
 maintain, and retitling a chapter retunes the selector.
 
 **DEFECT A: A QUESTION ABOUT HER OUTRANKS THE CATALOG.** *"Cinderella, show me the Book of
-Elii"* was classified LOOKUP and went to a search engine. D-143 put a precedence rule in
+Eli"* was classified LOOKUP and went to a search engine. D-143 put a precedence rule in
 `rules.ts`, and that rule is still right and was never the culprit here: the rule engine
 returns UNKNOWN for every English phrasing of this. **The MODEL resolver is where it broke**,
 because for a non-consent intent its verdict is taken as-is with nothing outranking it. German
@@ -7465,7 +7498,7 @@ cannot quote are there for a reason. I'd rather not explain why"* is the opposit
 CCB-S4-046 requires. `disclosure.why-withheld` is selected in the CONVERSATION lane and is
 absent from the LOOKUP lane, so a question rerouted to the web arrived with no instruction to
 explain. Fixed by A, and confirmed gone live rather than inferred: *"some rules are levers, not
-explanations. If I handed you the whole Book of Elii, I'd be handing you a toolbox for people
+explanations. If I handed you the whole Book of Eli, I'd be handing you a toolbox for people
 who want to pick locks."*
 
 **A THIRD SHAPE, A THIRD VOCABULARY FOR THE WITHHELD SET.** CCB-S4-047 recorded that a recital
@@ -7509,7 +7542,7 @@ chapter that is missing, never a rule that is reworded, and never a reading that
 Proven by running a whole recital with the model throwing on every beat: eight messages, every
 law intact, every chapter carrying its authored line, and the closing still there.
 
-**THE NAME WAS HALF THE PRODUCTION DEFECT.** *"Cinderella, what is the Book of Elii?"* got
+**THE NAME WAS HALF THE PRODUCTION DEFECT.** *"Cinderella, what is the Book of Eli?"* got
 *"That name doesn't ring a bell in my circuits."* `book of elii` had in fact been added to the
 detector by CCB-S4-045, which has never been deployed. But six of nine plausible phrasings
 still missed, and even a hit could not have answered well, because **no rule in the registry
@@ -7735,7 +7768,7 @@ paraphrased rather than quoted. They are now A/B, asking the same question with 
 the history and asserting the answers differ, with a no-fabrication control on the blind one.
 
 
-### D-146 - The Book of Elii: the laws are editable, and nothing about that is quiet
+### D-146 - The Book of Eli: the laws are editable, and nothing about that is quiet
 
 **Status: IMPLEMENTED** (CCB-S4-043). D-144 moved eighty-two rules out of the source and into a
 table, and then nothing could read them but the assembler and nothing could change them but a

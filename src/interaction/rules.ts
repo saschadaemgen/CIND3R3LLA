@@ -1830,7 +1830,7 @@ export function asksToLookItUp(text: string): boolean {
 const SELF_SUBJECTS = new Set([
   'you', 'your', 'yours', 'yourself', 'this', 'that', 'it', 'they', 'we', 'i', 'me',
   'here', 'there', 'name', 'archive', 'consent', 'bot', 'group', 'chat', 'room', 'rule',
-  'rules', 'book', 'elii', 'publish', 'unpublish', 'cinderella', 'cind3r3lla', 'playlist',
+  'rules', 'book', 'eli', 'publish', 'unpublish', 'cinderella', 'cind3r3lla', 'playlist',
   'music', 'track', 'song', 'genre', 'time', 'date', 'day', 'today', 'up', 'point',
   'du', 'dich', 'dir', 'das', 'dies', 'hier', 'name', 'regel', 'regeln', 'buch', 'lied',
   'musik', 'titel', 'zeit', 'datum', 'heute', 'gruppe', 'archiv',

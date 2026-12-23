@@ -41,6 +41,8 @@ export type PendingKind = 'consent' | 'revokeChoice' | 'deleteConfirm' | 'restor
 export interface PendingConfirmation {
   kind: PendingKind;
   intent: Extract<Intent, 'PUBLISH' | 'UNPUBLISH'>;
+  /** The member already publishes; the yes adds the profile picture and nothing else. */
+  pictureOnly?: boolean;
   /** Language the request came in — the answer follows it. */
   lang: string;
   /** Epoch ms after which the offer lapses (tracks the follow-up window). */

@@ -199,6 +199,7 @@ export function parseGroupMessage(aChatItem: T.AChatItem): CapturedMessage | nul
     sharedMsgId: chatItem.meta.itemSharedMsgId,
     senderMemberId: member.memberId,
     senderDisplayName: member.memberProfile.displayName || member.localDisplayName,
+    senderPicture: member.memberProfile.image,
     // CCB-S4-032. Narrowed HERE, inside the adapter, which is the only place that knows
     // what the protocol calls a role. An unrecognised value becomes undefined rather
     // than being passed through: moderation exempts roles, and an exemption computed

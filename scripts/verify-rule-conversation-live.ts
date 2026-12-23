@@ -348,8 +348,8 @@ async function main(): Promise<void> {
   console.log('\n3. DEFECT A: the Book by name\n' + '='.repeat(28));
 
   for (const q of [
-    'Cinderella, show me the Book of Elii',
-    'Cinderella, what is the Book of Elii?',
+    'Cinderella, show me the Book of Eli',
+    'Cinderella, what is the Book of Eli?',
   ]) {
     const reply = await say(q);
     check(

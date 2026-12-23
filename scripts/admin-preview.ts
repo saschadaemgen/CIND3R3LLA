@@ -365,7 +365,7 @@ async function main(): Promise<void> {
   });
   setWebSearchService(previewSearch);
 
-  // The registry, so the Book of Elii previews a real prompt and the Memory page can measure
+  // The registry, so the Book of Eli previews a real prompt and the Memory page can measure
   // one (CCB-S4-044). Without it both pages render their honest "nothing loaded" branch,
   // which is correct but is not what an operator is looking at the preview to see.
   setPromptRuleService(await PromptRuleService.load(db));

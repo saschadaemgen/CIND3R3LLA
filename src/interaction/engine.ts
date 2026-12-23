@@ -43,6 +43,11 @@ import {
   type TxRunner,
 } from '../consent/revocation.js';
 import { getConsent } from '../db/consent.js';
+import {
+  grantPictureConsent,
+  hasPictureConsent,
+  noteMemberPicture,
+} from '../db/member-pictures.js';
 import { loadConfig } from '../config.js';
 import type { CapturedMessage } from '../capture/message.js';
 import { detectAddress } from './addressing.js';
@@ -199,8 +204,10 @@ export interface MusicOps {
   ): Promise<'sent' | 'busy' | 'not-audio' | 'too-large' | 'no-file' | 'off' | 'unavailable'>;
   /** The live upload bound, so the too-large line states the truth of today. */
   uploadLimitBytes(): number;
-  /** Who made the track this bot holds whose title contains these words, or null. */
-  artistOfTitle(words: string): Promise<string | null>;
+  /** Her title song: who made it and how many versions this bot holds, or null. */
+  titleSong(): Promise<{ artist: string; count: number } | null>;
+  /** Plays a version of it: the one the words name, else the least played in this room. */
+  playTitleSong(groupId: number, words: string): Promise<'sent' | 'busy' | 'empty' | 'send-failed' | 'unavailable'>;
 }
 
 /**
@@ -210,7 +217,7 @@ export interface MusicOps {
  * means nothing again - the follow-up-window shape.
  */
 interface MusicListContext {
-  kind: 'playlists' | 'tracks' | 'genre';
+  kind: 'playlists' | 'tracks' | 'genre' | 'titleSong';
   /** Playlist names in shown order, or track (id,title) pairs in shown order. */
   playlists?: string[];
   tracks?: { id: number; title: string }[];
@@ -811,8 +818,27 @@ const SPEAKS_TO_HER = /(?<![\p{L}\p{N}])(you|your|yours|du|dich|dir|dein(e|en|em
 const MUSIC_NO_TITLE =
   /^(?:(?:one|some|any)\s+of\s+(?:your|the)\s+|(?:your|a|an|any|some|the|dein(?:e|en)?|ein(?:e|en)?|irgendein(?:e|en)?)\s+)?(?:favou?rite\s+|own\s+)?(?:songs?|tracks?|tunes?|music|lied(?:er)?|titel|musik)(?:\s+(?:please|bitte|now|for\s+(?:us|me)))?$/;
 
-/** A request to PLAY "The Book of Eli" - one i, the song. */
-const PLAYS_THE_SONG = /\b(?:play|spiel\w*)\b.*\b(?:book of|buch von) eli\b/i;
+/** A request to PLAY "The Book of Eli", her title song. */
+const PLAYS_THE_SONG = /\b(?:play|spiel\w*)\b.*\b(?:book of|buch von) (?:eli+|elli|ely)\b/i;
+
+/** What a play request names when it means the title song or one of its remixes. */
+const ASKS_TITLE_SONG =
+  /\b(?:book of|buch von) (?:eli+|elli|ely)\b|\btitle ?(?:song|track)\b|\btitel(?:song|lied)\b|\b(?:your|dein(?:en?)?) (?:own )?(?:song|lied)\b|\bre?mi?x\b/i;
+
+/** "Who is your song about?", in either language. */
+const WHO_SONG_ABOUT =
+  /\bwho(?:m)?(?:'?s| is)?\b.{0,20}\b(?:your|the) (?:title )?song\b.{0,10}\babout\b|\b(?:what|who)(?:'?s| is) (?:your|the) title song about\b|\b(?:what|who) is your song about\b|\bis (?:that|the|your) (?:title )?song about you\b|\b(?:über wen|ueber wen|um wen|worum)\b.{0,30}\bdein(?:em)? (?:titel)?(?:song|lied)\b/i;
+
+function asksWhoSongIsAbout(text: string): boolean {
+  return WHO_SONG_ABOUT.test(text);
+}
+
+/** The one sentence a publish confirmation must carry, whatever its own text says. */
+function pictureNotice(lang: string): string {
+  return lang.toLowerCase().startsWith('de')
+    ? 'Dein Name und dein Profilbild erscheinen neben deinen Beiträgen.'
+    : 'Your name and your profile picture will appear next to your posts.';
+}
 
 const NEVER_OVERRIDDEN: ReadonlySet<string> = new Set(['PUBLISH', 'UNPUBLISH', 'RESTORE']);
 
@@ -1264,7 +1290,7 @@ export class InteractionEngine {
     // precedence rule in `rules.ts` so an explicit web verb beats a topic keyword. That fixed
     // the rule engine and left the other resolver alone, which is where this came back.
     //
-    // Observed in production: "Cinderella, show me the Book of Elii" was classified LOOKUP by
+    // Observed in production: "Cinderella, show me the Book of Eli" was classified LOOKUP by
     // the MODEL resolver, and for a non-consent intent the model's answer is taken as-is, so
     // it went to the web. The name the operator gave the thing produced an outbound search.
     // The rule engine was never the culprit here: it returns UNKNOWN for every English
@@ -1285,7 +1311,7 @@ export class InteractionEngine {
       !NEVER_OVERRIDDEN.has(result.intent) &&
       // "play the book of eli" is her song, not a question about her rules (CCB-S6-003).
       !(result.intent === 'MUSIC' && PLAYS_THE_SONG.test(msg.text)) &&
-      (this.aboutHerRules(msg, now, true) || asksForRecital(msg.text))
+      (this.aboutHerRules(msg, now, true) || asksForRecital(msg.text) || asksWhoSongIsAbout(msg.text))
     ) {
       log.debug(
         `Interaction: ${result.intent} claimed a question about her own rules; answering it ` +
@@ -1339,10 +1365,19 @@ export class InteractionEngine {
           await this.reply(msg, s, lang, 'refuseThirdParty', { name: target });
           return true;
         }
+        // A member who already publishes is asked for the picture alone (CCB-S6-008): opting
+        // in again would move their start date and take earlier posts off the stream.
+        const current =
+          result.intent === 'PUBLISH' ? await getConsent(this.deps.db, msg.senderMemberId) : null;
+        const pictureOnly =
+          current !== null &&
+          current.revokedAt === null &&
+          !(await hasPictureConsent(this.deps.db, msg.senderMemberId));
         const followUpMs = s.followUpSeconds * 1000;
         this.state.setPending(msg.groupId, msg.senderMemberId, {
           kind: 'consent',
           intent: result.intent,
+          pictureOnly,
           lang,
           // The offer lives exactly as long as the conversation does.
           expiresAt: now + Math.max(followUpMs, 15_000),
@@ -1353,9 +1388,17 @@ export class InteractionEngine {
           msg,
           s,
           lang,
-          result.intent === 'PUBLISH' ? 'publishConfirm' : 'unpublishConfirm',
+          result.intent === 'UNPUBLISH'
+            ? 'unpublishConfirm'
+            : pictureOnly
+              ? 'pictureConfirm'
+              : 'publishConfirm',
           {},
-          { neverQuote: true },
+          // The sentence naming the picture is the application's own, so that no edited
+          // confirmation can ask for a yes without saying it.
+          result.intent === 'PUBLISH' && !pictureOnly
+            ? { neverQuote: true, suffix: pictureNotice(lang) }
+            : { neverQuote: true },
         );
         return true;
       }
@@ -2744,7 +2787,7 @@ export class InteractionEngine {
     const text = instruction.toLowerCase().trim();
     const live = this.musicLists.get(msg.groupId);
     const cardLive = live !== undefined && live.expiresAt > this.now();
-    if (cardLive && live.kind === 'genre' && MUSIC_AFFIRMATIVE.test(text)) {
+    if (cardLive && (live.kind === 'genre' || live.kind === 'titleSong') && MUSIC_AFFIRMATIVE.test(text)) {
       return true;
     }
     // ── A NUMBER ANSWERS THE LIST IT WAS PRINTED UNDER (CCB-S5-048, D-233) ──
@@ -3148,6 +3191,15 @@ export class InteractionEngine {
       // each one through the assignments), and the honest unknown only when
       // every rung misses. 'busy' and 'unavailable' STOP the ladder: the
       // thing was found and could not go out, and saying otherwise would lie.
+      // HER TITLE SONG (CCB-S6-008): "your song", the title song, "the Book of Eli", or one
+      // of its remixes by name. 'empty' falls through to the ordinary search.
+      if (ASKS_TITLE_SONG.test(arg)) {
+        const outcome = await music.playTitleSong(msg.groupId, arg);
+        if (outcome !== 'empty') {
+          await playOutcomeReply(outcome);
+          return true;
+        }
+      }
       // "play your song", "play one of your tracks": no title was named, so anything from
       // her playlists (CCB-S6-003). A title of exactly those words is still tried first.
       if (MUSIC_NO_TITLE.test(arg)) {
@@ -3195,6 +3247,11 @@ export class InteractionEngine {
     // application's - the model may open the line (AI_LOCKED_KEYS) and can
     // contradict nothing - and nothing down here can start a transfer except
     // the affirmative, which is a member taking an offer she just made.
+    if (live?.kind === 'titleSong' && MUSIC_AFFIRMATIVE.test(text)) {
+      this.musicLists.delete(msg.groupId);
+      await playOutcomeReply(await music.playTitleSong(msg.groupId, text));
+      return true;
+    }
     if (live?.kind === 'genre' && live.genre !== undefined && MUSIC_AFFIRMATIVE.test(text)) {
       this.musicLists.delete(msg.groupId);
       await playOutcomeReply(await music.playByGenre(msg.groupId, live.genre));
@@ -3523,6 +3580,12 @@ export class InteractionEngine {
     pending: PendingConfirmation,
   ): Promise<boolean> {
     const action = pending.intent === 'PUBLISH' ? 'opt_in' : 'opt_out';
+    if (pending.pictureOnly === true) {
+      await this.addPicture(msg);
+      this.state.clearPending(msg.groupId, msg.senderMemberId);
+      await this.reply(msg, s, pending.lang, 'pictureShown', {}, { bypassLimit: true });
+      return true;
+    }
     try {
       await applyConsentChange(this.deps.db, {
         memberId: msg.senderMemberId,
@@ -3539,6 +3602,8 @@ export class InteractionEngine {
       await this.reply(msg, s, pending.lang, 'notUnderstood', {});
       return true;
     }
+
+    if (action === 'opt_in') await this.addPicture(msg);
 
     this.state.clearPending(msg.groupId, msg.senderMemberId);
     log.info(
@@ -3561,6 +3626,20 @@ export class InteractionEngine {
     );
     if (action === 'opt_out') return this.askRevokeChoice(msg, s, pending.lang);
     return true;
+  }
+
+  /** The yes named the picture: record that and keep what the profile shows now. */
+  private async addPicture(msg: CapturedMessage): Promise<void> {
+    try {
+      await grantPictureConsent(this.deps.db, msg.senderMemberId, msg.sentAt);
+      await noteMemberPicture(this.deps.db, msg.senderMemberId, msg.senderPicture);
+    } catch (err) {
+      status.error(
+        `A member agreed to their picture and it could not be stored: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   /**
@@ -4480,11 +4559,21 @@ export class InteractionEngine {
     // THE SONG AND THE RULE BOOK ARE ONE LETTER APART (CCB-S6-003). Asked what either IS,
     // the application says so in two sentences and names the other. No law is quoted: nobody
     // asked for one, and the scene's first page is a hard limit.
-    const book = asksWhatBookIs(msg.text);
-    if (book !== null) {
-      const artist = (await this.deps.music?.()?.artistOfTitle('book of eli')) ?? null;
-      if (artist === null) await this.reply(msg, s, lang, 'bookIsRulesOnly', {});
-      else await this.reply(msg, s, lang, book === 'song' ? 'bookIsSong' : 'bookIsRules', { artist });
+    const aboutSong = asksWhoSongIsAbout(msg.text);
+    if (aboutSong || asksWhatBookIs(msg.text)) {
+      const song = (await this.deps.music?.()?.titleSong()) ?? null;
+      if (song === null) await this.reply(msg, s, lang, 'bookIsRulesOnly', {});
+      else {
+        await this.reply(msg, s, lang, aboutSong ? 'songAboutMe' : 'bookIsRules', {
+          artist: song.artist,
+          count: String(song.count),
+        });
+        // Both lines offer to play it, so a plain "yes" takes the offer.
+        this.musicLists.set(msg.groupId, {
+          kind: 'titleSong',
+          expiresAt: this.now() + MUSIC_LIST_CONTEXT_MS,
+        });
+      }
       return true;
     }
 

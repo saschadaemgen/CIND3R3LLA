@@ -639,6 +639,31 @@ const ADVANCE_ORDER = `GROUP BY t.id
       ORDER BY count(pl.id) ASC, max(pl.played_at) ASC NULLS FIRST, random()
       LIMIT 1`;
 
+/**
+ * Every version of one title this bot holds, the least played in this room first: how she
+ * chooses among the remixes of her title song (CCB-S6-008).
+ */
+export async function versionsOfTitleForBot(
+  db: Queryable,
+  botProfileId: number,
+  groupId: number,
+  title: string,
+): Promise<Track[]> {
+  const { rows } = await db.query<TrackRow>(
+    `SELECT t.* FROM cinderella_tracks t
+       LEFT JOIN cinderella_track_plays pl ON pl.track_id = t.id AND pl.group_id = $3
+      WHERE t.title ILIKE '%' || $2 || '%'
+        AND EXISTS (SELECT 1 FROM cinderella_playlist_tracks pt
+                      JOIN cinderella_playlist_assignments a
+                        ON a.playlist_id = pt.playlist_id AND a.bot_profile_id = $1
+                     WHERE pt.track_id = t.id)
+      GROUP BY t.id
+      ORDER BY count(pl.id) ASC, max(pl.played_at) ASC NULLS FIRST, random()`,
+    [botProfileId, title, groupId],
+  );
+  return rows.map(mapTrack);
+}
+
 export async function nextTrackFromPlaylistForBot(
   db: Queryable,
   botProfileId: number,

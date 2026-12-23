@@ -346,7 +346,7 @@ export function planRecital(
     rules: [],
     omitted: 0,
     imagePath: null,
-    fallback: german ? 'Also gut. Das Buch von Elii.' : 'Very well. The Book of Elii.',
+    fallback: german ? 'Also gut. The Book of Eli.' : 'Very well. The Book of Eli.',
   };
 
   return {

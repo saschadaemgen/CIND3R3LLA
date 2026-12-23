@@ -88,6 +88,8 @@ export interface FormattedRun {
 }
 
 export interface PublicItem {
+  /** The sender's picture address, when they agreed to one and the stream shows them. */
+  picture?: string | undefined;
   id: number;
   /**
    * The content marker this row was rendered from (CCB-S5-051 stage 4, D-237).

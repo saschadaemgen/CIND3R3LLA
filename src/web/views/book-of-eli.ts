@@ -1,5 +1,5 @@
 /**
- * The Book of Elii (CCB-S4-043, D-146): the laws she runs under, readable and editable.
+ * The Book of Eli (CCB-S4-043, D-146): the laws she runs under, readable and editable.
  *
  * ── WHY THIS EXISTS ──────────────────────────────────────────────────────────
  *
@@ -761,7 +761,7 @@ function viewTabs(mode: string, query: string): SafeHtml {
 
 /* ── Registration ────────────────────────────────────────────────────────── */
 
-export function registerBookOfElii(app: FastifyInstance, ctx: ViewContext): void {
+export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void {
   /**
    * Every law's scope, and the bots it is measured against (CCB-S5-001).
    *
@@ -840,11 +840,11 @@ export function registerBookOfElii(app: FastifyInstance, ctx: ViewContext): void
       reply.type('text/html');
 
       return page({
-        title: 'The Book of Elii',
+        title: 'The Book of Eli',
         active: 'book:rules',
         csrfToken: csrf,
         body: html`
-          ${pageHeader('The Book of Elii', 'The laws she runs under, and what happens when you change one.')}
+          ${pageHeader('The Book of Eli', 'The laws she runs under, and what happens when you change one.')}
           ${req.query.saved
             ? html`<div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
                 Written to the book, and recorded in the history.
@@ -949,7 +949,7 @@ export function registerBookOfElii(app: FastifyInstance, ctx: ViewContext): void
     reply.type('text/html');
 
     return page({
-      title: 'Enact a law | The Book of Elii',
+      title: 'Enact a law | The Book of Eli',
       active: 'book:rules',
       csrfToken: csrf,
       body: html`
@@ -1171,7 +1171,7 @@ export function registerBookOfElii(app: FastifyInstance, ctx: ViewContext): void
       const bot = await previewBot(req.session?.selectedBotProfileId ?? null);
       reply.type('text/html');
       return page({
-        title: `Preview ${id} | The Book of Elii`,
+        title: `Preview ${id} | The Book of Eli`,
         active: 'book:rules',
         csrfToken: csrf,
         body: html`
@@ -1216,7 +1216,7 @@ export function registerBookOfElii(app: FastifyInstance, ctx: ViewContext): void
 
       if (!rule) {
         return page({
-          title: 'The Book of Elii',
+          title: 'The Book of Eli',
           active: 'book:rules',
           csrfToken: csrf,
           body: html`${pageHeader('No such rule')}
@@ -1237,7 +1237,7 @@ export function registerBookOfElii(app: FastifyInstance, ctx: ViewContext): void
       };
 
       return page({
-        title: `${rule.id} | The Book of Elii`,
+        title: `${rule.id} | The Book of Eli`,
         active: 'book:rules',
         csrfToken: csrf,
         body: html`
@@ -1304,7 +1304,7 @@ export function registerBookOfElii(app: FastifyInstance, ctx: ViewContext): void
         const bot = await previewBot(req.session?.selectedBotProfileId ?? null);
         reply.type('text/html');
         return page({
-          title: `Preview ${ruleId} | The Book of Elii`,
+          title: `Preview ${ruleId} | The Book of Eli`,
           active: 'book:rules',
           csrfToken: csrf,
           body: html`
@@ -1601,7 +1601,7 @@ export function registerBookOfElii(app: FastifyInstance, ctx: ViewContext): void
       reply.type('text/html');
 
       return page({
-        title: 'History | The Book of Elii',
+        title: 'History | The Book of Eli',
         active: 'book:history',
         csrfToken: csrf,
         body: html`

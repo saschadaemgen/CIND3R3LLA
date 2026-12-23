@@ -4,6 +4,7 @@
  */
 
 import type { Queryable } from './pool.js';
+import { withdrawPictureConsent } from './member-pictures.js';
 
 /**
  * What a member chose when they revoked (CCB-S3-013).
@@ -49,6 +50,8 @@ export async function recordOptIn(db: Queryable, memberId: string, at: string): 
  * published set. Returns true if an active consent row was revoked.
  */
 export async function recordOptOut(db: Queryable, memberId: string, at: string): Promise<boolean> {
+  // The picture goes first and with its permission (CCB-S6-008): a later opt-in starts without.
+  await withdrawPictureConsent(db, memberId);
   const { rowCount } = await db.query(
     // The revocation itself hides everything immediately, whatever the member
     // goes on to choose. 'pending' is the interim: hidden, and not consent to

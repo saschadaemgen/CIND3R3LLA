@@ -7,6 +7,7 @@
  *   npx tsx scripts/verify-conversation-findings.ts
  */
 
+import { recordOptIn, recordOptOut } from '../src/db/consent.js';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
@@ -77,7 +78,11 @@ async function main(): Promise<void> {
     rules: () => bookRules,
     music: () =>
       ({
-        artistOfTitle: () => Promise.resolve(artist),
+        titleSong: () => Promise.resolve(artist === null ? null : { artist, count: 3 }),
+        playTitleSong: (_g: number, words: string) => {
+          music.push(`titlesong:${words}`);
+          return Promise.resolve('sent');
+        },
         playByTitle: (_g: number, title: string) => {
           music.push(`title:${title}`);
           return Promise.resolve('unknown');
@@ -202,7 +207,7 @@ async function main(): Promise<void> {
   check('control: a follow-up the model cannot answer stays silent', (await say('are you sure?')).length === 0);
 
   console.log('\n3. A play request that names no title plays something');
-  for (const text of ['play your song', 'play something', 'play a song']) {
+  for (const text of ['play one of your songs', 'play something', 'play a song']) {
     later();
     music.length = 0;
     const said = await say(`cinderella ${text}`);
@@ -226,30 +231,60 @@ async function main(): Promise<void> {
   await say('cinderella what is hawking radiation?');
   check('control: an ordinary definition question still is', searches.length === 1, searches.join(','));
 
-  console.log('\n4b. Her song (one i) and her rule book (two i) are told apart');
-  const cases: [string, RegExp][] = [
-    ['what is the book of eli?', /^🎵 The Book of Eli is my song by cannatoshi\. With two i, the Book of Elii is my rule book/],
-    ['what is the Book of Elii?', /^📕 The Book of Elii is my rule book.*With one i, The Book of Eli is my song by cannatoshi\.$/],
-    ['tell me about the book of eli', /my song by cannatoshi/],
-    ['was ist das Buch von Elii?', /mein Regelbuch.*mein Song von cannatoshi/],
-  ];
-  for (const [text, shape] of cases) {
+  console.log('\n4b. One Book of Eli: her rule book and her title song (CCB-S6-008)');
+  const plainly = (said: string[]): string => said.join('\n').replace(/^@\S+[,:]?\s*/, '');
+  for (const text of ['what is the book of eli?', 'what is the Book of Elii?', 'tell me about the book of ely', 'was ist das Buch von Elli?']) {
     later();
-    const said = (await say(`cinderella ${text}`)).join('\n').replace(/^@\S+[,:]?\s*/, '');
-    check(`"${text}" is answered without a law`, shape.test(said) && !/Law \d|HARD LIMIT/.test(said), said);
+    const said = plainly(await say(`cinderella ${text}`));
+    check(`"${text}" names both in one answer, no law, never two i`, /(rule book|Regelbuch)/.test(said) && /(title song|Titelsong)/.test(said) && said.includes('cannatoshi') && said.includes('3') && !/Law \d|HARD LIMIT|Elii|with two i/i.test(said), said);
   }
   later();
-  const shown = (await say('cinderella show me the Book of Elii')).join('');
-  check('asking to be shown the Book says what it holds, and no law', /holds the \d+ laws/.test(shown) && !/Law \d|HARD LIMIT/.test(shown), shown.slice(0, 80));
+  const shown = plainly(await say('cinderella show me the Book of Eli'));
+  check('asking to be shown the Book says what it holds, and no law', /holds the \d+ laws/.test(shown) && shown.includes('Book of Eli ') && !/Law \d|HARD LIMIT|Elii/.test(shown), shown.slice(0, 80));
+  for (const text of ['who is your song about?', 'is that song about you?', 'um wen geht es in deinem Titelsong?']) {
+    later();
+    const said = plainly(await say(`cinderella ${text}`));
+    check(`"${text}": about her`, /^🎵 (About me|Über mich)/.test(said), said);
+  }
+  for (const text of ['play your title song', 'play your song', 'play the book of eli', 'play the cyberpunk remix of the book of eli', 'spiel deinen Titelsong']) {
+    later();
+    music.length = 0;
+    await say(`cinderella ${text}`);
+    check(`"${text}" plays the title song`, music.some((m) => m.startsWith('titlesong:')) && !music.includes('something'), music.join(','));
+  }
   later();
+  await say('cinderella what is the book of eli?');
   music.length = 0;
-  await say('cinderella play the book of eli');
-  check('"play the book of eli" plays the song', music.some((m) => m.includes('book of eli')), music.join(','));
+  nowMs += 5_000;
+  await say('cinderella yes');
+  check('a plain "yes" takes the offer to play one', music.some((m) => m.startsWith('titlesong:')), music.join(','));
   later();
   artist = null;
-  const without = (await say('cinderella what is the book of eli?')).join('');
+  const without = plainly(await say('cinderella what is the book of eli?'));
   check('with no such track she claims no song', without.includes('rule book') && !without.includes('song'), without);
   artist = 'cannatoshi';
+
+  console.log('\n4c. The yes that names the picture (CCB-S6-008)');
+  const consentOf = async (member: string): Promise<{ opted: string; picture: string | null } | undefined> =>
+    (await db.query<{ opted: string; picture: string | null }>('SELECT opted_in_at::text AS opted, picture_consented_at::text AS picture FROM consent WHERE member_id = $1', [member])).rows[0];
+  later();
+  const asked = plainly(await say('cinderella publish me', 'member-new'));
+  check('before the yes she says that name and picture appear', asked.includes('your profile picture will appear next to your posts'), asked);
+  check('  and nothing is recorded yet', (await consentOf('member-new')) === undefined);
+  nowMs += 3_000;
+  await say('yes', 'member-new');
+  check('the yes records both', Boolean((await consentOf('member-new'))?.picture));
+  await recordOptIn(db, 'member-old', '2026-01-01T00:00:00Z');
+  const startBefore = await consentOf('member-old');
+  later();
+  const again = plainly(await say('cinderella publish me', 'member-old'));
+  check('a member who already publishes is asked for the picture alone', /already public/.test(again) && /profile picture/.test(again), again);
+  nowMs += 3_000;
+  await say('yes', 'member-old');
+  const after = await consentOf('member-old');
+  check('  the yes adds it and keeps the start date', Boolean(after?.picture) && after?.opted === startBefore?.opted, JSON.stringify([startBefore, after]));
+  await recordOptOut(db, 'member-old', new Date(nowMs).toISOString());
+  check('unpublish takes the permission back', (await consentOf('member-old'))?.picture === null);
 
   console.log('\n5. A save leaves no reply without a character, rules or ladders');
   const bot = await db.query(

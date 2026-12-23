@@ -1,5 +1,5 @@
 /**
- * The Book of Elii (CCB-S4-043, D-146): editing the laws, and everything that guards it.
+ * The Book of Eli (CCB-S4-043, D-146): editing the laws, and everything that guards it.
  *
  * PGlite for the registry and its history, the real routes for the pages, the real assembler
  * for the preview. No network and no model: what a rule CHANGE does to a live reply is proven
@@ -17,7 +17,7 @@
  * shared law (section 10, with the shipped defect reconstructed as the mutation), and that a
  * critical law's off-switch does not exist per bot at any layer (section 11).
  *
- *   npx tsx scripts/verify-book-of-elii.ts
+ *   npx tsx scripts/verify-book-of-eli.ts
  */
 
 import { PGlite } from '@electric-sql/pglite';
@@ -115,7 +115,7 @@ const VALUES = {
 
 async function main(): Promise<void> {
   setLogLevel('error');
-  process.env['SESSION_SECRET'] ??= 'book-of-elii-preview-secret-0123456789abcdef';
+  process.env['SESSION_SECRET'] ??= 'book-of-eli-preview-secret-0123456789abcdef';
 
   const pg = new PGlite({ extensions: { vector } });
   const db: Queryable = {
@@ -391,7 +391,7 @@ async function main(): Promise<void> {
     adminPort: 8799,
     adminUsername: OPERATOR,
     adminPasswordHash: await argon2.hash(PASSWORD, { type: argon2.argon2id }),
-    sessionSecret: 'book-of-elii-session-secret-0123456789abcdef01234',
+    sessionSecret: 'book-of-eli-session-secret-0123456789abcdef01234',
     publicOrigin: 'https://admin.example.org',
     rpId: 'admin.example.org',
     webauthnOrigin: 'https://admin.example.org',
@@ -458,7 +458,7 @@ async function main(): Promise<void> {
 
   const book = await get('/book');
   check('the book renders', book.statusCode === 200, String(book.statusCode));
-  check('it names itself', book.body.includes('The Book of Elii'));
+  check('it names itself', book.body.includes('The Book of Eli'));
   check('it shows a rule id and its text', book.body.includes('ceiling.never-explicit'));
   check('it surfaces where a rule came from', book.body.includes('PERMISSIVENESS_CEILING'));
   check('it counts what it holds', /\d+ rules ·/.test(book.body));
@@ -1212,8 +1212,8 @@ async function main(): Promise<void> {
 
   console.log(
     failures === 0
-      ? '\nAll Book of Elii checks passed.'
-      : `\n${failures} Book of Elii check(s) FAILED.`,
+      ? '\nAll Book of Eli checks passed.'
+      : `\n${failures} Book of Eli check(s) FAILED.`,
   );
   process.exit(failures === 0 ? 0 : 1);
 }

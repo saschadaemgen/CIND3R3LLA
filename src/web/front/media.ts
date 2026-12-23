@@ -4,6 +4,7 @@
  * reply answers. Reads only through the published views, with the instance's group list.
  */
 
+import { memberPictureIds } from '../../db/member-pictures.js';
 import { resolve, sep } from 'node:path';
 import sharp from 'sharp';
 import {
@@ -63,7 +64,12 @@ export async function decorateItems(
   const parentIds = seamless ? items.flatMap((i) => (i.replyToId === null ? [] : [i.replyToId])) : [];
   // Through the same gate as everything else: an unpublished parent is not quoted.
   const parents = await getPublishedItemsById(db, parentIds, s.groupIds);
+  const pictures =
+    seamless && s.memberPictures
+      ? await memberPictureIds(db, items.map((i) => i.id))
+      : new Map<number, string>();
   for (const it of items) {
+    it.picture = pictures.get(it.id);
     if (it.song) {
       if (!s.media.image) it.song.hasCover = false;
       if (!s.media.voice) it.song.hasAudio = false;

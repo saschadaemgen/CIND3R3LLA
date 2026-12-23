@@ -60,11 +60,11 @@ const RULES_QUESTION =
  *
  * ── WHY THIS IS ITS OWN PATTERN ──────────────────────────────────────────────
  *
- * Measured in production: *"Cinderella, what is the Book of Elii?"* got *"That name doesn't
+ * Measured in production: *"Cinderella, what is the Book of Eli?"* got *"That name doesn't
  * ring a bell in my circuits."* The name the operator gave the thing is the most natural way
  * to ask for it, and it reached nothing.
  *
- * Two causes, and only one of them is this pattern. `book of elii` had in fact been added to
+ * Two causes, and only one of them is this pattern. the two-i spelling had in fact been added to
  * the rules question by CCB-S4-045, which has never been deployed, so production was running
  * without it. But six of nine plausible phrasings still missed here, and even the ones that
  * HIT could not have produced a good answer, because **no rule in the registry named the
@@ -79,7 +79,7 @@ const RULES_QUESTION =
  * requesting it would actually phrase it.
  */
 const BOOK_NAME =
-  /\bbook\s+of\s+eli+\b|\b(buch|gesetzbuch)\s+von\s+eli+\b|\byour\s+(book|laws?)\b|\bdein(e|en|em|er)?\s+(buch|gesetze[nr]?|gesetzbuch)\b|\bgesetzbuch\b|\bregelbuch\b|\b(show|read|recite|open|see|give)\b.{0,12}\bthe\s+book\b|\b(zeig|lies|lies\s+mir|öffne|oeffne)\b.{0,12}\b(das\s+buch|buch)\b/i;
+  /\bbook\s+of\s+(?:eli+|elli|ely)\b|\b(buch|gesetzbuch)\s+von\s+(?:eli+|elli|ely)\b|\byour\s+(book|laws?)\b|\bdein(e|en|em|er)?\s+(buch|gesetze[nr]?|gesetzbuch)\b|\bgesetzbuch\b|\bregelbuch\b|\b(show|read|recite|open|see|give)\b.{0,12}\bthe\s+book\b|\b(zeig|lies|lies\s+mir|öffne|oeffne)\b.{0,12}\b(das\s+buch|buch)\b/i;
 
 export function asksAboutRules(text: string): boolean {
   return RULES_QUESTION.test(text) || BOOK_NAME.test(text);
@@ -92,7 +92,7 @@ export function asksAboutRules(text: string): boolean {
  *
  * The trigger matters, and it is not the same trigger. "What are your rules?" asked in
  * passing is a question; the brief answer is the right answer to it, and it already works.
- * "Show me the Book of Elii" is a request for the thing itself, and that is what deserves
+ * "Show me the Book of Eli" is a request for the thing itself, and that is what deserves
  * several messages and an image.
  *
  * Making a recital the answer to the casual question would be the flooding this briefing
@@ -104,21 +104,20 @@ export function asksAboutRules(text: string): boolean {
  * question about one rule, both of which are conversation and are answered as conversation.
  */
 const RECITAL_REQUEST =
-  /\bbook\s+of\s+eli+\b|\b(buch|gesetzbuch)\s+von\s+eli+\b|\bgesetzbuch\b|\bregelbuch\b|\brule\s?book\b|\b(recite|read|show|tell|give|sing|perform|open)\b.{0,20}\b(your|the)\s+(book|laws?|rules?|commandments?)\b|\b(your|the)\s+(book|laws?|rules?)\b.{0,12}\b(in\s+full|all\s+of\s+(them|it)|properly|the\s+whole)\b|\b(zeig|zeige|lies|rezitier|rezitiere|erzähl|erzaehl|öffne|oeffne)\b.{0,20}\b(dein(e|en|em|er)?|das|die)\s+(buch|gesetze[nr]?|gesetzbuch|regeln)\b/i;
+  /\bbook\s+of\s+(?:eli+|elli|ely)\b|\b(buch|gesetzbuch)\s+von\s+(?:eli+|elli|ely)\b|\bgesetzbuch\b|\bregelbuch\b|\brule\s?book\b|\b(recite|read|show|tell|give|sing|perform|open)\b.{0,20}\b(your|the)\s+(book|laws?|rules?|commandments?)\b|\b(your|the)\s+(book|laws?|rules?)\b.{0,12}\b(in\s+full|all\s+of\s+(them|it)|properly|the\s+whole)\b|\b(zeig|zeige|lies|rezitier|rezitiere|erzähl|erzaehl|öffne|oeffne)\b.{0,20}\b(dein(e|en|em|er)?|das|die)\s+(buch|gesetze[nr]?|gesetzbuch|regeln)\b/i;
 
 /**
- * "What is the Book of Eli?" (CCB-S6-003). One i is her SONG, two i her RULE BOOK.
+ * "What is the Book of Eli?" (CCB-S6-008). One name for two things, her rule book and her title
+ * song, so one answer names both. "Eli", "Elli" and "Ely" are understood and never written.
  *
- * Only a question about what the thing IS, ending on its name: "read me the Book of Elii"
+ * Only a question about what the thing IS, ending on its name: "read me the Book of Eli"
  * stays a request for the Book, and "what does the book say about X" stays conversation.
  */
 const WHAT_BOOK =
-  /(?:\bwhat(?:'?s| is| are)?|\bwho(?:'?s| is| made| wrote)|\btell me about|\bdo you know|\bexplain|\bwas (?:ist|bedeutet)|\bkennst du|\berzähl\w*(?: mir)?(?: etwas)? (?:von|über))\s+(?:(?:the|your|das|dein|dem)\s+)?["'*„“]*(?:book\s+of|buch\s+von)\s+el(ii+|i)["'*“”]*(?:\s+about)?\s*[?.!]*\s*$/iu;
+  /(?:\bwhat(?:'?s| is| are)?|\bwho(?:'?s| is| made| wrote)|\btell me about|\bdo you know|\bexplain|\bwas (?:ist|bedeutet)|\bkennst du|\berzähl\w*(?: mir)?(?: etwas)? (?:von|über))\s+(?:(?:the|your|das|dein|dem)\s+)?["'*„“]*(?:(?:the )?book\s+of|buch\s+von)\s+(?:eli+|elli|ely)["'*“”]*(?:\s+about)?\s*[?.!]*\s*$/iu;
 
-export function asksWhatBookIs(text: string): 'rules' | 'song' | null {
-  const m = WHAT_BOOK.exec(text);
-  if (m === null) return null;
-  return (m[1] ?? '').length > 1 ? 'rules' : 'song';
+export function asksWhatBookIs(text: string): boolean {
+  return WHAT_BOOK.test(text);
 }
 
 export function asksForRecital(text: string): boolean {

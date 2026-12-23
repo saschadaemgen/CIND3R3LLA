@@ -85,7 +85,7 @@ export async function listPromptRules(db: Queryable): Promise<PromptRule[]> {
   }));
 }
 
-/* ── The Book of Elii's write path (CCB-S4-043, D-146) ────────────────────── */
+/* ── The Book of Eli's write path (CCB-S4-043, D-146) ────────────────────── */
 
 /** What an operator may change. Tier, lane and condition are deliberately absent. */
 export interface PromptRuleEdit {

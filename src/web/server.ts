@@ -609,7 +609,7 @@ export function registerNav(): void {
     {
       key: 'book',
       href: '/book',
-      label: 'Book of Elii',
+      label: 'Book of Eli',
       icon: icon('shield'),
       children: [
         {

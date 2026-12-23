@@ -62,6 +62,7 @@ import {
 import {
   assignmentsForBot as musicAssignmentsForBot,
   findTrackForBot,
+  versionsOfTitleForBot,
   getTrack as musicGetTrack,
   libraryFactsForBot as musicLibraryFactsForBot,
   lastPlayedInGroup as musicLastPlayedInGroup,
@@ -332,6 +333,16 @@ function makeMusicDeps(
   };
 }
 
+/** Her title song, as its versions are named in the library (CCB-S6-008). */
+const TITLE_SONG = 'book of eli';
+
+/** The version whose own name the request carries: "cyberpunk", "frankenstein", "awake". */
+function namedVersion<T extends { title: string }>(versions: T[], words: string): T | undefined {
+  const common = new Set('play spiel the your title song track version remix rmx mix book of eli cind3r3lla dein deinen bitte please again'.split(' '));
+  const wanted = words.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !common.has(w));
+  return versions.find((v) => wanted.some((w) => v.title.toLowerCase().includes(w)));
+}
+
 /**
  * The MUSIC lane's operations for ONE bot (CCB-S5-044): thin verbs over the
  * service, scoped so a bot can only see and play its own assignments - the
@@ -341,8 +352,27 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
   const deps = makeMusicDeps(cfg, interaction, plugins);
   return {
     view: () => botMusicView(deps, botProfileId),
-    artistOfTitle: async (words: string) =>
-      (await findTrackForBot(deps.db, botProfileId, words))?.artist ?? null,
+    titleSong: async () => {
+      const versions = await versionsOfTitleForBot(deps.db, botProfileId, 0, TITLE_SONG);
+      const artist = versions[0]?.artist;
+      return artist ? { artist, count: versions.length } : null;
+    },
+    playTitleSong: async (groupId: number, words: string) => {
+      const versions = await versionsOfTitleForBot(deps.db, botProfileId, groupId, TITLE_SONG);
+      const track = namedVersion(versions, words) ?? versions[0];
+      if (track === undefined) return 'empty' as const;
+      const out = await playTrackToGroup(deps, botProfileId, groupId, track, {
+        requested: true,
+        assignmentId: null,
+      });
+      return out.busy
+        ? ('busy' as const)
+        : out.sent
+          ? ('sent' as const)
+          : out.failed === true
+            ? ('send-failed' as const)
+            : ('unavailable' as const);
+    },
     tracksOf: async (name: string) => {
       const assignments = await musicAssignmentsForBot(deps.db, botProfileId);
       const hit = assignments.find((a) => a.playlistName.toLowerCase() === name.toLowerCase())

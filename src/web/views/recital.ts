@@ -210,7 +210,7 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
 
       reply.type('text/html');
       return page({
-        title: 'The Recital | The Book of Elii',
+        title: 'The Recital | The Book of Eli',
         active: 'book:recital',
         csrfToken: csrf,
         body: html`
@@ -387,7 +387,7 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
                 </label>
                 <p class="text-xs text-slate-500">
                   <strong>When it triggers.</strong> Only a question that names the Book:
-                  "show me the Book of Elii", "read me your book". A question about her RULES or
+                  "show me the Book of Eli", "read me your book". A question about her RULES or
                   LAWS is unaffected and still gets the overview with its counts, then the
                   follow-up with quoted rules. The Book is the artefact; the rules are the
                   content, and they are different questions.

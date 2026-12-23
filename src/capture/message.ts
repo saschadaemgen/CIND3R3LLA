@@ -54,6 +54,8 @@ export interface CapturedMessage {
   senderMemberId: string;
   /** Sender's current display name (may collide across members). */
   senderDisplayName: string;
+  /** The sender's profile picture as a data URI, when the profile has one (CCB-S6-008). */
+  senderPicture?: string | undefined;
   /**
    * The sender's role in the group, or undefined when the adapter could not say
    * (CCB-S4-032). Carried because moderation exempts staff, and because the arming

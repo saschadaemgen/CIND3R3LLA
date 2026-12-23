@@ -422,8 +422,8 @@ in one database and broken in the one beside it is not a promise.
   the only authored copy and there is deliberately no fallback in code**, because a fallback
   is a second source; an unreadable registry makes her fall back to the deterministic reply
   rather than word one with no rules. The rules are EDITABLE from the console since
-  CCB-S4-043 (the Book of Elii, D-146): `prompt-book.ts` is the pure reading model,
-  `web/views/book-of-elii.ts` the three pages, migration 037 the history. Text, enabled and
+  CCB-S4-043 (the Book of Eli, D-146): `prompt-book.ts` is the pure reading model,
+  `web/views/book-of-eli.ts` the three pages, migration 037 the history. Text, enabled and
   order only, never tier, lane or condition, because those are contracts the assembler
   implements in code. The boundary that decides what is a rule: a rule is a
   sentence whose text does not depend on a setting, so the dial bands and calibrated
@@ -789,7 +789,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (currently **079**, since 079 linked a song post to its track). Stated
+  (currently **081**, since 081 made the two Books of Eli one name). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
   075. See D-069.
@@ -837,7 +837,7 @@ rendering with an empty registry.
 operator editing a rule in the Book does not and cannot move it. That is correct, and it
 means the drift to watch for is production diverging from the shipped set, which the Book
 counts and badges. An ENGINEER changing a rule in a migration re-baselines with `-- --update`),
-`verify:book` (the Book of Elii: reading and search, an edit recording both sides of itself, a
+`verify:book` (the Book of Eli: reading and search, an edit recording both sides of itself, a
 constitutional rule refusing to change without its own id typed out, a switched-off critical
 rule going loud on the page, a rollback restoring the exact previous text, and a probe of one
 rule per lane so a preview can never again show "nothing moved" for a change that is real.
@@ -1026,6 +1026,7 @@ control, 404 on a foreign permalink, card and media, and the console operated. *
 read of an instance must take the group list and be added to the sweep**),
 `verify:listen-along` (CCB-S6-005, D-269: one sound at a time driven through the very code the
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
+`verify:one-book` (CCB-S6-008: no two-i spelling in any reply, console string or prompt),
 `verify:smooth` (CCB-S6-007, D-272: each older page fetched once and in order, the ready
 message once, nothing hidden under reduced motion or without scripts; movement and frames are
 seen only in a browser, framed from another origin),

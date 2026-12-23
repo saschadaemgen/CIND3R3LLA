@@ -28,7 +28,7 @@ Every sentence this bot is told is a row in `cinderella_prompt_rules` - **123 of
 
 That has four consequences a hidden prompt cannot offer:
 
-- **They are readable.** The Book of Elii, a section of the admin console, lists every rule with its text, tier, lane and the line of code it came from.
+- **They are readable.** The Book of Eli, a section of the admin console, lists every rule with its text, tier, lane and the line of code it came from.
 - **They are editable.** By the operator, from the console, without an engineer and without a deploy.
 - **They are versioned.** Every edit writes both sides of itself to a history table with who and when. The oldest row for any rule is what that rule shipped as.
 - **She can quote them.** 74 of the 123 are marked quotable; a member can ask what she is told and get the rule, rendered. The other 49 are withheld, and the boundary is held by deterministic code that answers before the model is ever asked, not by a sentence in the prompt asking it nicely.
@@ -124,7 +124,7 @@ The privilege boundary is the interesting part. The web process is unprivileged 
 
 Passkeys (WebAuthn) are the primary authentication, with an operator-toggleable Argon2id break-glass path and optional TOTP. Fastify on `127.0.0.1` behind nginx TLS. Signed HttpOnly/Secure/SameSite=Strict sessions in PostgreSQL, CSRF on every mutation, rate limiting, admin IP policy, step-up authentication and strict response headers - all applied by **global hooks** rather than per-route middleware, so a new route cannot forget them.
 
-Areas: dashboard and runtime status, content and moderation, interaction settings, bot setup and onboarding, access control, local AI runtime, model catalog, per-role model routing, hardware, telemetry, personality, the Book of Elii, privacy and safety, plugins, backups, audit history, system configuration.
+Areas: dashboard and runtime status, content and moderation, interaction settings, bot setup and onboarding, access control, local AI runtime, model catalog, per-role model routing, hardware, telemetry, personality, the Book of Eli, privacy and safety, plugins, backups, audit history, system configuration.
 
 ### The local AI layer
 
@@ -330,7 +330,7 @@ Details, control by control, in [`docs/security.md`](docs/security.md).
 | Local Ollama runtime, per-role model routing | Live |
 | Personality: five dials, base character, origin | Live |
 | The rule registry - every prompt sentence as data | Live |
-| The Book of Elii - reading, editing, history, rollback | Live |
+| The Book of Eli - reading, editing, history, rollback | Live |
 | Rule disclosure and the recital | Live |
 | Conversation memory | Live |
 | Web Search plugin | Live (ships off) |

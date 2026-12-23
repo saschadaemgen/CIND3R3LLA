@@ -12,7 +12,7 @@
  * ── SORTED BY ID, WHICH IS THE ONLY ORDER AN OPERATOR CANNOT MOVE ────────────
  *
  * The obvious ordering is `ord`, the prompt order. It is the wrong one: `ord` is EDITABLE
- * from the Book of Elii (CCB-S4-043), so an operator reordering two lines of the prompt would
+ * from the Book of Eli (CCB-S4-043), so an operator reordering two lines of the prompt would
  * renumber every law after them, and "law 12" would mean something different than it did an
  * hour ago. The id cannot be edited at all, only set once when a law is created, so an
  * id-sorted position moves only when the SET moves, which is a real change to the book.
