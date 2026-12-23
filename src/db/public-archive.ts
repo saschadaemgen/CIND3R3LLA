@@ -492,6 +492,26 @@ export async function getPublishedItem(
   return rows[0] ? mapItem(rows[0]) : null;
 }
 
+/**
+ * Several published items by id in ONE query: the quoted parents of a page. Asking for them one
+ * at a time made the seamless view take two seconds (CCB-S6-007). Same gate, same groups.
+ */
+export async function getPublishedItemsById(
+  db: Queryable,
+  messageIds: readonly number[],
+  groups: readonly number[],
+): Promise<Map<number, PublicItem>> {
+  const ids = [...new Set(messageIds)].filter((id) => Number.isSafeInteger(id) && id > 0);
+  if (ids.length === 0) return new Map();
+  const params: unknown[] = [ids];
+  const inGroups = groupAnd(groups, params);
+  const { rows } = await db.query<ItemRow>(
+    `SELECT ${ITEM_COLUMNS} FROM published_messages m WHERE m.id = ANY($1::bigint[])${inGroups}`,
+    params,
+  );
+  return new Map(rows.map(mapItem).map((item) => [item.id, item]));
+}
+
 /** A cursor-paged slice of published items (CCB-S2-007). */
 export interface CursorPage {
   items: PublicItem[];

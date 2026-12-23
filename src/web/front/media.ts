@@ -7,7 +7,7 @@
 import { resolve, sep } from 'node:path';
 import sharp from 'sharp';
 import {
-  getPublishedItem,
+  getPublishedItemsById,
   getPublishedMedia,
   type PublicItem,
 } from '../../db/public-archive.js';
@@ -60,6 +60,9 @@ export async function decorateItems(
   s: EmbedSettings,
   seamless: boolean,
 ): Promise<PublicItem[]> {
+  const parentIds = seamless ? items.flatMap((i) => (i.replyToId === null ? [] : [i.replyToId])) : [];
+  // Through the same gate as everything else: an unpublished parent is not quoted.
+  const parents = await getPublishedItemsById(db, parentIds, s.groupIds);
   for (const it of items) {
     if (it.song) {
       if (!s.media.image) it.song.hasCover = false;
@@ -70,8 +73,7 @@ export async function decorateItems(
       it.mediaSize = media ? await pictureSize(mediaRoot, media.mediaPath) : null;
     }
     if (seamless && it.replyToId !== null) {
-      // Through the same gate as everything else: an unpublished parent is not quoted.
-      const parent = await getPublishedItem(db, it.replyToId, s.groupIds);
+      const parent = parents.get(it.replyToId);
       const text = parent?.textBody?.replace(/\s+/g, ' ').trim() || parent?.song?.title || '';
       it.replyTo = parent && s.media[parent.type]
         ? {
