@@ -419,9 +419,28 @@ function buildPublishedWhere(
   if (f.type === 'text') where.push(`m.id NOT IN (${songs})`);
   // Time window — interpret the naive datetime-local input as UTC explicitly.
   if (f.since) add("m.sent_at >= (?::timestamp AT TIME ZONE 'UTC')", f.since);
-  if (f.until) add("m.sent_at <= (?::timestamp AT TIME ZONE 'UTC')", f.until);
+  // A day named as the end includes that whole day (CCB-S6-010: it used to stop at its start).
+  if (f.until) {
+    add(
+      f.until.length === 10
+        ? "m.sent_at < ((?::date + 1)::timestamp AT TIME ZONE 'UTC')"
+        : "m.sent_at <= (?::timestamp AT TIME ZONE 'UTC')",
+      f.until,
+    );
+  }
   // Full-text search over the generated 'simple' tsvector (matches migration 001).
-  if (f.q) add("m.search @@ websearch_to_tsquery('simple', ?)", f.q);
+  if (f.q) {
+    // Plain words also match as beginnings, so results come while a word is being typed
+    // (CCB-S6-010). A query with quotes or a minus keeps its exact meaning.
+    const words = /^[\p{L}\p{N}\s]+$/u.test(f.q) ? (f.q.match(/[\p{L}\p{N}]+/gu) ?? []) : [];
+    params.push(f.q);
+    const whole = `m.search @@ websearch_to_tsquery('simple', $${params.length})`;
+    if (words.length === 0) where.push(whole);
+    else {
+      params.push(words.map((w) => `${w}:*`).join(' & '));
+      where.push(`(${whole} OR m.search @@ to_tsquery('simple', $${params.length}))`);
+    }
+  }
 
   return { whereSql: `WHERE ${where.join(' AND ')}`, params };
 }
@@ -431,6 +450,21 @@ function buildPublishedWhere(
  * instance's enabled media types plus the visitor's URL-driven filters. All
  * filtering runs in SQL (server-side, crawlable) against `published_messages`.
  */
+/** How many published posts the filters match, from the index alone (CCB-S6-010). */
+export async function countPublished(
+  db: Queryable,
+  enabledTypes: readonly ArchiveType[],
+  f: PublicFilters,
+): Promise<number> {
+  if (enabledTypes.length === 0) return 0;
+  const { whereSql, params } = buildPublishedWhere(enabledTypes, f, 'stream');
+  const { rows } = await db.query<{ n: string }>(
+    `SELECT count(*) AS n FROM published_message_index m ${whereSql}`,
+    params,
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
 export async function listPublishedItems(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],

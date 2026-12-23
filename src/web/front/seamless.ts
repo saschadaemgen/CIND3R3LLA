@@ -10,6 +10,8 @@
  * the same consent gate. Only the markup differs.
  */
 
+import { FILTER_HEAD, FILTER_SCRIPT } from './filters.js';
+import { sharePanel, SHARE_CSS, SHARE_SCRIPT } from './share-panel.js';
 import { ARRIVE_SCRIPT } from './arrive.js';
 import { html, raw, type SafeHtml } from '../html.js';
 import type { PublicItem } from '../../db/public-archive.js';
@@ -26,6 +28,8 @@ import {
   queryString,
   renderBody,
   reportControl,
+  shareTitle,
+  streamFilters,
   type CardOpts,
   type RenderContext,
 } from './render.js';
@@ -47,9 +51,9 @@ export function renderSeamlessCards(
   basePath: string,
   opts: CardOpts,
 ): SafeHtml {
-  return html`${items.map(
-    (it) =>
-      html`<li class="item${it.isBot ? ' from-bot' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}">
+  return html`${items.map((it) => {
+    const sharing = sharePanel(`${basePath}/m/${it.id}`, shareTitle(it), opts.share, opts.lang);
+    return html`<li class="item${it.isBot ? ' from-bot' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}">
         ${it.isBot
           ? html`<img class="ava" src="${basePath}/avatar" alt="" width="48" height="48" />`
           : it.picture
@@ -69,11 +73,11 @@ export function renderSeamlessCards(
               >`}
           ${renderBody(it)}
           ${itemMedia(it, `${basePath}/media/${it.id}`, opts.showDownload, opts.video)}
-          ${itemLinks(it, opts.video)}
+          ${itemLinks(it, opts.video)} ${sharing.inline}
         </div>
-        ${reportControl(it, basePath)}
-      </li>`,
-  )}`;
+        <div class="acts">${sharing.action} ${reportControl(it, basePath)}</div>
+      </li>`;
+  })}`;
 }
 
 /** Relative luminance, to tell the browser which native controls suit the background. */
@@ -149,6 +153,9 @@ time{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:13px
 .skeleton-card{display:none}
 @media (max-width:520px){.item{grid-template-columns:40px minmax(0,1fr) auto;column-gap:12px}.ava{width:40px;height:40px}form.filters input[type=search],form.filters select{flex:1 1 100%}form.filters label.date{flex:1 1 150px}form.filters label.date input{padding:0 8px}form.filters button{flex:1 1 100%;justify-content:center}}
 ${MOTION_CSS}
+${SHARE_CSS}
+.item details.report{margin:0}
+.item details.report[open]{order:3;flex-basis:100%}
 `.trim();
 }
 
@@ -232,13 +239,15 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
     video: ctx.video,
     share: ctx.share,
     attribution: ctx.attribution,
+    lang: ctx.lang,
   });
   const items =
     ctx.items.length > 0
       ? html`<ul class="items">
           ${cards}
         </ul>`
-      : html`<p class="empty">Nothing has been published here yet.</p>`;
+      : html`<p class="empty">Nothing has been published here yet.</p>
+          <ul class="items"></ul>`;
 
   // Without script this is the way to older posts; the client hides it and shows a button.
   const pageLink = (page: number, rel: string, label: string): SafeHtml =>
@@ -285,7 +294,10 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
         </script>
         <div id="stream-top-mark" aria-hidden="true" data-seamless></div>
         ${!teaser && ctx.listenAlong ? listenBar(ctx.basePath, new Date().toISOString()) : null}
-        ${teaser ? null : filterBar(ctx, 'frame')}
+        <script nonce="${ctx.nonce}">
+          ${raw(FILTER_HEAD)}
+        </script>
+        ${teaser ? null : streamFilters(ctx)} ${teaser ? null : filterBar(ctx, 'frame')}
         ${!teaser && ctx.reported
           ? html`<p class="report-ok">Thank you, your report was received and will be reviewed.</p>`
           : null}
@@ -315,7 +327,13 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(COPY_SCRIPT)};
+          ${raw(SHARE_SCRIPT)};
         </script>
+        ${teaser
+          ? null
+          : html`<script nonce="${ctx.nonce}">
+              ${raw(FILTER_SCRIPT)};
+            </script>`}
       </body>
     </html>`.toString();
 }

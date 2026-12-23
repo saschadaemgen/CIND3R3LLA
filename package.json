@@ -165,6 +165,7 @@
     "verify:welcome": "tsx scripts/verify-welcome.ts",
     "verify:scope-copy": "tsx scripts/verify-scope-copy.ts",
     "verify:listen-along": "tsx scripts/verify-listen-along.ts",
+    "verify:filters": "tsx scripts/verify-filters.ts",
     "verify:arrive": "tsx scripts/verify-arrive.ts",
     "verify:one-book": "tsx scripts/verify-one-book.ts",
     "verify:smooth": "tsx scripts/verify-smooth.ts",

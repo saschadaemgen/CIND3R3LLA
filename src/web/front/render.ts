@@ -17,6 +17,7 @@
  * iframe-height script are inlined under a per-response CSP nonce.
  */
 
+import { filterUi, FILTER_CSS, FILTER_HEAD, FILTER_SCRIPT } from './filters.js';
 import { ARRIVE_CSS, ARRIVE_SCRIPT } from './arrive.js';
 import { html, raw, type SafeHtml } from '../html.js';
 import { THEME_TOGGLE, THEME_TOGGLE_SCRIPT, THEME_VARS_CSS, themeBootScript } from '../theme.js';
@@ -52,6 +53,8 @@ export interface AttributionOpts {
 
 /** Everything a card needs beyond the item + basePath. */
 export interface CardOpts {
+  /** The page's language, for the words on a card. */
+  lang?: string | undefined;
   showDownload: boolean;
   video: VideoCardOpts;
   share: ShareCardOpts;
@@ -89,6 +92,9 @@ export interface VideoCardOpts {
 }
 
 export interface RenderContext {
+  lang?: string | undefined;
+  /** The kinds offered as filter tags. */
+  kinds?: readonly string[] | undefined;
   presentation: PresentationConfig;
   /** Enabled visitor-facing filters (from the instance). */
   enabledFilters: EmbedSettings['filters'];
@@ -572,6 +578,18 @@ export function itemLinks(it: PublicItem, video: VideoCardOpts): SafeHtml {
  */
 const UNNAMED_CHANNEL_LABEL = 'A channel that is not named';
 
+/** The filter tags of a stream page (CCB-S6-010). */
+export function streamFilters(ctx: RenderContext): SafeHtml {
+  return filterUi({
+    lang: ctx.lang ?? 'en',
+    total: ctx.total,
+    search: ctx.enabledFilters.search,
+    byType: ctx.enabledFilters.byType,
+    byTime: ctx.enabledFilters.byTime,
+    kinds: ctx.kinds ?? [],
+  });
+}
+
 /** The SSR filter/search bar (only the enabled controls). */
 export function filterBar(ctx: RenderContext, view?: 'frame'): SafeHtml {
   const { enabledFilters: ef, filters: f } = ctx;
@@ -726,7 +744,7 @@ export function renderBody(it: PublicItem): SafeHtml {
 }
 
 /** Short share title for a card: a snippet of the text, or a type/sender fallback. */
-function shareTitle(it: PublicItem): string {
+export function shareTitle(it: PublicItem): string {
   const base = it.textBody
     ? it.textBody.replace(/\s+/g, ' ').trim()
     : `${it.type} from ${it.senderDisplayName}`;
@@ -833,7 +851,8 @@ function renderStreamRegion(ctx: StreamRegionCtx): SafeHtml {
       ? html`<ul class="items">
           ${renderCards(ctx.items, ctx.basePath, cardOptsFrom(ctx))}
         </ul>`
-      : html`<p class="empty">No published messages match this view yet.</p>`;
+      : html`<p class="empty">No published messages match this view yet.</p>
+          <ul class="items"></ul>`;
 
   const pager =
     ctx.pageCount > 1
@@ -872,7 +891,7 @@ function renderStreamRegion(ctx: StreamRegionCtx): SafeHtml {
 export function listeningStream(script: string): string {
   let out = script;
   for (const [find, replace] of [
-    ['if(busy||document.hidden||!loaded.length)return;', 'if(busy||(document.hidden&&!window.cinderellaListening)||!loaded.length)return;'],
+    ['if(busy||document.hidden)return;', 'if(busy||(document.hidden&&!window.cinderellaListening))return;'],
     ['if(document.hidden)stop();else{start();tick();}', 'if(document.hidden&&!window.cinderellaListening)stop();else{start();tick();}'],
   ] as const) {
     if (out.split(find).length !== 2) {
@@ -892,7 +911,8 @@ const MEDIA_CSS = `.item .song{margin-top:8px;max-width:300px;border-radius:14px
 .item a.zoom{display:inline-block;max-width:100%}
 .item video.media{aspect-ratio:16/9}
 ${PLAYER_CSS}
-${ARRIVE_CSS}`;
+${ARRIVE_CSS}
+${FILTER_CSS}`;
 
 /**
  * The document `<head>` — meta/robots/canonical/OG/Twitter/JSON-LD/feed/analytics
@@ -987,7 +1007,10 @@ export function renderEmbedPage(ctx: RenderContext): string {
             </div>
           </header>
           ${ctx.listenAlong ? listenBar(ctx.basePath, new Date().toISOString()) : null}
-          ${filterBar(ctx)}
+          <script nonce="${ctx.nonce}">
+            ${raw(FILTER_HEAD)}
+          </script>
+          ${streamFilters(ctx)} ${filterBar(ctx)}
           ${
             ctx.reported
               ? html`<p class="report-ok">
@@ -1038,6 +1061,9 @@ export function renderEmbedPage(ctx: RenderContext): string {
         <script nonce="${ctx.nonce}">
           ${raw(VIDEO_SCRIPT)};
           ${raw(ARRIVE_SCRIPT)};
+        </script>
+        <script nonce="${ctx.nonce}">
+          ${raw(FILTER_SCRIPT)};
         </script>
         <script nonce="${ctx.nonce}">
           ${raw(COPY_SCRIPT)};
@@ -1427,8 +1453,28 @@ export const STREAM_SCRIPT = `(function(){
       watchMedia(li);postHeight();
     }).catch(function(){it.marker=was;});
   }
+  var wanted=null;
+  window.cinderellaFilter=function(query){
+    wanted=query;
+    if(busy){setTimeout(function(){if(wanted===query)window.cinderellaFilter(query);},200);return;}
+    busy=true;qs=query;
+    get(fwd('/page','dir=older')).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){
+      busy=false;if(wanted!==query)return;
+      Array.prototype.forEach.call(ul.querySelectorAll('li.item'),function(li){ul.removeChild(li);});
+      loaded=[];idset={};spacer.style.height='0';hasWindowedNewer=false;atStreamTop=true;lastHash='';
+      document.dispatchEvent(new CustomEvent('cinderella:filtered',{detail:{total:d.total||0}}));
+      Array.prototype.forEach.call(parseCards(d.html),function(li){var id=li.id.replace('msg-','');ul.appendChild(li);loaded.push({id:id,cursor:li.getAttribute('data-cursor'),marker:li.getAttribute('data-marker'),el:li});idset[id]=1;});
+      nextCursor=d.nextCursor||'';hasMoreOlder=!!d.hasMore;
+      if(hasMoreOlder&&!manual)io.observe(botSent);
+      Array.prototype.forEach.call(root.querySelectorAll('nav.pager'),function(n){n.style.display='none';});
+      document.dispatchEvent(new CustomEvent('cinderella:page'));
+      postHeight();
+    }).catch(function(){busy=false;onError(function(){window.cinderellaFilter(query);});});
+  };
   function tick(){
-    if(busy||document.hidden||!loaded.length)return;
+    if(busy||document.hidden)return;
+    // Nothing to compare against: ask for the newest again.
+    if(!loaded.length){window.cinderellaFilter(qs);return;}
     var top=loaded[0].cursor,bottom=loaded[loaded.length-1].cursor;
     // Hold the single-flight lock across the poll so no load mutates loaded[] while
     // the span is in flight (else reconcile would sweep cards outside the stale band).

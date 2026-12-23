@@ -114,6 +114,9 @@ if(list&&window.MutationObserver){
   }).observe(list,{childList:true});
 }
 
+// A new filter is a new stream: everything enters again, and nothing is waiting.
+document.addEventListener('cinderella:filtered',function(){seen={};queue=[];waiting=false;if(freshButton)freshButton.hidden=true;});
+
 // Endless loading.
 ${PAGER_CORE}
 var status=root&&root.querySelector('.stream-status');
@@ -122,7 +125,7 @@ var api=window.cinderellaPager;
 if(root&&list&&api&&bottom&&window.IntersectionObserver){
   var pager=createPager({
     more:api.more,load:api.load,
-    status:function(kind){if(!status)return;status.classList.toggle('loading',kind==='loading');status.textContent=kind==='loading'?T.loading:kind==='end'?T.end:'';status.hidden=!kind;}
+    status:function(kind){if(!status)return;status.classList.toggle('loading',kind==='loading');if(kind==='end'&&!list.querySelector('li.item'))kind='';status.textContent=kind==='loading'?T.loading:kind==='end'?T.end:'';status.hidden=!kind;}
   });
   new IntersectionObserver(function(es){pager.near(es[es.length-1].isIntersecting);}).observe(bottom);
   document.addEventListener('cinderella:page',function(){pager.done();});

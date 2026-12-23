@@ -231,8 +231,8 @@ async function server(): Promise<void> {
   check('the switch starts hidden and not pressed', (await get(`/embed/${on.id}`)).body.includes('aria-pressed="false"'));
   check('the silence exists only where offered', (await get(`/embed/${on.id}/silence.wav`)).status === 200 && (await get(`/embed/${off.id}/silence.wav`)).status === 404);
   const framed = (await get(`/embed/${on.id}?view=frame`)).body;
-  check('a background tab keeps polling only while listening', framed.includes('(document.hidden&&!window.cinderellaListening)'));
-  check('off: the stream client is untouched', (await get(`/embed/${off.id}?view=frame`)).body.includes('if(busy||document.hidden||!loaded.length)return;'));
+    check('a background tab keeps polling only while listening', framed.includes('(document.hidden&&!window.cinderellaListening)'));
+  check('off: the stream client is untouched', (await get(`/embed/${off.id}?view=frame`)).body.includes('if(busy||document.hidden)return;'));
 
   console.log('\n3. Nothing is stored, and the words');
   for (const [name, script] of [['listen along', LISTEN_SCRIPT], ['the player', PLAYER_SCRIPT]] as const) {

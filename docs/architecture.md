@@ -4518,3 +4518,9 @@ served at `/embed/:id/picture/:publicId` for the seamless cards.
 `render.ts` draws it; `web/front/arrive.ts` polls `/card` for waiting boxes and swaps the
 media in; `capture/video-size.ts` reads a video's dimensions at receipt (migration 082). The
 preview is served at `/embed/:id/media/:msgId?part=preview`.
+
+## 71. Filters and sharing in the stream (CCB-S6-010, D-275)
+
+`web/front/filters.ts` draws the tags and drives `window.cinderellaFilter` in the shared
+stream client, which refetches the first chunk of `/page` (now answering with the number of
+matches). `web/front/share-panel.ts` draws "Share" at a seamless card.

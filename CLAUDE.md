@@ -1026,6 +1026,8 @@ control, 404 on a foreign permalink, card and media, and the console operated. *
 read of an instance must take the group list and be added to the sweep**),
 `verify:listen-along` (CCB-S6-005, D-269: one sound at a time driven through the very code the
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
+`verify:filters` (CCB-S6-010: every filter alone and combined, the next page under a filter,
+the no-script form, Share and its 404 after withdrawal),
 `verify:arrive` (CCB-S6-009: a box in the video's own ratio before and after it arrives, the
 failed state after ten minutes, the preview behind the post's gate),
 `verify:one-book` (CCB-S6-008: no two-i spelling in any reply, console string or prompt),

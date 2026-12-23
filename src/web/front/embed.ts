@@ -16,6 +16,7 @@
  * admin strict headers are skipped for the public front in the server onSend hook.
  */
 
+import { filterKinds } from './filters.js';
 import { getMemberPicture } from '../../db/member-pictures.js';
 import { open, stat } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
@@ -39,6 +40,7 @@ import {
   listPublishedChannels,
   listPublishedIds,
   listPublishedItemRefs,
+  countPublished,
   listPublishedItems,
   listPublishedItemsByCursor,
   listPublishedSpanState,
@@ -327,6 +329,8 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       reported: req.query.reported === '1',
       channels,
       scope: 'stream',
+      lang: (req.query as { lang?: string }).lang === 'de' ? 'de' : 'en',
+      kinds: filterKinds(s.media),
       listenAlong: s.listenAlong && view !== 'teaser',
     };
 
@@ -477,6 +481,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       },
       share: instance.settings.share,
       attribution: instance.settings.attribution,
+      lang: (req.query as { lang?: string }).lang === 'de' ? 'de' : 'en',
     };
     const seamless =
       seamlessView(instance.settings, req.query as EmbedQuery, undefined) !== null;
@@ -621,6 +626,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         },
         share: instance.settings.share,
         attribution: instance.settings.attribution,
+        lang: (req.query as { lang?: string }).lang === 'de' ? 'de' : 'en',
       };
       const seamless = seamlessView(instance.settings, req.query, undefined) !== null;
       await decorateItems(ctx.db, ctx.cfg.mediaRoot, chunk.items, instance.settings, seamless, {
@@ -628,6 +634,8 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       });
       const render = seamless ? renderSeamlessCards : renderCards;
       return {
+        // The first chunk of a new filter also says how many posts match.
+        ...(cursor === null ? { total: await countPublished(ctx.db, enabledTypes, filters) } : {}),
         html: render(chunk.items, `${origin}/embed/${instance.id}`, cardOpts).toString(),
         nextCursor: chunk.nextCursor,
         hasMore: chunk.hasMore,

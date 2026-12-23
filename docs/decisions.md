@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 273 decisions</strong> — newest first. Highest allocated: <strong>D-274</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 274 decisions</strong> — newest first. Highest allocated: <strong>D-275</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-275 | Filters as tags, and sharing back in the seamless stream | IMPLEMENTED |
 | D-274 | A file's box has its final shape from the first moment | IMPLEMENTED |
 | D-273 | One Book of Eli, and members' pictures only with a consent that names them | IMPLEMENTED |
 | D-272 | How the seamless stream arrives, loads and waits | IMPLEMENTED |
@@ -302,6 +303,27 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-275 - Filters as tags, and sharing back in the seamless stream
+
+**Status: IMPLEMENTED** (CCB-S6-010; `verify:filters`, and used with real input in a
+sandboxed frame of another origin at 1280 and 390 px).
+
+- **Why the filters did nothing**: the list's box, positioned in CCB-S6-007, collapsed its top
+  margin with the 1200 px sentinel and slid over the whole filter bar. Separately, a "to" date
+  stopped at the start of that day.
+- **Tags and a search field** replace the form where scripts run; the form stays without them.
+  A change fetches the newest matching posts into the same page, and the address follows.
+- **A word matches as a beginning** while typing. Quotes and a minus keep their exact meaning.
+- **Files keeps a tag** where the instance allows files, although the picture had none: the old
+  form offered it.
+- **The date panel takes typed dates** (YYYY-MM-DD, or D.M.YYYY), not the browser's control.
+  "Today" and "7 days" count in UTC, the time the posts show.
+- **Share** is a `<details>` next to "Report", in the post's own flow, so it is never clipped
+  and works without scripts. The link is the post's permalink, as before. The standalone page
+  keeps its share bar.
+
 ---
 
 ### D-274 - A file's box has its final shape from the first moment

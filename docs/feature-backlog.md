@@ -1002,6 +1002,13 @@ reasoning for not building it now is part of the fix, not an oversight.
 - [ ] `verify:revocation` fails two checks ("the literal word destroys", "the mode is recorded
       as delete") on the code as it stood before CCB-S6-001. Cause not examined.
 
+## Filters and sharing (CCB-S6-010, D-275): what it leaves
+
+- **The post's own page (`/m/<id>`) still has the old look.**
+- **The website's frame attributes**: without `allow-downloads` the Download links do nothing
+  there, and without `allow-popups-to-escape-sandbox` a share tab inherits the sandbox. Both
+  are changes to the website, not the product.
+
 ## Media arriving (CCB-S6-009, D-274): what it leaves
 
 - **Video container tags are published.** No stripper exists for video here; the operator's
