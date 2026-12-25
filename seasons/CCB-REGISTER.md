@@ -376,3 +376,4 @@ is which.
   CCB-S1-009 (XFTP v1) → CCB-S1-010 (EXDEV root cause); CCB-S1-013 (desktop-set
   avatar) → CCB-S1-014 / CCB-S1-015 (core-source finding, then SDK-native).
 - From here, ids are allocated at the moment a briefing is issued.
+| CCB-S6-018 | New plugin: SimpleX Names | Briefing | **Phase 1 only** 2026-12-25: the question was researched and reported; no plugin code, no server change, no deploy. Phase 2 waits for the operator to choose the way in. Briefing text in `briefings/CCB-S6-018-simplex-names-plugin.md`. |
