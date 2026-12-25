@@ -357,6 +357,7 @@ is which.
 | CCB-S6-013 | Only the reactions of members who opted in are counted | Briefing | **Delivered** 2026-12-23 (D-278), after S6-012, which was already finished. Briefing text in `briefings/CCB-S6-013-reactions-only-from-members-who-opted-in.md`. |
 | CCB-S6-014 | Reaction notice, large GIFs as video, the teaser shows what the stream shows | Briefing | **Delivered** 2026-12-23 (D-279). Briefing text in `briefings/CCB-S6-014-reactions-gif-teaser-parity.md`. |
 | CCB-S6-015 | No second round of confirming for the operator's profiles; consent talk stays out of the stream | Briefing | **Delivered** 2026-12-23 (D-280), after S6-014, which was already deployed. Briefing text in `briefings/CCB-S6-015-no-second-round-of-confirming.md`. |
+| CCB-S6-017 | She understands what song is meant | Briefing | **Delivered** 2026-12-25 (D-281). Briefing text in `briefings/CCB-S6-017-music-requests-understood.md`. |
 
 ## Planning documents (not Claude Code Briefings — they inform Season 2)
 

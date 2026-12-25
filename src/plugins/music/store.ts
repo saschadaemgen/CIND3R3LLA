@@ -17,6 +17,7 @@
  */
 
 import type { Queryable } from '../../db/pool.js';
+import type { Library } from './request.js';
 
 export type TrackKind = 'music' | 'audiobook' | 'documentary' | 'spot';
 export const TRACK_KINDS: readonly TrackKind[] = ['music', 'audiobook', 'documentary', 'spot'];
@@ -206,14 +207,54 @@ export async function setPlaylistTracks(
   playlistId: number,
   trackIds: readonly number[],
 ): Promise<void> {
-  await db.query(`DELETE FROM cinderella_playlist_tracks WHERE playlist_id = $1`, [playlistId]);
+  // When each track joined survives the rewrite (CCB-S6-017).
+  const held = await db.query<{ track_id: string | number; added_at: Date }>(
+    `DELETE FROM cinderella_playlist_tracks WHERE playlist_id = $1 RETURNING track_id, added_at`,
+    [playlistId],
+  );
+  const joined = new Map(held.rows.map((r) => [Number(r.track_id), r.added_at]));
   for (let i = 0; i < trackIds.length; i++) {
     await db.query(
-      `INSERT INTO cinderella_playlist_tracks (playlist_id, track_id, position)
-       VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-      [playlistId, trackIds[i], i],
+      `INSERT INTO cinderella_playlist_tracks (playlist_id, track_id, position, added_at)
+       VALUES ($1, $2, $3, coalesce($4::timestamptz, now())) ON CONFLICT DO NOTHING`,
+      [playlistId, trackIds[i], i, joined.get(trackIds[i] as number) ?? null],
     );
   }
+}
+
+/** Everything a bot can reach, for working out which song is meant (CCB-S6-017). */
+export async function libraryForBot(db: Queryable, botProfileId: number): Promise<Library> {
+  const { rows } = await db.query<{
+    playlist: string;
+    id: string | number;
+    title: string;
+    artist: string | null;
+    genre: string | null;
+    added_at: Date;
+  }>(
+    `SELECT p.name AS playlist, t.id, t.title, t.artist, t.genre, pt.added_at
+       FROM cinderella_playlist_assignments a
+       JOIN cinderella_playlists p ON p.id = a.playlist_id
+       JOIN cinderella_playlist_tracks pt ON pt.playlist_id = p.id
+       JOIN cinderella_tracks t ON t.id = pt.track_id
+      WHERE a.bot_profile_id = $1
+      ORDER BY p.name, pt.position, t.id`,
+    [botProfileId],
+  );
+  const tracks = new Map<number, Library['tracks'][number]>();
+  const playlists = new Map<string, Library['playlists'][number]>();
+  const genres = new Set<string>();
+  for (const r of rows) {
+    const id = Number(r.id);
+    tracks.set(id, { id, title: r.title, artist: r.artist });
+    const list = playlists.get(r.playlist) ?? { name: r.playlist, tracks: [] };
+    if (!list.tracks.some((t) => t.id === id)) {
+      list.tracks.push({ id, addedAt: new Date(r.added_at).getTime() });
+    }
+    playlists.set(r.playlist, list);
+    for (const g of (r.genre ?? '').split(',')) if (g.trim() !== '') genres.add(g.trim());
+  }
+  return { tracks: [...tracks.values()], playlists: [...playlists.values()], genres: [...genres] };
 }
 
 export async function playlistTracks(db: Queryable, playlistId: number): Promise<Track[]> {

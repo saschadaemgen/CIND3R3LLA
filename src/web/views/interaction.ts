@@ -487,6 +487,9 @@ const PERSONA_META: Record<PersonaKey, { label: string; vars: string }> = {
   musicOverview: { label: 'Music: what she holds and how to use it, for a music question that plays nothing (locked)', vars: '{tracks} {genres} {playlists}' },
   musicUnknownPlaylist: { label: 'Music: asked what is on a playlist she does not hold', vars: '' },
   musicTracks: { label: 'Music: what is on a named playlist (locked: the list is application fact)', vars: '{playlist} {tracks}' },
+  musicWhich: { label: 'Music: several tracks fit the request (locked: the list is application fact)', vars: '{list}' },
+  musicClosest: { label: 'Music: no title fits, these come near (locked)', vars: '{list}' },
+  musicNoMatch: { label: 'Music: nothing comes near, so she names her playlists (locked)', vars: '{playlists}' },
   musicUnknownTrack: { label: 'Music: asked to play a title she does not hold (names no title on purpose)', vars: '' },
   musicNotUnderstood: {
     label: 'Music: she could not parse a music message that named a number, and says so instead of guessing',

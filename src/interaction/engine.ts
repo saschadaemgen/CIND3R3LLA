@@ -84,6 +84,7 @@ import { candidateMetric } from '../plugins/crypto-prices/service.js';
 import { formatOutbound, type OutboundReply } from './reply.js';
 import type { Intent } from './intent.js';
 import type { MusicPromptFacts } from './personality.js';
+import { findPlaylist, parsePlayRequest, resolvePlay, type Library } from '../plugins/music/request.js';
 import { buildHelpReply, buildHelpTopic, parseHelpTopic, type HelpLang } from './help.js';
 import type { AiReplyMode, AiReplyRequest } from './ollama-reply.js';
 import {
@@ -182,6 +183,8 @@ import { applySanction, type EnforcementPort } from '../moderation/apply.js';
  */
 export interface MusicOps {
   view(): Promise<{ playlists: { name: string; trackCount: number; mode: string }[] }>;
+  /** Everything this bot can reach (CCB-S6-017). */
+  library(): Promise<Library>;
   tracksOf(
     name: string,
   ): Promise<{ playlist: string; items: { id: number; title: string }[]; total: number } | null>;
@@ -224,6 +227,8 @@ interface MusicListContext {
   tracks?: { id: number; title: string }[];
   /** The genre a card just confirmed - the subject a short affirmative takes. */
   genre?: string;
+  /** She asked which of these was meant, so a title answers as well as a number. */
+  asking?: boolean;
   expiresAt: number;
 }
 
@@ -780,6 +785,10 @@ const AI_LOCKED_KEYS = new Set<PersonaKey>([
   'musicGenresSome',
   // D-222: the genre listing, locked like its playlist twin.
   'musicGenreTracks',
+  // CCB-S6-017: the titles and playlist names in these are application facts.
+  'musicWhich',
+  'musicClosest',
+  'musicNoMatch',
 ]);
 
 /**
@@ -1377,6 +1386,20 @@ export class InteractionEngine {
         );
         result = { ...result, intent: 'UNKNOWN', slots: {} };
       }
+    }
+
+    // ── A PLAY WORD AND SOMETHING SHE HOLDS IS A MUSIC REQUEST (CCB-S6-017) ───
+    //
+    // Whatever the model called it: "Tor only" must find the song before it finds the network.
+    // Consent is never overridden.
+    if (
+      result.intent !== 'MUSIC' &&
+      !NEVER_OVERRIDDEN.has(result.intent) &&
+      !mentionsConsent(instruction) &&
+      (await this.namesHeldMusic(instruction))
+    ) {
+      log.info(`Interaction: ${result.intent} overruled; the message asks to play something she holds.`);
+      result = { ...result, intent: 'MUSIC', slots: {} };
     }
 
     // ONE place decides what kind of message this was for the archive
@@ -2826,6 +2849,34 @@ export class InteractionEngine {
     return live !== undefined && live.expiresAt > now;
   }
 
+  /** Which of the tracks she asked about a reply means, or null. */
+  private async answersWhich(
+    live: MusicListContext,
+    text: string,
+  ): Promise<number | null> {
+    const music = this.deps.music?.() ?? null;
+    if (music === null || live.tracks === undefined) return null;
+    const library = await music.library();
+    const offered = new Set(live.tracks.map((t) => t.id));
+    const among = { ...library, tracks: library.tracks.filter((t) => offered.has(t.id)), playlists: [], genres: [] };
+    const found = resolvePlay(among, parsePlayRequest(text) ?? text.replace(/[?!.]+$/, ''));
+    return found.kind === 'track' ? found.id : null;
+  }
+
+  /** Does this ask to play something that is in her library (CCB-S6-017)? */
+  private async namesHeldMusic(instruction: string): Promise<boolean> {
+    const music = this.deps.music?.() ?? null;
+    const phrase = music === null ? null : parsePlayRequest(instruction);
+    if (music === null || phrase === null) return false;
+    try {
+      const found = resolvePlay(await music.library(), phrase);
+      return found.kind !== 'none' && found.kind !== 'no-position';
+    } catch (error) {
+      log.warn(`music: the library could not be read to route a request (${String(error)}).`);
+      return false;
+    }
+  }
+
   private async unclaimedMusicAsk(msg: CapturedMessage, instruction: string): Promise<boolean> {
     const music = this.deps.music?.() ?? null;
     if (music === null) return false;
@@ -2848,6 +2899,9 @@ export class InteractionEngine {
     if (cardLive && (live.kind === 'playlists' || live.kind === 'tracks') && MUSIC_BARE_INDEX.test(text)) {
       return true;
     }
+    // A title in answer to "which of these?" (CCB-S6-017).
+    if (cardLive && live.asking === true && (await this.answersWhich(live, text)) !== null) return true;
+    if (await this.namesHeldMusic(instruction)) return true;
     // The abbreviated listing request, disambiguated by the NUMBER rather than by hope:
     // "pls" is "playlist" here and "please" everywhere else in the language, so it is
     // claimed only in the one shape where it cannot be the courtesy - immediately in
@@ -2921,7 +2975,11 @@ export class InteractionEngine {
       await this.reply(msg, s, lang, 'musicUnavailable', {}, MUSIC_REPLY);
       return true;
     }
-    const text = instruction.toLowerCase().trim();
+    // "can y play X 4 me ?" is "play X" to everything below (CCB-S6-017).
+    const wanted = parsePlayRequest(instruction);
+    const text = wanted !== null && !/(playable|abspielbar)/i.test(instruction)
+      ? `play ${wanted}`
+      : instruction.toLowerCase().trim();
     const now = this.now();
     const context = this.musicLists.get(msg.groupId);
     const live = context !== undefined && context.expiresAt > now ? context : undefined;
@@ -3024,6 +3082,16 @@ export class InteractionEngine {
         await this.reply(msg, s, lang, key, key === 'musicUploadTooLarge' ? { limit: limitMb } : {}, MUSIC_REPLY);
       }
       return true;
+    }
+
+    // A title in answer to "which of these?" (CCB-S6-017).
+    if (live?.asking === true && !MUSIC_BARE_INDEX.test(text)) {
+      const meant = await this.answersWhich(live, text);
+      if (meant !== null) {
+        this.musicLists.delete(msg.groupId);
+        await playOutcomeReply(await music.playById(msg.groupId, meant));
+        return true;
+      }
     }
 
     // "which playlists" and friends.
@@ -3173,7 +3241,8 @@ export class InteractionEngine {
         refIndex !== null
           ? ((live?.kind === 'playlists' ? live.playlists?.[Number(refIndex[1]) - 1] : undefined) ??
             view.playlists[Number(refIndex[1]) - 1]?.name)
-          : view.playlists.find((pl) => musicNamesWord(ref, pl.name))?.name;
+          : (view.playlists.find((pl) => musicNamesWord(ref, pl.name))?.name ??
+            findPlaylist(await music.library(), ref)?.name);
       if (listName === undefined) {
         await this.reply(msg, s, lang, 'musicUnknownPlaylist', {}, MUSIC_REPLY);
         return true;
@@ -3192,7 +3261,8 @@ export class InteractionEngine {
     const play = /^(?:play|spiele?)\s+(?:me\s+|mir\s+|us\s+|uns\s+)?(.+)$/.exec(text);
     if (play !== null) {
       const arg = (play[1] ?? '').replace(/["'?.!]/g, '').trim();
-      if (/^(something|anything|etwas|irgendwas|irgendetwas|a song|ein lied|music|musik)\b/.test(arg)) {
+      // "something from the SimpleGo OST" names a playlist, so it goes on to the ladder.
+      if (/^(something|anything|etwas|irgendwas|irgendetwas|a song|ein lied|music|musik)\b(?!\s+(?:from|of|on|aus|von|vom)\b)/.test(arg)) {
         await playOutcomeReply(await music.playSomething(msg.groupId));
         return true;
       }
@@ -3261,6 +3331,32 @@ export class InteractionEngine {
       const dashedL = bare.includes(' - ') ? (bare.split(' - ')[0] ?? '').trim() : '';
       const dashedR = bare.includes(' - ') ? (bare.split(' - ')[1] ?? '').trim() : '';
       const rungs = [...new Set([arg, bare, dashedL, dashedR].filter((c) => c !== ''))];
+      // WHICH SONG IS MEANT (CCB-S6-017): any distinctive part of a title, a position in a
+      // playlist, or a playlist by the short form of its name.
+      const library = await music.library();
+      const found = resolvePlay(library, bare.replace(/["']/g, ''));
+      const titled = (ids: number[]): { id: number; title: string }[] =>
+        ids.flatMap((id) => library.tracks.filter((t) => t.id === id));
+      const numberedList = (items: { title: string }[]): string =>
+        items.map((t, i) => `${String(i + 1)}. ${t.title}`).join(', ');
+      if (found.kind === 'track') {
+        await playOutcomeReply(await music.playById(msg.groupId, found.id));
+        return true;
+      }
+      if (found.kind === 'playlist') {
+        await playOutcomeReply(await music.playFromPlaylist(msg.groupId, found.name));
+        return true;
+      }
+      if (found.kind === 'ask') {
+        const items = titled(found.ids);
+        remember({ kind: 'tracks', tracks: items, asking: true });
+        await this.reply(msg, s, lang, 'musicWhich', { list: numberedList(items) }, MUSIC_REPLY);
+        return true;
+      }
+      if (found.kind === 'no-position') {
+        await this.reply(msg, s, lang, 'musicUnknownTrack', {}, MUSIC_REPLY);
+        return true;
+      }
       for (const c of rungs) {
         const outcome = await music.playByTitle(msg.groupId, c);
         if (outcome !== 'unknown') { await playOutcomeReply(outcome); return true; }
@@ -3277,7 +3373,18 @@ export class InteractionEngine {
         const outcome = await music.playByGenre(msg.groupId, c);
         if (outcome !== 'empty') { await playOutcomeReply(outcome); return true; }
       }
-      await playOutcomeReply('unknown');
+      // Nothing fits: offer what comes near, else say what there is. Never an invented title.
+      const offers = found.kind === 'none' ? titled(found.closest) : [];
+      if (offers.length > 0) {
+        remember({ kind: 'tracks', tracks: offers, asking: true });
+        await this.reply(msg, s, lang, 'musicClosest', { list: numberedList(offers) }, MUSIC_REPLY);
+      } else if (library.playlists.length > 0) {
+        remember({ kind: 'playlists', playlists: library.playlists.map((p) => p.name) });
+        const playlists = library.playlists.map((p, i) => `${String(i + 1)}. ${p.name}`).join(', ');
+        await this.reply(msg, s, lang, 'musicNoMatch', { playlists }, MUSIC_REPLY);
+      } else {
+        await playOutcomeReply('unknown');
+      }
       return true;
     }
 

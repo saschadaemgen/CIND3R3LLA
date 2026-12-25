@@ -62,6 +62,7 @@ import {
 import {
   assignmentsForBot as musicAssignmentsForBot,
   findTrackForBot,
+  libraryForBot,
   versionsOfTitleForBot,
   getTrack as musicGetTrack,
   libraryFactsForBot as musicLibraryFactsForBot,
@@ -354,6 +355,7 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
   const deps = makeMusicDeps(cfg, interaction, plugins);
   return {
     view: () => botMusicView(deps, botProfileId),
+    library: () => libraryForBot(deps.db, botProfileId),
     titleSong: async () => {
       const versions = await versionsOfTitleForBot(deps.db, botProfileId, 0, TITLE_SONG);
       const artist = versions[0]?.artist;

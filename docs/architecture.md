@@ -4553,3 +4553,10 @@ notice through the welcome feature's private routes.
 `InteractionEngine.mayBeConsent` is asked before a member message is stored; such a message is
 inserted with `member_category = 'pending'` and released after she has handled it. Migration 086
 rebuilds `message_publish_state` so that consent talk has no publishing switch.
+
+## 76. Which song is meant (CCB-S6-017, D-281)
+
+`plugins/music/request.ts` is pure: it takes the asking words off a sentence and matches what is
+left against the bot's reachable library (`libraryForBot`). The engine uses it twice: to route a
+play request to the music lane when the model did not, and to choose the track.
+`setPlaylistTracks` carries `added_at` across a save.

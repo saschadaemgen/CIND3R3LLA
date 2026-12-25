@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 279 decisions</strong> — newest first. Highest allocated: <strong>D-280</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 280 decisions</strong> — newest first. Highest allocated: <strong>D-281</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-281 | Which song is meant is decided in code, against what she holds | IMPLEMENTED |
 | D-280 | Consent talk is never published, and one consent correction on the operator's declaration | IMPLEMENTED |
 | D-279 | Large GIFs play as video, the teaser is the stream, and a member is told once | IMPLEMENTED |
 | D-278 | Only the reactions of members who opted in are counted | IMPLEMENTED |
@@ -308,6 +309,23 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-281 - Which song is meant is decided in code, against what she holds
+
+**Status: IMPLEMENTED** (CCB-S6-017; `verify:music-requests`).
+
+- **Found:** the live model called "can y play Tor only 4 me ?" conversation, and the library
+  searched for "latest track from the SimpleGo OST 4 me" as one title.
+- **A play word and something she holds is a music request**, whatever the model says, consent
+  excepted. "Can you play chess?" matches nothing and stays conversation.
+- **Asking words are not title words:** "can y", "pls", "4 me", "for me" and the German forms
+  are removed before matching.
+- **Any distinctive part of a title finds it,** with one small typing slip; words most titles
+  share count for nothing. Several fits: she asks. None: the nearest titles, else her playlists.
+- **"Latest" is when the track joined the playlist** (`added_at`, migration 087; older rows
+  took the upload time). A playlist is its members, not the titles that share its name.
+
 ---
 
 ### D-280 - Consent talk is never published, and one consent correction on the operator's declaration

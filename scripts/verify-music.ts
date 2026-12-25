@@ -84,6 +84,7 @@ import {
   trackReachableByBot,
   unbiddenSpend,
   libraryFacts,
+  libraryForBot,
   type Track,
 } from '../src/plugins/music/store.js';
 import { planCadence } from '../src/plugins/music/cadence.js';
@@ -237,6 +238,10 @@ async function main(): Promise<void> {
   let musicBoom = false;
   const musicOpsFor = (botId: number) => ({
     view: () => botMusicView(deps, botId),
+    library: () => {
+      if (musicBoom) throw new Error('the library exploded');
+      return libraryForBot(db, botId);
+    },
     tracksOf: async (name: string) => {
       const assignments = await assignmentsForBot(db, botId);
       const hit = assignments.find((a) => a.playlistName.toLowerCase() === name.toLowerCase())
@@ -425,7 +430,7 @@ async function main(): Promise<void> {
   clock = new Date(clock.getTime() + 61_000);
   await dj.handle(makeMsg('CIND3R3LLA play The Unheld Title'));
   check('an unknown title: the honest line, with no echo of the title',
-    replies.length === 1 && (replies[0] ?? '').includes('no track by that name') && !(replies[0] ?? '').includes('Unheld'),
+    replies.length === 1 && /hold nothing like that|closest I have/i.test(replies[0] ?? '') && !(replies[0] ?? '').includes('Unheld'),
     replies[0] ?? '(none)');
   check('  and nothing was sent', calls.length === 0);
 
@@ -480,7 +485,7 @@ async function main(): Promise<void> {
   clock = new Date(clock.getTime() + 61_000);
   await rick.handle(makeMsg('CIND3R3LLA play Harbour Lights'));
   check('through the engine: the ungiven bot answers the honest line and sends nothing',
-    calls.length === 0 && replies.length === 1 && (replies[0] ?? '').includes('no track by that name'));
+    calls.length === 0 && replies.length === 1 && !(replies[0] ?? '').includes('Harbour') && /hold (nothing|no )|closest I have/i.test(replies[0] ?? ''), replies.join(' | '));
   replies.length = 0; calls.length = 0;
   clock = new Date(clock.getTime() + 61_000);
   await rick.handle(makeMsg('CIND3R3LLA play Rick Anthem'));
@@ -823,7 +828,7 @@ async function main(): Promise<void> {
   clock = new Date(clock.getTime() + 61_000);
   await dj.handle(makeMsg('CIND3R3LLA play Vaporwave Dreams'));
   check('POSITIVE CONTROL of the honest miss: an unheld name still answers unknown, sends nothing',
-    calls.length === 0 && replies.some((r) => r.includes('no track by that name')), JSON.stringify(replies));
+    calls.length === 0 && replies.some((r) => /hold nothing like that|closest I have/i.test(r)), JSON.stringify(replies));
 
   // BOUNDARY CONTROL: every new rung is assignment-scoped. The bot that was
   // never given Chillstep cannot reach it by playlist name or by genre.
@@ -921,7 +926,7 @@ async function main(): Promise<void> {
   clock = new Date(clock.getTime() + 61_000);
   await dj.handle(makeMsg('CIND3R3LLA play the 47th thing off list 93'));
   check('THE DECLINE: an unparseable numbered music message declines rather than dumping the overview',
-    replies.length === 1 && !/genre|tracks in total|playlists:/i.test(replies[0] ?? ''),
+    replies.length === 1 && !/genre|tracks in total|I keep a library/i.test(replies[0] ?? ''),
     replies[0] ?? '(none)');
   check('  and it played nothing', calls.length === 0, JSON.stringify(calls));
 
@@ -1012,7 +1017,7 @@ async function main(): Promise<void> {
   await dj.handle(makeMsg('CIND3R3LLA which playlists do you have?'));
   await dj.handle(makeMsg('CIND3R3LLA play Vaporwave Dreams'));
   check('SAME MINUTE, both answered: the honest miss cannot be dropped by the limiter',
-    replies.length === 2 && (replies[1] ?? '').includes('no track by that name'),
+    replies.length === 2 && /hold nothing like that|closest I have/i.test(replies[1] ?? ''),
     JSON.stringify(replies));
 
   // A THROW is a loud fault, not silence: the member gets the honest line.

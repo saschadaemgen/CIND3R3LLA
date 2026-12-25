@@ -154,6 +154,7 @@
     "verify:channel-publication": "tsx scripts/verify-channel-publication.ts",
     "verify:bridge-retention": "tsx scripts/verify-bridge-retention.ts",
     "verify:music": "tsx scripts/verify-music.ts",
+    "verify:music-requests": "tsx scripts/verify-music-requests.ts",
     "verify:music-encode": "tsx scripts/verify-music-encode.ts",
     "verify:member-data": "tsx scripts/verify-member-data.ts",
     "verify:layout": "tsx scripts/verify-layout-vocabulary.ts",
