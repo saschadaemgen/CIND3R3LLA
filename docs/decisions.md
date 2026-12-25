@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 281 decisions</strong> — newest first. Highest allocated: <strong>D-282</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 282 decisions</strong> — newest first. Highest allocated: <strong>D-283</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-283 | The model server writes a bounded log, and its watchdog explains every failed check | PLANNED |
 | D-282 | The core moves to 7.2.0, and its native files are fetched by the deploy | IMPLEMENTED |
 | D-281 | Which song is meant is decided in code, against what she holds | IMPLEMENTED |
 | D-280 | Consent talk is never published, and one consent correction on the operator's declaration | IMPLEMENTED |
@@ -311,6 +312,12 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-283 - The model server writes a bounded log, and its watchdog explains every failed check
+
+**Status:** PLANNED (CCB-S6-020). Written and tested against a stand-in server; not yet installed on the machine that runs the model.
+
+A stalled embedding call on 2026-12-25 could not be explained: the model server wrote no log, and the watchdog recorded only that a check had failed. Its retries were also longer than its task may run, so it was cut off before it could restart a hung server. The watchdog and a log wrapper now live in `deploy/model-server/`, with this machine's values kept in an uncommitted config file. The watchdog restarts only a server that is gone or unanswering on the local address; a failing private address or a missing model is recorded and left alone, because a restart repairs neither and unloads the models.
 
 ### D-282 - The core moves to 7.2.0, and its native files are fetched by the deploy
 

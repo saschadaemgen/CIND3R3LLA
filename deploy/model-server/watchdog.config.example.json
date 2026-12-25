@@ -1,0 +1,8 @@
+{
+  "exe": "C:\\path\\to\\ollama.exe",
+  "userProfile": "C:\\path\\to\\the\\user\\profile",
+  "model": "the-model-that-must-be-installed",
+  "localUrl": "http://127.0.0.1:11434",
+  "privateUrl": "http://<private-address>:11434",
+  "logDir": "C:\\ProgramData\\Cinderella\\OllamaWatchdog"
+}

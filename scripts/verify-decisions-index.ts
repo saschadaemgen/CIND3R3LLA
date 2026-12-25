@@ -202,7 +202,7 @@ check(
   duplicates([...entries, { ...entries[0] }]).length === 1,
 );
 
-const statusChanged = entries.map((e, i) => (i === 0 ? { ...e, status: 'PLANNED' } : e));
+const statusChanged = entries.map((e, i) => (i === 0 ? { ...e, status: e.status === 'PLANNED' ? 'IMPLEMENTED' : 'PLANNED' } : e));
 check('a changed status fails the comparison', render(statusChanged) !== wanted);
 
 console.log(
