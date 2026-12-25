@@ -669,7 +669,8 @@ Recorded so the gap between what the admin surface suggests and what exists is v
       merge; CCB-S5-063) - what remains open is the assistant driving it.
 - [ ] **Matrix transport.** Recorded elsewhere in this file; M1 §22 is explicit that SimpleX is
       finished first.
-- [ ] **Rewritten README and redesigned repository banner.** Presentation work, never done.
+- [x] **Rewritten README and redesigned repository banner.** Done under CCB-S6-022 (2026-12-25);
+      the previous README text is in [`overview.md`](overview.md).
 
 **The intentionally inactive admin surfaces are inactive on purpose, not unfinished by accident:**
 provider pages and provider boundaries, the private RAG page, the personality page and its training
