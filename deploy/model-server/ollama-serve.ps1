@@ -9,6 +9,7 @@ param([string]$ConfigPath = (Join-Path $PSScriptRoot 'watchdog.config.json'))
 
 $ErrorActionPreference = 'Continue'
 $PSNativeCommandUseErrorActionPreference = $false
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $cfg = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json -AsHashtable
 $maxBytes = $cfg.ContainsKey('serverLogMaxBytes') ? [long]$cfg.serverLogMaxBytes : 10MB
 $keep = $cfg.ContainsKey('serverLogKeep') ? [int]$cfg.serverLogKeep : 5

@@ -315,9 +315,9 @@ This has gone wrong twice.
 
 ### D-283 - The model server writes a bounded log, and its watchdog explains every failed check
 
-**Status:** PLANNED (CCB-S6-020). Written and tested against a stand-in server; not yet installed on the machine that runs the model.
+**Status:** PLANNED (CCB-S6-020). Written and tested against a stand-in server. The first install on 2026-12-25 left the model server down for about ten minutes; the corrected version is not yet installed.
 
-A stalled embedding call on 2026-12-25 could not be explained: the model server wrote no log, and the watchdog recorded only that a check had failed. Its retries were also longer than its task may run, so it was cut off before it could restart a hung server. The watchdog and a log wrapper now live in `deploy/model-server/`, with this machine's values kept in an uncommitted config file. The watchdog restarts only a server that is gone or unanswering on the local address; a failing private address or a missing model is recorded and left alone, because a restart repairs neither and unloads the models.
+A stalled embedding call on 2026-12-25 could not be explained: the model server wrote no log, and the watchdog recorded only that a check had failed. Its retries were also longer than its task may run, so it was cut off before it could restart a hung server. The watchdog and a log wrapper now live in `deploy/model-server/`, with this machine's values kept in an uncommitted config file. The watchdog restarts only a server that is gone or unanswering on the local address; a failing private address or a missing model is recorded and left alone, because a restart repairs neither and unloads the models. The first run showed the cause of the stalls: the task ran at below-normal priority, so on a saturated PC the watchdog never reached its first line and the server it had started before was starved too. The server and its runners now run above normal, the task no longer runs with administrator rights, and only administrators can change its scripts and configuration.
 
 ### D-282 - The core moves to 7.2.0, and its native files are fetched by the deploy
 

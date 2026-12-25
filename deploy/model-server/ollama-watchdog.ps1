@@ -8,6 +8,10 @@
   The whole run has to fit inside the task's time limit (2 minutes). Worst case: two checks
   (5 s each), the diagnostics (about 12 s), the grace period (30 s), stopping (about 5 s)
   and waiting for the new server (up to 40 s). A hard deadline covers the rest.
+
+  The task must run at a priority that gets processor time on a saturated machine. At the
+  Task Scheduler default (below normal) a run used 0.1 s of processor time in 90 s and was
+  killed before its first line.
 #>
 param([string]$ConfigPath = (Join-Path $PSScriptRoot 'watchdog.config.json'))
 
@@ -19,7 +23,7 @@ $cfg = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json -AsHashtable
 $defaults = @{
     checkTimeoutSec = 5; graceSec = 30; healthWaitSec = 40; deadlineSec = 100
     logMaxBytes = 2MB; logKeep = 5; serverLogMaxBytes = 10MB; serverLogKeep = 5
-    processMatch = '(^|\s)serve(\s|$)'; arguments = @('serve'); privateUrl = $null
+    processMatch = '(^|\s)serve(\s|$)'; arguments = @('serve'); privateUrl = $null; startupGraceSec = 300
 }
 foreach ($key in $defaults.Keys) { if (-not $cfg.ContainsKey($key)) { $cfg[$key] = $defaults[$key] } }
 
@@ -101,6 +105,22 @@ function Get-ServerTree {
     $ids
 }
 
+# The server and its runners run above normal, so that other work on this PC cannot starve
+# them. Says so once: only a process that was actually raised is logged.
+function Set-ServerPriority {
+    foreach ($id in Get-ServerTree) {
+        try {
+            $process = Get-Process -Id $id
+            if ($process.PriorityClass -in 'Normal', 'BelowNormal', 'Idle') {
+                $was = $process.PriorityClass
+                $process.PriorityClass = 'AboveNormal'
+                Write-Log "RAISED priority of $($process.ProcessName) ($id) from $was to AboveNormal"
+            }
+        }
+        catch { Write-Log "could not raise the priority of process ${id}: $($_.Exception.Message)" }
+    }
+}
+
 function Get-Machine {
     $gpu = 'not readable'
     try {
@@ -133,13 +153,21 @@ function Get-Machine {
 }
 
 function Write-Failure([string]$Where, $Check) {
+    # First, before anything that asks the graphics stack: that can hang when it matters.
+    Write-Log "FAILED CHECK where=$Where what='$($Check.Kind)' waitedMs=$($Check.Ms) detail='$($Check.Detail)'"
     $models = Get-LoadedModels
     if ($null -eq $models) {
         $last = 'never recorded'
         try { $s = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json; $last = "$($s.models) (seen $($s.at))" } catch { }
         $models = "could not be asked; last seen: $last"
     }
-    Write-Log "FAILED CHECK where=$Where what='$($Check.Kind)' waitedMs=$($Check.Ms) detail='$($Check.Detail)' models=[$models] $(Get-Machine)"
+    Write-Log "STATE at that failed check: models=[$models] $(Get-Machine)"
+}
+
+# Which server process has been seen answering. A process that never was may still be starting.
+function Save-State {
+    @{ at = (Get-Date -Format 's'); models = (Get-LoadedModels); pid = @(Get-ServerProcesses).ProcessId } |
+        ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding utf8
 }
 
 function Start-Server([string]$Why) {
@@ -153,6 +181,8 @@ function Start-Server([string]$Why) {
         Start-Sleep -Seconds 2
         $check = Test-Api $cfg.localUrl
         if ($check.Ok) {
+            Set-ServerPriority
+            Save-State
             Write-Log "STARTED, answering after $([int]$clock.Elapsed.TotalSeconds) s of this run. No model is loaded yet, so the next question pays for loading it."
             return $true
         }
@@ -171,7 +201,8 @@ try {
     $private = if ($local.Ok -and $cfg.privateUrl) { Test-Api $cfg.privateUrl } else { $null }
 
     if ($local.Ok -and ($null -eq $private -or $private.Ok)) {
-        @{ at = (Get-Date -Format 's'); models = (Get-LoadedModels) } | ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding utf8
+        Set-ServerPriority
+        Save-State
         exit 0
     }
 
@@ -191,6 +222,18 @@ try {
     if ((Get-ServerProcesses).Count -eq 0) {
         foreach ($id in Get-ServerTree) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
         exit ((Start-Server 'no server process is running') ? 0 : 1)
+    }
+
+    # A server that has never answered yet may still be starting (finding the graphics card
+    # took over two minutes on a saturated PC). Stopping it would start that over, for ever.
+    Set-ServerPriority
+    $server = @(Get-ServerProcesses)[0]
+    $answeredBefore = $false
+    try { $answeredBefore = @((Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json).pid) -contains $server.ProcessId } catch { }
+    $age = [int]((Get-Date) - $server.CreationDate).TotalSeconds
+    if (-not $answeredBefore -and $age -lt $cfg.startupGraceSec) {
+        Write-Log "NOT restarting: process $($server.ProcessId) is $age s old and has not answered yet, so it is still starting."
+        exit 1
     }
 
     $failedSince = $clock.Elapsed.TotalSeconds
