@@ -314,7 +314,9 @@ This has gone wrong twice.
 
 ### D-282 - The core moves to 7.2.0, and its native files are fetched by the deploy
 
-**Status: IMPLEMENTED** (CCB-S6-019). Supersedes the conclusion of D-196 that 7.0.0 "goes back
+**Status: IMPLEMENTED** on `main` (CCB-S6-019); **not yet running in production**, which stays on
+6.5.4: the first switch was rolled back on 2026-12-25 (files pulled under a restrictive umask,
+unreadable to the service user; the new core never opened the database). Supersedes the conclusion of D-196 that 7.0.0 "goes back
 to being optional". **The premise changed:** the operator wants SimpleX public names
 (CCB-S6-018), and only the 7.x core carries them.
 

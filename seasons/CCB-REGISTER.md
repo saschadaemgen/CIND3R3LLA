@@ -359,7 +359,7 @@ is which.
 | CCB-S6-015 | No second round of confirming for the operator's profiles; consent talk stays out of the stream | Briefing | **Delivered** 2026-12-23 (D-280), after S6-014, which was already deployed. Briefing text in `briefings/CCB-S6-015-no-second-round-of-confirming.md`. |
 | CCB-S6-017 | She understands what song is meant | Briefing | **Delivered** 2026-12-25 (D-281). Briefing text in `briefings/CCB-S6-017-music-requests-understood.md`. |
 | CCB-S6-018 | New plugin: SimpleX Names | Briefing | **Phase 1 only** 2026-12-25: the question was researched and reported; no plugin code, no server change, no deploy. **On hold** by the operator 2026-12-25 until CCB-S6-019 is done; Phase 1 is then run again on the new core. Briefing text in `briefings/CCB-S6-018-simplex-names-plugin.md`. |
-| CCB-S6-019 | The SimpleX core moves from 6.5.4 to the current SDK | Briefing | **Delivered** 2026-12-25 (D-282). Briefing text in `briefings/CCB-S6-019-core-upgrade.md`. |
+| CCB-S6-019 | The SimpleX core moves from 6.5.4 to the current SDK | Briefing | **Code on `main`** 2026-12-25 (D-282), rehearsal green; **production not switched**: the first attempt was rolled back before the new core connected, 6.5.4 runs. Briefing text in `briefings/CCB-S6-019-core-upgrade.md`. |
 
 ## Planning documents (not Claude Code Briefings — they inform Season 2)
 

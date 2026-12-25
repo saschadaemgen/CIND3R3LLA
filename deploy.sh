@@ -27,6 +27,8 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 cd "$APP_DIR"
+# The service user must be able to read what a root shell pulls and builds here (CCB-S6-019).
+umask 022
 
 echo "→ pull";    git pull --ff-only
 echo "→ install"; npm ci
