@@ -116,9 +116,7 @@ function render(entries: Entry[]): string {
       ? 'No gaps.'
       : `Not allocated: ${gaps.map((n) => `D-${String(n).padStart(3, '0')}`).join(', ')}.`;
 
-  const rows = entries.map(
-    (e) => `| ${e.id} | ${e.title.replace(/\|/g, '\\|')} | ${e.status} |`,
-  );
+  const rows = entries.map((e) => `| ${e.id} | ${e.title.replace(/\|/g, '\\|')} | ${e.status} |`);
 
   return [
     BEGIN,
@@ -160,20 +158,33 @@ const wanted = render(entries);
 
 if (process.argv.includes('--update')) {
   writeFileSync(FILE, replaceBlock(text, wanted).replace(/\r\n/g, '\n'), 'utf8');
-  console.log(`Wrote the index: ${entries.length} decisions, highest D-${Math.max(...entries.map((e) => e.n))}.`);
+  console.log(
+    `Wrote the index: ${entries.length} decisions, highest D-${Math.max(...entries.map((e) => e.n))}.`,
+  );
   process.exit(0);
 }
 
 console.log('1. The log parses');
-check('every heading yields an id, a title and a status', entries.length > 0, `${entries.length} entries`);
+check(
+  'every heading yields an id, a title and a status',
+  entries.length > 0,
+  `${entries.length} entries`,
+);
 check(
   'every entry has a Status line',
   entries.every((e) => e.status !== '(no Status line)'),
-  entries.filter((e) => e.status === '(no Status line)').map((e) => e.id).join(', ') || 'all present',
+  entries
+    .filter((e) => e.status === '(no Status line)')
+    .map((e) => e.id)
+    .join(', ') || 'all present',
 );
 
 console.log('\n2. No duplicate allocation');
-check('each decision number appears exactly once', duplicates(entries).length === 0, duplicates(entries).join(', ') || 'none');
+check(
+  'each decision number appears exactly once',
+  duplicates(entries).length === 0,
+  duplicates(entries).join(', ') || 'none',
+);
 
 console.log('\n3. The index matches the log');
 const have = currentBlock(text);
@@ -202,7 +213,9 @@ check(
   duplicates([...entries, { ...entries[0] }]).length === 1,
 );
 
-const statusChanged = entries.map((e, i) => (i === 0 ? { ...e, status: e.status === 'PLANNED' ? 'IMPLEMENTED' : 'PLANNED' } : e));
+const statusChanged = entries.map((e, i) =>
+  i === 0 ? { ...e, status: e.status === 'PLANNED' ? 'IMPLEMENTED' : 'PLANNED' } : e,
+);
 check('a changed status fails the comparison', render(statusChanged) !== wanted);
 
 console.log(
