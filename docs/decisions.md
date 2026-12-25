@@ -321,9 +321,14 @@ A stalled embedding call on 2026-12-25 could not be explained: the model server 
 
 ### D-282 - The core moves to 7.2.0, and its native files are fetched by the deploy
 
-**Status: IMPLEMENTED** on `main` (CCB-S6-019); **not yet running in production**, which stays on
-6.5.4: the first switch was rolled back on 2026-12-25 (files pulled under a restrictive umask,
-unreadable to the service user; the new core never opened the database). Supersedes the conclusion of D-196 that 7.0.0 "goes back
+**Status: IMPLEMENTED** and running in production since 2026-12-25 (CCB-S6-019), on the second
+switch. The first was rolled back before the new core opened the database (files pulled under a
+restrictive umask, unreadable to the service user). The second built 7.2.0 beside the running
+version and proved, as the service user, under the unit's sandbox and without a network, that
+every built and native file is readable and the library loads, before the unit was stopped. From
+here a fault is fixed forward. Known before the upgrade and not counted against it:
+`smp4.simplex.im` and `smp6.simplex.im` are unreachable from the host. Supersedes the conclusion
+of D-196 that 7.0.0 "goes back
 to being optional". **The reason is the operator's decision to run the current core**, taken
 knowing that no feature needs it: the names plugin (CCB-S6-018) works without it, by asking its
 own resolver.
