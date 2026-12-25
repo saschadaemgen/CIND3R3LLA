@@ -326,7 +326,8 @@ switch. The first was rolled back before the new core opened the database (files
 restrictive umask, unreadable to the service user). The second built 7.2.0 beside the running
 version and proved, as the service user, under the unit's sandbox and without a network, that
 every built and native file is readable and the library loads, before the unit was stopped. From
-here a fault is fixed forward. Known before the upgrade and not counted against it:
+here a fault is fixed forward. The operator confirmed the same day that she answered in the demo
+group on 7.2.0. Known before the upgrade and not counted against it:
 `smp4.simplex.im` and `smp6.simplex.im` are unreachable from the host. Supersedes the conclusion
 of D-196 that 7.0.0 "goes back
 to being optional". **The reason is the operator's decision to run the current core**, taken
