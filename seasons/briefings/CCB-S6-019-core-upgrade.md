@@ -10,6 +10,10 @@
 
 ## Why now
 
+> **Corrected by [Addendum 1](CCB-S6-019-addendum-1.md): the reason below is wrong.** The names
+> plugin does not need the newer core. The reason for this task is the operator's decision to run
+> the current core, taken knowing that.
+
 The decisions record says the newer core "goes back to being optional" and that no feature is blocked on it. One
 is now: the operator wants SimpleX public names (CCB-S6-018), and the newer SDK carries them. The same entry names
 the danger, and it has not gone away: a native core swap under a live database holding the bots' identities.

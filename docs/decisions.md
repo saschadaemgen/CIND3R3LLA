@@ -317,11 +317,11 @@ This has gone wrong twice.
 **Status: IMPLEMENTED** on `main` (CCB-S6-019); **not yet running in production**, which stays on
 6.5.4: the first switch was rolled back on 2026-12-25 (files pulled under a restrictive umask,
 unreadable to the service user; the new core never opened the database). Supersedes the conclusion of D-196 that 7.0.0 "goes back
-to being optional". **The premise changed:** the operator wants SimpleX public names
-(CCB-S6-018), and only the 7.x core carries them.
+to being optional". **The reason is the operator's decision to run the current core**, taken
+knowing that no feature needs it: the names plugin (CCB-S6-018) works without it, by asking its
+own resolver.
 
-- **`simplex-chat` 7.2.0 and `@simplex-chat/types` 7.2.0** (were 6.5.4 and 0.8.0). 7.1 would not
-  do: only 7.2 says whether a name is free, expired or reserved.
+- **`simplex-chat` 7.2.0 and `@simplex-chat/types` 7.2.0** (were 6.5.4 and 0.8.0).
 - **What the change forced:** `chatItemUpdated` now carries `chatItemUpdate`; a group's public id
   moved to `groupProfile.publicGroup`; a send states `signMessages`.
 - **An edit of a message the core no longer holds** (erased here, or past retention) now arrives
