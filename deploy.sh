@@ -31,6 +31,9 @@ cd "$APP_DIR"
 echo "→ pull";    git pull --ff-only
 echo "→ install"; npm ci
 echo "→ build";   npm run build
+# The SimpleX core is not part of the npm package (CCB-S6-019): fetched here, before the
+# restart, never by the running bot. A no-op when this version is already in native/.
+echo "→ core";    npm run native:install
 # Unquoted on purpose: the KEY=VALUE pairs must word-split into separate `env`
 # args (same pattern as deploy/RUNBOOK.md). Command-substitution output is not
 # re-expanded, so an Argon2 hash's `$` stays literal.

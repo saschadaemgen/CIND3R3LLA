@@ -30,6 +30,7 @@
  * comment is the guard.
  */
 
+import { useInstalledCore } from '../native.js';
 import type { api } from 'simplex-chat';
 import { api as chatApi } from 'simplex-chat';
 // `T` and `CC` are VALUE imports, not `import type`: FeatureAllowed, ChatPeerType and
@@ -266,6 +267,7 @@ export class MultiProfileRuntime {
       filePrefix: this.options.dbPrefix,
       ...(this.options.encryptionKey ? { encryptionKey: this.options.encryptionKey } : {}),
     };
+    useInstalledCore();
     const chat = await chatApi.ChatApi.init(dbOpts);
     this.chatApiInstance = chat;
 
@@ -448,6 +450,7 @@ export class MultiProfileRuntime {
       const cmd = CC.APISendMessages.cmdString({
         sendRef: { chatType: T.ChatType.Group, chatId: groupId },
         liveMessage: false,
+        signMessages: false,
         composedMessages: [
           {
             msgContent: { type: 'text', text },
@@ -1123,7 +1126,7 @@ export const REJECTED_REACTIONS: readonly string[] = Object.freeze([
  * profiles in one group hold two rows with two different ids (see `ownership.ts`). These
  * two fields can, and they are taken in order of how much they actually prove:
  *
- *   `groupKeys.publicGroupId`  the group's own identifier, shared by every member.
+ *   `publicGroup.publicGroupId` the group's own identifier, shared by every member.
  *                              Present for public groups, which is what this product is.
  *   `viaGroupLinkUri`          the link the profile joined through. Two bots that used
  *                              the same invitation link joined the same group.
@@ -1181,7 +1184,7 @@ export function preparedGroupIdOf(response: unknown): number | null {
 }
 
 export function sharedGroupKey(group: T.GroupInfo): string | null {
-  const publicId = group.groupKeys?.publicGroupId;
+  const publicId = group.groupProfile.publicGroup?.publicGroupId;
   if (typeof publicId === 'string' && publicId.length > 0) return `pub:${publicId}`;
   const link = group.viaGroupLinkUri;
   if (typeof link === 'string' && link.length > 0) return `link:${link}`;

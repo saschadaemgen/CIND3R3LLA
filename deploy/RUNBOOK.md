@@ -20,8 +20,7 @@ service behind nginx TLS. Debian, PostgreSQL, Node ≥ 20.
 ## First install
 
 ```bash
-# 1) Native-addon build deps (the simplex-chat addon compiles its wrapper)
-apt-get update && apt-get install -y build-essential python3
+# 1) Nothing compiles the SimpleX core any more (CCB-S6-019); step 2 fetches it.
 
 # 2) Service user + code
 useradd --system --home-dir /var/lib/cinderella --shell /usr/sbin/nologin cinderella
@@ -29,6 +28,7 @@ git clone https://github.com/saschadaemgen/cinderella.git /opt/cinderella
 cd /opt/cinderella
 npm ci
 npm run build          # tsc + Tailwind/htmx assets
+npm run native:install # libsimplex and the add-on into native/, SHA-256 pinned
 
 # 3) PostgreSQL: least-privilege role + owned database
 #
@@ -212,6 +212,7 @@ The manual equivalent, if you need to run a step by hand:
 cd /opt/cinderella
 git pull            # (needs a deploy key; else use the bundle above)
 npm ci && npm run build
+npm run native:install   # before the restart; the bot refuses to start without it
 # ONE-OFF, before the first deploy that carries migration 052 (CCB-S5-022). Installing the
 # package is NOT enough: CREATE EXTENSION needs a superuser and the application role is not
 # one, so it must be created once as postgres. The migration then finds it and does nothing.
@@ -359,7 +360,11 @@ the core never went quiet, and it also raises an entry on the admin dashboard.
 normally throughout; only replies wait, and a question asked during the window is
 answered once the core settles rather than dropped.
 
-**Rollback.** The previous revision is the answer:
+**A SimpleX core upgrade is one way (D-282).** Back up the two core databases with the unit
+stopped. Until the bot has connected on the new core, a failure is answered by restoring them and
+the old revision. After it has connected, fix forward and never restore.
+
+**Rollback.** For every other change the previous revision is the answer:
 `git checkout <sha> && npm ci && npm run build && systemctl restart cinderella`.
 (An earlier version of this section prescribed `BOT_RUNTIME_HOSTING=false` as the cheap
 first step; D-155 removed that flag and the pre-runtime boot path it selected, so the

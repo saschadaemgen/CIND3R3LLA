@@ -91,7 +91,7 @@ sequenceDiagram
 
 ## 2. In-process SDK topology — no WebSocket daemon
 
-`package.json` declares `"simplex-chat": "^6.5.4"` (`package.json:45`); the SDK docstring in `src/bot/avatar.ts:6` references the 6.5.4 `bot.ts`. The SDK embeds the Haskell core in-process as a native addon. There is **no separate SimpleX daemon and no exposed WebSocket port** — the deprecated ≤0.3.x WebSocket-daemon model is not used.
+`package.json` declares `"simplex-chat": "^7.2.0"` (§77; 6.5.4 until CCB-S6-019). The SDK embeds the Haskell core in-process as a native addon. There is **no separate SimpleX daemon and no exposed WebSocket port** — the deprecated ≤0.3.x WebSocket-daemon model is not used.
 
 > Note (Season 5 close): **the production loader is `startRuntimeHost`** (`src/bot/runtime/host.ts`, called from `src/index.ts`), which hosts every enabled bot on the one core — see §32. `src/bot/client.ts::startBot` and its `bot.run(...)` call (`client.ts:80`) remain, but since **D-155** they serve only `npm run connect`; this section described `startBot` as *the* loader for two seasons after that stopped being true (the same correction `NOTICE` received earlier). The mechanics below (core loading, DB opening, the in-process event loop) are unchanged and apply to both entry points. Events are wired on the in-process `chat` handle — through the runtime router's per-profile fan-out in production (`src/bot/runtime/events.ts`), directly in `handler.ts` / `client.ts:116-120` for `npm run connect`.
 
@@ -4560,3 +4560,14 @@ rebuilds `message_publish_state` so that consent talk has no publishing switch.
 left against the bot's reachable library (`libraryForBot`). The engine uses it twice: to route a
 play request to the music lane when the model did not, and to choose the track.
 `setPlaylistTracks` carries `added_at` across a save.
+
+## 77. The core at 7.2.0 (CCB-S6-019, D-282)
+
+- **Native files.** `src/bot/native.ts` points the SDK at `native/` in the checkout
+  (`SIMPLEX_LIBS_DIR`, `SIMPLEX_ADDON_PATH`; set values win) and throws before `ChatApi.init` when
+  they are missing, so nothing is downloaded at run time. `npm run native:install` fetches them;
+  `deploy.sh` runs it before the restart. Nothing is compiled any more.
+- **Events.** `chatItemUpdated` is `{ chatItemUpdate: { chatInfo, chatItem, prevChatItem } }`.
+  A `newChatItems` item with `meta.itemEdited` is handled as an edit (capture and bridge).
+- **Raw commands** and their results on 7.2.0 are tabled in [`wire-format.md`](wire-format.md) §10.
+- **Peers** older than the client releases of about August 2024 can no longer connect.

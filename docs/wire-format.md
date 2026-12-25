@@ -833,3 +833,20 @@ Not in the outline, but relevant to the same "what SimpleX actually puts on the 
 3. **The enforced budget is 12000 URI characters, not the ~15,610-byte envelope.** The 15,610 figure is only an explanatory comment (`src/bot/avatar.ts:17`, `35`); the actual check is `MAX_DATA_URI_CHARS = 12000` (`src/bot/avatar.ts:36`, `52`, `73`).
 4. **MIME type is `image/jpg`, not `image/jpeg`.** Literal prefix `data:image/jpg;base64,` (`src/bot/avatar.ts:50`).
 5. **Consent commands do not use the SDK's command dispatch.** The outline implies command handling; the code ignores the SDK's `onCommands`/`ciBotCommand` path and parses `/publish`/`/unpublish` itself in the capture handler with an exact string match plus a no-attachment guard (`src/capture/handler.ts:102-103`, `src/consent/commands.ts:19-24`).
+
+## 10. The raw commands on core 7.2.0 (CCB-S6-019)
+
+The sections above record what was verified on 6.5.4 and are left as they were. Each command the
+adapter sends was run on a throwaway 7.2.0 core and its parser line compared with 6.5.4.
+
+| Command | Sent from | Parser | Demonstrated |
+|---|---|---|---|
+| `/_files_folder <path>` | `bot/client.ts` | unchanged | yes |
+| `/_send #<id> ... json` | `runtime/core.ts` `sendGroupText` | changed: optional `sign=` added | yes, with a quote |
+| `/_reaction` | `runtime/core.ts` `setReaction` | unchanged | yes, add |
+| `/_prepare group` | `runtime/core.ts` | changed: optional `domain=` added | yes, group (`direct=on`) and channel (`direct=off`) |
+| `/_connect group #<id>` | `runtime/core.ts` | unchanged | yes, both |
+| `/_ttl <userId> [<seconds>]` | `runtime/core.ts` | unchanged | yes, set and read |
+| `/freceive` | `bot/files.ts` | unchanged | yes, five media shapes |
+
+**D-086 update:** `apiChatItemReaction` returns normally on 7.2.0, adding and removing.

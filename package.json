@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
+    "native:install": "node dist/bot/native.js",
     "connect": "tsx src/bot/connect.ts",
     "avatar": "tsx src/bot/set-avatar.ts",
     "build": "tsc --build && npm run assets",
@@ -184,7 +185,7 @@
     "@fastify/static": "^10.1.2",
     "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.2",
-    "@simplex-chat/types": "^0.8.0",
+    "@simplex-chat/types": "^7.2.0",
     "argon2": "^0.44.0",
     "dotenv": "^16.4.7",
     "fastify": "^5.10.0",
@@ -195,7 +196,7 @@
     "pg": "^8.13.1",
     "qrcode": "^1.5.4",
     "sharp": "^0.35.3",
-    "simplex-chat": "^6.5.4"
+    "simplex-chat": "^7.2.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.4",

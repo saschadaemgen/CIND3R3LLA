@@ -228,10 +228,26 @@ export function registerCapture(
     }
   };
 
+  // An edit overwrites the stored content, and does nothing else.
+  const edited = async (msg: CapturedMessage): Promise<void> => {
+    if (commandFor(msg)) return; // an edit does not (re)trigger a consent command
+    // Nor does it re-open a dialogue — but a message addressed to her is still
+    // not archive content, so it is dropped rather than persisted.
+    if (hooks.isAddressed?.(msg)) return;
+    await persist(msg);
+  };
+
   botHandle.chat.on('newChatItems', async ({ chatItems }) => {
     for (const aChatItem of chatItems) {
       const msg = parseGroupMessage(aChatItem);
       if (!msg || !inScope(msg)) continue;
+      // Since core 7 an edit of an item she no longer holds (erased here, or past the core's
+      // retention) arrives as a new item marked edited (CCB-S6-019). It is still an edit:
+      // without this an edited old '/publish' would run again.
+      if (aChatItem.chatItem.meta.itemEdited) {
+        await edited(msg);
+        continue;
+      }
 
       // Consent commands are control messages for the CONSENT machinery; for the
       // ARCHIVE they persist like anything else, excluded by category (below).
@@ -319,14 +335,10 @@ export function registerCapture(
   });
 
   // Edits: overwrite the stored content so pre-edit text is not left published.
-  botHandle.chat.on('chatItemUpdated', async ({ chatItem }) => {
-    const msg = parseGroupMessage(chatItem);
+  botHandle.chat.on('chatItemUpdated', async ({ chatItemUpdate }) => {
+    const msg = parseGroupMessage(chatItemUpdate);
     if (!msg || !inScope(msg)) return;
-    if (commandFor(msg)) return; // an edit does not (re)trigger a consent command
-    // Nor does it re-open a dialogue — but a message addressed to her is still
-    // not archive content, so it is dropped rather than persisted.
-    if (hooks.isAddressed?.(msg)) return;
-    await persist(msg);
+    await edited(msg);
   });
 
   // Reactions (CCB-S6-013). Who reacted is passed on to one statement that stores a row only

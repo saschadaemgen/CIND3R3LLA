@@ -16,6 +16,9 @@ dist/
 /media/
 state/
 
+# The SimpleX native core, fetched by `npm run native:install` (CCB-S6-019).
+/native/
+
 # Operator-supplied avatar image at the repo root (applied via `npm run avatar`).
 # Root-anchored so it does NOT match source files like src/bot/avatar.ts.
 /avatar.jpg

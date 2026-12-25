@@ -363,7 +363,7 @@ in one database and broken in the one beside it is not a promise.
 
 ## Architecture (decided — do not re-litigate)
 
-- **One process** (Addendum 1 A2): the `simplex-chat` npm SDK (6.5.4) embeds the
+- **One process** (Addendum 1 A2): the `simplex-chat` npm SDK (7.2.0; its native files live in `native/`, D-282) embeds the
   Haskell chat core **in-process** (native addon) alongside the Fastify admin
   console. There is **no separate daemon and no exposed SimpleX port** — the old
   WebSocket-daemon model was the deprecated ≤0.3.x line. The sensitive surface is

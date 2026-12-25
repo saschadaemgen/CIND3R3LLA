@@ -285,7 +285,7 @@ section('Capture: the router path behaves identically to the pre-runtime path');
     { tag: 'newChatItems', payload: { chatItems: [item('ordinary message')] } },
     { tag: 'newChatItems', payload: { chatItems: [item('/publish')] } },
     { tag: 'newChatItems', payload: { chatItems: [item('@bot what is the price')] } },
-    { tag: 'chatItemUpdated', payload: { chatItem: item('an edit') } },
+    { tag: 'chatItemUpdated', payload: { chatItemUpdate: item('an edit') } },
     {
       tag: 'groupChatItemsDeleted',
       payload: { groupInfo: { groupId: 1 }, chatItemIDs: [1, 2] },
@@ -330,6 +330,27 @@ section('Capture: the router path behaves identically to the pre-runtime path');
   check('every routed event was attributed to the profile', counters.eventsRouted === events.length);
   check('none went unattributed or to an unknown profile',
     counters.eventsUnattributed === 0 && counters.eventsUnknownProfile === 0);
+  // CCB-S6-019: core 7 reports an edit of an item it no longer holds as a NEW item marked
+  // edited. It must be stored like an edit and must never run a command or wake her.
+  const editedItem = (text: string): T.AChatItem => {
+    const it = item(text);
+    (it.chatItem.meta as { itemEdited?: boolean }).itemEdited = true;
+    return it;
+  };
+  const before = runtimeRec.log.length;
+  for (const text of ['/publish', '@bot hello', 'edited words']) {
+    await router.route({
+      type: 'newChatItems',
+      userId: 1,
+      payload: { chatItems: [editedItem(text)] },
+    });
+  }
+  const after = runtimeRec.log.slice(before);
+  check(
+    'an edited new item is only stored: no command, no interaction',
+    after.length === 1 && after[0]!.startsWith('message:') && after[0]!.endsWith(':edited words'),
+    after.join(' | '),
+  );
 }
 
 /* ========================================================= the readiness gate */

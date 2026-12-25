@@ -120,6 +120,15 @@ export function registerBridgeIntake(
       const post = parseChannelPost(item);
       if (post === null) continue;
       try {
+        // Since core 7 an edit of an item the core no longer holds arrives as a new item
+        // marked edited (CCB-S6-019): apply it as an edit, and store it only if unknown.
+        if (item.chatItem.meta.itemEdited) {
+          const edited = await intakeChannelEdit(deps(), botProfileId, post);
+          if (edited !== null) {
+            await enqueueBridgePropagation(edited, 'edit');
+            continue;
+          }
+        }
         await intakeChannelPost(deps(), botProfileId, post);
       } catch (err) {
         log.error(
@@ -131,8 +140,8 @@ export function registerBridgeIntake(
     }
   });
 
-  host.chat.on('chatItemUpdated', async ({ chatItem }) => {
-    const post = parseChannelPost(chatItem);
+  host.chat.on('chatItemUpdated', async ({ chatItemUpdate }) => {
+    const post = parseChannelPost(chatItemUpdate);
     if (post === null) return;
     try {
       const postId = await intakeChannelEdit(deps(), botProfileId, post);

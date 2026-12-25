@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 280 decisions</strong> — newest first. Highest allocated: <strong>D-281</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 281 decisions</strong> — newest first. Highest allocated: <strong>D-282</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-282 | The core moves to 7.2.0, and its native files are fetched by the deploy | IMPLEMENTED |
 | D-281 | Which song is meant is decided in code, against what she holds | IMPLEMENTED |
 | D-280 | Consent talk is never published, and one consent correction on the operator's declaration | IMPLEMENTED |
 | D-279 | Large GIFs play as video, the teaser is the stream, and a member is told once | IMPLEMENTED |
@@ -309,6 +310,30 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-282 - The core moves to 7.2.0, and its native files are fetched by the deploy
+
+**Status: IMPLEMENTED** (CCB-S6-019). Supersedes the conclusion of D-196 that 7.0.0 "goes back
+to being optional". **The premise changed:** the operator wants SimpleX public names
+(CCB-S6-018), and only the 7.x core carries them.
+
+- **`simplex-chat` 7.2.0 and `@simplex-chat/types` 7.2.0** (were 6.5.4 and 0.8.0). 7.1 would not
+  do: only 7.2 says whether a name is free, expired or reserved.
+- **What the change forced:** `chatItemUpdated` now carries `chatItemUpdate`; a group's public id
+  moved to `groupProfile.publicGroup`; a send states `signMessages`.
+- **An edit of a message the core no longer holds** (erased here, or past retention) now arrives
+  as a NEW item marked edited. It is treated as the edit it is: stored, never run as a command,
+  never answered. The bridge applies it as an edit first.
+- **The native core is no longer in the package.** `npm run native:install` fetches the SHA-256
+  pinned files into `native/` in the checkout, the deploy runs it before the restart, and a start
+  that does not find them fails with a message naming them. The running bot never downloads.
+- **D-086:** the reaction wrapper is measured fixed (add and remove both return). The raw
+  command stays; replacing it is its own task.
+- **Not adopted:** the new wrappers (`apiPrepareGroup`, `apiConnectPreparedGroup` and the rest).
+- **One way only:** once the bot has connected on 7.x, a fault is fixed forward. The database is
+  migrated, and an older copy is out of step with every contact and group.
+
 ---
 
 ### D-281 - Which song is meant is decided in code, against what she holds

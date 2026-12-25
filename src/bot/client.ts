@@ -4,6 +4,7 @@
  * chat core in-process, opens the local SimpleX DB, and starts the event loop.
  */
 
+import { useInstalledCore } from './native.js';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { bot } from 'simplex-chat';
@@ -86,6 +87,7 @@ export async function startBot(cfg: Config, opts: StartBotOptions = {}): Promise
   const image = await loadAvatarDataUri(cfg.avatarPath);
 
   log.info('Starting embedded SimpleX chat core…');
+  useInstalledCore();
   const [chat, user] = await bot.run({
     profile: {
       displayName: cfg.botDisplayName,
