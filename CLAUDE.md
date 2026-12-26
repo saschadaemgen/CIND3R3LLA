@@ -1059,8 +1059,9 @@ original untouched; one that cannot be cleaned withheld; migration 090 over vide
 before. It makes real videos and takes about a minute),
 `verify:coin-words` (CCB-S6-026, D-287: the seven words production held as coins through the
 real adapters with recorded provider answers, none pinned without a yes, the question and every
-answer in both languages, what counts as size, and the page. Nineteen guards were removed one
-at a time, each turning it red),
+answer in both languages, what counts as size, that only a coin with a price is asked about and
+a yes pins only with one (its fake network once priced everything, which hid that), and the page.
+Twenty-seven guards were removed one at a time, each turning it red),
 `verify:full-view` (CCB-S6-025, D-286: the view document and its policy, the item read with its
 404s and its neighbours on a limited instance, "Metadata removed" only where the public file is
 the cleaned copy, the message reader's allow-list driven with 23 malformed messages beside 8

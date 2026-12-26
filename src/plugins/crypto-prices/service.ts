@@ -181,6 +181,18 @@ export interface AskedAs {
   declared?: readonly string[];
   /** A contract address in the question: it says which token, not only that it is one. */
   contract?: string;
+  /**
+   * What she offered and the member said yes to, or picked from the list (addendum 1). It is
+   * priced first and pinned only when there was a price.
+   */
+  meant?: MeantAsset;
+}
+
+/** An asset a word was agreed to mean, before anything is written about it. */
+export interface MeantAsset {
+  symbol: string;
+  option: AssetCandidate;
+  provider: string;
 }
 
 /** Human figure shown beside a candidate, so the member can tell them apart. */
@@ -286,9 +298,16 @@ export class CryptoPriceService {
         continue;
       }
       try {
-        const candidates = await provider.resolveSymbol(symbol);
+        const listed = await provider.resolveSymbol(symbol);
         sawProvider = true;
         this.noteHealth(provider.name, true, 'resolved');
+        // ONLY WHAT CAN BE PRICED IS A COIN HERE (CCB-S6-026 addendum 1). She asked whether
+        // Weather Finance was meant, was told yes, and then had no price for it: the name was
+        // still listed and the token had been dropped.
+        const candidates = listed.filter((c) => c.noPrice !== true);
+        if (listed.length > 0 && candidates.length === 0) {
+          this.note('resolve', provider.name, symbol, 'not-found', 0, 'listed by name, and no price for it');
+        }
         if (candidates.length === 0) continue;
         const settings = this.deps.settings();
         if (candidates.length === 1) {
@@ -390,6 +409,7 @@ export class CryptoPriceService {
       }
     }
     let answered = false;
+    let unpriced = false;
     for (const provider of this.chain()) {
       if (!provider.resolveContract) continue;
       if (!this.allowCall(provider.name)) {
@@ -397,9 +417,14 @@ export class CryptoPriceService {
         continue;
       }
       try {
-        const found = await provider.resolveContract(contract);
+        const listed = await provider.resolveContract(contract);
         answered = true;
         this.noteHealth(provider.name, true, 'resolved');
+        const found = listed.filter((c) => c.noPrice !== true);
+        if (listed.length > 0 && found.length === 0) {
+          unpriced = true;
+          this.note('resolve', provider.name, contract, 'not-found', 0, 'found, and no pool above the floor');
+        }
         if (found.length === 0) continue;
         this.note('resolve', provider.name, contract, 'ok', 0);
         if (found.length > 1) {
@@ -431,7 +456,31 @@ export class CryptoPriceService {
         log.warn(`Price: ${provider.name} failed to resolve a contract address (${cls.outcome}).`);
       }
     }
-    return answered ? { kind: 'unknown' } : { kind: 'unavailable' };
+    // The token exists and no market prices it: the attempts say so, and "I do not know it"
+    // would not be true.
+    return answered && !unpriced ? { kind: 'unknown' } : { kind: 'unavailable' };
+  }
+
+  /** What a word was agreed to mean, in the shape of a pin and not written anywhere. */
+  private agreed(meant: MeantAsset): AssetMapping {
+    const at = new Date(this.now()).toISOString();
+    return {
+      id: 0,
+      symbol: meant.symbol,
+      scope: '*',
+      displayName: meant.option.name || meant.option.symbol,
+      kind: 'crypto',
+      chain: meant.option.chain ?? null,
+      contract: meant.option.contract ?? null,
+      decimals: 8,
+      providerIds: { [meant.provider]: meant.option.id },
+      source: 'member-choice',
+      locked: false,
+      resolvedBy: meant.provider,
+      lastUsedAt: null,
+      createdAt: at,
+      updatedAt: at,
+    };
   }
 
   /**
@@ -554,7 +603,9 @@ export class CryptoPriceService {
   /* ── Quotes ──────────────────────────────────────────────────────────── */
 
   private cacheKey(mapping: AssetMapping, vs: string): string {
-    return `${mapping.id}|${vs.toLowerCase()}`;
+    // Not a pin yet: its own provider's id stands for it.
+    const id = mapping.id > 0 ? String(mapping.id) : JSON.stringify(mapping.providerIds);
+    return `${id}|${vs.toLowerCase()}`;
   }
 
   /**
@@ -726,6 +777,33 @@ export class CryptoPriceService {
    * base currency, because direct pairs mostly do not exist.
    */
   async price(
+    base: string,
+    quote: string | undefined,
+    amount: number,
+    scope = '*',
+    alternates?: readonly string[],
+    asked: AskedAs = {},
+  ): Promise<PriceOutcome> {
+    const outcome = await this.priced(base, quote, amount, scope, alternates, asked);
+    const meant = asked.meant;
+    if (!meant || (outcome.kind !== 'price' && outcome.kind !== 'conversion')) return outcome;
+    // A YES PINS ONLY WHEN THERE WAS A PRICE (addendum 1). Somebody may have settled the word in
+    // the meantime, the operator included: a pin that exists is never rewritten from here.
+    try {
+      if ((await findMapping(this.deps.db, meant.symbol, scope)) === null) {
+        await this.pin(meant.symbol, meant.option, meant.provider, 'member-choice', scope);
+        log.info(`Price: "${meant.symbol}" pinned to ${meant.option.name}; a member said it is the one meant.`);
+      }
+    } catch (err) {
+      // The price is good and goes out. Not pinned means she asks again next time.
+      const line = `Price: could not pin "${meant.symbol}": ${err instanceof Error ? err.message : String(err)}`;
+      log.error(line);
+      status.error(line);
+    }
+    return outcome;
+  }
+
+  private async priced(
     baseTextIn: string,
     quoteText: string | undefined,
     amount: number,
@@ -755,6 +833,7 @@ export class CryptoPriceService {
     // A word the member called a coin is not traded for a neighbour that happens to be known.
     if (
       !asked.contract &&
+      !asked.meant &&
       !isDeclared(baseTextIn) &&
       alternates &&
       alternates.length > 0 &&
@@ -769,7 +848,19 @@ export class CryptoPriceService {
     }
     const baseText = chosen;
     const baseFiat = asked.contract ? undefined : asFiat(baseText);
-    const baseRes = asked.contract
+    const find = async (word: string): ReturnType<CryptoPriceService['resolve']> => {
+      const meant = asked.meant;
+      if (
+        meant &&
+        meant.symbol.trim().toUpperCase() === word.trim().toUpperCase() &&
+        (await findMapping(this.deps.db, word, scope)) === null
+      ) {
+        return { kind: 'mapping', mapping: this.agreed(meant) };
+      }
+      return this.resolve(word, scope, isDeclared(word));
+    };
+    // An address she offered under its own name needs no second search.
+    const baseRes = asked.contract && !asked.meant
       ? await this.resolveContract(
           asked.contract,
           baseText === asked.contract ? undefined : baseText,
@@ -777,7 +868,7 @@ export class CryptoPriceService {
         )
       : baseFiat
         ? null
-        : await this.resolve(baseText, scope, isDeclared(baseText));
+        : await find(baseText);
     if (baseRes?.kind === 'ambiguous') {
       return {
         kind: 'ambiguous',
@@ -845,7 +936,7 @@ export class CryptoPriceService {
     }
 
     // Asset → asset: cross through the base currency.
-    const otherRes = await this.resolve(quoteName, scope, isDeclared(quoteName));
+    const otherRes = await find(quoteName);
     if (otherRes.kind === 'only-small') {
       return {
         kind: 'only-small',
@@ -866,7 +957,7 @@ export class CryptoPriceService {
     if (otherRes.kind === 'unavailable') return this.unavailableSince(askedAt, [baseText, quoteText ?? '']);
     const other = otherRes.mapping;
 
-    if (other.id === base.id) {
+    if (other.id === base.id && other.symbol === base.symbol) {
       return {
         kind: 'price',
         amount,

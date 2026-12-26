@@ -44,6 +44,12 @@ export interface AssetCandidate {
    * nothing may be pinned on it.
    */
   sizeError?: string;
+  /**
+   * The provider answered and gives NO price for it: a discontinued entry it still lists by
+   * name, or a pool below the floor its own prices are read from (CCB-S6-026 addendum 1).
+   * Such an asset is never asked about and never pinned.
+   */
+  noPrice?: true;
 }
 
 /** A price, and the evidence for where it came from. */

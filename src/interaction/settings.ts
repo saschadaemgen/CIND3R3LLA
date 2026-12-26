@@ -254,6 +254,7 @@ export const PERSONA_KEYS = [
   'priceNoMarket', // the providers answered and none lists it - {symbol}
   'priceOnlySmall', // one match and a small one: is it meant? - {word} {name} {chain}
   'priceNotACoin', // it was not, and web search is off for this bot
+  'priceNotNow', // it was, and no market gives a price for it at this moment - {name}
   'slashUnknown', // a slash command she does not have
   'searchNothing', // /search found nothing - {query}
   'searchNothingWeb', // appended to it when web search is on - {query}
@@ -382,6 +383,7 @@ export const PERSONA_CATEGORY: Record<PersonaKey, ReplyCategory> = {
   priceNoMarket: 'disambiguation',
   priceOnlySmall: 'disambiguation',
   priceNotACoin: 'disambiguation',
+  priceNotNow: 'disambiguation',
   slashUnknown: 'help',
   searchNothing: 'search',
   searchNothingWeb: 'search',
@@ -825,6 +827,8 @@ const PERSONA_EN: PersonaStrings = {
     '🪙 The only thing I find under {word} is a small token: {name} on {chain}. Is that the one you mean?',
   priceNotACoin:
     '🪙 Then I cannot give you a price: I only know coin prices, and web search is switched off for me.',
+  priceNotNow:
+    '🌙 Then it is {name}, but no market gives me a price for it right now. Ask me again later.',
   priceNoMarket:
     '🕯️ I asked the markets about *{symbol}* and none of them lists it. That is a coin I do ' +
     'not know, not a provider that is down.',
@@ -1048,6 +1052,8 @@ const PERSONA_DE: PersonaStrings = {
     '🪙 Unter {word} finde ich nur einen kleinen Token: {name} auf {chain}. Meinst du den?',
   priceNotACoin:
     '🪙 Dann kann ich dir keinen Preis nennen: Ich kenne nur Coin-Preise, und die Websuche ist für mich ausgeschaltet.',
+  priceNotNow:
+    '🌙 Dann ist es {name}, aber gerade nennt mir kein Markt einen Preis dafür. Frag mich später noch einmal.',
   priceNoMarket:
     '🕯️ Ich habe die Märkte nach *{symbol}* gefragt, und keiner führt es. Das ist eine Münze, ' +
     'die ich nicht kenne, kein Anbieter, der ausgefallen ist.',

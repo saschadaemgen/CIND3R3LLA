@@ -7,8 +7,13 @@
  *
  *   - RECORDED: what the three providers said on 2026-12-26 (`fixtures/coin-words.json`);
  *   - AS IT WAS: one match per word, the asset each word had been pinned to. The day's own
- *     answers were not kept, so the shape is reconstructed from the removed rows and the size
- *     is the one measured on 2026-12-26 where a provider still gives one.
+ *     answers were not kept, so the shape is reconstructed from the removed rows, the size is
+ *     the one measured on 2026-12-26 where a provider still gives one, and each HAS A PRICE,
+ *     as it had on the day it was pinned.
+ *
+ * The network used to give every token a price, whatever the provider said. That is how "yes"
+ * could end in "a coin I do not know" in production with every check green (addendum 1). It now
+ * answers null where the recording holds null, and a pool is as deep as the recording says.
  *
  * WHAT IT CANNOT SEE: whether the fields on the plugin's page look right, and what a search
  * engine really answers about an iPhone.
@@ -66,9 +71,10 @@ const SEVEN = ['WEATHER', 'EVERY', 'PUBLISH', 'IPHONE', 'SHOW', 'RTX', 'BTX'] as
 
 interface World {
   search: Record<string, { id: string; symbol: string; name: string; market_cap_rank: number | null }[]>;
-  markets: { id: string; market_cap: number | null }[];
+  /** `current_price` absent: a price. Null: listed and not priced. */
+  markets: { id: string; market_cap: number | null; current_price?: number | null }[];
   map: Record<string, { id: number; symbol: string; name: string; rank: number | null; platform: { slug: string; token_address: string } | null }[] | null>;
-  quotes: Record<string, { quote: { USD: { market_cap: number | null } }; self_reported_market_cap: number | null }>;
+  quotes: Record<string, { quote: { USD: { market_cap: number | null; price?: number | null } }; self_reported_market_cap: number | null }>;
   pairs: Record<string, Record<string, unknown>[]>;
 }
 const recorded = JSON.parse(readFileSync('scripts/fixtures/coin-words.json', 'utf8')) as World;
@@ -98,13 +104,17 @@ const asItWas: World = {
   map: { WEATHER: [{ id: 8630, symbol: 'WEATHER', name: 'Weather Finance', rank: null, platform: { slug: 'bnb', token_address: '0xbe3e4cfd929156f612df36042d79201ecf5344d7' } }] },
   quotes: { '8630': { quote: { USD: { market_cap: null } }, self_reported_market_cap: null } },
   pairs: {
-    IPHONE: [pair('solana', IPHONE_AT, 'Selling iPhone With TG', 'IPHONE', 900)],
-    PUBLISH: [pair('solana', PUBLISH_AT, 'Publish', 'PUBLISH', 1200)],
+    IPHONE: [pair('solana', IPHONE_AT, 'Selling iPhone With TG', 'IPHONE', 50_000)],
+    PUBLISH: [pair('solana', PUBLISH_AT, 'Publish', 'PUBLISH', 50_000)],
   },
 };
 
 let world: World = asItWas;
 let sizesDown = false;
+/** The price calls, apart from the lookup: 'gone' answers without a price, 'down' fails. */
+let quoting: 'ok' | 'gone' | 'down' = 'ok';
+/** The sizes of a CoinMarketCap lookup have been read, so the next such call is for a price. */
+let lookedUp = false;
 const calls: string[] = [];
 /** The network: answers from the world, in each provider's own shape. */
 const network = ((input: string | URL) => {
@@ -117,19 +127,27 @@ const network = ((input: string | URL) => {
   if (url.pathname.endsWith('/coins/markets')) {
     if (sizesDown) return json({}, 429);
     const ids = (q.get('ids') ?? '').split(',');
-    return json(world.markets.filter((m) => ids.includes(m.id)));
+    return json(world.markets.filter((m) => ids.includes(m.id)).map((m) => ({ current_price: 0.5, ...m })));
   }
-  if (url.pathname.endsWith('/simple/price')) return json({ [q.get('ids') ?? '']: { usd: 0.5, eur: 0.45 } });
+  if (url.pathname.endsWith('/simple/price')) {
+    if (quoting === 'down') return json({}, 503);
+    return json(quoting === 'gone' && q.get('ids') !== 'bitcoin' ? {} : { [q.get('ids') ?? '']: { usd: 0.5, eur: 0.45 } });
+  }
   if (url.pathname.endsWith('/cryptocurrency/map')) {
     const m = world.map[(q.get('symbol') ?? '').toUpperCase()];
     return m === null ? json({}, 400) : json({ data: m ?? [] });
   }
   if (url.pathname.endsWith('/quotes/latest')) {
     const data: Record<string, unknown> = {};
-    for (const id of (q.get('id') ?? '').split(',')) {
+    const ids = (q.get('id') ?? '').split(',');
+    // The adapter sizes and prices through one address; a price is asked for by one id.
+    const asked = lookedUp ? quoting : 'ok';
+    if (asked === 'down') return json({}, 503);
+    for (const id of ids) {
       const usd = world.quotes[id]?.quote.USD ?? { market_cap: null };
-      data[id] = { quote: { [q.get('convert') ?? 'USD']: { ...usd, price: 0.02 } }, self_reported_market_cap: world.quotes[id]?.self_reported_market_cap ?? null };
+      data[id] = { quote: { [q.get('convert') ?? 'USD']: { price: 0.02, ...usd, ...(asked === 'gone' ? { price: null } : {}) } }, self_reported_market_cap: world.quotes[id]?.self_reported_market_cap ?? null };
     }
+    lookedUp = true;
     return json({ data });
   }
   if (url.pathname.endsWith('/latest/dex/search')) {
@@ -140,7 +158,8 @@ const network = ((input: string | URL) => {
   if (url.pathname.includes('/tokens/v1/')) {
     const address = decodeURIComponent(url.pathname.split('/').at(-1) ?? '').toLowerCase();
     const all = Object.values(world.pairs).flat() as { baseToken: { address: string } }[];
-    return json(all.filter((p) => p.baseToken.address.toLowerCase() === address).map((p) => ({ ...p, liquidity: { usd: 50_000 } })));
+    if (quoting === 'down') return json({}, 503);
+    return json(quoting === 'gone' ? [] : all.filter((p) => p.baseToken.address.toLowerCase() === address));
   }
   return json({}, 404);
 }) as typeof fetch;
@@ -171,6 +190,8 @@ async function main(): Promise<void> {
   const clear = async (): Promise<void> => {
     await db.query("DELETE FROM asset_mappings WHERE source <> 'seed'");
     prices = service();
+    quoting = 'ok';
+    lookedUp = false;
     nowMs += 3_600_000;
   };
 
@@ -197,7 +218,29 @@ async function main(): Promise<void> {
     outcomes[word] = (await prices.resolve(word)).kind;
     check(`${word}: ${outcomes[word] ?? ''}, and nothing is pinned`, (await unpinned()).length === 0 && outcomes[word] !== 'mapping');
   }
-  check('one match leads to the question, several to the list, none to neither', outcomes['WEATHER'] === 'only-small' && outcomes['EVERY'] === 'only-small' && ['BTX', 'RTX', 'SHOW'].every((w) => outcomes[w] === 'ambiguous') && ['IPHONE', 'PUBLISH'].every((w) => outcomes[w] === 'unknown'), JSON.stringify(outcomes));
+  check('one match with a price leads to the question, several to the list, none to neither', ['EVERY', 'RTX'].every((w) => outcomes[w] === 'only-small') && ['BTX', 'SHOW'].every((w) => outcomes[w] === 'ambiguous') && ['WEATHER', 'IPHONE', 'PUBLISH'].every((w) => outcomes[w] === 'unknown'), JSON.stringify(outcomes));
+
+  console.log('\n   what is listed by name and has no price is no coin here (addendum 1)');
+  await clear();
+  check('the recording holds it: Weather Finance is listed, and its price is null', recorded.map['WEATHER']?.[0]?.name === 'Weather Finance' && recorded.quotes['8630']?.quote.USD.price === null);
+  const unlisted = async (w: World, declared = false): Promise<string> => {
+    await clear();
+    world = w;
+    const k = (await prices.resolve('ZZZ', '*', declared)).kind;
+    return (await unpinned()).length === 0 ? k : `${k}, and pinned`;
+  };
+  const cg = (extra: Record<string, unknown>): World => ({ ...none(), search: { ZZZ: [{ id: 'z', symbol: 'ZZZ', name: 'Z', market_cap_rank: 5 }] }, markets: [{ id: 'z', market_cap: 60_000_000, ...extra }] });
+  check('CoinGecko: a null price, however large the size', (await unlisted(cg({ current_price: null }))) === 'unknown');
+  check('CoinGecko: left out of the answer', (await unlisted({ ...cg({}), markets: [] })) === 'unknown');
+  const thin = (liq: number): World => ({ ...none(), pairs: { ZZZ: [pair('ethereum', '0x' + '1'.repeat(40), 'Z', 'ZZZ', liq)] } });
+  check('Dexscreener: no pool above the floor its prices are read under', (await unlisted(thin(24_000))) === 'unknown');
+  check('CONTROL: a pool above it', (await unlisted(thin(26_000))) === 'only-small');
+  check('a member who calls it a coin does not make it one', (await unlisted(thin(24_000), true)) === 'unknown');
+  check('CONTROL: with a price the member\'s word is enough', (await unlisted(thin(26_000), true)) === 'mapping, and pinned');
+  const both: World = { ...cg({}), search: { ZZZ: [{ id: 'z', symbol: 'ZZZ', name: 'Z', market_cap_rank: 5 }, { id: 'dead', symbol: 'ZZZ', name: 'Dead', market_cap_rank: 9 }] }, markets: [{ id: 'z', market_cap: 60_000 }, { id: 'dead', market_cap: null, current_price: null }] };
+  check('and it is not offered in a list either: of two, the one with a price is asked about', (await unlisted(both)) === 'only-small');
+  const next: World = { ...cg({ current_price: null }), map: { ZZZ: [{ id: 7, symbol: 'ZZZ', name: 'Z', rank: 9, platform: null }] }, quotes: { '7': { quote: { USD: { market_cap: 60_000 } }, self_reported_market_cap: null } } };
+  check('the next provider is still asked, and may have one', (await unlisted(next)) === 'only-small');
 
   console.log('\n   both automatic paths, and what counts as size');
   const two = (big: number, small: number): World => ({
@@ -213,6 +256,7 @@ async function main(): Promise<void> {
   check('CONTROL: a hundred times the next and plainly real: pinned', (await prices.resolve('ZZZ')).kind === 'mapping');
   await clear();
   world = { ...none(), search: { ZZZ: [{ id: 'z', symbol: 'ZZZ', name: 'Z', market_cap_rank: 5 }] } };
+  world.markets = [{ id: 'z', market_cap: null }];
   check('a rank alone is no size, however good', (await prices.resolve('ZZZ')).kind === 'only-small');
   await clear();
   world = { ...none(), pairs: { ZZZ: [{ ...pair('ethereum', '0x' + '1'.repeat(40), 'Z', 'ZZZ', 90_000_000), marketCap: 346_000_000 }] } };
@@ -343,6 +387,56 @@ async function main(): Promise<void> {
   check('in German, word for word', r === '🪙 Unter WEATHER finde ich nur einen kleinen Token: Weather Finance auf bnb. Meinst du den?', r);
   r = await say('ja');
   check('ja: pinned, and the price in German', (await unpinned()).length === 1 && r.includes('sind etwa'), r);
+
+  console.log('\n   the price that does not come (addendum 1)');
+  const NOW_EN = '🌙 Then it is Weather Finance, but no market gives me a price for it right now. Ask me again later.';
+  for (const how of ['gone', 'down'] as const) {
+    await fresh();
+    await say('Cinderella, what is the price of WEATHER?');
+    quoting = how;
+    r = await say('yes');
+    check(`yes, and the price ${how === 'gone' ? 'is gone' : 'cannot be reached'}: the sentence that fits, and nothing is pinned`, r === NOW_EN && (await unpinned()).length === 0, r);
+    quoting = 'ok';
+    r = await say('Cinderella, what is the price of WEATHER?');
+    check('  so she can ask again, and a yes then ends in the price', r === EN && (await say('yes')).includes('*1 WEATHER*') && (await unpinned()).join() === 'WEATHER:member-choice', r);
+  }
+  await fresh();
+  await say('Cinderella, was kostet WEATHER?');
+  quoting = 'gone';
+  r = await say('ja');
+  check('in German', r === '🌙 Dann ist es Weather Finance, aber gerade nennt mir kein Markt einen Preis dafür. Frag mich später noch einmal.', r);
+  await fresh();
+  await say('Cinderella, what is the price of WEATHER?');
+  await upsertMapping(db, { symbol: 'WEATHER', displayName: 'The operator\'s own', kind: 'crypto', chain: null, contract: null, decimals: 8, providerIds: { coingecko: 'bitcoin' }, source: 'manual', resolvedBy: null } as never);
+  r = await say('yes');
+  check('a pin the operator set in the meantime is used and not rewritten', (await findMapping(db, 'WEATHER'))?.source === 'manual' && r.includes('*1 WEATHER*'), r);
+  await fresh();
+  world = { ...none(), search: { ZZZ: [{ id: 'a', symbol: 'ZZZ', name: 'Alpha', market_cap_rank: 5 }, { id: 'b', symbol: 'ZZZ', name: 'Beta', market_cap_rank: 6 }] }, markets: [{ id: 'a', market_cap: 60_000 }, { id: 'b', market_cap: 50_000 }] };
+  r = await say('Cinderella, what is the price of ZZZ?');
+  quoting = 'gone';
+  r = await say('2');
+  check('a pick from the list is held to the same: no price, no pin, the same sentence', r.includes('Then it is Beta') && (await unpinned()).length === 0, r);
+  quoting = 'ok';
+  await say('Cinderella, what is the price of ZZZ?');
+  r = await say('2');
+  check('CONTROL: with a price the pick is pinned', (await findMapping(db, 'ZZZ'))?.displayName === 'Beta' && r.includes('*1 ZZZ*'), r);
+
+  console.log('\n   the conversation of 18:52, with what the providers said that evening');
+  await fresh();
+  world = recorded;
+  r = await say('Cinderella, what is the price of WEATHER?');
+  check('no question about a coin she cannot price: looked up as any other word', !r.includes('is that the one') && !r.includes('Weather Finance') && searches.length === 1 && (await unpinned()).length === 0, r);
+  await fresh();
+  world = recorded;
+  webOn = false;
+  r = await say('Cinderella, what is the price of WEATHER?');
+  webOn = true;
+  check('web search off: she says she does not know it, once and truly', r.includes('I do not know *WEATHER*') && (await unpinned()).length === 0, r);
+  await fresh();
+  world = recorded;
+  r = await say('Cinderella, what is the price of EVERY?');
+  r = await say('yes');
+  check('EVERY has a price: question, yes, price, pin', r.includes('*1 EVERY*') && (await unpinned()).join() === 'EVERY:member-choice', r);
 
   for (const word of SEVEN) {
     await fresh();

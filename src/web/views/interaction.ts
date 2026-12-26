@@ -556,6 +556,10 @@ const PERSONA_META: Record<PersonaKey, { label: string; vars: string }> = {
     vars: '{word} = what was asked for; {name} = the token; {chain} = where it trades. The word before {chain} is left out with it when the provider names no chain.',
   },
   priceNotACoin: { label: 'Price — it was not the token, and web search is off', vars: '' },
+  priceNotNow: {
+    label: 'Price — it was the token, and no market prices it at this moment',
+    vars: '{name} = the token she named',
+  },
   slashUnknown: { label: 'An unknown slash command', vars: '{wake}' },
   searchNothing: { label: 'Search answer — nothing found', vars: '{query}' },
   searchNothingWeb: {

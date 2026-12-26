@@ -4679,10 +4679,12 @@ play request to the music lane when the model did not, and to choose the track.
   listing adapters read it for a single candidate too: CoinGecko from `/coins/markets`,
   CoinMarketCap from `/v2/cryptocurrency/quotes/latest`, because its map gives only a rank.
   A size whose read FAILED (`sizeError`) is not called small: the lookup is reported as failed.
+  A candidate the provider lists and does not price (`noPrice`) is dropped before any of it.
 - **The question.** Outcome `only-small`, persona line `priceOnlySmall`, state
   `CoinQuestion` in `state.ts` (per member and room, as long as a pick from the list lasts,
-  dropped by any other instruction). `settleCoinQuestion` in the engine: a yes pins as
-  `member-choice` and answers the whole first question, a no hands the member's own question
+  dropped by any other instruction). `settleCoinQuestion` in the engine: a yes answers the whole
+  first question and is handed to `price()` as `asked.meant`, which prices it as an unwritten
+  mapping and pins it as `member-choice` only when there was a price (`priceNotNow` otherwise); a no hands the member's own question
   to the web lookup, or says `priceNotACoin` where web search is off. A pin that exists by
   then is not rewritten.
 - **Already said.** `declaredCoins` and `contractIn` read the member's words, never a model's

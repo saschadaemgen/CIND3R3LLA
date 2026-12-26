@@ -454,6 +454,19 @@ was enough. The decisions:
   ask about. Not in the briefing; without it "What does an iPhone cost?" ended today in "I do
   not know iPhone, ask the keeper to add it".
 
+**Corrected the same evening (addendum 1).** She asked whether Weather Finance was meant, was
+told yes, and answered that she did not know WEATHER. CoinMarketCap goes on listing tokens it has
+stopped following and answers their price with null; the lookup read the name and the size and
+never asked for a price. The check could not see it: its network gave every token a price. So:
+
+- **Only what can be priced is a coin.** The call that reads the size also carries the price, and a
+  candidate without one is dropped, from the question and from the list, at every provider. For
+  Dexscreener that is a pool above the floor its prices are read under. No further request.
+- **A yes pins only together with a price**, and so does a pick from the list. What was agreed is
+  priced without a row in the table, and written when the price is there.
+- **If the price fails at that moment** she says the coin by its name and that no market prices it
+  right now. Nothing is written, so she can ask again.
+
 ### D-286 - The full view is a second document of the stream, shown by the host
 
 **Status: IMPLEMENTED** (CCB-S6-025, no migration). It replaces CCB-S6-016, which was never

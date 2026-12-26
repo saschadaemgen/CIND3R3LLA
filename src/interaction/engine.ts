@@ -87,7 +87,7 @@ import {
 import type { BotReplyMeta, ReplyMention } from '../capture/bot-message.js';
 import type { MemberCategory, ReplyCategory } from '../archive/settings.js';
 import { detectLanguage, fuzzyEquals, normTokens } from './text.js';
-import type { AskedAs, PriceOutcome } from '../plugins/crypto-prices/service.js';
+import type { AskedAs, MeantAsset, PriceOutcome } from '../plugins/crypto-prices/service.js';
 import {
   contractIn,
   declaredCoins,
@@ -475,12 +475,6 @@ export interface InteractionDeps {
       alternates?: string[],
       asked?: AskedAs,
     ): Promise<PriceOutcome>;
-    pin(
-      symbol: string,
-      candidate: { id: string; symbol: string; name: string; chain?: string; contract?: string },
-      provider: string,
-      source: 'member-choice',
-    ): Promise<unknown>;
     /** Already resolved on this instance? Reads the pin table, never a provider. */
     isPinned(symbol: string): Promise<boolean>;
     /**
@@ -3795,6 +3789,8 @@ export class InteractionEngine {
     carried = false,
     /** The member's own words. What they called a coin is read here, never from a model. */
     words = '',
+    /** What she named and the member agreed to. Priced first, pinned with the price. */
+    meant: MeantAsset | null = null,
   ): Promise<boolean> {
     const prices = this.deps.prices?.() ?? null;
     const cfg = this.deps.priceSettings?.();
@@ -3852,7 +3848,7 @@ export class InteractionEngine {
       slots.amount ?? 1,
       '*',
       slots.baseAlternates,
-      { declared, ...(contract !== null ? { contract } : {}) },
+      { declared, ...(contract !== null ? { contract } : {}), ...(meant !== null ? { meant } : {}) },
     );
 
     // A carried-over question was INFERRED, not asked. It may answer, and it may
@@ -3964,6 +3960,16 @@ export class InteractionEngine {
         // AND "NO MARKET" IS NEITHER (CCB-S6-024). The providers answered and none of
         // them lists the thing. Telling a member to try again in a moment sends them
         // round in circles, and a visitor did go round three times.
+        //
+        // AND SHE NEVER "DOES NOT KNOW" A COIN SHE NAMED HERSELF (CCB-S6-026 addendum 1).
+        // One message after "Weather Finance, is that the one you mean?" and a yes, that is
+        // what she said. Nothing was pinned, so the question can be asked again.
+        if (meant !== null) {
+          await this.reply(msg, s, lang, 'priceNotNow', {
+            name: plainName(meant.option.name || meant.option.symbol),
+          });
+          return true;
+        }
         if (outcome.reason === 'no-market') {
           await this.reply(msg, s, lang, 'priceNoMarket', { symbol: outcome.symbol ?? '?' });
           return true;
@@ -4037,20 +4043,14 @@ export class InteractionEngine {
     if (!picked) return false;
 
     this.state.clearPendingChoice(msg.groupId, msg.senderMemberId);
-    const prices = this.deps.prices?.() ?? null;
-    if (!prices) return false;
-    try {
-      await prices.pin(choice.symbol, picked, picked.provider, 'member-choice');
-      log.info(`Price: "${choice.symbol}" pinned to ${picked.name} by a member's choice.`);
-    } catch (err) {
-      log.error(
-        `Price: could not pin "${choice.symbol}": ${err instanceof Error ? err.message : String(err)}`,
-      );
-      await this.reply(msg, s, lang, 'priceUnavailable', {});
-      return true;
-    }
-    // Answer the original question now that the ambiguity is settled.
-    return this.answerPrice(msg, s, lang, { base: choice.symbol }, now);
+    if (!this.deps.prices?.()) return false;
+    // Answer the original question now that the ambiguity is settled. The pick is written with
+    // the price and not before it.
+    return this.answerPrice(msg, s, lang, { base: choice.symbol }, now, false, '', {
+      symbol: choice.symbol,
+      option: picked,
+      provider: picked.provider,
+    });
   }
 
   /** Do the documents given to this bot hold something on this question? */
@@ -4114,8 +4114,8 @@ export class InteractionEngine {
   /**
    * The member's answer to "is that the one you mean?" (CCB-S6-026).
    *
-   * A yes is a member's choice, pinned like a pick from the list, and the whole of the first
-   * question is answered. A no writes nothing: what they meant is a thing, so the price of
+   * A yes answers the whole of the first question, and is pinned like a pick from the list once
+   * there was a price. A no writes nothing: what they meant is a thing, so the price of
    * the thing is looked up on the web where this bot may, and where it may not she says so.
    */
   private async settleCoinQuestion(
@@ -4135,22 +4135,12 @@ export class InteractionEngine {
     const { lang, symbol, option } = question;
 
     if (answer.kind === 'yes') {
-      const prices = this.deps.prices?.() ?? null;
-      if (!prices) return false;
-      try {
-        // Somebody may have settled the word in the meantime, the operator included. A pin
-        // that exists is never rewritten from here.
-        if (!(await prices.isPinned(symbol))) {
-          await prices.pin(symbol, option, option.provider, 'member-choice');
-          log.info(`Price: "${symbol}" pinned to ${option.name}; a member said it is the one meant.`);
-        }
-      } catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        log.error(`Price: could not pin "${symbol}": ${detail}`);
-        await this.reply(msg, s, lang, 'priceUnavailable', {});
-        return true;
-      }
-      return this.answerPrice(msg, s, lang, question.slots, now, false, question.asked);
+      if (!this.deps.prices?.()) return false;
+      return this.answerPrice(msg, s, lang, question.slots, now, false, question.asked, {
+        symbol,
+        option,
+        provider: option.provider,
+      });
     }
 
     log.info(`Price: "${symbol}" is not a coin here; the member meant the thing.`);

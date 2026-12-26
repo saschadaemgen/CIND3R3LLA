@@ -147,8 +147,12 @@ export class CoinMarketCapProvider implements PriceProvider {
       );
       const data = rec(rec(body)['data']);
       for (const c of candidates) {
-        const cap = num(rec(rec(rec(data[c.id])['quote'])['USD'])['market_cap']);
+        const usd = rec(rec(rec(data[c.id])['quote'])['USD']);
+        const cap = num(usd['market_cap']);
         if (cap !== undefined) c.marketCap = cap;
+        // The map lists what it has stopped following, by name and for good. The same call
+        // that prices a coin answers null for those: "Weather Finance" is one.
+        if (!((num(usd['price']) ?? 0) > 0)) c.noPrice = true;
       }
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
@@ -286,14 +290,18 @@ export class CoinGeckoProvider implements PriceProvider {
       );
       if (Array.isArray(body)) {
         const caps = new Map<string, number>();
+        const priced = new Set<string>();
         for (const raw of body) {
           const r = rec(raw);
           const cap = num(r['market_cap']);
           if (cap !== undefined) caps.set(s(r['id']), cap);
+          if ((num(r['current_price']) ?? 0) > 0) priced.add(s(r['id']));
         }
         for (const c of candidates) {
           const cap = caps.get(c.id);
           if (cap !== undefined) c.marketCap = cap;
+          // Left out of the answer is no price either, as it is in `fetchQuote`.
+          if (!priced.has(c.id)) c.noPrice = true;
         }
       }
     } catch (err) {
@@ -395,6 +403,11 @@ export class DexscreenerProvider implements PriceProvider {
     return this.search(symbol, (baseToken) => s(baseToken['symbol']).toLowerCase() === want);
   }
 
+  /** Pools thinner than this price nothing (§5). */
+  private floor(): number {
+    return this.opts.minLiquidityUsd?.() ?? DEFAULT_MIN_LIQUIDITY_USD;
+  }
+
   /** The token at an address, once per chain it exists on: forked chains reuse addresses. */
   resolveContract(contract: string): Promise<AssetCandidate[]> {
     const want = contract.trim().toLowerCase();
@@ -436,6 +449,8 @@ export class DexscreenerProvider implements PriceProvider {
         contract,
         volume24h: num(rec(p['volume'])['h24']) ?? 0,
         liquidity,
+        // The deepest pool decides, by the floor `fetchQuote` reads its price under.
+        ...(liquidity >= this.floor() && (num(p['priceUsd']) ?? 0) > 0 ? {} : { noPrice: true as const }),
       });
     }
     return [...best.values()].sort((a, b) => (b.liquidity ?? 0) - (a.liquidity ?? 0));
@@ -478,7 +493,7 @@ export class DexscreenerProvider implements PriceProvider {
       const price = num(p['priceUsd']); // a STRING in their payload
       if (price === undefined) continue;
       const liquidity = num(rec(p['liquidity'])['usd']) ?? 0;
-      if (liquidity < (this.opts.minLiquidityUsd?.() ?? DEFAULT_MIN_LIQUIDITY_USD)) continue;
+      if (liquidity < this.floor()) continue;
       if (!chosen || liquidity > chosen.liquidity) {
         chosen = { price, liquidity };
       }
