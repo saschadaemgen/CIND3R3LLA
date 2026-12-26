@@ -322,7 +322,7 @@ A stalled embedding call on 2026-12-25 could not be explained: the model server 
 
 ### D-284 - Nothing is public before the operator approved it
 
-**Status: IMPLEMENTED** (CCB-S6-023, migration 088). Publication needs the group's archive, the
+**Status: IMPLEMENTED** (CCB-S6-023, migration 088), in production since 2026-12-26. Publication needs the group's archive, the
 author's own request and the operator's approval. The gate is in the publication view:
 `consent.approved_at` has no default, so a consent written without saying who approved it
 publishes nothing, and one single post publishes only while its request in
