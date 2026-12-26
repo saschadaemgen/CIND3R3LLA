@@ -37,6 +37,7 @@
  */
 
 import { util } from 'simplex-chat';
+import type { T } from '@simplex-chat/types';
 import { log } from '../../log.js';
 import type { Queryable } from '../../db/pool.js';
 import { applyProfileUpdate, type HostedBot, type RuntimeHost } from './host.js';
@@ -518,6 +519,13 @@ export class NotAChannelLinkError extends Error {
   }
 }
 
+/** The group id of a record that was prepared from this link and never became a membership. */
+function unfinishedJoin(plan: T.ConnectionPlan): number | null {
+  if (plan.type !== 'groupLink' || plan.groupLinkPlan.type !== 'connectingProhibit') return null;
+  const g = plan.groupLinkPlan.groupInfo_;
+  return g?.preparedGroup !== undefined && String(g.membership.memberStatus) === 'unknown' ? g.groupId : null;
+}
+
 export async function connectBotToChannel(
   botProfileId: number,
   link: string,
@@ -529,9 +537,21 @@ export async function connectBotToChannel(
   const trimmed = link.trim();
   if (trimmed === '') throw new RuntimeActionUnavailableError('A channel link is required.');
 
-  const [plan, prepared] = await bot.runScheduled('channel:plan', () =>
-    chatOf().apiConnectPlan(simplexUserId, trimmed),
-  );
+  const ask = (): ReturnType<RuntimeHost['chat']['apiConnectPlan']> =>
+    bot.runScheduled('channel:plan', () => chatOf().apiConnectPlan(simplexUserId, trimmed));
+  let [plan, prepared] = await ask();
+  // ── A JOIN THAT NEVER GOT THROUGH IS STARTED OVER (CCB-S6-028) ─────────
+  //
+  // The core prepares a record before it connects, and an attempt that failed in between left
+  // it standing: every further press then answered that a record exists. Cleared here, and
+  // only when it is exactly that: prepared from a link, and never once a member. The archive
+  // is in PostgreSQL and is not touched.
+  const leftover = unfinishedJoin(plan);
+  if (leftover !== null) {
+    log.info('runtime: clearing a channel record whose join never got through', { botProfileId, groupId: leftover });
+    await host.runtime.deleteGroupRecord(simplexUserId, leftover);
+    [plan, prepared] = await ask();
+  }
   const planText = JSON.stringify(plan).slice(0, 200);
 
   // ── THE PLAN IS READ BY TAG, NOT BY SUBSTRING (D-188) ─────────────────
@@ -642,7 +662,18 @@ export async function connectBotToChannel(
           plan.groupLinkPlan.groupSLinkData_,
           plan.groupLinkPlan.groupSLinkInfo_?.direct ?? false,
         );
-        await host.runtime.connectPreparedGroup(simplexUserId, preparedGroupId);
+        try {
+          await host.runtime.connectPreparedGroup(simplexUserId, preparedGroupId);
+        } catch (err) {
+          // Nothing stays behind: the record this very press made goes with the failure.
+          await host.runtime.deleteGroupRecord(simplexUserId, preparedGroupId).catch((e: unknown) => {
+            log.warn('runtime: the record of a failed channel join could not be cleared', {
+              preparedGroupId,
+              error: describeChatError(e),
+            });
+          });
+          throw err;
+        }
         await host.runtime.refreshOwnership();
         log.info('runtime: joined a channel through the prepared-group path', {
           botProfileId,

@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 291 decisions</strong> — newest first. Highest allocated: <strong>D-292</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 292 decisions</strong> — newest first. Highest allocated: <strong>D-293</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-293 | What she sends goes out through one of her own SimpleX servers | IMPLEMENTED |
 | D-292 | What the application puts under her words is the foot, and it is written down | IMPLEMENTED |
 | D-291 | A linked video plays on one press or says why it does not | IMPLEMENTED |
 | D-290 | A question about a named thing is looked up, and a doubted story is not told | IMPLEMENTED |
@@ -320,6 +321,27 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-293 - What she sends goes out through one of her own SimpleX servers
+
+**Status: IMPLEMENTED** (CCB-S6-028 phase 2; the operator's decision of 2026-12-26). Three SimpleX
+servers do not answer this host although they answer elsewhere, so a channel whose relays stand
+there could not be joined and her messages to it waited. SimpleX has a way round for exactly this:
+one server hands a message to another (`smp-proxy`). She uses it for everything she sends.
+
+- `SIMPLEX_SEND_VIA`, `always` by default; `unknown` and `never` are the core's other two. The core
+  does not remember it, so it is said at every start, before the core connects to anything: what it
+  holds is read, one field is changed, and it is read back. If that fails she starts all the same
+  and the dashboard says so.
+- **Only sending changes.** She still receives on her own servers directly, and files are not
+  affected. The core's fallback stays on: where a server cannot do this, it connects directly.
+- **It touches nothing else on the host**, which is why it was chosen over Tor and over IPv6.
+- **A join that fails leaves nothing behind**: the record that very press prepared is cleared again.
+  One left by an earlier press is cleared by the next one, and only when it was prepared from a link
+  and never became a membership.
+- **The page names the server** that could not be reached and says what to do. No JSON, no key.
+
 ---
 
 ### D-292 - What the application puts under her words is the foot, and it is written down

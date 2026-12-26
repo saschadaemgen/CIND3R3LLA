@@ -81,7 +81,7 @@ import {
   discoverBotChannels,
   NotAChannelLinkError,
 } from '../../bot/runtime/admin-actions.js';
-import { describeChatError } from '../../bot/runtime/chat-error.js';
+import { describeChatError, plainServerError } from '../../bot/runtime/chat-error.js';
 import { log } from '../../log.js';
 import { status } from '../status.js';
 import { writeAudit } from '../../db/audit.js';
@@ -1379,6 +1379,9 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     });
     status.error(`Channel bridge: ${where} failed: ${detail}`);
     noteBridgeError(`console:${where}`, err);
+    // A server that did not answer is a thing a person can understand and act on (CCB-S6-028).
+    const plain = plainServerError(err);
+    if (plain !== null) return plain;
     return detail.length > BANNER_MAX
       ? `${detail.slice(0, BANNER_MAX)}... (full detail in the server log)`
       : detail;

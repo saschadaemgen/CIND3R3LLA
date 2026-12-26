@@ -222,6 +222,7 @@ export async function startRuntimeHost(
 
   const runtime = new MultiProfileRuntime({
     dbPrefix: cfg.simplexDbPrefix,
+    sendVia: cfg.simplexSendVia,
     profiles: toRuntimeSpecs(configured, anyBound),
     profileFor: (displayName) => {
       // The words belong to the bot being CREATED, so they are looked up by the name the

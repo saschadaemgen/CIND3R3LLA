@@ -24,12 +24,95 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import { preparedGroupIdOf } from '../src/bot/runtime/core.js';
+import { preparedGroupIdOf, setSendVia } from '../src/bot/runtime/core.js';
+import { connectBotToChannel, setRuntimeAdminHandle } from '../src/bot/runtime/admin-actions.js';
+import { plainServerError, unreachableServer } from '../src/bot/runtime/chat-error.js';
+import { setLogLevel } from '../src/log.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
   if (!ok) failures++;
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${detail ? ` - ${detail}` : ''}`);
+}
+
+/**
+ * What production answered on 2026-12-26, with the key and the address made up. The rest of this
+ * file reads source; this section drives the join itself against a runtime that records.
+ */
+const NO_ANSWER = {
+  type: 'errorAgent',
+  agentError: {
+    type: 'BROKER',
+    brokerAddress: 'smp://AAAAexampleKeyAAAA=@smp5.example.net,exampleonionaddress.onion',
+    brokerErr: { type: 'NETWORK', networkError: { type: 'timeoutError' } },
+  },
+};
+
+async function secondServer(): Promise<void> {
+  setLogLevel('error');
+  console.log('\n6b. A join that fails leaves nothing behind, and says so to a person (CCB-S6-028)');
+  const link = 'https://smp.example.net/g#example';
+  const group = (memberStatus: string, preparedGroup?: unknown): unknown => ({ groupId: 11, groupProfile: { displayName: 'News' }, membership: { memberStatus }, ...(preparedGroup ? { preparedGroup } : {}) });
+  const fresh = { type: 'groupLink', groupLinkPlan: { type: 'ok', groupSLinkInfo_: { direct: false, groupRelays: ['r'] }, groupSLinkData_: { groupProfile: { displayName: 'News' } } } };
+  const held = (g: unknown, type = 'connectingProhibit'): unknown => ({ type: 'groupLink', groupLinkPlan: type === 'known' ? { type, groupInfo: g } : { type, groupInfo_: g } });
+  const run = async (plans: unknown[], fails: boolean): Promise<{ did: string[]; note: string | null; error: unknown }> => {
+    const did: string[] = [];
+    const bot = { config: { botProfileId: 1, displayName: 'Cinderella' }, simplexUserId: 1, runScheduled: (_l: string, fn: () => unknown) => Promise.resolve(fn()) };
+    setRuntimeAdminHandle({
+      bots: [bot],
+      chat: { apiConnectPlan: () => (did.push('plan'), Promise.resolve([plans.length > 1 ? plans.shift() : plans[0], { connFullLink: 'f', connShortLink: 's' }])) },
+      runtime: {
+        state: 'ready',
+        prepareGroupFromLink: () => (did.push('prepare 12'), Promise.resolve(12)),
+        connectPreparedGroup: (_u: number, id: number) => (did.push(`connect ${String(id)}`), fails ? Promise.reject(new Error('The core rejected it', { cause: Object.assign(new Error('see chatError property'), { chatError: NO_ANSWER }) })) : Promise.resolve()),
+        deleteGroupRecord: (_u: number, id: number) => (did.push(`clear ${String(id)}`), Promise.resolve()),
+        refreshOwnership: () => Promise.resolve(),
+      },
+    } as never);
+    try {
+      const r = await connectBotToChannel(1, link);
+      return { did, note: r.note, error: null };
+    } catch (error) {
+      return { did, note: null, error };
+    } finally {
+      setRuntimeAdminHandle(null);
+    }
+  };
+  let r = await run([fresh], true);
+  check('the server does not answer: the record this press made is cleared again', r.did.join() === 'plan,prepare 12,connect 12,clear 12', r.did.join());
+  const said = plainServerError(r.error) ?? '';
+  check('  the page names the server and says that nothing was joined', said.includes('smp5.example.net') && said.includes('nothing was joined') && said.includes('Try again'), said);
+  check('  and shows no JSON, no key and no onion address', !/[{}"]|smp:\/\/|onion|exampleKey/.test(said), said);
+  r = await run([held(group('unknown', { connLinkToConnect: {} })), fresh], false);
+  check('a record left by an earlier failed press is cleared, and the join starts over by itself', r.did.join() === 'plan,clear 11,plan,prepare 12,connect 12' && r.note === null && r.error === null, r.did.join());
+  r = await run([fresh], false);
+  check('CONTROL: a join that works clears nothing', r.did.join() === 'plan,prepare 12,connect 12', r.did.join());
+  for (const [what, plan] of [
+    ['a channel she is in', held(group('connected', { connLinkToConnect: {} }), 'known')],
+    ['a join that is under way', held(group('accepted', { connLinkToConnect: {} }))],
+    ['a record that was not made from a link', held(group('unknown'))],
+  ] as const) {
+    r = await run([plan], false);
+    check(`CONTROL: ${what} is never cleared`, r.did.join() === 'plan' && r.note !== null, r.did.join());
+  }
+  check('through a second server it is the far one that is named', unreachableServer({ chatError: { agentError: { type: 'PROXY', proxyServer: 'near.example', relayServer: 'smp://k@smp5.example.net', proxyErr: {} } } }) === 'smp5.example.net');
+  check('CONTROL: another error is not called a server that did not answer', plainServerError({ chatError: { type: 'error', errorType: { type: 'invalidConnReq' } } }) === null);
+
+  console.log('\n6c. She sends through a second server (D-293)');
+  const core = (keeps: boolean): { sent: string[]; cfg: Record<string, unknown>; sendChatCmd(c: string): Promise<unknown> } => ({
+    sent: [],
+    cfg: { smpProxyMode: 'never', smpProxyFallback: 'yes', tcpTimeout: 7 },
+    sendChatCmd(c: string) {
+      this.sent.push(c);
+      if (c.startsWith('/_network ') && keeps) this.cfg = JSON.parse(c.slice(10)) as Record<string, unknown>;
+      return Promise.resolve(c === '/network' ? { type: 'networkConfig', networkConfig: this.cfg } : { type: 'cmdOk' });
+    },
+  });
+  const a = core(true);
+  check('one field is changed and every other stays as the core had it', (await setSendVia(a, 'always')) && JSON.stringify(a.cfg) === '{"smpProxyMode":"always","smpProxyFallback":"yes","tcpTimeout":7}', JSON.stringify(a.cfg));
+  check('a core that is already set so is left alone', (await setSendVia(a, 'always')) && a.sent.filter((c) => c.startsWith('/_network')).length === 1);
+  check('a core that accepts it and does not keep it is reported, and she starts all the same', !(await setSendVia(core(false), 'always')));
+  setLogLevel('info');
 }
 
 async function main(): Promise<void> {
@@ -176,6 +259,8 @@ async function main(): Promise<void> {
     '  POSITIVE CONTROL: the refusal is still rendered to the operator',
     bridge.includes('req.query.groupLink') && /border-red-300/.test(bridge),
   );
+
+  await secondServer();
 
   console.log('');
   console.log('7. A join that was not issued does not say "Saved." (D-202)');

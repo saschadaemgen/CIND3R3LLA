@@ -23,6 +23,8 @@ export interface Config {
    * identity and state — protect it with filesystem permissions.
    */
   simplexDbPrefix: string;
+  /** Whether messages leave through one of her own servers (CCB-S6-028, D-293). */
+  simplexSendVia: SendVia;
   /**
    * Absolute path to the SimpleX core's files folder — where received (XFTP)
    * files are written before Cinderella moves them into its media store.
@@ -179,6 +181,14 @@ function optionalBoolean(name: string, fallback: boolean): boolean {
   }
 }
 
+/** How the SimpleX core sends: through a second server always, only to unknown ones, or never. */
+export type SendVia = 'always' | 'unknown' | 'never';
+
+function sendVia(value: string): SendVia {
+  if (value === 'always' || value === 'unknown' || value === 'never') return value;
+  throw new ConfigError(`SIMPLEX_SEND_VIA must be always, unknown or never (got "${value}").`);
+}
+
 function optionalInteger(name: string, fallback: number, min: number, max: number): number {
   const raw = optional(name, String(fallback));
   const value = Number.parseInt(raw, 10);
@@ -260,6 +270,7 @@ export function loadConfig(): Config {
   const cfg: Config = {
     botDisplayName: optional('BOT_DISPLAY_NAME', 'Cinderella'),
     simplexDbPrefix: resolve(optional('SIMPLEX_DB_PREFIX', './state/simplex/cinderella')),
+    simplexSendVia: sendVia(optional('SIMPLEX_SEND_VIA', 'always')),
     simplexFilesFolder: filesFolder,
     groupName: optional('GROUP_NAME', ''),
     mediaRoot: resolve(optional('MEDIA_ROOT', './media')),

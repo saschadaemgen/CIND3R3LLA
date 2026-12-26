@@ -47,6 +47,43 @@
  * different place.
  */
 
+/**
+ * The SimpleX server a failed command could not reach, by name, or null when that was not the
+ * reason (CCB-S6-028). A person can act on a name; the address with its key they cannot read.
+ * Read through `cause`, because a caller that adds words to an error wraps it.
+ */
+export function unreachableServer(err: unknown): string | null {
+  const hostOf = (address: unknown): string | null =>
+    typeof address === 'string' ? (/^(?:[a-z]+:\/\/)?(?:[^@/]+@)?([a-z0-9.-]+)/i.exec(address)?.[1] ?? null) : null;
+  const DOWN = new Set(['NETWORK', 'TIMEOUT', 'HOST', 'UNEXPECTED']);
+  const seen = new Set<unknown>();
+  const look = (v: unknown): string | null => {
+    if (typeof v !== 'object' || v === null || seen.has(v)) return null;
+    seen.add(v);
+    const o = v as Record<string, unknown>;
+    const kind = (o['brokerErr'] as { type?: unknown } | undefined)?.type;
+    if (o['type'] === 'BROKER' && typeof kind === 'string' && DOWN.has(kind)) return hostOf(o['brokerAddress']);
+    // Through a second server it is the far one that did not answer.
+    if (o['type'] === 'PROXY' && typeof o['relayServer'] === 'string') return hostOf(o['relayServer']);
+    for (const inner of [...Object.values(o), v instanceof Error ? v.cause : undefined]) {
+      const found = look(inner);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  return look(err);
+}
+
+/** The same as one sentence for a page, or null. No address, no key, no JSON. */
+export function plainServerError(err: unknown): string | null {
+  const server = unreachableServer(err);
+  return server === null
+    ? null
+    : `The SimpleX server ${server} could not be reached from this server, so nothing was joined. ` +
+        'Try again in a few minutes. If it keeps failing, that server is down or this one is cut ' +
+        'off from it. The full detail is in the server log.';
+}
+
 /** Both shapes the SDK throws (`ChatAPIError`, `ChatCommandError`). Duck-typed; see above. */
 interface ChatCommandErrorish {
   message?: unknown;

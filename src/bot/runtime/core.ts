@@ -53,6 +53,7 @@ import {
 export { botProfileFor, type RuntimeProfile, type RuntimeProfileSpec };
 import { GroupOwnership, UnknownGroupOwnerError, type OwnedGroup } from './ownership.js';
 import { describeChatError } from './chat-error.js';
+import type { SendVia } from '../../config.js';
 import {
   emptyCounters,
   ROUTED_TAGS,
@@ -92,9 +93,47 @@ const SUBSCRIPTION_EVENT_TAGS: ReadonlySet<string> = new Set([
 ]);
 
 
+/**
+ * Tells the core whether to send through a second SimpleX server (CCB-S6-028, D-293).
+ *
+ * The core does not keep this: every start begins with its own default, so it is said again each
+ * time, before it connects to anything. What it holds is read first and ONE field changed, and
+ * then read back, because "accepted" is not "in force". It never stops the boot: without it she
+ * runs as she did before, and says so on the dashboard.
+ */
+export async function setSendVia(
+  chat: { sendChatCmd(command: string): Promise<unknown> },
+  want: SendVia,
+): Promise<boolean> {
+  const read = async (): Promise<Record<string, unknown>> => {
+    const answer = (await chat.sendChatCmd('/network')) as { networkConfig?: unknown };
+    if (typeof answer.networkConfig !== 'object' || answer.networkConfig === null) {
+      throw new Error('the core did not say how it is set');
+    }
+    return answer.networkConfig as Record<string, unknown>;
+  };
+  try {
+    const before = await read();
+    if (before['smpProxyMode'] !== want) {
+      await chat.sendChatCmd(`/_network ${JSON.stringify({ ...before, smpProxyMode: want })}`);
+      const now = (await read())['smpProxyMode'];
+      if (now !== want) throw new Error(`it stayed at "${String(now)}"`);
+    }
+    log.info('runtime: sending through a second SimpleX server', { mode: want, before: before['smpProxyMode'] });
+    return true;
+  } catch (err) {
+    const detail = describeChatError(err);
+    log.error('runtime: could not set how messages are sent', { want, error: detail });
+    status.error(`SimpleX: sending through a second server could not be switched to "${want}": ${detail}`);
+    return false;
+  }
+}
+
 export interface RuntimeOptions {
   /** SimpleX database file prefix. Produces `<prefix>_chat.db` and `<prefix>_agent.db`. */
   dbPrefix: string;
+  /** How messages leave (CCB-S6-028, D-293). Absent: as the core has it. */
+  sendVia?: SendVia;
   encryptionKey?: string;
   /** Profiles to host. Normally the enabled rows of the bot registry. */
   profiles: readonly RuntimeProfileSpec[];
@@ -323,6 +362,7 @@ export class MultiProfileRuntime {
 
       this.subscribe(chat);
 
+      if (this.options.sendVia !== undefined) await setSendVia(chat, this.options.sendVia);
       await chat.startChat();
     } catch (err) {
       await this.abandonStart();
@@ -683,6 +723,7 @@ export class MultiProfileRuntime {
     } catch (err) {
       throw new Error(
         `The core rejected the connect command "${command}": ${describeChatError(err)}`,
+        { cause: err },
       );
     }
     log.info('runtime: connected a prepared group', { simplexUserId, groupId });

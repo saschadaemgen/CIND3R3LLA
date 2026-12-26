@@ -8,7 +8,7 @@
  * diagnostics, not a record.
  */
 
-import { describeChatError } from '../../bot/runtime/chat-error.js';
+import { describeChatError, plainServerError } from '../../bot/runtime/chat-error.js';
 
 export interface BridgeTickNote {
   /** Epoch ms. */
@@ -60,7 +60,8 @@ export function noteBridgeError(where: string, error: unknown): void {
   lastError = {
     at: Date.now(),
     where,
-    message: describeChatError(error),
+    // This one is printed on the page, so a server that did not answer is named and not dumped.
+    message: plainServerError(error) ?? describeChatError(error),
   };
 }
 

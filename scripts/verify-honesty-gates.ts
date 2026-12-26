@@ -142,6 +142,15 @@ async function main(): Promise<void> {
     snippetValueAsserted('It costs $4.99 per month.', ['Plans start at $4.99 monthly.']) !== null,
   );
   check(
+    'a comma or a full stop after the price is not part of it (CCB-S6-029)',
+    snippetValueAsserted('From $799, darling.', ['iPhone from $799 or more.']) === '$799' &&
+      snippetValueAsserted('It costs $1,299.', ['Now $1,299 at the store.']) === '$1,299',
+  );
+  check(
+    '  and a different price is still not found',
+    snippetValueAsserted('From $798, darling.', ['iPhone from $799 or more.']) === null,
+  );
+  check(
     'a value NOT in any snippet is left to the confidence hedge',
     snippetValueAsserted('I would guess around v9.2 by now.', [SNIPPET]) === null,
   );

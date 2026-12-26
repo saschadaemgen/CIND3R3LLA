@@ -420,8 +420,12 @@ export function snippetValueAsserted(
   for (const match of reply.match(VALUE_PATTERN) ?? []) {
     // Normalised containment: "v7.0" in the reply matches "7.0" in the snippet and the
     // other way round, because the prefix is style, not value.
-    const bare = match.replace(/^v/i, '');
-    if (haystack.includes(match) || haystack.includes(bare)) return match;
+    //
+    // And without what ends the clause: in "$799, darling" the comma is hers and not the
+    // price's, and a preview that says $799 was not recognised (seen under CCB-S6-029).
+    const value = match.replace(/[.,]+$/, '');
+    const bare = value.replace(/^v/i, '');
+    if (haystack.includes(value) || haystack.includes(bare)) return value;
   }
   return null;
 }

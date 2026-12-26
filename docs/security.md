@@ -1953,3 +1953,9 @@ carries `nofollow noopener noreferrer` and opens a new tab. A text with a dot in
 so a name of one site cannot stand on a link to another; that is SimpleX's own rule. The one place a
 site's name is a link's text is the foot of her own message, and there it is compared with the
 address first.
+
+## Sending through a second SimpleX server (CCB-S6-028, D-293)
+
+A message to somebody's server is handed to one of her own first. That server learns where the
+message goes and never what is in it; the far one no longer learns this host's address. This is
+SimpleX's own mechanism and what its apps do for servers they do not know.
