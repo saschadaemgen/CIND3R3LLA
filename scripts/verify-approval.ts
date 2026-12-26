@@ -350,6 +350,10 @@ async function main(): Promise<void> {
   check('she says nothing was public', said.at(-1)?.includes('Nothing of it was public') === true, said.at(-1) ?? '');
   await say('/unpublish', 'ann');
   check('a publishing member is hidden at once', (await publicTexts('ann')).length === 0);
+  check(
+    'and the request behind it no longer counts as in force, so it is removed after 30 days',
+    (await listRequests(db, { memberId: 'ann', state: 'approved' })).length === 0,
+  );
 
   console.log('\n6. One post, once, in a direct chat');
   const first = await say('dee first post', 'dee');

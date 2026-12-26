@@ -302,7 +302,8 @@ export async function withdrawRequests(db: Queryable, memberId: string): Promise
   const open = await db.query(
     `UPDATE publication_requests
         SET state = 'withdrawn', step = NULL, picture = NULL, updated_at = now()
-      WHERE member_id = $1 AND state IN ('asking','pending')`,
+      WHERE member_id = $1
+        AND (state IN ('asking','pending') OR (kind = 'standing' AND state = 'approved'))`,
     [memberId],
   );
   return { cancelled: open.rowCount ?? 0, releases: released.rowCount ?? 0 };
