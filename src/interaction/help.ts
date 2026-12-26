@@ -1,299 +1,291 @@
 /**
- * The help reply, generated from the ACTIVE intent catalog (CCB-S3-010 Part 2).
+ * The help reply (rewritten under CCB-S6-024).
  *
- * Help is the first thing anyone tries, and it is the one message that has to be
- * true about what she can actually do right now. So the capability list is not a
- * fixed string — it is built from the asking bot's live catalog, which
- * means a disabled plugin stops advertising itself and a new plugin appears
- * without a copy change. A static list would drift the moment anything was
- * toggled, and drift in the help text is drift in the one explanation a member
- * relies on.
+ * ── WHY IT WAS WRITTEN AGAIN ────────────────────────────────────────────────
  *
- * The prose around the list — what she is, how to talk to her, the three consent
- * properties — is copy, kept here rather than in the persona map because it is
- * long, structured, and bilingual as a block. It uses only the single-delimiter
- * markup SimpleX actually renders (`*bold*`, `_italic_`), verified in CCB-S3-003.
+ * The operator's rule: she is not built for commands but for normal interaction, one can
+ * talk to her normally and she should understand it. The help she sent said the opposite.
+ * It opened with a product label, was a list of command words, and said nothing about
+ * music, web search or documents. So this one shows how to TALK to her, in sentences a
+ * member can copy, and lists the slash forms last, as the quick way.
  *
- * REVOCATION, as of CCB-S3-013. Taking words back is instant and always removes
- * them from public view. What follows is the member's choice: HIDE keeps them,
- * out of sight and restorable by that member alone, and DELETE destroys them.
- * Undoing a revocation is still refused (CCB-S3-010 Addendum A), because undo may
- * only ever reduce exposure; restoring after a hide is a separate, first-person
- * request rather than a reversal.
+ * ── THE ONE PROPERTY THAT MATTERS ───────────────────────────────────────────
+ *
+ * Help is the first thing anyone tries and the one message that has to be true about
+ * what she can do right now. Every line is therefore CONDITIONAL on a fact the engine
+ * holds about this bot:
+ *
+ *   · no music line unless the plugin is on for this bot and the library holds a track,
+ *     and the example names a track it really holds;
+ *   · no web clause unless web search is on for this bot;
+ *   · no documents line unless this bot was given at least one document;
+ *   · no "the operator approves first" unless this GROUP needs approval.
+ *
+ * And every quoted sentence is a contract: `verify:visitor` sends each one through the
+ * real engine and it must end in the action the line promises.
+ *
+ * ── WHAT THE OPERATOR EDITS ─────────────────────────────────────────────────
+ *
+ * The first line (the `help` persona text) and the links (two settings). Not the body:
+ * a body an operator could reword is a body that could name a feature that is off, and
+ * the consent sentences in it must not be able to drift from what the code does
+ * (CCB-S3-021 §3, unchanged).
+ *
+ * Single-delimiter markup only, no em-dashes (`verify:no-dashes`).
  */
 
-import type { Intent } from './intent.js';
+import type { Features } from './self-facts.js';
 
 export type HelpLang = 'en' | 'de';
 export type HelpTopic = 'consent' | 'prices';
 
-/** One capability line: the command keyword, and a one-line description per language. */
-interface Capability {
-  /** The keyword a native command menu would use (CCB-S3-010 §2c). */
-  keyword: string;
-  en: string;
-  de: string;
+export interface HelpContext {
+  /** The operator's first line, `{wake}` not yet filled. Blank falls back to the default. */
+  intro: string;
+  /** Her name, as members type it. */
+  wake: string;
+  lang: HelpLang;
+  /** What is switched on for this bot. */
+  features: Features;
+  /** Whether a publish request in THIS group waits for the operator. */
+  needsApproval: boolean;
+  /** A track this bot really holds, for the music example. Null hides the line. */
+  exampleTrack: string | null;
+  /** https links for the foot. Blank ones are dropped. */
+  links: readonly string[];
 }
 
-/**
- * What each intent means to a member, in one line. Keyed by intent, so the help
- * list is assembled by walking the ACTIVE catalog: an intent that is not active
- * simply contributes nothing. UNKNOWN is not a capability and has no entry.
- *
- * No per-line icon (CCB-S3-021): the command in *bold* is enough, and one icon per
- * section heading reads far cleaner than one per line. The separator is a plain
- * hyphen, never an em-dash.
- */
-const CAPABILITIES: Partial<Record<Intent, Capability>> = {
-  PUBLISH: {
-    keyword: 'publish',
-    en: '*publish* - let your words from now on join the public archive',
-    de: '*publish* - deine Worte ab jetzt ins öffentliche Archiv aufnehmen',
-  },
-  UNPUBLISH: {
-    keyword: 'unpublish',
-    // CCB-S5-063: "for good" / "endgültig" claimed a finality the product does not
-    // enforce; after unpublish the member chooses hide (restorable) or delete.
-    en: '*unpublish* - take everything you have published back out, all at once',
-    de: '*unpublish* - alles Veröffentlichte auf einmal zurücknehmen',
-  },
-  STATUS: {
-    keyword: 'status',
-    en: '*status* - how much of yours I keep, and how much is public',
-    de: '*status* - wie viel ich von dir bewahre, und wie viel öffentlich ist',
-  },
-  // CCB-S5-026. This said "*search ...*", which is now exactly the form that does NOT reach
-  // the archive: a bare search verb says nothing about where to look, so it falls through to
-  // conversation. A help line that teaches the one phrasing which stopped working is worse
-  // than no help line, so it teaches the command and names the archive.
-  SEARCH: {
-    keyword: 'search',
-    en: '*/search ...* - look through what this group has made public, or just ask me what we said about something',
-    de: '*/search ...* - durchsuchen, was diese Gruppe öffentlich gemacht hat, oder frag mich einfach, was wir über etwas gesagt haben',
-  },
-  PRICE: {
-    keyword: 'price',
-    en: '*price of ...* - what a coin is worth right now',
-    de: '*preis von ...* - was eine Münze gerade wert ist',
-  },
-  HELP: {
-    keyword: 'help',
-    en: '*help* - this message; *help consent* or *help prices* for more',
-    de: '*hilfe* - diese Nachricht; *hilfe consent* oder *hilfe prices* für mehr',
-  },
-  UNDO: {
-    keyword: 'undo',
-    en: '*undo* - take back your last request, if it was only a moment ago',
-    de: '*undo* - deine letzte Bitte zurücknehmen, wenn sie eben erst war',
-  },
-  RESTORE: {
-    keyword: 'restore',
-    en: '*restore my words* - bring back what you chose to hide',
-    de: '*hole meine worte zurück* - zurückholen, was du verborgen hast',
-  },
+export const DEFAULT_HELP_INTRO: Record<HelpLang, string> = {
+  en: '🕯️ I am {wake}, an AI character for SimpleX groups. Just talk to me: say my name and ask.',
+  de: '🕯️ {wake} hier, eine KI-Figur für SimpleX-Gruppen. Sprich einfach mit mir: sag meinen Namen und frag.',
 };
 
 /**
- * Fixed prose, per language. Blocks are joined with a BLANK LINE so the reply
- * reads as grouped sections, not a dense list (CCB-S3-021): who she is, how to
- * talk to her, what publishing means, what you can ask. One icon per heading, none
- * per command line. Every fact from the old dense version is kept, only regrouped;
- * the fuller consent/prices detail lives in the `help consent` / `help prices`
- * topics. No em-dashes anywhere.
+ * The sentences a member is shown. EXPORTED, because they are the contract the harness
+ * drives: a line reworded here is a line the harness then sends, so the two cannot
+ * disagree about what was promised.
  */
+export const HELP_EXAMPLES: Record<
+  HelpLang,
+  {
+    ask: string;
+    play: (track: string) => string;
+    price: string;
+    documents: string;
+    publish: string;
+    single: string;
+    takeBack: string;
+    status: string;
+  }
+> = {
+  en: {
+    ask: '{wake}, what is TLS?',
+    play: (track) => `{wake}, play ${track}`,
+    price: "{wake}, what's the price of bitcoin?",
+    documents: '{wake}, what do our documents say about ...?',
+    publish: '{wake}, publish me',
+    single: 'publish this',
+    takeBack: '{wake}, take it back',
+    status: '{wake}, what do you keep of mine?',
+  },
+  de: {
+    ask: '{wake}, was ist TLS?',
+    play: (track) => `{wake}, spiel ${track}`,
+    price: '{wake}, was kostet Bitcoin?',
+    documents: '{wake}, was steht in unseren Dokumenten über ...?',
+    publish: '{wake}, veröffentliche mich',
+    single: 'veröffentliche das',
+    takeBack: '{wake}, nimm es zurück',
+    status: '{wake}, was bewahrst du von mir?',
+  },
+};
+
 const COPY: Record<
   HelpLang,
   {
-    learnMore: (links: string[]) => string;
-    consentTopic: string;
+    sayHeading: string;
+    askWithWeb: string;
+    askPlain: string;
+    play: string;
+    price: string;
+    documents: string;
+    publishHeading: string;
+    nothingPublic: string;
+    publish: string;
+    approval: string;
+    single: string;
+    takeBack: string;
+    status: string;
+    quickHeading: string;
+    consentTopic: (approval: boolean) => string;
     pricesTopic: string;
   }
 > = {
   en: {
-    learnMore: (links) => `🔗 More: ${links.join(' · ')}`,
-    consentTopic:
+    sayHeading: '💬 Things you can say',
+    askWithWeb: '"{ask}" - I answer, and look it up on the web if I need to.',
+    askPlain: '"{ask}" - I answer from what I know.',
+    play: '"{play}" - music from my library.',
+    price: '"{price}" - current prices.',
+    documents: '"{documents}" - answers from the documents I was given.',
+    publishHeading: '🔑 Publishing, so there are no surprises',
+    nothingPublic: 'Nothing you write is public unless you ask.',
+    publish: '"{publish}" asks for your posts from now on to appear in the public stream.',
+    approval: ' The operator approves first.',
+    single: 'To release a single post, reply to it and say "{single}".',
+    takeBack:
+      '"{takeBack}" hides everything at once. Then you choose: keep it hidden, or delete it for good.',
+    status: '"{status}" shows how much I hold and how much is public.',
+    quickHeading: '⚡ Quick ways',
+    consentTopic: (approval) =>
       '🔑 *Publishing, in full*\n' +
-      '*Forward only.* Only messages you send after you opt in are published; nothing from ' +
-      'before is touched.\n' +
-      '*Public until you take it back.* While you are opted in, your words are on the public ' +
-      'archive, searchable, with your name.\n' +
-      '*Final.* _unpublish_ takes back everything at once. Opting in again publishes only what ' +
-      'you say from then on; it does not restore the old words. This is the one thing I cannot ' +
-      'undo, so I will always ask before it happens.\n\n' +
-      'Say *{wake}, publish me* to begin, or *{wake}, unpublish me* to stop.',
+      'Nothing you write is public unless you ask. Say "{publish}" to ask.\n' +
+      (approval
+        ? '*Approved first.* The operator looks at every request before anything is public.\n'
+        : '') +
+      '*Forward only.* Only what you say after you asked is published, nothing from before, ' +
+      'except a single post you release: reply to it and say "{single}".\n' +
+      '*Public until you take it back.* Published words stay on the web, searchable, for as ' +
+      'long as you leave them there.\n' +
+      '*Taking it back is instant, and then you choose.* Say "{takeBack}" and everything of ' +
+      'yours leaves public view at once. I then ask whether to *hide* your words, which keeps ' +
+      'them safe and lets you bring them back whenever you like, or *delete* them, which ' +
+      'destroys them for good. Until you answer, they stay hidden.\n' +
+      'The quick ways are /publish and /unpublish.',
     pricesTopic:
       '💱 *Prices*\n' +
-      'Ask me what a coin is worth: "*{wake}*, price of 1 monero" or "0.5 eth in usd". I answer ' +
-      'from live market data and tell you where the figure came from. It is a lookup only; ' +
-      'nothing about it is published or kept.',
+      'Ask me what a coin is worth: "{price}", or "{wake}, 0.5 eth in usd". I answer from live ' +
+      'market data and say where the figure came from. It is a lookup only; nothing about it ' +
+      'is kept. If I do not know a coin I say so, and if my providers are down I say that instead.',
   },
   de: {
-    learnMore: (links) => `🔗 Mehr: ${links.join(' · ')}`,
-    consentTopic:
+    sayHeading: '💬 Das kannst du sagen',
+    askWithWeb: '"{ask}" - ich antworte und schlage im Netz nach, wenn ich muss.',
+    askPlain: '"{ask}" - ich antworte aus dem, was ich weiß.',
+    play: '"{play}" - Musik aus meiner Sammlung.',
+    price: '"{price}" - aktuelle Kurse.',
+    documents: '"{documents}" - Antworten aus den Dokumenten, die ich bekommen habe.',
+    publishHeading: '🔑 Veröffentlichen, damit es keine Überraschungen gibt',
+    nothingPublic: 'Nichts von dir ist öffentlich, wenn du nicht darum bittest.',
+    publish: '"{publish}" bittet darum, dass deine Beiträge ab jetzt im öffentlichen Stream erscheinen.',
+    approval: ' Der Betreiber stimmt zuerst zu.',
+    single: 'Für einen einzelnen Beitrag: antworte auf ihn und sag "{single}".',
+    takeBack:
+      '"{takeBack}" verbirgt alles auf einmal. Dann entscheidest du: verborgen aufbewahren oder endgültig löschen.',
+    status: '"{status}" zeigt, wie viel ich bewahre und wie viel davon öffentlich ist.',
+    quickHeading: '⚡ Abkürzungen',
+    consentTopic: (approval) =>
       '🔑 *Veröffentlichen, ausführlich*\n' +
-      '*Nur vorwärts.* Veröffentlicht werden nur Nachrichten nach deinem Opt-in; nichts von ' +
-      'vorher wird angetastet.\n' +
-      '*Öffentlich, bis du es zurücknimmst.* Solange du eingewilligt hast, stehen deine Worte ' +
-      'im öffentlichen Archiv, durchsuchbar, mit deinem Namen.\n' +
-      '*Endgültig.* _unpublish_ nimmt alles auf einmal zurück. Ein erneutes Opt-in ' +
-      'veröffentlicht nur, was du ab dann sagst; es stellt die alten Worte nicht wieder her. Das ' +
-      'ist das Einzige, was ich nicht rückgängig machen kann, also frage ich immer vorher.\n\n' +
-      'Sag *{wake}, veröffentliche mich* zum Beginnen, oder *{wake}, widerrufe das* zum Aufhören.',
+      'Nichts von dir ist öffentlich, wenn du nicht darum bittest. Sag "{publish}", um darum zu bitten.\n' +
+      (approval
+        ? '*Erst die Zustimmung.* Der Betreiber sieht sich jede Anfrage an, bevor etwas öffentlich wird.\n'
+        : '') +
+      '*Nur vorwärts.* Veröffentlicht wird nur, was du nach der Bitte sagst, nichts von vorher, ' +
+      'außer einem einzelnen Beitrag, den du freigibst: antworte auf ihn und sag "{single}".\n' +
+      '*Öffentlich, bis du es zurücknimmst.* Veröffentlichte Worte bleiben im Netz, durchsuchbar, ' +
+      'solange du sie dort lässt.\n' +
+      '*Das Zurücknehmen wirkt sofort, danach entscheidest du.* Sag "{takeBack}", und alles von ' +
+      'dir verschwindet auf einmal aus der Öffentlichkeit. Dann frage ich, ob ich deine Worte ' +
+      '*verbergen* soll, sicher aufbewahrt und jederzeit zurückholbar, oder *löschen*, also ' +
+      'endgültig vernichten. Bis du antwortest, bleiben sie verborgen.\n' +
+      'Die Abkürzungen sind /publish und /unpublish.',
     pricesTopic:
-      '💱 *Preise*\n' +
-      'Frag mich, was eine Münze wert ist: "*{wake}*, Preis von 1 Monero" oder "0,5 eth in usd". ' +
-      'Ich antworte aus aktuellen Marktdaten und sage dir, woher die Zahl stammt. Es ist nur eine ' +
-      'Abfrage; nichts daran wird veröffentlicht oder gespeichert.',
+      '💱 *Kurse*\n' +
+      'Frag mich, was eine Münze wert ist: "{price}", oder "{wake}, 0,5 eth in usd". Ich antworte ' +
+      'aus aktuellen Marktdaten und sage, woher die Zahl stammt. Es ist nur eine Abfrage; nichts ' +
+      'daran wird aufbewahrt. Kenne ich eine Münze nicht, sage ich das, und sind meine Anbieter ' +
+      'nicht erreichbar, sage ich stattdessen das.',
   },
 };
 
-/**
- * The three publishing properties, injected into the help reply's `{consent}`
- * slot. Kept in CODE, not in the operator template, so what a member is told about
- * publishing can never drift from the actual behaviour (CCB-S3-021 §3). No heading
- * here; the template owns the heading.
- */
-const CONSENT_BLOCK: Record<HelpLang, string> = {
-  en:
-    '*Approved first.* The operator looks at every request before anything is public. You can ' +
-    'also ask for one single post to be published: reply to it and say *publish this*.\n' +
-    '*Forward only.* Only what you say after you asked is published, nothing from before, ' +
-    'except a single post you ask for.\n' +
-    '*Public until you take it back.* Published words stay on the web, searchable, for as long ' +
-    'as you leave them there.\n' +
-    '*Taking them back is instant, and then you choose.* _unpublish_ removes everything from ' +
-    'public view at once. I then ask whether to *hide* your words, which keeps them safe and ' +
-    'lets you bring them back whenever you like, or *delete* them, which destroys them for ' +
-    'good. Until you answer, they stay hidden.',
-  de:
-    '*Erst die Zustimmung.* Der Betreiber sieht sich jede Anfrage an, bevor etwas öffentlich ' +
-    'wird. Du kannst auch einen einzelnen Beitrag veröffentlichen lassen: antworte auf ihn und ' +
-    'sag *veröffentliche das*.\n' +
-    '*Nur vorwärts.* Veröffentlicht wird nur, was du nach der Bitte sagst, nichts von vorher, ' +
-    'außer einem einzelnen Beitrag, um den du bittest.\n' +
-    '*Öffentlich, bis du es zurücknimmst.* Veröffentlichte Worte bleiben im Netz, durchsuchbar, ' +
-    'solange du sie dort lässt.\n' +
-    '*Das Zurücknehmen wirkt sofort, danach entscheidest du.* _unpublish_ nimmt alles auf einmal ' +
-    'aus der Öffentlichkeit. Dann frage ich, ob ich deine Worte *verbergen* soll, sicher ' +
-    'aufbewahrt und jederzeit zurückholbar, oder *löschen*, also endgültig vernichten. Bis du ' +
-    'antwortest, bleiben sie verborgen.',
-};
-
-/**
- * The DEFAULT help reply, per language, and the one editable help text (CCB-S3-021
- * §3): the operator edits this template in the admin, blanking it restores this
- * default, and the machine fills the slots that must stay true. `{wake}` = her
- * name, `{label}` = what she is (CCB-S3-025), `{consent}` = the three publishing
- * properties above, `{commands}` = the generated capability list. `{commands}` and
- * `{consent}` are REQUIRED, so a reply can never ship without the command list or
- * the properties. Grouped into blocks with a blank line between; one icon per
- * heading, none per command line; no em-dashes; single-delimiter markup only.
- */
-export const DEFAULT_HELP_TEMPLATE: Record<HelpLang, string> = {
-  en: `🕯️ I am *{wake}*{label}. This is a public group, and I keep a public web archive of what its members choose to publish.
-
-💬 *Talking to me*
-Say my name: "*{wake}*, ...". A greeting is optional, and once we are talking you can follow up for a moment without repeating my name. Slash commands like */publish* work as shorthand.
-
-🔑 *Publishing, so there are no surprises*
-{consent}
-
-✨ *What you can ask me*
-{commands}`,
-  de: `🕯️ Ich bin *{wake}*{label}. Dies ist eine öffentliche Gruppe, und ich führe ein öffentliches Web-Archiv dessen, was ihre Mitglieder veröffentlichen möchten.
-
-💬 *So sprichst du mit mir*
-Sprich mich beim Namen an: "*{wake}*, ...". Eine Begrüßung ist freiwillig, und wenn wir einmal im Gespräch sind, kannst du kurz nachfassen, ohne meinen Namen zu wiederholen. Slash-Befehle wie */publish* gehen als Kurzform.
-
-🔑 *Zum Veröffentlichen, damit es keine Überraschungen gibt*
-{consent}
-
-✨ *Worum du mich bitten kannst*
-{commands}`,
-};
-
-/** Placeholders the operator's help template MUST keep (CCB-S3-021 §3), so the
- * generated command list and the publishing properties always appear. */
-export const REQUIRED_HELP_PLACEHOLDERS = ['{commands}', '{consent}'] as const;
-
-/** Which required placeholders a submitted help template is missing (empty = ok). A
- * blank template is valid (it restores the default, which has them). */
-export function missingHelpPlaceholders(template: string): string[] {
-  if (!template.trim()) return [];
-  return REQUIRED_HELP_PLACEHOLDERS.filter((p) => !template.includes(p));
-}
-
-/** The order capabilities are listed in, so the reply reads sensibly. */
-// RESTORE sits next to UNPUBLISH because it is the other half of the same
-// decision: take it back, then choose whether that was hiding or destroying.
-const ORDER: Intent[] = [
-  'PUBLISH',
-  'UNPUBLISH',
-  'RESTORE',
-  'STATUS',
-  'SEARCH',
-  'PRICE',
-  'HELP',
-  'UNDO',
-];
-
 function fillWake(text: string, wake: string): string {
-  // Function replacer: the operator-set wake word is inserted LITERALLY, never
-  // interpreted as a `$&`/`$'`-style replacement pattern (CCB-S3-025 review).
-  return text.replace(/\{wake\}/g, () => wake);
-}
-
-export interface HelpContext {
-  /** The operator's editable help template (persona `help`); blank → the default. */
-  template: string;
-  intents: readonly Intent[];
-  wake: string;
-  lang: HelpLang;
-  /** "Learn more" links, already validated; the line is omitted when empty. */
-  links: readonly string[];
-  /** Attribution label after her name (CCB-S3-025), e.g. "(SimpleX AI Bot)"; '' → omitted. */
-  label?: string;
+  return text.split('{wake}').join(wake);
 }
 
 /**
- * Builds the help reply by filling the operator's template (CCB-S3-021 §3). The
- * operator owns the wording and structure; the machine fills the slots that must
- * stay true: `{wake}`, `{label}`, `{consent}` (the publishing properties) and
- * `{commands}` (the capability list, walked from {@link ORDER} filtered to what is
- * ACTIVE, so a disabled plugin stops advertising itself and a new one appears).
- * A blank template falls back to the shipped {@link DEFAULT_HELP_TEMPLATE}.
+ * A track title fit to stand inside a quoted example: short, and free of the characters
+ * that would end the quotation or switch the formatting on. Returns null when it is not,
+ * so the caller tries the next track rather than printing an example nobody can copy.
  */
+export function usableExampleTitle(title: string): string | null {
+  const t = title.trim();
+  if (t.length < 2 || t.length > 40) return null;
+  if (/["*_~`#\n]/.test(t)) return null;
+  return t;
+}
+
+/** The quick ways that exist for this bot, in the order the help shows them. */
+export function quickWays(features: Features): string[] {
+  const ways: string[] = [];
+  if (features.publishing) ways.push('/publish', '/unpublish', '/status');
+  if (features.archiveSearch) ways.push('/search ...');
+  ways.push('/help');
+  return ways;
+}
+
+/** Assemble the help reply from what is true for this bot in this group. */
 export function buildHelpReply(ctx: HelpContext): string {
   const c = COPY[ctx.lang];
-  const active = new Set(ctx.intents);
-  const caps = ORDER.filter((i) => active.has(i) && CAPABILITIES[i]).map((i) => {
-    const cap = CAPABILITIES[i] as Capability;
-    return ctx.lang === 'en' ? cap.en : cap.de;
-  });
-  const template = ctx.template.trim() ? ctx.template : DEFAULT_HELP_TEMPLATE[ctx.lang];
-  const label = ctx.label?.trim() ? ` ${ctx.label.trim()}` : '';
-  // Generated slots first, then the operator-set values, all via function replacers
-  // so a value containing `$&`/`$'` is inserted literally and a wake/label value
-  // that happens to contain `{commands}` is never re-expanded (CCB-S3-025 review).
-  let out = template
-    .replace(/\{consent\}/g, () => CONSENT_BLOCK[ctx.lang])
-    .replace(/\{commands\}/g, () => caps.join('\n'))
-    .replace(/\{label\}/g, () => label)
-    .replace(/\{wake\}/g, () => ctx.wake);
-  // The "learn more" footer is generated (the links) and appended when present.
-  if (ctx.links.length > 0) out += `\n\n${c.learnMore([...ctx.links])}`;
-  return out.trim();
+  const ex = HELP_EXAMPLES[ctx.lang];
+  const f = ctx.features;
+  const blocks: string[] = [];
+
+  blocks.push((ctx.intro.trim() || DEFAULT_HELP_INTRO[ctx.lang]).trim());
+
+  const say: string[] = [];
+  if (f.conversation) {
+    say.push((f.webSearch ? c.askWithWeb : c.askPlain).replace('{ask}', ex.ask));
+  }
+  const track = f.music && ctx.exampleTrack !== null ? usableExampleTitle(ctx.exampleTrack) : null;
+  if (track !== null) say.push(c.play.replace('{play}', () => ex.play(track)));
+  if (f.prices) say.push(c.price.replace('{price}', ex.price));
+  if (f.documents) say.push(c.documents.replace('{documents}', ex.documents));
+  if (say.length > 0) blocks.push([c.sayHeading, ...say].join('\n'));
+
+  if (f.publishing) {
+    blocks.push(
+      [
+        c.publishHeading,
+        c.nothingPublic,
+        c.publish.replace('{publish}', ex.publish) + (ctx.needsApproval ? c.approval : ''),
+        c.single.replace('{single}', ex.single),
+        c.takeBack.replace('{takeBack}', ex.takeBack),
+        c.status.replace('{status}', ex.status),
+      ].join('\n'),
+    );
+  }
+
+  blocks.push(`${c.quickHeading}\n${quickWays(f).join(' · ')}`);
+
+  const links = ctx.links.map((l) => l.trim()).filter((l) => l !== '');
+  if (links.length > 0) blocks.push(`🔗 ${links.join(' · ')}`);
+
+  return fillWake(blocks.join('\n\n'), ctx.wake).trim();
 }
 
-/** Detail for `help <topic>`. Null when the topic is not one she has detail for. */
-export function buildHelpTopic(topic: HelpTopic, wake: string, lang: HelpLang): string {
+/** Detail for `help <topic>`. The same rule: plain words first, and only what is true here. */
+export function buildHelpTopic(
+  topic: HelpTopic,
+  wake: string,
+  lang: HelpLang,
+  needsApproval = true,
+): string {
   const c = COPY[lang];
-  return fillWake(topic === 'consent' ? c.consentTopic : c.pricesTopic, wake);
+  const ex = HELP_EXAMPLES[lang];
+  const text =
+    topic === 'consent'
+      ? c
+          .consentTopic(needsApproval)
+          .replace('{publish}', ex.publish)
+          .replace('{single}', ex.single)
+          .replace('{takeBack}', ex.takeBack)
+      : c.pricesTopic.replace('{price}', ex.price);
+  return fillWake(text, wake);
 }
 
 /**
  * Recognises an optional topic after "help", in either language. Returns null
- * when the trailing word is not a topic she has detail for — the caller then
+ * when the trailing word is not a topic she has detail for; the caller then
  * sends the full help rather than guessing.
  */
 export function parseHelpTopic(instruction: string): HelpTopic | null {
@@ -306,36 +298,4 @@ export function parseHelpTopic(instruction: string): HelpTopic | null {
     return 'prices';
   }
   return null;
-}
-
-/* ── Native command menu (CCB-S3-010 §2c) ────────────────────────────────── */
-
-/**
- * The active catalog as `ChatBotCommand[]`, the shape SimpleX's own bot-command
- * menu uses (`{type:'command', keyword, label}` and `{type:'menu', ...}`).
- *
- * INVESTIGATION RESULT, verified against the SDK, not assumed: the capability
- * EXISTS in `simplex-chat` 6.5.4 — `ChatBotCommand`, with `command` and `menu`
- * (submenu) variants, set through `bot.run({options:{commands}})`, which writes
- * `profile.preferences.commands` and marks the profile `peerType: bot`. But it
- * is a DIRECT-CONVERSATION affordance: the menu renders in a client's compose
- * bar for a 1:1 chat with the bot. Cinderella runs `createAddress: false` and
- * has no contact address — members only ever talk to her IN THE GROUP, where
- * there is no per-bot compose menu. Registering these on her profile would set a
- * menu no member can reach.
- *
- * So the menu is NOT wired to a live surface. This producer exists because the
- * briefing asked for the catalog to drive it: it is generated from the SAME
- * active list as the text help, so if she is ever given a direct-chat surface,
- * enabling the menu is one line — `options.commands: buildCommandMenu(...)` — and
- * it will already reflect exactly what is enabled.
- */
-export function buildCommandMenu(intents: readonly Intent[], lang: HelpLang = 'en'): unknown[] {
-  const active = new Set(intents);
-  return ORDER.filter((i) => active.has(i) && CAPABILITIES[i]).map((i) => {
-    const cap = CAPABILITIES[i] as Capability;
-    // Strip the markup for a menu label — the menu is not a chat message.
-    const label = (lang === 'en' ? cap.en : cap.de).replace(/[*_]/g, '');
-    return { type: 'command', keyword: cap.keyword, label };
-  });
 }

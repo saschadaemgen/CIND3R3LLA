@@ -165,7 +165,7 @@ const RESOURCE_LINKS: ResourceLink[] = [
   { href: '/en', label: 'Website', icon: GLOBE_ICON },
   { href: '/en/docs', label: 'Docs', icon: BOOK_ICON },
   {
-    href: 'https://github.com/saschadaemgen/cinderella',
+    href: 'https://github.com/saschadaemgen/CIND3R3LLA',
     label: 'CIND3R3LLA Git',
     icon: GITHUB_ICON,
     external: true,

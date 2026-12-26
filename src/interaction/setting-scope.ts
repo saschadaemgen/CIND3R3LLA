@@ -335,6 +335,19 @@ export const SETTING_SCOPES: readonly SettingPlacement[] = Object.freeze([
     section: 'voice',
     reason: 'One project. Same reasoning as the archive address.',
   },
+  {
+    key: 'siteUrl',
+    scope: 'shared',
+    section: 'voice',
+    reason: 'The website the help message ends on. One product, one site.',
+  },
+  {
+    key: 'runFacts',
+    scope: 'shared',
+    section: 'voice',
+    reason:
+      'Where the bot and the model run. Every hosted bot is one process on one machine using one model server, so two answers would mean one of them is false.',
+  },
 
   /* ── The Book, and the record of it ─────────────────────────────────────── */
   {

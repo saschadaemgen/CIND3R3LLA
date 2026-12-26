@@ -240,6 +240,13 @@ const CASES: Case[] = [
   // them and the offer must not appear.
   { id: 'conversation.can-search', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, capabilities: ['LOOKUP'] },
   { id: 'conversation.with-music', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, music: { tracks: 12, genres: ['folk', 'techno'], playlists: 3 } },
+  // CCB-S6-024, D-285. Where she runs and what she can do. Without these three cases the
+  // critical rules behind them would reach no configuration: one with the operator's facts,
+  // one where he has set none (null, which is NOT the same as a caller that passes nothing),
+  // and one with the list of what is switched on.
+  { id: 'conversation.run-facts', mode: 'conversation', personality: personality(), identity: { ...IDENTITY_FULL, runFacts: 'The bot itself runs here: a rented server. The language model runs here: a machine the operator owns.' }, now: NOW },
+  { id: 'conversation.run-facts-unset', mode: 'conversation', personality: personality(), identity: { ...IDENTITY_FULL, runFacts: null }, now: NOW },
+  { id: 'conversation.abilities', mode: 'conversation', personality: personality(), identity: { ...IDENTITY_FULL, abilities: 'talk with you, look things up on the web and tell you current coin prices', cannot: 'making, finding or sending pictures, or setting reminders' }, now: NOW },
   { id: 'conversation.dials-low', mode: 'conversation', personality: personality({ sharpness: 1, warmth: 1, humor: 1, verbosity: 1, permissiveness: 1 }), identity: IDENTITY_FULL, now: NOW },
   { id: 'conversation.dials-high', mode: 'conversation', personality: personality({ sharpness: 10, warmth: 10, humor: 10, verbosity: 10, permissiveness: 10 }), identity: IDENTITY_FULL, now: NOW },
   { id: 'retort.full', mode: 'retort', personality: personality(), identity: IDENTITY_FULL, now: NOW },

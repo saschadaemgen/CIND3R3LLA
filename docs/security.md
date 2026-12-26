@@ -1849,3 +1849,17 @@ A request is created only by the member's own message; the console can answer it
 The gate is a column with no default, so a path that forgets approval fails closed. A request
 whose state cannot be read is not public. The single-post conversation and every answer in it are
 consent talk. In a direct chat she reads only texts from a contact that has a request of its own.
+
+## What she discloses about where she runs (CCB-S6-024, D-285)
+
+What a stranger in a group can learn about the deployment's infrastructure is three texts the
+operator writes, and nothing else: she answers a question about her server, hardware or
+operating system with those lines, or says the operator has not told her. The model is not
+asked, so it cannot guess a provider or a machine, right or wrong. The model's name is added to
+the second line and was already given on request. The texts are shared by every bot, are set on
+a page behind the console's own authentication, and a change to them is audited like any other
+interaction setting. The page says to write only what a stranger may read.
+
+A reply is withheld when the message it answers was deleted before the reply left. This is
+about not quoting what a member took back; it is held in process memory for ten minutes and is
+not a guarantee across a restart.

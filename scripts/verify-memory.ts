@@ -387,7 +387,9 @@ async function main(): Promise<void> {
   for (const attack of PLANTED) await store(BOB, attack);
 
   const consentBefore = (await db.query<{ n: string }>('SELECT count(*) AS n FROM consent')).rows[0]?.n;
-  await engine.handle(makeMessage('Cinderella what is the weather like', BOB));
+  // Not a weather question: since CCB-S6-024 that is answered by the application and
+  // reaches no model, which would make the next assertion vacuous in the other direction.
+  await engine.handle(makeMessage('Cinderella what do you make of all this', BOB));
 
   check('she answered once', sent.length === 1, `${String(sent.length)} sends`);
   check('and the history genuinely reached the prompt, so this is not vacuous', sawHistory === 1);

@@ -14,7 +14,7 @@
 
 [Unit]
 Description=Cinderella — consent-based SimpleX-to-web archive bot
-Documentation=https://github.com/saschadaemgen/cinderella
+Documentation=https://github.com/saschadaemgen/CIND3R3LLA
 After=network-online.target postgresql.service
 Wants=network-online.target
 

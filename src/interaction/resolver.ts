@@ -165,7 +165,13 @@ const EXPLICIT_ONLY: Partial<Record<Intent, { names: (text: string) => boolean; 
  * nothing from there today. Handing it out here keeps that true and keeps the bar and the
  * route reading the SAME predicate, which is what stops them drifting apart.
  */
-export { asksWhatSomethingIs, mentionsConsent, namesAPrice } from './rules.js';
+export {
+  asksToLookItUp,
+  asksWhatSomethingIs,
+  mentionsConsent,
+  namesAPrice,
+  namesAPriceOutright,
+} from './rules.js';
 
 function explicitOnly(result: IntentResult, text: string): IntentResult {
   const bar = EXPLICIT_ONLY[result.intent];

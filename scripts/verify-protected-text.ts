@@ -173,9 +173,13 @@ async function main(): Promise<void> {
     )
     .sort();
   check(
-    'the only unguarded protected lines are the price quotes, which open with an emoji and an asterisk',
+    'the only unguarded protected lines are the price quotes and the first line of the help',
+    // The help's first line joined this list under CCB-S6-024, on purpose. It opens with
+    // her own name, which is the only thing in it the application fills, so it states no
+    // fact she could forge; and a marker made of a candle and "I am" would remove every
+    // reply in which she introduces herself.
     unguardedKeys.join(',') ===
-      'de.conversion,de.price,de.priceUnknownAsset,en.conversion,en.price',
+      'de.conversion,de.help,de.price,de.priceUnknownAsset,en.conversion,en.help,en.price',
     unguardedKeys.join(',') || '(none)',
   );
   check(

@@ -236,6 +236,17 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
         : html`<p class="text-sm text-slate-500">None.</p>`}
 
       <h2 class="mb-2 mt-8 text-sm font-semibold text-slate-700">Which groups need approval</h2>
+      <p class="mb-2 text-sm text-slate-600">
+        One switch per group, and it decides what happens to a request made <strong>from then on</strong>.
+        With approval on, a member's request waits in the list at the top of this page until you decide.
+        With approval off, a request takes effect the moment the member confirms it, and she no longer
+        tells them that you approve first.
+      </p>
+      <p class="mb-2 text-xs text-slate-500">
+        Switching changes nothing that already exists. Requests that are waiting stay waiting: switching
+        approval off does not approve them, so approve or refuse each one above. Everything you already
+        approved stays public, and switching approval back on does not take any of it back.
+      </p>
       <ul class="rounded-xl border border-slate-200 bg-white px-3 shadow-sm">
         ${settings.map(
           (g) => html`<li class="flex flex-wrap items-center gap-3 border-t border-slate-100 py-2 text-sm first:border-t-0">

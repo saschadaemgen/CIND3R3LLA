@@ -702,6 +702,19 @@ export interface BotIdentity {
    * rather than naming one she may not be running.
    */
   model?: string;
+  /**
+   * Where she runs, as ONE sentence built from the operator's own three texts
+   * (CCB-S6-024). Three states, and the difference between the last two matters:
+   *
+   *   a string    the operator stated something; this is it, gaps named as not told
+   *   null        the operator stated nothing, and she is told exactly that
+   *   undefined   the caller does not know (a harness): the prompt says nothing
+   */
+  runFacts?: string | null;
+  /** What is switched on for this bot, as a list in words (CCB-S6-024). */
+  abilities?: string;
+  /** What no setting gives her, as a list in words. Travels with {@link abilities}. */
+  cannot?: string;
 }
 
 /**
@@ -836,6 +849,10 @@ export function dialledPromptInputs(
   const archiveUrl = hasName ? (identity?.archiveUrl ?? '').trim() : '';
   const projectUrl = hasName ? (identity?.projectUrl ?? '').trim() : '';
   const model = hasName ? (identity?.model ?? '').trim() : '';
+  const runFacts = hasName && typeof identity?.runFacts === 'string' ? identity.runFacts.trim() : '';
+  const runFactsUnset = hasName && identity?.runFacts === null;
+  const abilities = hasName ? (identity?.abilities ?? '').trim() : '';
+  const cannot = hasName ? (identity?.cannot ?? '').trim() : '';
 
   const nicknames = [
     ...new Set((identity?.notMyNames ?? []).map((n) => n.trim()).filter(Boolean)),
@@ -872,6 +889,11 @@ export function dialledPromptInputs(
     hasMoreInArea: false,
     hasInvocationRecord: false,
     hasLawPage: false,
+    hasRunFacts: runFacts !== '',
+    hasNoRunFacts: runFactsUnset,
+    // Both halves or neither: a prompt that lists what she can do and not what she
+    // cannot is the prompt that produced "I can help you find pictures".
+    hasAbilities: abilities !== '' && cannot !== '',
   };
 
   const values: Record<string, string> = {};
@@ -880,6 +902,11 @@ export function dialledPromptInputs(
   if (archiveUrl) values['archiveUrl'] = archiveUrl;
   if (projectUrl) values['projectUrl'] = projectUrl;
   if (model) values['model'] = model;
+  if (runFacts) values['runFacts'] = runFacts;
+  if (abilities && cannot) {
+    values['abilities'] = abilities;
+    values['cannot'] = cannot;
+  }
   if (nicknames.length > 0) values['nicknames'] = nicknames.join(', ');
   if (baseCharacter) values['baseCharacter'] = baseCharacter;
   if (origin) values['origin'] = origin;

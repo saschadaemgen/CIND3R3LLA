@@ -846,10 +846,26 @@ async function main(): Promise<void> {
   check('nicknames: list saved', iaVal.nicknames.words.includes('cindy'));
   check('consent: undo window saved', iaVal.undoWindowSeconds === 120);
   check(
-    'voice: help link saved, and a blanked persona string fell back to its default',
+    'voice: help link saved, and the edited persona string is stored',
     iaVal.archiveUrl === 'https://example.org/a' &&
-      iaVal.persona['en']?.published === 'Custom published line.' &&
-      (iaVal.persona['en']?.publishConfirm ?? '').includes('carry your words into the light'),
+      iaVal.persona['en']?.published === 'Custom published line.',
+  );
+  // STORED SPARSELY since CCB-S6-024. A text equal to the shipped default is not written
+  // down at all, so a later release that changes the default reaches this deployment
+  // instead of being shadowed by its own stored copy, which is how production came to
+  // serve ten superseded texts. So the blanked field is ABSENT from the record, and the
+  // page shows the shipped default for it.
+  check(
+    'voice: a blanked persona string is not stored, and no copy of a default is',
+    iaVal.persona['en']?.publishConfirm === undefined &&
+      Object.keys(iaVal.persona['en'] ?? {}).join(',') === 'published',
+    Object.keys(iaVal.persona['en'] ?? {}).join(','),
+  );
+  check(
+    'voice: and the page shows the shipped default for the blanked one',
+    (await getPage('/interaction/voice?bot=shared')).body.includes(
+      DEFAULT_INTERACTION.persona['en']!.publishConfirm.slice(0, 40).replace(/'/g, '&#39;'),
+    ),
   );
 
   // Reset returns to diagnostics and restores the shipped wake word.

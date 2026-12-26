@@ -32,6 +32,8 @@ import { recordForgedLine } from './forgery-log.js';
 import { recordBlockedName } from './blocked-name-log.js';
 import { stripInventedRefusals } from './capability-claims.js';
 import { recordInventedRefusal } from './invented-refusal-log.js';
+import { stripBrushOffs, stripFalseOffers } from './self-facts.js';
+import { recordSelfClaim } from './self-claim-log.js';
 import type { Intent } from './intent.js';
 import { minReplyTokenProb, type TokenLogprob } from './confidence.js';
 
@@ -1006,6 +1008,60 @@ function guardInventedRefusals(text: string, request: AiReplyRequest): string {
 }
 
 /**
+ * What she may not say about herself (CCB-S6-024): an offer of an ability no setting gives
+ * her, and a sentence that waves a question away.
+ *
+ * Observed in one production conversation: "I can't generate pictures, but I can help you
+ * find ones that fit exactly what you're after", and, to a member asking which model is
+ * best to use, "I run on qwen3:14b, and that's the only thing I need to know".
+ *
+ * STRIP, COUNT, AND FALL BACK ONLY WHEN NOTHING IS LEFT, exactly as the refusal fence
+ * above does and for its reason: the sentence is judged by a pattern that matches the
+ * claim itself, so removing it removes the falsehood and keeps the honest remainder. Here
+ * that remainder is usually the true half of the same sentence ("I can't generate
+ * pictures."). The rule in the prompt (migration 089) is the first line; this is what
+ * holds when the model does not follow it.
+ */
+function guardSelfClaims(text: string, request: AiReplyRequest): string {
+  const offers = stripFalseOffers(text);
+  const brushed = stripBrushOffs(offers.text);
+  if (offers.removed.length === 0 && brushed.removed.length === 0) return text;
+  const kept = brushed.text;
+  const emptied = kept.length < 2;
+  const cost = emptied
+    ? request.deterministicDraft.trim() === ''
+      ? 'silence'
+      : 'draft'
+    : 'stripped';
+  for (const r of offers.removed) {
+    recordSelfClaim({
+      at: Date.now(),
+      botProfileId: request.botProfileId ?? null,
+      kind: request.kind,
+      what: 'false-offer',
+      ability: r.ability,
+      cost,
+      text: r.sentence,
+    });
+  }
+  for (const sentence of brushed.removed) {
+    recordSelfClaim({
+      at: Date.now(),
+      botProfileId: request.botProfileId ?? null,
+      kind: request.kind,
+      what: 'brush-off',
+      ability: null,
+      cost,
+      text: sentence,
+    });
+  }
+  if (emptied) {
+    throw new Error('Ollama reply was only a claim about herself that is not so.');
+  }
+  return kept;
+}
+
+/**
  * A placeholder that should have been filled and was not (CCB-S4-036).
  *
  * ── THE GRAMMAR IS BORROWED, NOT INVENTED ────────────────────────────────────
@@ -1306,6 +1362,7 @@ export async function generateOllamaReply(
         throw new Error('Ollama returned an invalid locked reply lead.');
       }
       lead = guardInventedRefusals(lead, request);
+      lead = guardSelfClaims(lead, request);
       lead = applyBlockedNameGuard(lead, request);
       const leaked = unresolvedPlaceholder(lead);
       if (leaked) throw new Error(`Ollama reply leaked an unresolved placeholder: ${leaked}.`);
@@ -1327,6 +1384,7 @@ export async function generateOllamaReply(
       throw new Error('Ollama returned an invalid personalized reply length.');
     }
     reply = guardInventedRefusals(reply, request);
+    reply = guardSelfClaims(reply, request);
     reply = applyBlockedNameGuard(reply, request);
 
     const missing = requiredLiterals(request).filter((literal) => !reply.includes(literal));

@@ -88,7 +88,9 @@ export type PriceOutcome =
    * credential is the operator's problem and must not be dressed up as a quiet
    * market. It never carries any detail beyond the class.
    */
-  | { kind: 'unavailable'; reason?: 'throttled' | 'unreachable' };
+  // `no-market` (CCB-S6-024): the providers answered and none lists the thing. `symbol`
+  // is what was asked for, so the reply can name it instead of blaming a provider.
+  | { kind: 'unavailable'; reason?: 'throttled' | 'unreachable' | 'no-market'; symbol?: string };
 
 /** One pinned asset's serviceability (CCB-S3-008 §2). */
 export interface PinCheck {
@@ -340,6 +342,31 @@ export class CryptoPriceService {
   }
 
   /**
+   * How well this instance knows a word as an asset (CCB-S6-024).
+   *
+   *   fiat     a currency this code ships
+   *   given    a coin that shipped with the deployment, or that the operator set or locked
+   *   pinned   a pin a lookup wrote by itself, or a member chose from a list
+   *   unknown  nothing
+   *
+   * The distinction between the middle two is the whole point. `isPinned` answered yes
+   * for both, and production had pinned "WEATHER", "EVERY", "PUBLISH", "SHOW" and
+   * "IPHONE" out of ordinary sentences: each of those then vouched for the next sentence
+   * that happened to contain the word. A pin that conversation created must not be able
+   * to make conversation into a price question.
+   */
+  async standing(symbol: string, scope = '*'): Promise<'fiat' | 'given' | 'pinned' | 'unknown'> {
+    const clean = symbol.trim();
+    if (!clean) return 'unknown';
+    if (asFiat(clean)) return 'fiat';
+    const mapping = await findMapping(this.deps.db, clean, scope);
+    if (mapping === null) return 'unknown';
+    return mapping.locked || mapping.source === 'seed' || mapping.source === 'manual'
+      ? 'given'
+      : 'pinned';
+  }
+
+  /**
    * Checks that every pinned asset can actually be served (CCB-S3-008 §2).
    *
    * A pin pointing at a provider that is disabled, keyless, or simply has no id
@@ -507,7 +534,7 @@ export class CryptoPriceService {
   private unavailableSince(
     since: number,
     symbols: readonly string[],
-  ): { kind: 'unavailable'; reason?: 'throttled' | 'unreachable' } {
+  ): { kind: 'unavailable'; reason?: 'throttled' | 'unreachable' | 'no-market'; symbol?: string } {
     // Scoped by TIME AND SYMBOL. The buffer is process-global and members are
     // served concurrently, so a time-only window let one member's rate limit
     // decide what a different member was told about an unrelated failure.
@@ -534,6 +561,15 @@ export class CryptoPriceService {
     const line = `Price: no answer for "${[...wanted].join('/')}": ${cause}.${tried ? ` Tried: ${tried}` : ''}`;
     log.warn(line);
     if (has('unauthorized', 'unreachable', 'bad-response') || mine.length === 0) status.error(line);
+    // THE PROVIDERS ANSWERED AND NONE LISTS IT (CCB-S6-024). That was reported to the
+    // member as "unreachable", which is the opposite of what happened, and the line it
+    // produced told them to try again in a moment. It is now its own reason, and it
+    // carries what was asked for so the reply can name it.
+    const answered =
+      mine.length > 0 && !has('throttled', 'skipped-rate-limit', 'unauthorized', 'unreachable', 'bad-response');
+    if (answered) {
+      return { kind: 'unavailable', reason: 'no-market', symbol: [...wanted].join('/') };
+    }
     return {
       kind: 'unavailable',
       reason: has('throttled', 'skipped-rate-limit') ? 'throttled' : 'unreachable',

@@ -802,7 +802,9 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
                                   <td class="py-2 pr-3">
                                     ${c.selected
                                       ? badge('in the prompt', 'green')
-                                      : c.rejectedBecause === 'below-floor'
+                                      : c.rejectedBecause === 'no-shared-word'
+                                        ? badge('no word in common', 'red')
+                                        : c.rejectedBecause === 'below-floor'
                                         ? badge('below the floor', 'red')
                                         : c.rejectedBecause === 'over-budget'
                                           ? badge('over budget', 'amber')

@@ -41,7 +41,13 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_INTERACTION } from '../src/interaction/settings.js';
 import { buildHelpReply, buildHelpTopic } from '../src/interaction/help.js';
 import { arrivalNotice } from '../src/consent/commands.js';
-import type { Intent } from '../src/interaction/intent.js';
+import {
+  abilityPhrases,
+  joinList,
+  lackedAbilityNames,
+  runFactLines,
+  type Features,
+} from '../src/interaction/self-facts.js';
 import {
   DEFAULT_ASSEMBLE_CONFIG,
   assemblePopulation,
@@ -91,13 +97,40 @@ for (const [lang, p] of Object.entries(DEFAULT_INTERACTION.persona)) {
 for (const [lang, list] of Object.entries(DEFAULT_INTERACTION.retorts)) {
   list.forEach((r, i) => check(`retorts.${lang}[${i}]`, r));
 }
-const ALL_INTENTS: Intent[] = ['PUBLISH', 'UNPUBLISH', 'STATUS', 'SEARCH', 'PRICE', 'HELP', 'UNDO'];
+const EVERYTHING_ON: Features = {
+  conversation: true,
+  documents: true,
+  webSearch: true,
+  prices: true,
+  music: true,
+  archiveSearch: true,
+  publishing: true,
+};
 for (const lang of ['en', 'de'] as const) {
-  // template '' renders the shipped default (CCB-S3-021 §3), so the rendered help,
-  // its consent block and its command list are all scanned for stray dashes.
-  check(`help.${lang}`, buildHelpReply({ template: '', intents: ALL_INTENTS, wake: 'Cinderella', lang, links: ['https://x/a', 'https://x/b'] }));
-  check(`helpTopic.consent.${lang}`, buildHelpTopic('consent', 'Cinderella', lang));
-  check(`helpTopic.prices.${lang}`, buildHelpTopic('prices', 'Cinderella', lang));
+  // Every line the help can carry (CCB-S6-024): all features on, approval on, a track.
+  // A blank intro renders the shipped first line.
+  check(
+    `help.${lang}`,
+    buildHelpReply({
+      intro: '',
+      wake: 'Cinderella',
+      lang,
+      features: EVERYTHING_ON,
+      needsApproval: true,
+      exampleTrack: 'A Song',
+      links: ['https://x/a', 'https://x/b'],
+    }),
+  );
+  check(`helpTopic.consent.${lang}`, buildHelpTopic('consent', 'Cinderella', lang, true));
+  check(`helpTopic.prices.${lang}`, buildHelpTopic('prices', 'Cinderella', lang, true));
+  // What she says about herself is composed in self-facts.ts, outside the persona.
+  check(`abilities.${lang}`, joinList(abilityPhrases(EVERYTHING_ON, lang), lang));
+  check(`cannot.${lang}`, joinList(lackedAbilityNames(lang), lang, 'or'));
+  check(
+    `runFacts.set.${lang}`,
+    runFactLines({ bot: 'a', model: 'b', hardware: 'c' }, 'model:1b', lang).lines.join('\n'),
+  );
+  check(`runFacts.partly.${lang}`, runFactLines({ bot: 'a', model: '', hardware: '' }, null, lang).lines.join('\n'));
 }
 check('arrivalNotice (her own arrival, renamed from welcomeMessage under D-206)', arrivalNotice('Cinderella'));
 

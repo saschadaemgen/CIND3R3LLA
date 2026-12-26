@@ -27,7 +27,8 @@ import { status } from '../web/status.js';
 import type { Queryable } from '../db/pool.js';
 import { writeAudit } from '../db/audit.js';
 import type { ReplyCategory } from '../archive/settings.js';
-import { DEFAULT_HELP_TEMPLATE, missingHelpPlaceholders } from './help.js';
+import { wasShippedDefault } from './former-defaults.js';
+import { NO_RUN_FACTS, type RunFacts } from './self-facts.js';
 import type { BotIdentity } from './personality.js';
 import {
   DEFAULT_HISTORY_LIMITS,
@@ -240,6 +241,17 @@ export const PERSONA_KEYS = [
   'restored', // hidden content brought back
   'restoreNotDeleted', // restore asked for after a delete: cannot be done
   'restoreConfirm', // restore puts content back in public view, so it confirms first
+  // CCB-S6-024. What a visitor ran into in ten minutes. Each of these is said by the
+  // APPLICATION, from facts it holds, in place of something the model made up.
+  'runFacts', // where she runs, from what the operator set - {facts}
+  'runFactsUnset', // the operator set nothing: she says so and does not guess
+  'abilities', // "what can you do?", from what is switched on - {abilities}
+  'abilityNo', // asked for something no setting gives her - {ability} {abilities}
+  'noWeather', // a weather question with web search off
+  'priceNoMarket', // the providers answered and none lists it - {symbol}
+  'slashUnknown', // a slash command she does not have
+  'searchNothing', // /search found nothing - {query}
+  'searchNothingWeb', // appended to it when web search is on - {query}
 ] as const;
 export type PersonaKey = (typeof PERSONA_KEYS)[number];
 export type PersonaStrings = Record<PersonaKey, string>;
@@ -355,6 +367,16 @@ export const PERSONA_CATEGORY: Record<PersonaKey, ReplyCategory> = {
   restored: 'consent',
   restoreNotDeleted: 'consent',
   restoreConfirm: 'consent',
+  runFacts: 'help',
+  runFactsUnset: 'help',
+  abilities: 'help',
+  abilityNo: 'help',
+  noWeather: 'conversation',
+  // Echoes the member's own word, like the two price lines beside it.
+  priceNoMarket: 'disambiguation',
+  slashUnknown: 'help',
+  searchNothing: 'search',
+  searchNothingWeb: 'search',
 };
 
 export interface NicknameSettings {
@@ -459,6 +481,20 @@ export interface InteractionSettings {
    */
   archiveUrl: string;
   projectUrl: string;
+  /**
+   * The website named in the help reply (CCB-S6-024). Separate from {@link archiveUrl},
+   * which is where the published messages can be read and is given to her as a fact: the
+   * help message points at the product's page, and an operator running his own instance
+   * points it at his.
+   */
+  siteUrl: string;
+  /**
+   * Where she runs, as the operator states it (CCB-S6-024). Three free texts, each of
+   * which may be empty. They are the ONLY source for an answer about her server, her
+   * hardware or where the model runs: an empty one is answered with "my operator has not
+   * told me", never from her character or her history. See self-facts.ts.
+   */
+  runFacts: RunFacts;
   /**
    * Attribution label shown after her name in the help reply (CCB-S3-025): "what
    * she is", e.g. "(SimpleX AI Bot)". Blank → omitted. The chat-side counterpart of
@@ -575,7 +611,7 @@ const PERSONA_EN: PersonaStrings = {
   // Consent texts. Anything NEW that would become public about a member: ask the operator how
   // to handle it, never add another round of confirming on your own (CCB-S6-015).
   publishConfirm:
-    '🕯️ Shall I carry your words into the light? Say *yes* and it is done. Only what you say ' +
+    '🕯️ Shall I carry your words into the light? Say *yes* to confirm. Only what you say ' +
     'from this moment on, never anything from before. It stays public until you take it back; ' +
     'taking it back hides everything at once, and then the choice of keeping your words hidden ' +
     'or destroying them is yours.',
@@ -723,8 +759,21 @@ const PERSONA_EN: PersonaStrings = {
   searchResult:
     '🔍 I count {n} public messages in this group matching *{query}*. A word match, mind, ' +
     'not a memory of what was meant.',
+  // CCB-S6-024: plain words first, the slash form as the quick way.
   searchNoQuery:
-    '🔍 Tell me what to look for and I will go through what this room has said: */search glass slipper*.',
+    '🔍 Tell me what to look for. Say *{wake}, search the archive for glass slipper*, or use ' +
+    '*/search glass slipper* as the quick way.',
+  // CCB-S6-024. NOTHING FOUND IS SAID PLAINLY, and it says what was searched. Production
+  // answered a question nobody had discussed with "I found 0 moments ... Shall I bring them
+  // to you?", an offer to bring nothing. A member typing a question into /search expects an
+  // answer to it; this says what the search is (what the group made public) so the zero
+  // reads as "not in the public posts" and not as "there is no answer".
+  searchNothing:
+    '🔍 Nothing matches *{query}* in what this group has made public. That is all this search ' +
+    'looks through: the posts members chose to publish.',
+  // Appended only when web search is on for this bot. The sentence it quotes is in the
+  // harness and ends in a web lookup.
+  searchNothingWeb: '🔎 To look on the web instead, say *{wake}, look up {query}*.',
   notUnderstood:
     '🕯️ I did not quite catch that. Did you wish to publish, to withdraw, or to know what I keep ' +
     'of yours?',
@@ -739,7 +788,9 @@ const PERSONA_EN: PersonaStrings = {
   cancelled: '🕯️ Then nothing is done. I shall wait until you are certain.',
   // The one editable help text (CCB-S3-021 §3): a template the machine fills.
   // Blanking it in the admin restores this default.
-  help: DEFAULT_HELP_TEMPLATE.en,
+  // The FIRST LINE of the help message (CCB-S6-024). The rest is built by the application
+  // from what is switched on for this bot, so it cannot name a feature that is off.
+  help: '🕯️ I am {wake}, an AI character for SimpleX groups. Just talk to me: say my name and ask.',
   // CCB-S3-006 §6 — one fact per line, icons carrying meaning, the emphasised
   // elements being the amount, the asset and the value. Verified against the
   // real parser: single delimiters only, and no leading whitespace, because
@@ -750,7 +801,16 @@ const PERSONA_EN: PersonaStrings = {
     '🕯️ I do not know *{symbol}*. Ask the keeper of this house to add it to my ledger.',
   priceAmbiguous:
     '🕯️ More than one *{symbol}* is known to me. Which do you mean?\n\n{options}\n\nAnswer with a number.',
-  priceUnavailable: '🌙 The markets are out of earshot just now. Try again in a moment.',
+  // CCB-S6-024. A visitor read "the markets are out of earshot" three times and asked the
+  // operator whether it was a bug. It now says what failed, in plain words.
+  priceUnavailable:
+    '🌙 I could not reach my price providers just now, so I have no number for you. Try again in a moment.',
+  // The providers ANSWERED and none of them lists the word. That is a different fact from a
+  // provider being down, and saying "try again in a moment" to it sends a member round in
+  // circles: a moment later the coin still does not exist.
+  priceNoMarket:
+    '🕯️ I asked the markets about *{symbol}* and none of them lists it. That is a coin I do ' +
+    'not know, not a provider that is down.',
   priceThrottled: '🌙 I have been asking the markets too often. Give me a minute and ask again.',
   // Not a reply — the name she puts in place of a member who has not opted in,
   // so a published sentence of hers still reads as a sentence (CCB-S3-007 §2).
@@ -811,13 +871,29 @@ const PERSONA_EN: PersonaStrings = {
   restoreConfirm:
     '✨ Shall I carry your hidden words back into the light? They return to the public archive ' +
     'exactly as they were, and anyone can read them again. Say *yes* and it is done.',
+  // ── CCB-S6-024 ──────────────────────────────────────────────────────────
+  // {facts} is written by the application from the operator's own three texts, one line
+  // each, and names what he left empty as not told. No model words this.
+  runFacts: '🕯️ Here is what my operator has told me about where I run.\n{facts}',
+  runFactsUnset:
+    '🕯️ My operator has not told me where I run or what hardware is under me, so I will not guess.',
+  // {abilities} is the list of what is switched on for this bot, in a fixed order.
+  abilities:
+    '🕯️ Here is what I can do in this group: {abilities}. Just say it in plain words. For ' +
+    'examples say *{wake}, help*, or use /help as the quick way.',
+  abilityNo: '🕯️ No. Not something I can do: {ability}. What I can do here: {abilities}.',
+  noWeather:
+    '🌦️ I have no weather service, and web search is switched off for me, so I cannot tell you that.',
+  slashUnknown:
+    '🕯️ I do not know that command. You can just tell me what you want in plain words. For ' +
+    'what I can do, say *{wake}, help*, or use /help as the quick way.',
 };
 
 const PERSONA_DE: PersonaStrings = {
   // CCB-S5-063: same correction as the English. "Endgültig; danach gibt es kein
   // Zurückholen" was untrue about the member's own rights: hide is restorable by design.
   publishConfirm:
-    '🕯️ Soll ich deine Worte ans Licht tragen? Sag *ja*, und es ist getan. Nur das, was du ab ' +
+    '🕯️ Soll ich deine Worte ans Licht tragen? Sag *ja* zur Bestätigung. Nur das, was du ab ' +
     'jetzt sagst, nie etwas von vorher. Es bleibt öffentlich, bis du es zurücknimmst; das ' +
     'Zurücknehmen verbirgt alles auf einmal, und danach entscheidest du, ob ich deine Worte ' +
     'verborgen aufbewahre oder vernichte.',
@@ -917,8 +993,12 @@ const PERSONA_DE: PersonaStrings = {
     '🔍 Ich zähle {n} öffentliche Nachrichten dieser Gruppe, die zu *{query}* passen. Ein ' +
     'Worttreffer, wohlgemerkt, keine Erinnerung daran, was gemeint war.',
   searchNoQuery:
-    '🔍 Sag mir, wonach ich suchen soll, dann gehe ich durch, was hier gesagt wurde: ' +
-    '*/search glaeserner schuh*.',
+    '🔍 Sag mir, wonach ich suchen soll. Sag *{wake}, durchsuche das Archiv nach gläserner Schuh*, ' +
+    'oder nimm */search gläserner Schuh* als Abkürzung.',
+  searchNothing:
+    '🔍 Nichts passt zu *{query}* in dem, was diese Gruppe veröffentlicht hat. Nur darin sucht ' +
+    'diese Suche: in den Beiträgen, die Mitglieder freigegeben haben.',
+  searchNothingWeb: '🔎 Um stattdessen im Netz zu suchen, sag *{wake}, such im Netz nach {query}*.',
   notUnderstood:
     '🕯️ Das habe ich nicht ganz erfasst. Möchtest du veröffentlichen, widerrufen, oder wissen, ' +
     'was ich von dir bewahre?',
@@ -931,14 +1011,22 @@ const PERSONA_DE: PersonaStrings = {
     'Licht ist, bleibt draußen. Sag *publish*, wenn du neu beginnen willst, ab diesem Moment, ' +
     'nie von vorher.',
   cancelled: '🕯️ Dann bleibt alles, wie es ist. Ich warte, bis du dir sicher bist.',
-  help: DEFAULT_HELP_TEMPLATE.de,
+  // NAME FIRST, and that is deliberate. "Ich bin {wake}" would make the candle and "Ich bin"
+  // a forgery marker (protected-text.ts: the literal in front of the first placeholder),
+  // and a reply of hers that began the way a German self-introduction begins would be
+  // removed as a forged application line. The English line is short enough not to.
+  help: '🕯️ {wake} hier, eine KI-Figur für SimpleX-Gruppen. Sprich einfach mit mir: sag meinen Namen und frag.',
   price: '💰 *{amount} {base}* sind etwa *{value} {quote}*\n📊 {detail}',
   conversion: '🔮 *{amount} {base}* sind etwa *{value} {quote}*\n📊 {detail}',
   priceUnknownAsset:
     '🕯️ *{symbol}* kenne ich nicht. Bitte den Hausherrn, es in mein Verzeichnis aufzunehmen.',
   priceAmbiguous:
     '🕯️ Ich kenne mehr als ein *{symbol}*. Welches meinst du?\n\n{options}\n\nAntworte mit einer Zahl.',
-  priceUnavailable: '🌙 Die Märkte sind gerade außer Hörweite. Versuch es gleich noch einmal.',
+  priceUnavailable:
+    '🌙 Ich erreiche meine Kursanbieter gerade nicht und habe deshalb keine Zahl für dich. Versuch es gleich noch einmal.',
+  priceNoMarket:
+    '🕯️ Ich habe die Märkte nach *{symbol}* gefragt, und keiner führt es. Das ist eine Münze, ' +
+    'die ich nicht kenne, kein Anbieter, der ausgefallen ist.',
   priceThrottled: '🌙 Ich habe die Märkte zu oft gefragt. Gib mir eine Minute und frag noch einmal.',
   redactedMember: 'dieses Mitglied',
   // CCB-S3-013. Das verlangte Wort ist im Deutschen *löschen*; der Resolver faltet
@@ -1003,6 +1091,19 @@ const PERSONA_DE: PersonaStrings = {
     '✨ Soll ich deine verborgenen Worte zurück ans Licht tragen? Sie kehren genau so ins ' +
     'öffentliche Archiv zurück, wie sie waren, und jeder kann sie wieder lesen. Sag *ja*, und ' +
     'es ist getan.',
+  // CCB-S6-024, see the English above.
+  runFacts: '🕯️ Das hat mir mein Betreiber darüber gesagt, wo ich laufe.\n{facts}',
+  runFactsUnset:
+    '🕯️ Mein Betreiber hat mir nicht gesagt, wo ich laufe oder welche Hardware unter mir steckt, also rate ich nicht.',
+  abilities:
+    '🕯️ Das kann ich in dieser Gruppe: {abilities}. Sag es einfach in normalen Worten. ' +
+    'Beispiele bekommst du mit *{wake}, Hilfe*, oder mit /help als Abkürzung.',
+  abilityNo: '🕯️ Nein. Das kann ich nicht: {ability}. Was ich hier kann: {abilities}.',
+  noWeather:
+    '🌦️ Ich habe keinen Wetterdienst, und die Websuche ist für mich abgeschaltet, also kann ich dir das nicht sagen.',
+  slashUnknown:
+    '🕯️ Diesen Befehl kenne ich nicht. Sag mir einfach in normalen Worten, was du möchtest. ' +
+    'Was ich kann, erfährst du mit *{wake}, Hilfe*, oder mit /help als Abkürzung.',
 };
 
 const RETORTS_EN = [
@@ -1119,7 +1220,11 @@ export const DEFAULT_INTERACTION: InteractionSettings = {
   archiveUrl: '',
   // Points at the project repo by default so "learn more" and the attribution link
   // work out of the box (CCB-S3-025); an operator running their own instance edits it.
-  projectUrl: 'https://github.com/saschadaemgen/cinderella',
+  // The repository was renamed; the old address is in FORMER_PROJECT_URLS below so a
+  // deployment that stored the old default follows the rename (CCB-S6-024).
+  projectUrl: 'https://github.com/saschadaemgen/CIND3R3LLA',
+  siteUrl: 'https://cind3r3lla.com',
+  runFacts: { ...NO_RUN_FACTS },
   botLabel: '(SimpleX AI Bot)',
   greetings: [
     'hi',
@@ -1369,18 +1474,98 @@ function isLangCode(s: string): boolean {
 }
 
 /**
- * A persona value, defaulted per key. Blank restores the default for every key;
- * the `help` field ALSO restores the default when the stored template is missing a
- * required placeholder (CCB-S3-021 §3), so a pre-CCB-S3-021 one-line help, or any
- * template lacking {commands}/{consent}, never renders a help without its command
- * list or publishing properties.
+ * Is this stored help text the OLD shape (CCB-S6-024)?
+ *
+ * Until this briefing `help` was a whole template the machine filled, with `{commands}`
+ * and `{consent}` in it. It is now the first line of a help message the application
+ * builds from what is switched on, so a stored template would print those two
+ * placeholders raw into the opening sentence. One carrying either is read as unset.
  */
-function personaValue(key: PersonaKey, v: string, fallback: string): string {
-  if (key === 'help') return v && missingHelpPlaceholders(v).length === 0 ? v : fallback;
-  return v || fallback;
+export function isOldHelpTemplate(v: string): boolean {
+  return v.includes('{commands}') || v.includes('{consent}');
 }
 
-function normalizePersona(input: unknown): Record<string, PersonaStrings> {
+/**
+ * A persona value, defaulted per key.
+ *
+ * Blank restores the default. So does a text that WAS a shipped default (CCB-S6-024):
+ * saving the Voice page used to store a copy of every text, edited or not, and a copy of
+ * a default is indistinguishable from the operator's own wording, so every later change
+ * to a default stopped at the deployment's door. See former-defaults.ts.
+ */
+function personaValue(lang: string, key: PersonaKey, v: string, fallback: string): string {
+  if (!v) return fallback;
+  if (key === 'help' && isOldHelpTemplate(v)) return fallback;
+  if (wasShippedDefault(lang, key, v)) return fallback;
+  return v;
+}
+
+/**
+ * The persona as it is STORED: only the texts that differ from the default (CCB-S6-024).
+ *
+ * The read side fills every absent key with today's default, so nothing is lost by not
+ * storing a copy, and a default that changes later reaches the deployment. An operator's
+ * own wording differs from the default and is therefore kept, exactly as before.
+ */
+export function sparsePersona(
+  persona: Record<string, PersonaStrings>,
+): Record<string, Partial<PersonaStrings>> {
+  const out: Record<string, Partial<PersonaStrings>> = {};
+  for (const [lang, strings] of Object.entries(persona)) {
+    const shipped = (DEFAULT_INTERACTION.persona[lang] ?? PERSONA_EN);
+    const kept: Partial<PersonaStrings> = {};
+    for (const key of PERSONA_KEYS) {
+      const text = strings[key];
+      if (text !== undefined && text !== shipped[key]) kept[key] = text;
+    }
+    // An operator-added language is kept even when every text equals its English floor,
+    // because the language's EXISTENCE is the operator's edit.
+    if (Object.keys(kept).length > 0 || !(SHIPPED_LANGS as readonly string[]).includes(lang)) {
+      out[lang] = kept;
+    }
+  }
+  return out;
+}
+
+/**
+ * What a stored record holds that is NOT the operator's own wording (CCB-S6-024): a text
+ * equal to today's default, a text that was a default once, or an old-shape help template.
+ * Used once at boot to bring the record up to date and to say what was brought.
+ */
+export function staleStoredTexts(stored: unknown): { lang: string; key: PersonaKey; why: 'copy' | 'former' | 'old-help' }[] {
+  const persona = rec(rec(stored)['persona']);
+  const found: { lang: string; key: PersonaKey; why: 'copy' | 'former' | 'old-help' }[] = [];
+  for (const [lang, value] of Object.entries(persona)) {
+    if (!isLangCode(lang)) continue;
+    const shipped = (DEFAULT_INTERACTION.persona[lang] ?? PERSONA_EN);
+    const given = rec(value);
+    for (const key of PERSONA_KEYS) {
+      const v = str(given[key], '', 2000).trim();
+      if (!v) continue;
+      if (v === shipped[key]) found.push({ lang, key, why: 'copy' });
+      else if (key === 'help' && isOldHelpTemplate(v)) found.push({ lang, key, why: 'old-help' });
+      else if (wasShippedDefault(lang, key, v)) found.push({ lang, key, why: 'former' });
+    }
+  }
+  return found;
+}
+
+/** Addresses the project repository used to have. A stored one follows the rename. */
+const FORMER_PROJECT_URLS: readonly string[] = ['https://github.com/saschadaemgen/cinderella'];
+
+function currentProjectUrl(v: string, shipped: string): string {
+  return FORMER_PROJECT_URLS.includes(v.replace(/\/+$/, '')) ? shipped : v;
+}
+
+function normalizeRunFacts(input: unknown): RunFacts {
+  const o = rec(input);
+  // One line each: these are printed into a chat message under a label, and a pasted
+  // paragraph with line breaks would break the three-line shape the answer has.
+  const one = (v: unknown): string => str(v, '', 200).replace(/\s+/g, ' ').trim();
+  return { bot: one(o['bot']), model: one(o['model']), hardware: one(o['hardware']) };
+}
+
+export function normalizePersona(input: unknown): Record<string, PersonaStrings> {
   const src = rec(input);
   const out: Record<string, PersonaStrings> = {};
 
@@ -1393,7 +1578,7 @@ function normalizePersona(input: unknown): Record<string, PersonaStrings> {
     const strings = {} as PersonaStrings;
     for (const key of PERSONA_KEYS) {
       const v = str(given[key], '', 2000).trim();
-      strings[key] = personaValue(key, v, fallback[key]);
+      strings[key] = personaValue(lang, key, v, fallback[key]);
     }
     out[lang] = strings;
   }
@@ -1406,7 +1591,7 @@ function normalizePersona(input: unknown): Record<string, PersonaStrings> {
     const strings = {} as PersonaStrings;
     for (const key of PERSONA_KEYS) {
       const v = str(given[key], '', 2000).trim();
-      strings[key] = personaValue(key, v, PERSONA_EN[key]);
+      strings[key] = personaValue(lang, key, v, PERSONA_EN[key]);
     }
     out[lang] = strings;
   }
@@ -1529,7 +1714,9 @@ export function normalizeInteraction(input: unknown): InteractionSettings {
     naturalAddressing: bool(o['naturalAddressing'], d.naturalAddressing),
     wakeWord,
     archiveUrl: httpsOrEmpty(str(o['archiveUrl'], d.archiveUrl, 200)),
-    projectUrl: httpsOrEmpty(str(o['projectUrl'], d.projectUrl, 200)),
+    projectUrl: currentProjectUrl(httpsOrEmpty(str(o['projectUrl'], d.projectUrl, 200)), d.projectUrl),
+    siteUrl: httpsOrEmpty(str(o['siteUrl'], d.siteUrl, 200)),
+    runFacts: normalizeRunFacts(o['runFacts']),
     botLabel: str(o['botLabel'], d.botLabel, 60).trim(),
     greetings:
       'greetings' in o ? parseList(o['greetings'], { max: 60, maxLen: 40 }) : [...d.greetings],
@@ -1607,6 +1794,11 @@ export function fillPersona(template: string, vars: Record<string, string | numb
 
 const INTERACTION_KEY = 'interaction';
 
+/** The record as written: everything, with the persona reduced to the operator's edits. */
+function forStorage(settings: InteractionSettings): unknown {
+  return { ...settings, persona: sparsePersona(settings.persona) };
+}
+
 /**
  * In-process cache of the interaction settings, refreshed on write — the bot
  * reads these on every incoming message, so it must never hit the DB per message.
@@ -1634,7 +1826,36 @@ export class InteractionService {
 
   static async load(db: Queryable): Promise<InteractionService> {
     const stored = await getSetting(db, INTERACTION_KEY);
-    return new InteractionService(db, normalizeInteraction(stored ?? {}));
+    const normalized = normalizeInteraction(stored ?? {});
+    // ── BRING THE STORED TEXTS UP TO DATE, ONCE (CCB-S6-024) ─────────────
+    //
+    // A record written before this briefing holds a copy of every text. Reading it is
+    // already correct (the normaliser maps a former default to today's), but leaving the
+    // copies in place would let the NEXT change to a default go stale the same way. So
+    // the record is rewritten sparse the first time it is seen, and the audit log says
+    // exactly which texts were stale, because "we changed what she says" must be
+    // answerable afterwards. A text the operator wrote is not in this list and is kept.
+    const stale = staleStoredTexts(stored);
+    if (stale.length > 0) {
+      const former = stale.filter((t) => t.why !== 'copy').map((t) => `${t.lang}.${t.key}`);
+      try {
+        await setSetting(db, INTERACTION_KEY, forStorage(normalized));
+        await writeAudit(db, 'system', 'interaction.stored-texts-updated', 'interaction', {
+          copiesOfTheDefault: stale.length - former.length,
+          formerDefaultsReplaced: former,
+        });
+        log.info(
+          `Interaction: ${String(stale.length)} stored text(s) were copies of a shipped default and are no ` +
+            `longer stored; ${String(former.length)} of them were out of date (${former.join(', ') || 'none'}).`,
+        );
+      } catch (error) {
+        // She already speaks the current texts; only the tidy-up failed.
+        log.warn(
+          `Interaction: could not rewrite the stored texts (${error instanceof Error ? error.message : String(error)}).`,
+        );
+      }
+    }
+    return new InteractionService(db, normalized);
   }
 
   /** All-defaults service for harnesses and for buildServer's fallback path. */
@@ -1672,12 +1893,15 @@ export class InteractionService {
         listSettingOverridesForBot(this.db, botProfileId),
         botDisplayName(this.db, botProfileId),
       ]);
+      const applied = applySettingOverrides(this.current, overrides, displayName ?? undefined);
       this.perBot.set(
         botProfileId,
         // Undefined rather than an empty string when the row is gone: an empty name derives
         // nothing and would quietly hand the bot the shared name back, which is the exact
         // behaviour this change exists to remove.
-        applySettingOverrides(this.current, overrides, displayName ?? undefined),
+        // A bot's own persona is stored whole, so it can hold stale copies too; the same
+        // reading applies (CCB-S6-024).
+        { ...applied, persona: normalizePersona(applied.persona) },
       );
     } catch (error) {
       log.warn(
@@ -1707,7 +1931,7 @@ export class InteractionService {
 
   async save(next: unknown, actor: string): Promise<InteractionSettings> {
     const normalized = normalizeInteraction(next);
-    await setSetting(this.db, INTERACTION_KEY, normalized);
+    await setSetting(this.db, INTERACTION_KEY, forStorage(normalized));
     await writeAudit(this.db, actor, 'interaction.update', 'interaction', normalized);
     this.current = normalized;
     // Every bot's effective settings are derived from this one, so a shared save

@@ -60,6 +60,8 @@ import {
   carryOverSlots,
   mentionsConsent,
   namesAPrice,
+  namesAPriceOutright,
+  asksToLookItUp,
   resolveIntent,
 } from './resolver.js';
 import { ConversationState, type PendingChoice, type PendingConfirmation, readingAllowanceMs } from './state.js';
@@ -88,7 +90,29 @@ import { formatOutbound, type OutboundReply } from './reply.js';
 import type { Intent } from './intent.js';
 import type { MusicPromptFacts } from './personality.js';
 import { findPlaylist, parsePlayRequest, resolvePlay, type Library } from '../plugins/music/request.js';
-import { buildHelpReply, buildHelpTopic, parseHelpTopic, type HelpLang } from './help.js';
+import {
+  buildHelpReply,
+  buildHelpTopic,
+  parseHelpTopic,
+  usableExampleTitle,
+  type HelpLang,
+} from './help.js';
+import {
+  NO_FEATURES,
+  abilityPhrases,
+  asksAboutWeather,
+  asksForLackedAbility,
+  asksWhatSheCanDo,
+  asksWhereSheRuns,
+  followUpShape,
+  hasAnyRunFact,
+  joinList,
+  lackedAbilityName,
+  lackedAbilityNames,
+  runFactLines,
+  runFactsForPrompt,
+  type Features,
+} from './self-facts.js';
 import type { AiReplyMode, AiReplyRequest } from './ollama-reply.js';
 import {
   dialledPromptInputs,
@@ -445,6 +469,12 @@ export interface InteractionDeps {
     ): Promise<unknown>;
     /** Already resolved on this instance? Reads the pin table, never a provider. */
     isPinned(symbol: string): Promise<boolean>;
+    /**
+     * How well this instance knows a word as an asset (CCB-S6-024). OPTIONAL so a harness
+     * written before it keeps working; without it the price bar falls back to its
+     * CCB-S6-002 form. See {@link InteractionEngine.hasAssetStanding}.
+     */
+    standing?(symbol: string): Promise<'fiat' | 'given' | 'pinned' | 'unknown'>;
   } | null;
   /** Live plugin settings for the price feature. */
   priceSettings?: () => {
@@ -605,6 +635,12 @@ export interface KnowledgeLookup {
     /** Document titles the APPLICATION prints. Never model-written (D-137). */
     sources: string[];
   }>;
+  /**
+   * How much this bot was given (CCB-S6-024). OPTIONAL. The help message names the
+   * documents only when there is at least one, so a bot with the plugin on and nothing
+   * uploaded does not advertise answers it cannot give.
+   */
+  corpusFor?(botProfileId: number): Promise<{ documents: number; chunks: number }>;
 }
 
 export interface WebSearchLookup {
@@ -882,6 +918,38 @@ function extrasNotice(lang: string, picture: boolean, reactions: boolean): strin
 
 const NEVER_OVERRIDDEN: ReadonlySet<string> = new Set(['PUBLISH', 'UNPUBLISH', 'RESTORE']);
 
+/**
+ * The slash forms of actions her own replies tell a member to say (CCB-S6-024, D).
+ *
+ * AN ALLOW-LIST, and a short one. `/publish` and `/unpublish` are the consent handler's;
+ * `/help` and `/search` have their own blocks above this one's caller; `/hide` and
+ * `/delete` are answers to a question and are handled beside it. Everything else that
+ * starts with a slash is unknown and gets the one-line pointer.
+ *
+ * RESTORE is here because forcing it is safe: the RESTORE case asks before it acts.
+ */
+const SLASH_INTENTS: Readonly<Record<string, Intent>> = {
+  status: 'STATUS',
+  undo: 'UNDO',
+  restore: 'RESTORE',
+};
+
+/** Intents the lane about herself may take a message from: none of them is an action. */
+const SELF_LANE_INTENTS: ReadonlySet<string> = new Set(['UNKNOWN', 'HELP', 'PRICE']);
+
+/** How long the two counted answers behind the feature list are kept. */
+const FEATURES_TTL_MS = 15_000;
+
+/** How long "she just told me where she runs" stays live for a follow-up. */
+const SELF_TOPIC_MS = 3 * 60_000;
+
+/** How long a deletion is remembered. Far longer than any reply takes to compose. */
+const DELETED_MEMORY_MS = 10 * 60_000;
+
+/** A weather message nobody addressed to her: it opens with the subject, or it asks. */
+const WEATHER_UNADDRESSED =
+  /^(?:weather|wetter|forecast|what|how|is|will|wie|was|regnet|schneit)(?![\p{L}\p{N}])|\?\s*$/iu;
+
 export class InteractionEngine {
   private readonly state = new ConversationState();
   /**
@@ -986,7 +1054,52 @@ export class InteractionEngine {
         groupId: msg.groupId,
         excludeGroupMsgId: msg.itemId,
       });
-      await this.reply(msg, s, searchLang, 'searchResult', { n: found, query });
+      await this.replySearchCount(msg, s, searchLang, found, query);
+      return true;
+    }
+    // ── EVERY ACTION SHE LISTS WORKS WITH THE SLASH TOO (CCB-S6-024, D) ───
+    //
+    // A visitor typed `/status` and `/hide` and got silence, then typed the same words
+    // without the slash and got answers. The guard below this block is what swallowed
+    // them: command-shaped text never reaches the conversational path, and only
+    // `/help` and `/search` had been let through. These are the words her own replies
+    // tell a member to say, so each is handled here, and it resolves nothing: a slash
+    // names the action by being one, so no model is asked what it meant.
+    //
+    // `/publish` and `/unpublish` are NOT here. They belong to the consent handler,
+    // which runs for them whatever this engine does, and answering them twice is the
+    // defect D-182 was written for.
+    const slash = /^\/([a-z][a-z0-9_-]{0,31})(?:\s+(\S.*))?$/i.exec(msg.text.trim());
+    if (slash) {
+      const word = (slash[1] ?? '').toLowerCase();
+      if (word === 'publish' || word === 'unpublish') return false;
+      const now = this.now();
+      this.state.prune(now);
+      const slashLang = this.replyLanguage(msg, s, msg.text, undefined, now);
+      const forced = SLASH_INTENTS[word];
+      if (forced !== undefined) {
+        // One bot speaks for a group (D-182), and the other still classifies the message.
+        if (!this.answersGroupCommands(msg.groupId)) {
+          this.handledCategory = MEMBER_CATEGORY_FOR_INTENT[forced] ?? null;
+          return true;
+        }
+        return this.dispatch(msg, s, word, true, true, now, forced);
+      }
+      if (word === 'hide' || word === 'delete') {
+        this.handledCategory = 'confirmation';
+        if (!this.answersGroupCommands(msg.groupId)) return true;
+        return this.slashChoice(msg, s, slashLang, word, now);
+      }
+      // ── AN UNKNOWN COMMAND GETS ONE SHORT LINE (CCB-S6-024, D) ──────────
+      //
+      // Silence read as "she is broken". One line, the same for every unknown word, and
+      // it echoes nothing the member typed. Only the elected bot says it, so a room with
+      // two hosted bots does not answer one typo twice; and it goes through the ordinary
+      // reply limit, so a member who hammers commands is answered at the same rate as a
+      // member who hammers anything else.
+      this.handledCategory = 'help';
+      if (!this.answersGroupCommands(msg.groupId)) return true;
+      await this.reply(msg, s, slashLang, 'slashUnknown', {});
       return true;
     }
     if (msg.text.trimStart().startsWith('/')) return false;
@@ -1103,7 +1216,16 @@ export class InteractionEngine {
     explicit: boolean,
     strong: boolean,
     now: number,
+    /**
+     * The intent a slash form names (CCB-S6-024). When set nothing is resolved: a slash
+     * states the action by being one. Only read-only and self-confirming intents are ever
+     * passed here (see {@link SLASH_INTENTS}), and RESTORE still asks before it acts.
+     */
+    forced?: Intent,
   ): Promise<boolean> {
+    // Warm the feature list once per message, so the prompt facts below are read from it
+    // synchronously and every lane tells her the same thing about herself.
+    await this.features();
     const pending = this.state.getPending(msg.groupId, msg.senderMemberId, now);
     // The language of THIS message, decided before anything is resolved, so the
     // not-understood reply is covered too (§6). It is refined AFTER resolution when
@@ -1197,7 +1319,9 @@ export class InteractionEngine {
       this.handledCategory = null;
     }
 
-    let result = await resolveIntent(instruction, {
+    let result = forced !== undefined
+      ? ({ intent: forced, confidence: 1, slots: {}, lang } as Awaited<ReturnType<typeof resolveIntent>>)
+      : await resolveIntent(instruction, {
       threshold,
       defaultLanguage: lang,
       // THIS BOT'S catalog (CCB-S5-021). A capability another bot has is not merely
@@ -1369,17 +1493,53 @@ export class InteractionEngine {
       result = { ...result, intent: 'UNKNOWN', slots: {} };
     }
 
+    // ── WHAT SHE SAYS ABOUT HERSELF IS THE APPLICATION'S (CCB-S6-024) ─────
+    //
+    // Where she runs, what she can do, and what she cannot. Predicates over the text and
+    // answers composed from the operator's own settings: see self-facts.ts for why none
+    // of this is left to a model. Only where no action was resolved; consent and every
+    // other real instruction keep their own path.
+    if (
+      forced === undefined &&
+      !tooLong &&
+      !carried &&
+      SELF_LANE_INTENTS.has(result.intent) &&
+      !mentionsConsent(instruction) &&
+      (await this.answerAboutHerself(msg, s, lang, instruction, explicit, now))
+    ) {
+      return true;
+    }
+
     // ── NO PRICE WORD, NO AMOUNT, NO COIN: NOT A PRICE QUESTION (CCB-S6-002) ───
     //
     // PRICE had no deterministic bar, so a model could claim it for any sentence and the
     // lookup would resolve whatever word it offered, and pin it for good. "Coin" means an
     // asset this instance already knows; a consent word never counts as one.
-    if (result.intent === 'PRICE' && !carried && !namesAPrice(instruction)) {
+    //
+    // ── AND A WORD, "IN", A WORD IS NOT A PRICE WORD (CCB-S6-024) ──────────
+    //
+    // "Weather in every country" got the price line three times. It has the SHAPE of a
+    // conversion, and the shape alone used to pass this bar; the lookup then resolved
+    // "weather" and "every" to two real micro tokens, PINNED both for good, found no
+    // market between them and reported a provider failure. So a conversion with no price
+    // word and no amount now counts only when its sides are things this deployment was
+    // GIVEN: a currency, or a coin that shipped with it or that the operator set. A pin a
+    // lookup wrote by itself is exactly what must not be able to vouch for the next one.
+    if (
+      forced === undefined &&
+      result.intent === 'PRICE' &&
+      !carried &&
+      !(this.hasAssetStanding() ? namesAPriceOutright(instruction) : namesAPrice(instruction))
+    ) {
       const words = [result.slots.base, ...(result.slots.baseAlternates ?? [])];
       let knownCoin = false;
       if (!mentionsConsent(instruction)) {
-        for (const word of words) {
-          if (word !== undefined && (await this.isPinnedAsset(word))) knownCoin = true;
+        if (this.hasAssetStanding()) {
+          knownCoin = await this.sidesAreGiven(words, result.slots.quote);
+        } else {
+          for (const word of words) {
+            if (word !== undefined && (await this.isPinnedAsset(word))) knownCoin = true;
+          }
         }
       }
       if (!knownCoin) {
@@ -1539,7 +1699,7 @@ export class InteractionEngine {
         }
         // The loop closes itself on this path: `searchResult` states the number it found,
         // including zero, so an announcement is never left hanging over silence.
-        await this.reply(msg, s, lang, 'searchResult', { n, query });
+        await this.replySearchCount(msg, s, lang, n, query);
         return true;
       }
 
@@ -1787,7 +1947,23 @@ export class InteractionEngine {
    */
   private facts(s: InteractionSettings): BotIdentity {
     const model = this.deps.replyModel?.() ?? null;
-    return { ...botIdentity(s), ...(model ? { model } : {}) };
+    // WHERE SHE RUNS AND WHAT SHE CAN DO, AS FACTS (CCB-S6-024). The deterministic lane
+    // answers the questions it recognises; these put the same answers in front of the
+    // model for the phrasings it does not, so free conversation cannot contradict them.
+    // `null` for the run facts means the operator set nothing, which is itself a fact she
+    // is told: say he has not told you.
+    const features = this.featuresCache?.features ?? null;
+    return {
+      ...botIdentity(s),
+      ...(model ? { model } : {}),
+      runFacts: hasAnyRunFact(s.runFacts) ? runFactsForPrompt(s.runFacts) : null,
+      ...(features !== null
+        ? {
+            abilities: joinList(abilityPhrases(features, 'en'), 'en'),
+            cannot: joinList(lackedAbilityNames('en'), 'en', 'or'),
+          }
+        : {}),
+    };
   }
 
   /**
@@ -2820,6 +2996,34 @@ export class InteractionEngine {
   private musicFactsCache: { at: number; facts: MusicPromptFacts } | null = null;
 
   /**
+   * What is switched on for this bot, as the help message and "what can you do?" state it
+   * (CCB-S6-024). Two of the answers cost a query each, so they are kept for a few
+   * seconds; the SWITCHES are read live on every call and are part of the cache key, so
+   * a plugin turned off in the console is gone from the next help message and not from
+   * one a minute later (D-205: a surface is only as true as its last refresh).
+   */
+  private featuresCache: {
+    at: number;
+    /** The switches this was computed under. A change recomputes at once. */
+    key: string;
+    features: Features;
+    exampleTrack: string | null;
+  } | null = null;
+
+  /**
+   * Messages deleted in this room, by the chat item id this bot knows them under
+   * (CCB-S6-024, part C). Value is when the deletion was seen.
+   */
+  private readonly deletedItems = new Map<string, number>();
+
+  /**
+   * "She just told this member where she runs", per member per room, with its expiry
+   * (CCB-S6-024). It is what lets "MacOS?" be read as a follow-up to that answer and not
+   * as a fresh question for the document search.
+   */
+  private readonly selfTopic = new Map<string, number>();
+
+  /**
    * The music facts as the PROMPT receives them (D-218, the clock's contract):
    * undefined when the plugin is off for this bot, so the has-music rules are
    * simply not in its prompt; the numbers otherwise, derived and cacheable.
@@ -3593,6 +3797,14 @@ export class InteractionEngine {
         // Honest failure, and now a SPECIFIC one (§3). Being throttled is
         // temporary and the member can act on it; anything else is the operator's
         // to fix and must not be dressed up as a quiet market.
+        //
+        // AND "NO MARKET" IS NEITHER (CCB-S6-024). The providers answered and none of
+        // them lists the thing. Telling a member to try again in a moment sends them
+        // round in circles, and a visitor did go round three times.
+        if (outcome.reason === 'no-market') {
+          await this.reply(msg, s, lang, 'priceNoMarket', { symbol: outcome.symbol ?? '?' });
+          return true;
+        }
         await this.reply(
           msg,
           s,
@@ -3688,20 +3900,334 @@ export class InteractionEngine {
     instruction?: string,
   ): Promise<void> {
     const helpLang: HelpLang = lang === 'de' ? 'de' : 'en';
-    const topic = instruction ? parseHelpTopic(instruction) : null;
+    const features = await this.features();
+    // Whether a request in THIS group waits for the operator. On a read failure the
+    // answer is yes: the sentence "the operator approves first" is the safe one to be
+    // wrong with, because the member then expects a wait that does not come.
+    let approval = true;
+    try {
+      approval = await needsApproval(this.deps.db, msg.groupId);
+    } catch (error) {
+      log.warn(
+        `Interaction: could not read whether group ${String(msg.groupId)} needs approval for the help ` +
+          `reply (${error instanceof Error ? error.message : String(error)}); saying that it does.`,
+      );
+    }
+    let topic = instruction ? parseHelpTopic(instruction) : null;
+    // `help prices` for a bot without prices would describe a feature that is off.
+    if (topic === 'prices' && !features.prices) topic = null;
     const body = topic
-      ? buildHelpTopic(topic, s.wakeWord, helpLang)
+      ? buildHelpTopic(topic, s.wakeWord, helpLang, approval)
       : buildHelpReply({
-          // The one editable help text (CCB-S3-021 §3): her persona `help` field,
-          // which the machine fills. Blank falls back to the shipped default.
-          template: s.persona[helpLang]?.help ?? '',
-          intents: this.deps.capabilities(),
+          // The operator's first line (the persona `help` text). Everything under it is
+          // built from what is switched on for this bot: see help.ts.
+          intro: s.persona[helpLang]?.help ?? '',
           wake: s.wakeWord,
           lang: helpLang,
-          links: [s.archiveUrl, s.projectUrl].filter((u) => u),
-          label: s.botLabel,
+          features,
+          needsApproval: approval,
+          exampleTrack: this.featuresCache?.exampleTrack ?? null,
+          links: [s.siteUrl, s.projectUrl].filter((u) => u),
         });
     await this.replyBody(msg, s, lang, body);
+  }
+
+  /**
+   * What is switched on for THIS bot (CCB-S6-024). The one list behind the help message,
+   * "what can you do?" and the sentence in the prompt, so the three cannot disagree.
+   *
+   * Every field is a fact the application holds. Two of them are stricter than "the
+   * plugin is enabled": documents needs at least one document and music at least one
+   * track, because a line advertising an empty library is as false as one advertising a
+   * library that is off. A count that cannot be read counts as NOT available and is
+   * logged, never guessed (CCB-S3-023).
+   */
+  private async features(): Promise<Features> {
+    const now = this.now();
+    const caps = this.deps.capabilities();
+    const knowledge = this.deps.knowledge?.() ?? null;
+    const key = [
+      [...caps].sort().join(','),
+      knowledge !== null,
+      (this.deps.webSearch?.() ?? null) !== null,
+      (this.deps.prices?.() ?? null) !== null,
+      (this.deps.music?.() ?? null) !== null,
+      this.deps.personalize !== undefined,
+    ].join('|');
+    if (
+      this.featuresCache !== null &&
+      this.featuresCache.key === key &&
+      Math.abs(now - this.featuresCache.at) < FEATURES_TTL_MS
+    ) {
+      return this.featuresCache.features;
+    }
+    let documents = false;
+    const botId = this.deps.botProfileId ?? null;
+    if (knowledge !== null && botId !== null) {
+      try {
+        // A lookup that cannot count is one this engine was handed without the method
+        // (a harness): the plugin being on is then the whole of what is known.
+        documents = knowledge.corpusFor ? (await knowledge.corpusFor(botId)).documents > 0 : true;
+      } catch (error) {
+        log.warn(`Interaction: could not count this bot's documents (${String(error)}); not listing them.`);
+      }
+    }
+    let music = false;
+    let exampleTrack: string | null = null;
+    const library = caps.includes('MUSIC') ? (this.deps.music?.() ?? null) : null;
+    if (library !== null) {
+      try {
+        const held = await library.library();
+        music = held.tracks.length > 0;
+        // The first title that can stand inside a quoted example, in the library's own
+        // order, so the example is stable from one help message to the next.
+        exampleTrack =
+          held.tracks.map((t) => usableExampleTitle(t.title)).find((t) => t !== null) ?? null;
+      } catch (error) {
+        log.warn(`Interaction: could not read the music library (${String(error)}); not listing it.`);
+      }
+    }
+    const features: Features = {
+      ...NO_FEATURES,
+      conversation: this.deps.personalize !== undefined,
+      documents,
+      webSearch: caps.includes('LOOKUP') && (this.deps.webSearch?.() ?? null) !== null,
+      prices: caps.includes('PRICE') && (this.deps.prices?.() ?? null) !== null,
+      music,
+      archiveSearch: caps.includes('SEARCH'),
+      publishing: caps.includes('PUBLISH'),
+    };
+    this.featuresCache = { at: now, key, features, exampleTrack };
+    return features;
+  }
+
+  /**
+   * The lane about herself (CCB-S6-024): where she runs, what she can do, what she
+   * cannot, and the weather she has no service for. Returns whether it answered.
+   *
+   * Each branch is a predicate over the text plus, where the text alone cannot say who is
+   * meant, a fact about the conversation: she was named, she was replied to, or she just
+   * answered on this subject. Nothing here asks a model.
+   */
+  private async answerAboutHerself(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    lang: string,
+    instruction: string,
+    explicit: boolean,
+    now: number,
+  ): Promise<boolean> {
+    const inFollowUp = this.state.inFollowUp(msg.groupId, msg.senderMemberId, now);
+    const topicKey = `${String(msg.groupId)}:${msg.senderMemberId}`;
+    const topicLive = (this.selfTopic.get(topicKey) ?? 0) > now;
+    const toHer = explicit || (inFollowUp && SPEAKS_TO_HER.test(instruction));
+
+    // ── WHERE SHE RUNS ────────────────────────────────────────────────────
+    const shape = asksWhatSomethingIs(instruction) ? null : followUpShape(instruction);
+    // HOW MUCH CONTEXT EACH SHAPE NEEDS. "Is it a VPS?" said to her, in reply to her, or
+    // straight after she answered this member, is about the thing they are talking to:
+    // if that reading is ever wrong the cost is a true statement about where she runs,
+    // and if it is not made the cost is the false one production gave. A bare "MacOS?"
+    // carries no verb at all, so it needs her to have just been on the subject.
+    const follows =
+      (shape === 'is-it' && (explicit || topicLive || inFollowUp || msg.quotedFromBot === true)) ||
+      (shape === 'fragment' && (msg.quotedFromBot === true || topicLive));
+    if (asksWhereSheRuns(instruction) || follows) {
+      this.handledCategory = 'help';
+      const { lines, anySet } = runFactLines(s.runFacts, this.deps.replyModel?.() ?? null, lang);
+      if (anySet) await this.reply(msg, s, lang, 'runFacts', { facts: lines.join('\n') });
+      else await this.reply(msg, s, lang, 'runFactsUnset', {});
+      this.selfTopic.set(topicKey, now + SELF_TOPIC_MS);
+      return true;
+    }
+
+    // ── WHAT SHE CAN DO ───────────────────────────────────────────────────
+    if (asksWhatSheCanDo(instruction)) {
+      this.handledCategory = 'help';
+      const abilities = joinList(abilityPhrases(await this.features(), lang), lang);
+      await this.reply(msg, s, lang, 'abilities', { abilities });
+      return true;
+    }
+
+    // ── WHAT NO SETTING GIVES HER ─────────────────────────────────────────
+    //
+    // Not when she was asked to LOOK something up: a web search for pictures of a thing
+    // is a search she can run, and its answer is text.
+    const lacked = toHer && !asksToLookItUp(instruction) ? asksForLackedAbility(instruction) : null;
+    if (lacked !== null) {
+      this.handledCategory = 'help';
+      await this.reply(msg, s, lang, 'abilityNo', {
+        ability: lackedAbilityName(lacked, lang),
+        abilities: joinList(abilityPhrases(await this.features(), lang), lang),
+      });
+      return true;
+    }
+
+    // ── THE WEATHER ───────────────────────────────────────────────────────
+    //
+    // She has no weather feature. With web search on she looks it up, which is the one
+    // honest way she has of answering; with it off she says so. A message that was not
+    // addressed to her has to OPEN with the subject or be a question, so a member
+    // remarking on the rain to somebody else is left alone.
+    if (
+      asksAboutWeather(instruction) &&
+      (explicit || (inFollowUp && WEATHER_UNADDRESSED.test(instruction.trim())))
+    ) {
+      if (
+        this.deps.capabilities().includes('LOOKUP') &&
+        (this.deps.webSearch?.()?.available() ?? false)
+      ) {
+        return await this.answerLookup(msg, s, lang, { query: instruction }, instruction);
+      }
+      await this.reply(msg, s, lang, 'noWeather', {});
+      return true;
+    }
+    return false;
+  }
+
+  /** Whether the price service can say how well it knows a word (CCB-S6-024). */
+  private hasAssetStanding(): boolean {
+    return typeof (this.deps.prices?.() ?? null)?.standing === 'function';
+  }
+
+  /**
+   * Are the sides of a conversation-shaped "X in Y" things this deployment was GIVEN?
+   *
+   *   · a currency on the quote side makes it a conversion whatever the base is:
+   *     "kaspa in eur" is a price question the first time anyone asks it;
+   *   · a given coin on the quote side needs a base the instance at least knows;
+   *   · with no quote at all the base itself must be given.
+   *
+   * A pin that a lookup wrote on its own ("pinned") never vouches for the quote side and
+   * never stands alone. A failure to read the table counts as unknown.
+   */
+  private async sidesAreGiven(
+    baseWords: readonly (string | undefined)[],
+    quote: string | undefined,
+  ): Promise<boolean> {
+    const prices = this.deps.prices?.() ?? null;
+    if (!prices?.standing) return false;
+    const of = async (word: string | undefined): Promise<'fiat' | 'given' | 'pinned' | 'unknown'> => {
+      if (word === undefined || word.trim() === '') return 'unknown';
+      try {
+        return await prices.standing!(word);
+      } catch (err) {
+        log.debug(`Price: could not read the standing of a word (${String(err)}); treating it as unknown.`);
+        return 'unknown';
+      }
+    };
+    const rank = { fiat: 3, given: 2, pinned: 1, unknown: 0 } as const;
+    let base: 'fiat' | 'given' | 'pinned' | 'unknown' = 'unknown';
+    for (const word of baseWords) {
+      const standing = await of(word);
+      if (rank[standing] > rank[base]) base = standing;
+    }
+    if (quote === undefined) return base === 'given' || base === 'fiat';
+    const q = await of(quote);
+    if (q === 'fiat') return true;
+    if (q === 'given') return base !== 'unknown';
+    return false;
+  }
+
+  /**
+   * The count a search of the public posts came back with (CCB-S6-024, D).
+   *
+   * Zero is its own sentence. It says what the search looks through, so "nothing" reads
+   * as "not in what this group made public" and not as "there is no answer", and it
+   * offers the web only when web search is on for this bot, in words that work.
+   */
+  private async replySearchCount(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    lang: string,
+    n: number,
+    query: string,
+  ): Promise<void> {
+    if (n > 0) {
+      await this.reply(msg, s, lang, 'searchResult', { n, query });
+      return;
+    }
+    const web =
+      this.deps.capabilities().includes('LOOKUP') && (this.deps.webSearch?.() ?? null) !== null;
+    await this.reply(
+      msg,
+      s,
+      lang,
+      'searchNothing',
+      { query },
+      web
+        ? { suffix: fillPersona(this.persona(s, lang, 'searchNothingWeb'), { wake: s.wakeWord, query }) }
+        : {},
+    );
+  }
+
+  /**
+   * `/hide` and `/delete` (CCB-S6-024, D): the two words her own revocation question
+   * tells a member to say, with the slash a member reached for.
+   *
+   * They mean exactly what the bare words mean in the same state, and where there is no
+   * open question they act on the member's ACTUAL state: a member with nothing withdrawn
+   * is told so, and is never walked into a destruction confirmation for content that is
+   * still public.
+   */
+  private async slashChoice(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    lang: string,
+    word: 'hide' | 'delete',
+    now: number,
+  ): Promise<boolean> {
+    const open = this.state.getPending(msg.groupId, msg.senderMemberId, now);
+    const pending: PendingConfirmation = open ?? {
+      kind: 'revokeChoice',
+      intent: 'UNPUBLISH',
+      lang,
+      expiresAt: now + Math.max(s.followUpSeconds * 1000, 15_000),
+    };
+    if (word === 'hide') return this.chooseHideNow(msg, s, pending);
+    if (open?.kind === 'deleteConfirm') return this.performDelete(msg, s, pending);
+    if (open?.kind === 'revokeChoice') return this.askDeleteConfirmation(msg, s, pending);
+    // No open question. Only a withdrawn member has anything to destroy.
+    let revoked = false;
+    try {
+      const consent = await getConsent(this.deps.db, msg.senderMemberId);
+      revoked = consent !== null && consent.revokedAt !== null && consent.revokedAt !== undefined;
+    } catch (error) {
+      log.error(
+        `Interaction: could not read the consent state for /delete (${error instanceof Error ? error.message : String(error)}).`,
+      );
+      status.error('A /delete could not be acted on because the consent state could not be read.');
+      await this.reply(msg, s, lang, 'notUnderstood', {});
+      return true;
+    }
+    if (!revoked) {
+      await this.reply(msg, s, lang, 'choiceNotRevoked', { wake: s.wakeWord }, { bypassLimit: true });
+      return true;
+    }
+    return this.askDeleteConfirmation(msg, s, pending);
+  }
+
+  /**
+   * A message in this room was deleted (CCB-S6-024, part C).
+   *
+   * Called for every deletion this bot's own event source reports, whether or not this
+   * bot captures the room: answering is not archiving. Kept in memory for ten minutes,
+   * which is far longer than any reply takes to compose, and keyed by the id THIS bot
+   * knows the item under, which is the id on the message she would be answering.
+   */
+  noteDeleted(groupId: number, itemIds: readonly number[]): void {
+    const now = this.now();
+    for (const id of itemIds) this.deletedItems.set(`${String(groupId)}:${String(id)}`, now);
+    if (this.deletedItems.size > 500) {
+      for (const [key, at] of this.deletedItems) {
+        if (now - at > DELETED_MEMORY_MS) this.deletedItems.delete(key);
+      }
+    }
+  }
+
+  /** Has the message this reply answers been deleted since it arrived? */
+  answersDeleted(msg: CapturedMessage): boolean {
+    return this.deletedItems.has(`${String(msg.groupId)}:${String(msg.itemId)}`);
   }
 
   /**
@@ -3714,8 +4240,11 @@ export class InteractionEngine {
     lang: string,
     body: string,
   ): Promise<void> {
-    const personalized = await this.personalizedBody(msg, lang, 'help', body, 'locked');
-    const out = formatOutbound(personalized, {
+    // AS WRITTEN (CCB-S6-024). This used to pass through the model in `locked` mode, which
+    // writes an opening line in front of the body. Production opened the help message with
+    // "Ah, the help message. Let me make it a bit less formal.": the model talking about
+    // the task. Help is the application's text from first line to last.
+    const out = formatOutbound(body, {
       mode: s.replyMode,
       prefixTemplate: this.prefixTemplate(s, lang),
       displayName: msg.senderDisplayName,
@@ -5581,6 +6110,20 @@ ${this.persona(s, lang, 'unsureNote')}`;
       return false;
     }
 
+    // ── THE MESSAGE SHE ANSWERS MUST STILL EXIST (CCB-S6-024, part C) ─────
+    //
+    // Events are dispatched concurrently, so a deletion is seen while a reply is being
+    // composed, and a lookup takes ten seconds and more. Checked HERE because this is the
+    // one place every reply passes on its way out, at the last moment before it leaves:
+    // nothing is sent, so nothing is quoted. It does not count against the member's reply
+    // allowance and does not open the follow-up window, because nothing was said.
+    if (this.answersDeleted(msg)) {
+      log.info(
+        `Interaction: the message being answered in group ${String(msg.groupId)} was deleted ` +
+          'before the reply left; sending nothing.',
+      );
+      return false;
+    }
     const text = this.withoutRawSlots(s, out.text, String(meta.category));
     try {
       await this.deps.send(msg, text, { quote: out.quote, ...meta });

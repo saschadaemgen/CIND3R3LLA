@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 283 decisions</strong> — newest first. Highest allocated: <strong>D-284</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 284 decisions</strong> — newest first. Highest allocated: <strong>D-285</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-285 | What she says about herself comes from the operator and the switches, and a command can always be said in plain words | IMPLEMENTED |
 | D-283 | The model server writes a bounded log, and its watchdog explains every failed check | IMPLEMENTED |
 | D-284 | Nothing is public before the operator approved it | IMPLEMENTED |
 | D-282 | The core moves to 7.2.0, and its native files are fetched by the deploy | IMPLEMENTED |
@@ -313,6 +314,55 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-285 - What she says about herself comes from the operator and the switches, and a command can always be said in plain words
+
+**Status: IMPLEMENTED** (CCB-S6-024, migration 089). A visitor asked ordinary questions for ten
+minutes and was told four untrue things about her, was answered from the wrong feature four
+times, and got silence for three commands. The decisions:
+
+- **Where she runs is three texts the operator writes** (Interaction, Voice, "Where she runs":
+  the bot, the model, the hardware), shared by every bot of a deployment. Asked where she runs,
+  the application answers with those lines and no model is asked. A line he left empty is
+  named as not told. With none set she says the operator has not told her. The same texts
+  reach free conversation as a constitutional, critical rule, and a second rule covers the
+  unset case, because silence in the prompt is the state production was in.
+- **"What can you do?" is answered from what is switched on for this bot**, by the
+  application. Free conversation is given the same list and a fixed list of what she cannot do
+  (pictures, video, reminders, email or SMS or a phone call). The transport removes an offer
+  of one of those, and a line that waves a question away, from what the model wrote, and counts
+  each removal on the Diagnostics page.
+- **A price question needs a price.** A bare "x in y" counts only when one side is a currency
+  or a coin somebody gave her (seeded, locked or pinned by the operator). A pin written by an
+  earlier lookup no longer makes its word a coin, which is how "Weather in every country"
+  became a price request. "No provider lists it" is its own outcome and its own line.
+- **A weather question** is looked up when web search is on and otherwise answered with one
+  line saying she has no weather service.
+- **A documents answer to a question of one or two words needs a word in common** with the
+  passage, on top of the measured 0.60 floor. The floor was left alone: the web's 0.70 was
+  measured on other material and would have refused real document questions measured at 0.68.
+- **A short follow-up is read in the light of what was just said**: "MacOS?" after "Is it a
+  VPS?" is about where she runs and does not reach the documents.
+- **A reply is not sent when the message it answers has been deleted**, checked at the last
+  moment before sending, for the engine, the slash consent handler and the approval
+  conversation. Deletions are remembered for ten minutes, in memory.
+- **Slash forms.** `/status`, `/undo`, `/restore`, `/hide` and `/delete` do what the plain
+  words do. Any other unknown command gets one line and a pointer to help, from the one bot
+  elected for the group.
+- **The help message is built**, line by line from what is switched on, and sent as written.
+  The operator edits its first line and its two links. Every example in it is driven in
+  `verify:visitor` to the action it promises.
+- **Wherever a text names a command it also says the thing can simply be said**, plain words
+  first. `verify:visitor` holds every shipped text and every reply of its run to that.
+- **Stored texts are kept sparse.** Only a text that differs from today's default is stored.
+  A stored text that is word for word a former default (fingerprints in
+  `former-defaults.ts`) is treated as a default, so a wording fix reaches a deployment that
+  never edited the line. An operator's own wording is never touched.
+
+**Not built:** real news headlines (a news source with dated items would be needed, see the
+feature backlog). **Not proven live:** no exchange has been walked in the real group, and what
+the production model says in free conversation with these rules has been measured on the
+development machine only.
 
 ### D-283 - The model server writes a bounded log, and its watchdog explains every failed check
 

@@ -91,6 +91,9 @@ const EVERYTHING_IN_SCOPE: PromptRuleContext = {
   hasMoreInArea: true,
   hasInvocationRecord: true,
   hasLawPage: true,
+  hasRunFacts: true,
+  hasNoRunFacts: true,
+  hasAbilities: true,
 };
 
 /**

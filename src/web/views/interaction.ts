@@ -18,6 +18,7 @@ import {
   ADDRESSING_MODES,
   DEFAULT_INTERACTION,
   normalizeInteraction,
+  isOldHelpTemplate,
   wakeWordProblem,
   MAX_PREFIX_CHARS_BOUND,
   MAX_PREFIX_WORDS_BOUND,
@@ -55,9 +56,9 @@ import {
   inventedRefusalCount,
   recentInventedRefusals,
 } from '../../interaction/invented-refusal-log.js';
+import { recentSelfClaims, selfClaimCount } from '../../interaction/self-claim-log.js';
 import { MIN_BLOCKED_NAME_CHARS } from '../../interaction/ollama-reply.js';
 import { markersFromTemplates } from '../../interaction/protected-text.js';
-import { missingHelpPlaceholders } from '../../interaction/help.js';
 import {
   aiRuntimeSnapshot,
   setAiRuntimeEnabled,
@@ -427,7 +428,7 @@ const PERSONA_META: Record<PersonaKey, { label: string; vars: string }> = {
   unpublished: { label: 'Unpublish — done', vars: '' },
   refuseThirdParty: { label: 'Refusing to act for someone else', vars: '{name}' },
   status: { label: 'Status answer', vars: '{total} {public}' },
-  searchResult: { label: 'Search answer', vars: '{n} {query}' },
+  searchResult: { label: 'Search answer — something found', vars: '{n} {query}' },
   notUnderstood: { label: 'Not understood', vars: '' },
   conversationUnavailable: { label: 'Free conversation unavailable', vars: '' },
   moderationWarning: { label: 'Moderation warning (rides out with the retort)', vars: '{n} {total}' },
@@ -523,14 +524,38 @@ const PERSONA_META: Record<PersonaKey, { label: string; vars: string }> = {
   },
   cancelled: { label: 'Confirmation declined', vars: '' },
   help: {
-    label: 'Help reply (template)',
-    vars: '{wake} = her name; {commands} = the generated capability list (required); {consent} = the three publishing properties (required); {label} = what she is. Blank restores the default.',
+    label: 'Help — the first line, which says who she is',
+    vars: '{wake} = her name. Only this line is yours to write: everything under it is built from what is switched on for this bot, so help never lists a feature that is off. Blank restores the default.',
+  },
+  runFacts: {
+    label: 'Asked where she runs — the answer',
+    vars: '{facts} = the lines from "Where she runs" on this page, one per fact, in your words.',
+  },
+  runFactsUnset: { label: 'Asked where she runs — nothing is set', vars: '' },
+  abilities: {
+    label: 'Asked what she can do',
+    vars: '{abilities} = the list of what is switched on for this bot; {wake}',
+  },
+  abilityNo: {
+    label: 'Asked for something she cannot do',
+    vars: '{ability} = what was asked for (pictures, video, reminders, email or a phone call); {abilities} = what she can do here',
+  },
+  noWeather: { label: 'Asked about the weather with web search off', vars: '' },
+  priceNoMarket: {
+    label: 'Price — the providers answered and none lists it',
+    vars: '{symbol} = what was asked for',
+  },
+  slashUnknown: { label: 'An unknown slash command', vars: '{wake}' },
+  searchNothing: { label: 'Search answer — nothing found', vars: '{query}' },
+  searchNothingWeb: {
+    label: 'Search answer — nothing found, the offer to look on the web',
+    vars: '{wake} {query}. Added under the line above only when web search is on for this bot.',
   },
   price: { label: 'Price answer', vars: '{amount} {base} {value} {quote}' },
   conversion: { label: 'Conversion answer', vars: '{amount} {base} {value} {quote}' },
   priceUnknownAsset: { label: 'Price — asset not in the registry', vars: '{symbol}' },
   priceAmbiguous: { label: 'Price — symbol is ambiguous', vars: '{symbol} {options}' },
-  priceUnavailable: { label: 'Price — market data unreachable', vars: '' },
+  priceUnavailable: { label: 'Price — the providers could not be reached', vars: '' },
   priceThrottled: { label: 'Price — asked too often, try again shortly', vars: '' },
   redactedMember: {
     label: 'Stands in for a member who has not opted in',
@@ -1177,8 +1202,28 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
               ),
             )}
           ${card(
-            'Help footer and attribution',
-            form('links', html`${labelled('Archive link', textField('archiveUrl', s.archiveUrl, 'https://…'), 'Shown at the foot of the help reply. https only; blank hides it.')}${labelled('Project link', textField('projectUrl', s.projectUrl, 'https://…'), 'Shown at the foot of the help reply, and the link her attribution points at. https only; blank hides it.')}${labelled('Attribution label', textField('botLabel', s.botLabel, '(SimpleX AI Bot)'), 'Shown after her name in the help reply, e.g. what she is. Blank hides it.')} ${saveButton()}`),
+            'Where she runs',
+            html`<p class="mb-3 text-sm text-slate-600">
+                When a member asks where she runs, whether it is a rented server, or what
+                hardware she has, <strong>she answers with these three lines and nothing
+                else</strong>. Her character may phrase a fact; it cannot change one, and it
+                cannot fill in a line you left empty: for that she says you have not told
+                her. This is shared by every bot of this deployment.
+              </p>
+              <p class="mb-3 text-xs text-slate-500">
+                Each is printed after a label, word for word: fill in "a rented server in
+                Germany" and she says "The bot itself: a rented server in Germany". The
+                model's name is added to the second line from the AI settings. All three are
+                empty until you fill them in, and until then she says she has not been told.
+              </p>
+              ${form(
+                'runfacts',
+                html`${labelled('Where the bot runs', textField('runBot', s.runFacts.bot, 'a rented server in …'), 'Her process and its database. Up to 200 characters.')}${labelled('Where the model runs', textField('runModel', s.runFacts.model, "my operator's own machine"), 'The language model that writes her free conversation.')}${labelled('What you want to say about the hardware', textField('runHardware', s.runFacts.hardware, 'one graphics card, Linux'), 'Graphics card, operating system, anything else. Say only what you are happy for a stranger to read.')} ${saveButton()}`,
+              )}`,
+          )}
+          ${card(
+            'Links and attribution',
+            form('links', html`${labelled('Website', textField('siteUrl', s.siteUrl, 'https://…'), 'First link at the foot of the help message. https only; blank hides it.')}${labelled('Project link', textField('projectUrl', s.projectUrl, 'https://…'), 'Second link at the foot of the help message, and the address she gives when asked where her source is. https only; blank hides it.')}${labelled('Archive link', textField('archiveUrl', s.archiveUrl, 'https://…'), 'Not in the help message. It is the address she gives in conversation when asked where the public archive is. https only; blank means she has none to give.')}${labelled('Attribution label', textField('botLabel', s.botLabel, '(SimpleX AI Bot)'), 'Not in the help message. It is what she is told she is, as a fact for conversation. Blank means none.')} ${saveButton()}`),
           )}`,
         archiving: () => archiveCard(ctx.archive.get(), csrf),
         diagnostics: () => {
@@ -1199,6 +1244,9 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
           const refusals = recentInventedRefusals(25);
           const refusalTotal = inventedRefusalCount();
           const refusalLost = refusals.filter((r) => r.cost !== 'stripped').length;
+          const selfClaims = recentSelfClaims(25);
+          const selfClaimTotal = selfClaimCount();
+          const selfClaimLost = selfClaims.filter((c) => c.cost !== 'stripped').length;
           const claims = recentMemberClaims(25);
           const claimTotal = memberClaimCount();
           const denials = recentMemoryDenials(25);
@@ -1512,6 +1560,52 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
                   </div>`}`,
           )}
           ${card(
+            'Offers she cannot keep, and questions waved away',
+            html`<p class="mb-3 text-sm text-slate-500">
+                Two kinds of sentence are removed from what the model writes before it is
+                sent. An offer of something she cannot do, such as finding or sending
+                pictures: "I can't generate pictures, but I can help you find ones" loses
+                its second half and keeps its first. And a line that waves a question away
+                instead of answering it, such as "that's the only thing I need to know".
+                Saying she does not know is an answer and is never removed. What counts as
+                something she cannot do is fixed: pictures, video, reminders, and email, SMS
+                or phone calls.
+              </p>
+              <dl class="mb-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                <dt class="text-slate-500">Removed since restart</dt>
+                <dd class="${selfClaimTotal > 0 ? 'text-amber-700' : ''}">${selfClaimTotal}</dd>
+                <dt class="text-slate-500">Answers lost with them</dt>
+                <dd class="${selfClaimLost > 0 ? 'text-amber-700' : ''}">
+                  ${selfClaimLost} of the most recent ${selfClaims.length} left nothing worth
+                  sending after the removal
+                </dd>
+              </dl>
+              ${selfClaims.length === 0
+                ? html`<p class="text-sm text-slate-500">
+                    Nothing removed since the last restart. Buffer holds the most recent 50
+                    and does not survive a restart.
+                  </p>`
+                : html`<div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                      <thead>
+                        <tr class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                          <th class="py-2 pr-3">When</th><th class="py-2 pr-3">Bot</th><th class="py-2 pr-3">Lane</th><th class="py-2 pr-3">What</th><th class="py-2 pr-3">Cost</th><th class="py-2">The sentence removed</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${selfClaims.map((c) => html`<tr class="border-b border-slate-100 align-top">
+                          <td class="whitespace-nowrap py-2 pr-3 text-slate-500">${new Date(c.at).toISOString().replace('T', ' ').slice(0, 16)}</td>
+                          <td class="py-2 pr-3 text-slate-500">${botNameOf(c.botProfileId)}</td>
+                          <td class="py-2 pr-3 text-slate-500">${c.kind}</td>
+                          <td class="py-2 pr-3 text-slate-600">${c.what === 'false-offer' ? `offered: ${c.ability ?? 'something she cannot do'}` : 'waved the question away'}</td>
+                          <td class="py-2 pr-3 ${c.cost === 'stripped' ? 'text-slate-500' : 'text-amber-700'}">${c.cost === 'stripped' ? 'sentence removed, rest shipped' : c.cost === 'draft' ? 'fell back to a draft' : 'answer lost'}</td>
+                          <td class="py-2 text-slate-600">${c.text}</td>
+                        </tr>`)}
+                      </tbody>
+                    </table>
+                  </div>`}`,
+          )}
+          ${card(
             'Claims about members',
             html`<p class="mb-3 text-sm text-slate-500">
                 Two guards, one page, because they answer one question: is she stating
@@ -1646,7 +1740,7 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
 
     // Which section PAGE a save should return to (CCB-S3-015 Stage 1).
     const pageFor = (sec: string): string => {
-      if (sec.startsWith('persona:') || sec === 'links') return 'voice';
+      if (sec.startsWith('persona:') || sec === 'links' || sec === 'runfacts') return 'voice';
       if (sec.startsWith('retorts:')) return 'nicknames';
       if (sec === 'archive') return 'archiving';
       if (sec === 'reset') return 'diagnostics';
@@ -1740,23 +1834,29 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
         next['declines'] = bodyString(body, 'declines');
         next['undoWindowSeconds'] = bodyString(body, 'undoWindowSeconds');
       } else if (section === 'links') {
+        next['siteUrl'] = bodyString(body, 'siteUrl');
         next['archiveUrl'] = bodyString(body, 'archiveUrl');
         next['projectUrl'] = bodyString(body, 'projectUrl');
         next['botLabel'] = bodyString(body, 'botLabel');
+      } else if (section === 'runfacts') {
+        next['runFacts'] = {
+          bot: bodyString(body, 'runBot'),
+          model: bodyString(body, 'runModel'),
+          hardware: bodyString(body, 'runHardware'),
+        };
       } else if (section.startsWith('persona:')) {
         const lang = section.slice('persona:'.length);
         const persona = (next['persona'] ?? {}) as Record<string, Record<string, string>>;
         const strings: Record<string, string> = {};
         for (const key of PERSONA_KEYS) strings[key] = bodyString(body, key);
-        // The help field is a TEMPLATE the machine fills (CCB-S3-021 §3). A non-blank
-        // help must keep {commands} and {consent}, or the reply would ship with no
-        // command list or no publishing properties. Reject and name what is missing,
-        // rather than silently saving a broken help. Blank is fine (restores default).
-        const missing = missingHelpPlaceholders(strings['help'] ?? '');
-        if (missing.length > 0) {
+        // The help field is the FIRST LINE only (CCB-S6-024). It used to be a template
+        // carrying {commands} and {consent}; the body is built from what is switched on
+        // now, so a text still holding either slot would print it raw. Refused by name.
+        if (isOldHelpTemplate(strings['help'] ?? '')) {
           throw new Error(
-            `The Help reply is missing a required placeholder: ${missing.join(', ')}. ` +
-              `Add it back, or clear the field to restore the default.`,
+            'The help first line still holds {commands} or {consent}. Those are gone: the ' +
+              'lines under the first one are built from what is switched on for this bot. ' +
+              'Write the one line that says who she is, or clear the field for the default.',
           );
         }
         persona[lang] = strings;
@@ -1812,6 +1912,22 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       // keys are written, as deviations, and a value equal to the shared one CLEARS the
       // deviation rather than storing a copy of it. Storing the copy would freeze that bot
       // at today's shared value and quietly stop later shared edits reaching it.
+      // ── THE SHARED FIELDS OF THESE TWO FORMS SAVE WHICHEVER BOT IS SELECTED ──
+      //
+      // (CCB-S6-024.) The per-bot branch below writes only per-bot keys, so a shared
+      // field submitted while a bot is selected was dropped and the page still said
+      // "Saved". The Voice page opens on a bot, and its links form and the new "Where she
+      // runs" form are mostly or wholly shared: the operator would have typed where she
+      // runs, been told it was saved, and she would have gone on saying she was not told.
+      // So their shared keys are written to the shared record first, from the shared
+      // record and not from this bot's merged view, so nothing of the bot's leaks into it.
+      if (targetBot !== null && (section === 'runfacts' || section === 'links')) {
+        const sharedNext = cloneSettings(interaction.get());
+        const keys = section === 'runfacts' ? ['runFacts'] : ['siteUrl', 'archiveUrl', 'projectUrl'];
+        for (const key of keys) sharedNext[key] = next[key];
+        await interaction.save(sharedNext, actor);
+      }
+
       if (targetBot !== null) {
         const shared = interaction.get();
         /**

@@ -303,11 +303,31 @@ export function shouldRetrieve(text: string, explicitlyAsked: boolean): boolean 
   return true;
 }
 
+/**
+ * Is this question too short for a similarity score to mean anything (CCB-S6-024)?
+ *
+ * A visitor wrote "MacOS?" and was answered from a document about a MAC mismatch, with
+ * the document named as the source. Measured on the deployment: that one word scored
+ * 0.6111 against the passage, over the 0.60 floor, with NO keyword match at all, while
+ * the real question "What is the MAC mismatch about?" scored 0.6794 with one. An
+ * embedding of one or two words is mostly the embedding of their letters, so it lands
+ * near anything that shares a stem. Raising the floor to the web's 0.70 would have
+ * refused the real question too, so the number is left where it was measured and the
+ * short case gets the one extra thing that separates the two: the fragment must share a
+ * whole WORD with the passage, which "MacOS" and "MAC" do not.
+ *
+ * Two words or fewer. Three is already "What is TLS", which is a question.
+ */
+export function isFragmentQuery(text: string): boolean {
+  const words = text.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 0);
+  return words.length > 0 && words.length <= 2;
+}
+
 /** The RRF constant. See the header: the paper's value, not a measured one. */
 export const RRF_K = 60;
 
 /** Why a candidate did not make it into the prompt. */
-export type RejectionReason = 'below-floor' | 'over-budget' | 'past-max-chunks';
+export type RejectionReason = 'below-floor' | 'no-shared-word' | 'over-budget' | 'past-max-chunks';
 
 export interface ScoredCandidate extends Candidate {
   /** Weighted reciprocal-rank fusion score, before the document weight. */
@@ -342,6 +362,8 @@ export interface RetrievalOutcome {
 export function retrieve(
   candidates: readonly Candidate[],
   settings: RetrievalSettings = RETRIEVAL_DEFAULTS,
+  /** See {@link isFragmentQuery}. A fragment needs a word in common with the chunk. */
+  requireSharedWord = false,
 ): RetrievalOutcome {
   const scored: ScoredCandidate[] = candidates.map((c) => {
     const fusedScore =
@@ -365,6 +387,11 @@ export function retrieve(
     // THE FLOOR, on the one calibrated number. See the header.
     if (c.vectorScore < settings.minScore) {
       c.rejectedBecause = 'below-floor';
+      continue;
+    }
+    // A FRAGMENT NEEDS A WORD IN COMMON (CCB-S6-024). See `isFragmentQuery`.
+    if (requireSharedWord && c.keywordRank === null) {
+      c.rejectedBecause = 'no-shared-word';
       continue;
     }
     anyPassedFloor = true;

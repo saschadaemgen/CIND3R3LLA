@@ -591,12 +591,25 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     opts: { quote: boolean },
   ): Promise<readonly unknown[]> => sendViaRuntime(bot.sendGroupText, msg, text, opts);
 
+  // Late-bound: the engine that remembers deletions is built below (CCB-S6-024, part C).
+  let answersDeleted: (msg: CapturedMessage) => boolean = () => false;
   const sendAndArchive = (
     msg: CapturedMessage,
     text: string,
     opts: { quote: boolean } & BotReplyMeta,
-  ): Promise<void> =>
-    withBotCapture(placeholderFor, (t, o: { quote: boolean }) => sendOut(msg, t, o))(text, opts);
+  ): Promise<void> => {
+    // The engine checks this itself before it calls here. This is for the two callers
+    // that are not the engine, the slash consent handler and the approval conversation,
+    // so no path can answer, or quote, a message that is gone. What the message DID is
+    // not undone: a consent it recorded stands, only the words are not sent.
+    if (answersDeleted(msg)) {
+      log.info(
+        `Reply withheld: the message it answers in group ${String(msg.groupId)} was deleted before it left.`,
+      );
+      return Promise.resolve();
+    }
+    return withBotCapture(placeholderFor, (t, o: { quote: boolean }) => sendOut(msg, t, o))(text, opts);
+  };
 
   // The engine is created below; the callback is late-bound so the slash path
   // can refresh the same follow-up window the engine owns.
@@ -743,6 +756,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     send: sendAndArchive,
   });
   noteReply = (g, m) => engine.noteExternalReply(g, m);
+  answersDeleted = (msg) => engine.answersDeleted(msg);
   askRevokeChoice = (msg) => engine.askRevokeChoiceAfterSlash(msg);
 
   const runtimePolicy = new RuntimePolicyService(getPool());
@@ -819,6 +833,14 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
   // Items the approval conversation took, so they are filed as consent talk.
   const approvalItems = new Set<string>();
   hooks.mayBeConsent = (msg) => engine.mayBeConsent(msg) || approval.mayBeConsent(msg);
+  // A deleted message is not answered (CCB-S6-024, part C). The engine is told FIRST and
+  // synchronously, before the archive is touched: a reply being composed checks this at
+  // the moment it would leave, and the archive write takes a database round trip.
+  const persistDeleted = hooks.onDeleted;
+  hooks.onDeleted = async (groupId, itemIds) => {
+    engine.noteDeleted(groupId, itemIds);
+    await persistDeleted?.(groupId, itemIds);
+  };
   // A reaction that does not count is said so once, privately (CCB-S6-014).
   const countReaction = hooks.onReaction;
   hooks.onReaction = async (reaction) => {

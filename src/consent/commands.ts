@@ -44,14 +44,15 @@ export function parseConsentCommand(text: string): ConsentCommand | null {
 const PUBLISH_REPLY =
   "You're opted in. From now on, the messages you post in this group may appear " +
   'on the public web archive. This applies only to messages you send from this ' +
-  'point onward - nothing you posted earlier. You can opt out at any time by ' +
-  'sending /unpublish, which also removes your messages from the archive.';
+  'point onward - nothing you posted earlier. You can opt out at any time: just ' +
+  'tell me to take it back, or send /unpublish as the quick way. That also removes ' +
+  'your messages from the archive.';
 
 const UNPUBLISH_REPLY =
   "You're opted out. Your messages will not appear on the public web archive, and " +
   'any of your messages that were published have been removed from it. You can opt ' +
-  'in again at any time by sending /publish (only messages you send after opting ' +
-  'in will be published). I will ask next whether to keep your messages hidden or ' +
+  'in again at any time: just ask me to publish you, or send /publish as the quick ' +
+  'way (only messages you send after opting in will be published). I will ask next whether to keep your messages hidden or ' +
   'destroy them for good.';
 
 const FAILURE_REPLY =
@@ -78,13 +79,14 @@ If you want your words to step into the light and join the public record, that i
 Three things worth knowing before you decide.
 Forward only: I only ever publish what you say after you opt in, never anything from before.
 Public until you take it back: it stays on the web, and searchable, for as long as you leave it there.
-Taking it back is instant, and then you choose: /unpublish removes everything from public view at once. I then ask whether to hide your words, which keeps them safe and lets you bring them back whenever you like, or delete them, which destroys them for good. Until you answer, they stay hidden.
+Taking it back is instant, and then you choose: it removes everything from public view at once. I then ask whether to hide your words, which keeps them safe and lets you bring them back whenever you like, or delete them, which destroys them for good. Until you answer, they stay hidden.
 
-To let me publish for you, send /publish
-To take it all back, send /unpublish
-To see everything I can do, send /help
+Just talk to me: say my name and say what you want.
+To let me publish for you, say "{wake}, publish me". /publish is the quick way.
+To take it all back, say "{wake}, take it back". /unpublish is the quick way.
+To see what I can do, say "{wake}, help". /help is the quick way.
 
-No /publish, and you simply talk freely. Nothing leaves this room. Your choice, always, and yours to change whenever you like.
+Ask for nothing, and you simply talk freely. Nothing leaves this room. Your choice, always, and yours to change whenever you like.
 
 {wake}`;
 

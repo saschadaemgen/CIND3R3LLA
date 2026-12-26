@@ -11,16 +11,16 @@ const COPY = {
     de: 'Der Betreiber sieht sich Anfragen zuerst an, bis dahin ist nichts öffentlich.',
   },
   standingWaiting: {
-    en: 'I have passed your request to the operator, who looks at requests first. Nothing of yours is public until it is approved. What you write from now on is held, and appears if the answer is yes. /unpublish cancels it at any time.',
-    de: 'Ich habe deine Bitte an den Betreiber weitergegeben, der jede Anfrage zuerst ansieht. Nichts von dir ist öffentlich, bevor er zugestimmt hat. Was du ab jetzt schreibst, wird zurückgehalten und erscheint, wenn die Antwort ja ist. Mit /unpublish nimmst du die Bitte jederzeit zurück.',
+    en: 'I have passed your request to the operator, who looks at requests first. Nothing of yours is public until it is approved. What you write from now on is held, and appears if the answer is yes. Tell me to take it back at any time, or use /unpublish as the quick way.',
+    de: 'Ich habe deine Bitte an den Betreiber weitergegeben, der jede Anfrage zuerst ansieht. Nichts von dir ist öffentlich, bevor er zugestimmt hat. Was du ab jetzt schreibst, wird zurückgehalten und erscheint, wenn die Antwort ja ist. Sag mir jederzeit, dass ich die Bitte zurücknehmen soll, oder nimm /unpublish als Abkürzung.',
   },
   standingAlreadyWaiting: {
     en: 'Your request is already waiting for the operator. Nothing is public until it is approved.',
     de: 'Deine Anfrage wartet schon auf den Betreiber. Vor seiner Zustimmung ist nichts öffentlich.',
   },
   standingAlreadyActive: {
-    en: 'You are already publishing, so nothing changes. /unpublish takes it back.',
-    de: 'Du veröffentlichst bereits, es ändert sich nichts. Mit /unpublish nimmst du es zurück.',
+    en: 'You are already publishing, so nothing changes. Tell me to take it back whenever you like, or use /unpublish as the quick way.',
+    de: 'Du veröffentlichst bereits, es ändert sich nichts. Sag mir einfach, dass ich es zurücknehmen soll, oder nimm /unpublish als Abkürzung.',
   },
   requestCancelled: {
     en: 'I have taken your request back. Nothing of it was public.',
@@ -47,16 +47,16 @@ const COPY = {
     de: 'Ist es dieser: "{quote}"? Sag ja oder nein.',
   },
   agree: {
-    en: 'This would appear on the public website: that one post with its media, and your name and profile picture with it. Say "without name" to leave those off. The operator has to approve it first, and you can take it back at any time with /unpublish. Your other posts stay private. Publish it? Say yes, "without name", or no.',
-    de: 'Auf der öffentlichen Website erschiene: genau dieser Beitrag mit seinen Medien, dazu dein Name und dein Profilbild. Sag "ohne Namen", um beides wegzulassen. Der Betreiber muss zuerst zustimmen, und du kannst ihn jederzeit mit /unpublish zurücknehmen. Deine anderen Beiträge bleiben privat. Veröffentlichen? Sag ja, "ohne Namen" oder nein.',
+    en: 'This would appear on the public website: that one post with its media, and your name and profile picture with it. Say "without name" to leave those off. The operator has to approve it first, and you can take it back at any time: just tell me, or use /unpublish as the quick way. Your other posts stay private. Publish it? Say yes, "without name", or no.',
+    de: 'Auf der öffentlichen Website erschiene: genau dieser Beitrag mit seinen Medien, dazu dein Name und dein Profilbild. Sag "ohne Namen", um beides wegzulassen. Der Betreiber muss zuerst zustimmen, und du kannst ihn jederzeit zurücknehmen: sag es mir einfach, oder nimm /unpublish als Abkürzung. Deine anderen Beiträge bleiben privat. Veröffentlichen? Sag ja, "ohne Namen" oder nein.',
   },
   singleWaiting: {
     en: 'It is with the operator now. The post stays private until it is approved, and I will tell you the answer.',
     de: 'Er liegt jetzt beim Betreiber. Der Beitrag bleibt privat, bis zugestimmt ist, und ich sage dir die Antwort.',
   },
   singlePublishedDirectly: {
-    en: 'That one post is public now. Your other posts are not. /unpublish takes it back.',
-    de: 'Dieser eine Beitrag ist jetzt öffentlich. Deine anderen nicht. Mit /unpublish nimmst du ihn zurück.',
+    en: 'That one post is public now. Your other posts are not. Tell me to take it back whenever you like, or use /unpublish as the quick way.',
+    de: 'Dieser eine Beitrag ist jetzt öffentlich. Deine anderen nicht. Sag mir einfach, dass ich ihn zurücknehmen soll, oder nimm /unpublish als Abkürzung.',
   },
   dropped: {
     en: 'Left as it was. Nothing is published.',
@@ -87,16 +87,16 @@ const COPY = {
     de: 'Das ging gerade wegen eines vorübergehenden Fehlers nicht. Nichts wurde veröffentlicht. Versuch es bitte noch einmal.',
   },
   standingApproved: {
-    en: 'your request to publish was approved. What you have written since you asked is public now, and so is what you write from here on. /unpublish takes it back at any time.',
-    de: 'deine Anfrage wurde angenommen. Was du seit der Bitte geschrieben hast, ist jetzt öffentlich, und was du ab jetzt schreibst auch. Mit /unpublish nimmst du es jederzeit zurück.',
+    en: 'your request to publish was approved. What you have written since you asked is public now, and so is what you write from here on. Tell me to take it back at any time, or use /unpublish as the quick way.',
+    de: 'deine Anfrage wurde angenommen. Was du seit der Bitte geschrieben hast, ist jetzt öffentlich, und was du ab jetzt schreibst auch. Sag mir jederzeit, dass ich es zurücknehmen soll, oder nimm /unpublish als Abkürzung.',
   },
   standingRefused: {
     en: 'your request to publish was not approved. Nothing of yours is public.',
     de: 'deine Anfrage wurde nicht angenommen. Nichts von dir ist öffentlich.',
   },
   singleApproved: {
-    en: 'your post was approved and is public now. Only that one. /unpublish takes it back.',
-    de: 'dein Beitrag wurde angenommen und ist jetzt öffentlich. Nur dieser. Mit /unpublish nimmst du ihn zurück.',
+    en: 'your post was approved and is public now. Only that one. Tell me to take it back whenever you like, or use /unpublish as the quick way.',
+    de: 'dein Beitrag wurde angenommen und ist jetzt öffentlich. Nur dieser. Sag mir einfach, dass ich ihn zurücknehmen soll, oder nimm /unpublish als Abkürzung.',
   },
   singleRefused: {
     en: 'your post was not approved. It stays private.',

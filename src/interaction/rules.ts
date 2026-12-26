@@ -1972,12 +1972,23 @@ export function mentionsConsent(text: string): boolean {
   );
 }
 
+/**
+ * Does this message carry a price WORD or an AMOUNT (CCB-S6-024)?
+ *
+ * The two signals that make a message a price question on their own. The conversion
+ * shape is deliberately not one of them: "Weather in every country" is a word, "in", a
+ * word, and so is half of ordinary English. See the price bar in engine.ts for what a
+ * bare conversion additionally needs.
+ */
+export function namesAPriceOutright(text: string): boolean {
+  if (matchesIntentPattern(text, 'PRICE')) return true;
+  const norms = tokenize(text).map((t) => t.norm);
+  return norms.some((_, i) => parseAmountAt(norms, i) !== undefined);
+}
+
 /** Does this message carry a price word, an amount or a conversion (CCB-S6-002)? */
 export function namesAPrice(text: string): boolean {
-  if (matchesIntentPattern(text, 'PRICE')) return true;
-  const tokens = tokenize(text);
-  const norms = tokens.map((t) => t.norm);
-  return norms.some((_, i) => parseAmountAt(norms, i) !== undefined) || looksLikeConversion(tokens);
+  return namesAPriceOutright(text) || looksLikeConversion(tokenize(text));
 }
 
 /**

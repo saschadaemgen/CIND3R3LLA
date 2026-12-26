@@ -16,6 +16,9 @@ export default tseslint.config(
       'scripts/**',
       'public/**',
       'assets/**',
+      // The git-ignored scratch directory the standing rule sends probe scripts to. A file
+      // left there made `npm run lint` fail on something that is not part of the project.
+      'tmp/**',
       // Claude Code worktree checkouts live here; they are copies of the repo and
       // must never be linted as part of the main project (their files are not in
       // this project's tsconfig service).

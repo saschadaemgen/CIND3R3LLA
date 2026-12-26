@@ -1074,7 +1074,7 @@ export function renderEmbedPage(ctx: RenderContext): string {
           </div>
           <footer class="arch">
             Published with consent · powered by
-            <a href="https://github.com/saschadaemgen/cinderella" target="_blank" rel="noopener"
+            <a href="https://github.com/saschadaemgen/CIND3R3LLA" target="_blank" rel="noopener"
               >CIND3R3LLA</a
             >
           </footer>
@@ -1214,7 +1214,7 @@ export function renderChannelBlockPage(ctx: RenderContext): string {
           ${items} ${pager}
           <footer class="arch">
             Published by the operator of this archive · powered by
-            <a href="https://github.com/saschadaemgen/cinderella" target="_blank" rel="noopener"
+            <a href="https://github.com/saschadaemgen/CIND3R3LLA" target="_blank" rel="noopener"
               >CIND3R3LLA</a
             >
           </footer>
@@ -1293,7 +1293,7 @@ export function renderItemPage(ctx: ItemPageContext): string {
           </ul>
           <footer class="arch">
             Published with consent · powered by
-            <a href="https://github.com/saschadaemgen/cinderella" target="_blank" rel="noopener"
+            <a href="https://github.com/saschadaemgen/CIND3R3LLA" target="_blank" rel="noopener"
               >CIND3R3LLA</a
             >
           </footer>

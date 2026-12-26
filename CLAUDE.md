@@ -408,7 +408,10 @@ in one database and broken in the one beside it is not a promise.
   and is set from the same page, `/_ttl <userId> <seconds>` through the scheduler),
   `media/` (metadata detection and stripping, video matchers),
   `interaction/`
-  (wake word, intent resolver, dialogue engine, persona, help, `personality.ts`: the
+  (wake word, intent resolver, dialogue engine, persona, help - **built line by line from what
+  is switched on for the bot since CCB-S6-024, never a template the model rewords** -
+  `self-facts.ts`: what she may say about where she runs and what she can do, pure, with the
+  operator's three texts as the only source (D-285), `personality.ts`: the
   base character, her origin, the five 1-10 dials and the given identity, pure, with the
   calibrated references (D-133, D-135). The base character is how she SOUNDS and the origin
   is what she IS and where she came from, carried into the prompt as background she may draw
@@ -781,7 +784,12 @@ in one database and broken in the one beside it is not a promise.
   held is not, mime and size kept - with the CHECK that makes a swept row still holding a
   path unrepresentable, and the sweepable partial index that SHRINKS as the sweep works.
   The migration's header records the published-file exception the simplified rule made
-  empty, for the day bridge media publishes).
+  empty, for the day bridge media publishes)
+  · 089 what she says about herself (CCB-S6-024, D-285: three conditions - `has-run-facts`,
+  `has-no-run-facts`, `has-abilities` - and the rules behind them, constitutional AND critical;
+  "not told" is a rule of its own because a prompt that is silent about where she runs is the
+  state production was in when she invented a machine. Plus `grounding.answer-or-say-so`, and
+  `identity.model` reworded under a guard on its shipped text).
   Runner: `node dist/db/migrate.js`.
   **Numbers 017, 018 and 019 each exist TWICE** — the unconsolidated local-AI work (D-068)
   added `017_cinderella_profiles`, `018_runtime_policy_decisions` and `019_bot_onboarding`
@@ -789,7 +797,8 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (currently **088**, since 088 is approval before publication). Stated
+  (the highest on disk is currently **089**, what she says about herself, so the next is 090;
+  this line said "currently 088" in a way that could be read either way). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
   075. See D-069.
@@ -1028,6 +1037,16 @@ read of an instance must take the group list and be added to the sweep**),
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
 `verify:gifs` (CCB-S6-012, D-277: the published copy keeps every frame and its timing and no
 metadata block, the limits, the still behind the post's gate; movement is seen only in a browser),
+`verify:visitor` (CCB-S6-024, D-285: every sentence a real visitor sent, in order, through the
+real capture handler, consent handler, engine and reply transport - where she runs with the
+facts unset and set, what she can do from the switches, the weather that was answered as a
+price, the fragment that was answered from a document, a reply withheld for a deleted message,
+the slash forms, and **every example the help prints driven to the action it promises**, in both
+languages. It also holds every shipped text and every reply of its own run to the rule that a
+command is never named without the plain wording beside it. Each fix was removed once at the
+source and its case went red; that pass is recorded in the briefing's register row.
+`npm run verify:visitor-live` puts the four questions the report quotes to the real model. Read
+its output rather than its exit code),
 `verify:music-requests` (CCB-S6-017: the three production sentences play the right track through
 the real engine with a model that calls one of them conversation, plus slips, playlist
 positions, asking when several fit and offers when none does),

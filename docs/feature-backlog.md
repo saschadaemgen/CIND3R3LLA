@@ -2104,3 +2104,28 @@ benefit, so the visible copy and the schema can be decided separately.
 
 Worth deciding together with it: what the standalone channel block is called, since "channels"
 has the same problem in the other direction (it suggests video channels).
+
+## What a visitor ran into (CCB-S6-024, D-285): what it leaves
+
+- **Real news headlines.** "What is the latest news" goes to the web search, which returns
+  pages about news sites, and she now says the results do not cover it. Headlines would take a
+  source that returns dated items (a news API or a set of RSS feeds the operator chooses), a
+  freshness bound so yesterday's item is not called the latest, an attribution line per item,
+  and a place in the console to choose sources. Nothing was built.
+- **A reply that already left.** In production her reply to the deleted "MacOS?" went out
+  8 seconds BEFORE the deletion, so it still quotes the deleted message. What is built stops a
+  reply that has not left yet. Withdrawing a reply after the fact (a broadcast delete of her
+  own message) is a decision for the operator: it removes an answer other members may be
+  reading.
+- **Words pinned as coins.** Production holds asset pins a price lookup wrote for ordinary
+  words: WEATHER, EVERY, PUBLISH, IPHONE, SHOW, RTX, BTX. They no longer make a sentence a price
+  question. They are still listed on the price plugin's page for the operator to remove.
+- **Her origin text.** The shipped origin says she thinks on hardware her operator can put his
+  hand on and names no cloud. It is the operator's text and was not changed. The run facts
+  outrank it by rule, and the two should be read side by side once he has filled the facts in.
+- **The deleted-message memory is in the process.** A deletion that arrives before a restart
+  and a reply composed after it are not connected. The window for that is the few seconds a
+  reply takes.
+- **`/delete` typed twice.** `/delete` answers the hide-or-delete question the way the word
+  does, so it leads to the confirmation that asks for the exact word. Typing `/delete` again
+  is that word.

@@ -560,7 +560,7 @@ async function main(): Promise<void> {
   );
   check(
     'footer: powered-by Cinderella links to the GitHub repo',
-    lb.includes('github.com/saschadaemgen/cinderella') && lb.includes('powered by'),
+    lb.includes('github.com/saschadaemgen/CIND3R3LLA') && lb.includes('powered by'),
   );
 
   // --- Infinite-scroll seed attributes + sentinels/spacer on #stream-list (CCB-S2-007) ---

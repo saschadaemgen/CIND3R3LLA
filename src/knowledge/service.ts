@@ -24,6 +24,7 @@ import { chunkDocument, ingestSignature } from './chunk.js';
 import type { Embedder } from './embed.js';
 import {
   documentsHanded,
+  isFragmentQuery,
   retrieve,
   shouldRetrieve,
   type RetrievalOutcome,
@@ -260,7 +261,7 @@ export class KnowledgeService {
       vector,
       settings.candidatesPerSearch,
     );
-    const outcome = retrieve(candidates, settings);
+    const outcome = retrieve(candidates, settings, !explicitlyAsked && isFragmentQuery(text));
     return {
       outcome,
       // The CONTEXT LINE IS NOT SENT. It exists to make the chunk findable, not to be read

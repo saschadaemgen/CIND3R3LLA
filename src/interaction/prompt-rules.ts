@@ -97,6 +97,11 @@ export const PROMPT_RULE_CONDITIONS = [
   'has-more-in-area',
   'has-invocation-record',
   'has-law-page',
+  // CCB-S6-024: where she runs, as the operator stated it, or the fact that he did not.
+  'has-run-facts',
+  'has-no-run-facts',
+  // CCB-S6-024: the list of what is switched on for this bot is in this prompt.
+  'has-abilities',
 ] as const;
 export type PromptRuleCondition = (typeof PROMPT_RULE_CONDITIONS)[number];
 
@@ -196,6 +201,16 @@ export interface PromptRuleContext {
   hasInvocationRecord: boolean;
   /** This answer IS one page of the Book, printed by the application (CCB-S5-005). */
   hasLawPage: boolean;
+  /**
+   * The operator stated where she runs (CCB-S6-024). The pair exists because "not told"
+   * is itself something she must be told: with neither rule in the prompt she answered a
+   * visitor out of her origin story, and the answer was false.
+   */
+  hasRunFacts: boolean;
+  /** The caller knows the operator stated nothing. NOT the negation of the above. */
+  hasNoRunFacts: boolean;
+  /** What is switched on for this bot was supplied (CCB-S6-024). */
+  hasAbilities: boolean;
 }
 
 /** Nothing configured and nothing supplied. The command lanes' context, plus web results. */
@@ -221,6 +236,9 @@ export const NOTHING_IN_SCOPE: Readonly<PromptRuleContext> = Object.freeze({
   hasMoreInArea: false,
   hasInvocationRecord: false,
   hasLawPage: false,
+  hasRunFacts: false,
+  hasNoRunFacts: false,
+  hasAbilities: false,
 });
 
 export function conditionHolds(
@@ -301,6 +319,12 @@ export function conditionHolds(
       // Only ever with rules actually quoted: "there are more in that area" alongside
       // nothing quoted would be describing a remainder of nothing.
       return context.hasNameableRules && context.hasMoreInArea;
+    case 'has-run-facts':
+      return context.hasRunFacts;
+    case 'has-no-run-facts':
+      return context.hasNoRunFacts;
+    case 'has-abilities':
+      return context.hasAbilities;
     case 'has-law-page':
       // Stands ALONE, unlike every other disclosure condition. A page answer hands her no
       // rules to quote by design (see migration 048): the page is printed under her words, so

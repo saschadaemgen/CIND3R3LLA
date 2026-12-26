@@ -45,6 +45,7 @@ import {
 import {
   classifyFailure,
   providerHealth,
+  clearAttempts,
   recentAttempts,
 } from '../src/plugins/crypto-prices/attempts.js';
 import {
@@ -79,6 +80,8 @@ class StubProvider implements PriceProvider {
   resolveCalls = 0;
   quoteCalls = 0;
   down = false;
+  /** Answers, and does not list the asset (CCB-S6-024). Not a fault. */
+  unlisted = false;
   knows: AssetCandidate[] = [];
   price = 1;
 
@@ -111,6 +114,7 @@ class StubProvider implements PriceProvider {
   fetchQuote(_ref: unknown, vs: string): Promise<ProviderQuote> {
     this.quoteCalls++;
     if (this.down) return Promise.reject(new ProviderError(this.name, 'stub down'));
+    if (this.unlisted) return Promise.reject(new ProviderError(this.name, 'id not priced', true));
     return Promise.resolve({ price: this.price, vs, at: 0, provider: this.name });
   }
 }
@@ -403,7 +407,66 @@ async function main(): Promise<void> {
   check('with every provider down there is no quote at all', q3 === null);
   const outcome = await svc.price('TESTCOIN', 'USD', 1);
   check('which the caller sees as "unavailable", never a number', outcome.kind === 'unavailable');
+  check(
+    'and the reason is that the providers could not be reached',
+    outcome.kind === 'unavailable' && outcome.reason === 'unreachable',
+    outcome.kind === 'unavailable' ? String(outcome.reason) : outcome.kind,
+  );
   primary.down = secondary.down = tertiary.down = false;
+
+  // ── "I DO NOT KNOW THAT COIN" IS NOT "THE PROVIDER IS DOWN" (CCB-S6-024) ──
+  //
+  // A visitor wrote "Weather in every country" and was told three times that the
+  // markets were unreachable and to try again in a moment. Every provider had
+  // answered: none of them lists a market between the two tokens the lookup had
+  // resolved. That is its own reason now, and it names what was asked for.
+  primary.unlisted = secondary.unlisted = tertiary.unlisted = true;
+  // The attempt log stamps real time and this harness injects its own clock, so the
+  // window "since this question" is the whole buffer here: cleared, or the outage
+  // above would be read as part of this call.
+  clearAttempts();
+  svc.clearCache();
+  const unlisted = await svc.price('TESTCOIN', 'USD', 1);
+  check(
+    'every provider answering "not listed" is reported as no market, not as an outage',
+    unlisted.kind === 'unavailable' && unlisted.reason === 'no-market',
+    unlisted.kind === 'unavailable' ? String(unlisted.reason) : unlisted.kind,
+  );
+  check(
+    '  and it carries what was asked for, so the reply can name it',
+    unlisted.kind === 'unavailable' && (unlisted.symbol ?? '').includes('TESTCOIN'),
+    unlisted.kind === 'unavailable' ? String(unlisted.symbol) : '',
+  );
+  // POSITIVE CONTROL for the other direction: ONE provider down among the unlisted
+  // ones is still an outage, because the one that is down might have listed it.
+  primary.down = true;
+  clearAttempts();
+  svc.clearCache();
+  const mixed = await svc.price('TESTCOIN', 'USD', 1);
+  check(
+    '  but one unreachable provider among them keeps it an outage',
+    mixed.kind === 'unavailable' && mixed.reason === 'unreachable',
+    mixed.kind === 'unavailable' ? String(mixed.reason) : mixed.kind,
+  );
+  primary.down = false;
+  primary.unlisted = secondary.unlisted = tertiary.unlisted = false;
+
+  // ── HOW WELL THE INSTANCE KNOWS A WORD (CCB-S6-024) ───────────────────────
+  //
+  // `isPinned` says yes to a pin a lookup wrote by itself. `standing` tells that apart
+  // from a coin the deployment was given, which is what the engine's price bar needs.
+  check('a currency this code ships is "fiat"', (await svc.standing('eur')) === 'fiat');
+  check('a seeded major is "given"', (await svc.standing('btc')) === 'given');
+  check(
+    'a pin a lookup wrote by itself is only "pinned"',
+    (await svc.standing('TESTCOIN')) === 'pinned',
+    await svc.standing('TESTCOIN'),
+  );
+  check('a word nobody ever asked about is "unknown"', (await svc.standing('weather')) === 'unknown');
+  check(
+    '  and isPinned could not tell the middle two apart, which is the defect',
+    (await svc.isPinned('TESTCOIN')) && (await svc.isPinned('btc')),
+  );
 
   // Disabling all providers in settings.
   settings = normalizeCryptoPrices({

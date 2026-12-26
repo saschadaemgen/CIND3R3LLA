@@ -169,7 +169,7 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
   attribution: {
     enabled: true,
     label: '(SimpleX AI Bot)',
-    url: 'https://github.com/saschadaemgen/cinderella',
+    url: 'https://github.com/saschadaemgen/CIND3R3LLA',
   },
   seo: {
     titleTemplate: '{instance}{section}',
@@ -275,8 +275,17 @@ function normalizeAttribution(
     label: str(o['label'], d.label, 60).trim(),
     // Present (even empty) is honoured, so the operator can blank the link; absent
     // keeps the default repo URL.
-    url: 'url' in o ? optionalHttpsUrl(o['url']) : d.url,
+    // The repository was renamed (CCB-S6-024). A stored copy of the old default follows
+    // it; any other address is the operator's and is left alone.
+    url: 'url' in o ? currentRepositoryUrl(optionalHttpsUrl(o['url']), d.url) : d.url,
   };
+}
+
+/** The address the project repository had before it was renamed. */
+const FORMER_REPOSITORY_URL = 'https://github.com/saschadaemgen/cinderella';
+
+function currentRepositoryUrl(stored: string, shipped: string): string {
+  return stored.replace(/\/+$/, '') === FORMER_REPOSITORY_URL ? shipped : stored;
 }
 
 function normalizeRobots(v: unknown, fallback: string): string {

@@ -27,7 +27,6 @@ import type { Config } from '../src/config.js';
 import type { BotHandle } from '../src/bot/client.js';
 import type { Queryable } from '../src/db/pool.js';
 import { InteractionEngine } from '../src/interaction/engine.js';
-import { missingHelpPlaceholders } from '../src/interaction/help.js';
 import { capabilityCatalog, type Intent } from '../src/interaction/intent.js';
 import { detectAddress } from '../src/interaction/addressing.js';
 import {
@@ -1814,7 +1813,11 @@ async function main(): Promise<void> {
     // The SHAPE, not a fixed number: consent state has moved by this point in the harness,
     // so the count is whatever is published now. What is being proven is that the command
     // reaches the archive path at all.
-    slashSearch.handled && /I count \d+ public messages/.test(slashSearch.replies[0] ?? ''),
+    // Zero is its own sentence since CCB-S6-024: it says what the search looks through.
+    slashSearch.handled &&
+      /I count \d+ public messages|Nothing matches \*pizza\* in what this group has made public/.test(
+        slashSearch.replies[0] ?? '',
+      ),
     slashSearch.replies[0]?.slice(0, 60) ?? '(silence)',
   );
   check(
@@ -1838,21 +1841,28 @@ async function main(): Promise<void> {
     notACommand.replies[0]?.slice(0, 50) ?? '(silence)',
   );
 
+  // THE PLUGIN IS SWITCHED ON HERE, which the label below always claimed and the harness
+  // never did (CCB-S6-024): the catalog was the core set, and the old assertion matched
+  // the word 'price' in a sentence that was printed whatever was enabled.
+  setCatalog(['PRICE']);
   coolDown();
   const helpText = (await say('Cinderella help')).replies[0] ?? '';
-  check('help states forward-only', /forward only/i.test(helpText));
-  check('help states public-until-revoked', /public until/i.test(helpText));
+  // The help was rewritten under CCB-S6-024 (plain words first, built from what is
+  // switched on). The same four properties are asserted, in the words it uses now; the
+  // long form of each moved to `help consent`, which is asserted below.
+  check('help states that nothing is public unless asked', /nothing you write is public unless you ask/i.test(helpText));
+  check('help states forward-only', /from now on/i.test(helpText));
   // CCB-S3-013 replaced "revocation is final" with the truth that superseded it:
   // taking words back is instant, and the member then chooses hide or delete.
   check(
-    'help states that taking it back is instant and then the member chooses',
-    /instant/i.test(helpText) && /hide/i.test(helpText) && /delete/i.test(helpText),
+    'help states that taking it back hides at once and then the member chooses',
+    /hides everything at once/i.test(helpText) && /keep it hidden/i.test(helpText) && /delete/i.test(helpText),
   );
+  check('help lists PRICE while the plugin is enabled here', /price of bitcoin/i.test(helpText));
   check(
-    'help states that the unanswered state is hidden, so there is no destructive default',
-    /until you answer/i.test(helpText) && /hidden/i.test(helpText),
+    'help names the slash forms as the quick ways, under the plain words',
+    helpText.indexOf('Quick ways') > helpText.indexOf('publish me') && /\/publish · \/unpublish · \/status/.test(helpText),
   );
-  check('help lists PRICE while the plugin is enabled here', /price/i.test(helpText));
 
   setCatalog([]);
   coolDown();
@@ -1868,7 +1878,11 @@ async function main(): Promise<void> {
   const topicHelp = (await say('Cinderella help consent')).replies[0] ?? '';
   check(
     'help consent gives the fuller consent explanation',
-    /Publishing, in full|one thing I cannot undo/i.test(topicHelp),
+    /Publishing, in full/i.test(topicHelp) && /forward only/i.test(topicHelp) && /public until/i.test(topicHelp),
+  );
+  check(
+    'help consent states that the unanswered state is hidden, so there is no destructive default',
+    /until you answer/i.test(topicHelp) && /hidden/i.test(topicHelp),
   );
 
   coolDown();
@@ -1904,29 +1918,28 @@ async function main(): Promise<void> {
     /\bhidden\b|\bhide\b/i.test(unpubPrompt) && /destroy/i.test(unpubPrompt),
   );
 
-  settings = normalizeInteraction({ archiveUrl: 'https://example.org/archive' });
+  // The foot of the help is the website and the project (CCB-S6-024). The archive
+  // address left it: it is a fact she gives in conversation, not a line of the help.
+  settings = normalizeInteraction({ siteUrl: 'https://example.org/site', archiveUrl: 'https://example.org/archive' });
   coolDown();
   const withLink = (await say('Cinderella help')).replies[0] ?? '';
-  check(
-    'a configured archive link appears in help',
-    withLink.includes('https://example.org/archive'),
-  );
+  check('a configured website link appears in help', withLink.includes('https://example.org/site'));
+  check('the archive link is no longer a line of the help', !withLink.includes('https://example.org/archive'));
   settings = normalizeInteraction({ archiveUrl: 'http://insecure.example' });
   check('a non-https link is rejected at normalize time', settings.archiveUrl === '');
   settings = normalizeInteraction({});
 
   /* -- 20. CCB-S3-021 §3 -- the help reply is a genuinely editable template -- */
-  section('20. CCB-S3-021 -- help is an editable template, validated, blank restores default');
+  section('20. CCB-S6-024 -- the first line of help is the operator\'s, the rest is built');
 
-  // Editing the help template changes what she actually replies.
+  // Editing the first line changes what she actually replies, and nothing under it.
   settings = normalizeInteraction({
-    persona: { en: { help: 'CUSTOM HEADER for {wake}.\n\n{consent}\n\n{commands}' } },
+    persona: { en: { help: 'CUSTOM HEADER for {wake}.' } },
   });
   coolDown();
   const customHelp = (await say('Cinderella help')).replies[0] ?? '';
-  check('editing the help template changes the reply', /CUSTOM HEADER for Cinderella\./.test(customHelp));
-  check('the generated command list still fills the {commands} slot', /\*publish\*/i.test(customHelp));
-  check('the publishing properties still fill the {consent} slot', /forward only/i.test(customHelp));
+  check('editing the first line changes the reply', /^CUSTOM HEADER for Cinderella\./.test(customHelp));
+  check('and the built lines still follow it', /publish me/i.test(customHelp) && /from now on/i.test(customHelp));
 
   // Blanking the field restores the shipped default.
   settings = normalizeInteraction({ persona: { en: { help: '' } } });
@@ -1934,32 +1947,31 @@ async function main(): Promise<void> {
   const blankHelp = (await say('Cinderella help')).replies[0] ?? '';
   check(
     'blanking the help field restores the default',
-    /I am \*Cinderella\*/.test(blankHelp) && /What you can ask me/i.test(blankHelp),
+    /I am Cinderella, an AI character/.test(blankHelp) && /Things you can say/i.test(blankHelp),
   );
 
-  // A pre-CCB-S3-021 stored one-liner (no {commands}/{consent}) must not render a
-  // help missing its command list or properties: normalize falls back to default.
-  settings = normalizeInteraction({ persona: { en: { help: '🕯️ Say "{wake}, publish me".' } } });
+  // A stored template from before CCB-S6-024 still carries {commands} and {consent}.
+  // Rendered as a first line it would print both slots raw, so the normalizer drops it
+  // for the shipped first line.
+  settings = normalizeInteraction({
+    persona: { en: { help: 'OLD HEADER for {wake}.\n\n{consent}\n\n{commands}' } },
+  });
   coolDown();
   const staleHelp = (await say('Cinderella help')).replies[0] ?? '';
   check(
-    'a stale help template without placeholders restores the default',
-    /What you can ask me/i.test(staleHelp) && /forward only/i.test(staleHelp) && /\*publish\*/i.test(staleHelp),
+    'a stored template of the old shape is replaced by the shipped first line',
+    !staleHelp.includes('OLD HEADER') && /I am Cinderella, an AI character/.test(staleHelp),
   );
-
-  // Validation (the admin uses this to reject a broken save): a non-blank template
-  // must keep {commands} and {consent}; a blank one is fine (restores the default).
-  check('a template missing {commands} is rejected', missingHelpPlaceholders('only {consent}').includes('{commands}'));
-  check('a template missing {consent} is rejected', missingHelpPlaceholders('only {commands}').includes('{consent}'));
-  check('a complete template validates', missingHelpPlaceholders('{commands} {consent}').length === 0);
-  check('a blank template validates (it restores the default)', missingHelpPlaceholders('').length === 0);
+  check('and no raw slot reaches a member', !/\{commands\}|\{consent\}/.test(staleHelp));
   settings = normalizeInteraction({});
 
   /* -- 21. CCB-S3-005 Addendum A -- a matched keyword set decides the language -- */
   section('21. CCB-S3-005 Addendum A -- short instructions answered in the language written');
   settings = normalizeInteraction({});
-  const isGerman = (r: string): boolean => /Ich bin \*Cinderella\*/.test(r);
-  const isEnglish = (r: string): boolean => /I am \*Cinderella\*/.test(r);
+  // The German first line puts her name first ("Cinderella hier"), on purpose: see the
+  // comment over the German `help` text in settings.ts.
+  const isGerman = (r: string): boolean => /Cinderella hier, eine KI-Figur/.test(r);
+  const isEnglish = (r: string): boolean => /I am Cinderella/.test(r);
 
   coolDown();
   const helpDe = (await say('Cinderella Hilfe')).replies[0] ?? '';
@@ -1969,7 +1981,9 @@ async function main(): Promise<void> {
   check('"Cinderella help" is answered in English', isEnglish(helpEn));
   coolDown();
   const wasKannst = (await say('Cinderella was kannst du')).replies[0] ?? '';
-  check('"Cinderella was kannst du" is answered in German', isGerman(wasKannst));
+  // "What can you do?" is answered from what is switched on (CCB-S6-024), not with the
+  // help message, so the German it must be in is that line's.
+  check('"Cinderella was kannst du" is answered in German', /Das kann ich in dieser Gruppe/.test(wasKannst), wasKannst.slice(0, 60));
   coolDown();
   const wieFunk = (await say('Cinderella wie funktioniert das')).replies[0] ?? '';
   check('"Cinderella wie funktioniert das" is answered in German', isGerman(wieFunk));
@@ -2153,7 +2167,8 @@ async function main(): Promise<void> {
   // of being unclear.
   coolDown();
   modelConversationReply = null;
-  const mute = await say('Hey Cinderella tell me something about the weather');
+  // Not the weather: that has its own deterministic answer since CCB-S6-024.
+  const mute = await say('Hey Cinderella tell me something about the moon');
   check(
     'when the model cannot speak she says so honestly',
     mute.replies[0]?.includes('could not find my words') === true,

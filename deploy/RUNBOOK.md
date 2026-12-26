@@ -24,7 +24,7 @@ service behind nginx TLS. Debian, PostgreSQL, Node ≥ 20.
 
 # 2) Service user + code
 useradd --system --home-dir /var/lib/cinderella --shell /usr/sbin/nologin cinderella
-git clone https://github.com/saschadaemgen/cinderella.git /opt/cinderella
+git clone https://github.com/saschadaemgen/CIND3R3LLA.git /opt/cinderella
 cd /opt/cinderella
 npm ci
 npm run build          # tsc + Tailwind/htmx assets
