@@ -850,3 +850,12 @@ adapter sends was run on a throwaway 7.2.0 core and its parser line compared wit
 | `/freceive` | `bot/files.ts` | unchanged | yes, five media shapes |
 
 **D-086 update:** `apiChatItemReaction` returns normally on 7.2.0, adding and removing.
+
+## Approval before publication (CCB-S6-023)
+
+Console: `GET /approvals`; `POST /approvals/:id/approve`, `/approvals/:id/refuse` (`reason`),
+`/approvals/members/:memberId/withdraw`, `/approvals/releases/:id/withdraw`,
+`/approvals/groups/:id` (`needsApproval`), `/approvals/notify` (`target`). Read from the core:
+`quotedItem.itemId/sharedMsgId/chatDir` and `groupMember.memberContactId` on a group item, and
+direct items (`chatDir.type = directRcv`) for open requests only. Sent to the core:
+`/_create member contact #<group> <member>`, `/_invite member contact @<contact> <message>`.

@@ -28,6 +28,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { Queryable } from '../src/db/pool.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
@@ -179,6 +180,7 @@ async function main(): Promise<void> {
     },
   } as Queryable;
   for (const migration of await loadMigrationFiles()) await pg.exec(migration.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   const t0 = Date.parse('2026-08-11T10:00:00Z');
   const at = (minute: number): string => new Date(t0 + minute * 60_000).toISOString();

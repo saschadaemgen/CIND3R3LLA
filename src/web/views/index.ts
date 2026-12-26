@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ViewContext } from '../server.js';
 import { registerDashboard } from './dashboard.js';
 import { registerMessages } from './messages.js';
+import { registerApprovals } from './approvals.js';
 import { registerConsent } from './consent.js';
 import { registerSettings } from './settings.js';
 import { registerInteraction } from './interaction.js';
@@ -35,6 +36,7 @@ export function registerAdminViews(app: FastifyInstance, ctx: ViewContext): void
   registerDashboard(app, ctx);
   registerMessages(app, ctx);
   registerConsent(app, ctx);
+  registerApprovals(app, ctx);
   registerSettings(app, ctx);
   registerInteraction(app, ctx);
   registerAi(app, ctx);

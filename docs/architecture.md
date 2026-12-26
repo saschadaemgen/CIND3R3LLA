@@ -4571,3 +4571,21 @@ play request to the music lane when the model did not, and to choose the track.
   A `newChatItems` item with `meta.itemEdited` is handled as an edit (capture and bridge).
 - **Raw commands** and their results on 7.2.0 are tabled in [`wire-format.md`](wire-format.md) §10.
 - **Peers** older than the client releases of about August 2024 can no longer connect.
+
+## 78. Approval before publication (CCB-S6-023, D-284)
+
+- **Gate.** `message_publish_state` (migration 088): a member's row publishes on a consent with
+  `approved_at`, or on its own approved single request. Her reply publishes with a parent only on
+  the parent's standing publication, so a released post brings no reply with it. Picture and
+  reaction reads require `approved_at` too.
+- **Requests.** `src/db/publication.ts`, `src/consent/approval.ts`: states asking, pending,
+  approved, refused, withdrawn. A standing request writes no consent until approval; approval
+  writes it with the request's time as `opted_in_at`, so posts since the request appear.
+- **One post.** `src/consent/approval-chat.ts`, one per bot: which post, is it this one, what
+  will appear, yes. Direct through `src/bot/approval-port.ts`
+  (`apiCreateMemberContact`, `apiSendMemberContactInvitation`); direct chats are never captured.
+- **Notices.** `src/consent/approval-notices.ts`, every 15 s: decisions to members, waiting
+  requests to the operator. A send that fails is tried again.
+- **Console.** `src/web/views/approvals.ts` and the bar in `src/web/server.ts`.
+- **Kept how long.** An unfinished conversation 1 day, refused or withdrawn requests 30 days,
+  waiting and approved ones while in force; the picture only until the decision.

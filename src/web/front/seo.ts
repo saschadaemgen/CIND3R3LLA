@@ -534,6 +534,7 @@ const ADMIN_DISALLOW = [
   '/dashboard',
   '/messages',
   '/consent',
+  '/approvals',
   '/settings',
   '/security',
   '/embeds',

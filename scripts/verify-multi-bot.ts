@@ -24,6 +24,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { loadMigrationFiles } from '../src/db/migrate.js';
 import type { Queryable } from '../src/db/pool.js';
@@ -90,6 +91,7 @@ async function main(): Promise<void> {
   } as Queryable;
   // `exec`, not `query`: a migration is many statements and `query` takes one.
   for (const migration of await loadMigrationFiles()) await pg.exec(migration.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
   const { sharp, warm } = await seedTwoBots(db);
 
   /* ── 1. Which bot owns which group ─────────────────────────────────────── */

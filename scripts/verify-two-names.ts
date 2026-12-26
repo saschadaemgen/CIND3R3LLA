@@ -22,6 +22,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { loadMigrationFiles } from '../src/db/migrate.js';
 import type { Queryable } from '../src/db/pool.js';
@@ -66,6 +67,7 @@ async function main(): Promise<void> {
     },
   } as Queryable;
   for (const migration of await loadMigrationFiles()) await pg.exec(migration.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   const { rows } = await db.query<{ id: string; slug: string }>(
     `INSERT INTO cinderella_bot_profiles (slug, display_name, enabled)

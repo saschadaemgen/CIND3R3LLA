@@ -26,6 +26,7 @@
  */
 
 import * as argon2 from 'argon2';
+import { preApproveConsents } from './lib/pre-approved.js';
 import sharp from 'sharp';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -88,6 +89,7 @@ async function main(): Promise<void> {
     },
   } as Queryable;
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   /* ══ 1. The setting ═══════════════════════════════════════════════════════ */
 

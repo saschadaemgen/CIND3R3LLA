@@ -14,6 +14,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { readFileSync } from 'node:fs';
 import argon2 from 'argon2';
@@ -73,6 +74,7 @@ async function main(): Promise<void> {
     },
   };
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   // --- Seed archive data ---
   const A = 'member-alice-stable-id';

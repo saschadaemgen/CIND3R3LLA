@@ -23,6 +23,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import * as argon2 from 'argon2';
 import { mkdtemp, writeFile, readFile, access } from 'node:fs/promises';
@@ -93,6 +94,7 @@ async function main(): Promise<void> {
     },
   } as Queryable;
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   // PGlite is ONE connection, so this is a real transaction for the harness's purposes and
   // is NOT a claim that pool semantics are proven here (D-178's fourth item). The production

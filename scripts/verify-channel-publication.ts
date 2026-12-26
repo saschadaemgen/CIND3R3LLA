@@ -37,6 +37,7 @@
  */
 
 import * as argon2 from 'argon2';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { Queryable } from '../src/db/pool.js';
@@ -351,6 +352,7 @@ async function main(): Promise<void> {
   const pg = new PGlite({ extensions: { vector } });
   const db = pgliteQueryable(pg);
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
   await pg.exec(
     `INSERT INTO settings (key, value) VALUES
        ('archive', '${JSON.stringify(DEFAULT_ARCHIVE)}'::jsonb),

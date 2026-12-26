@@ -155,7 +155,10 @@ const COPY: Record<
  */
 const CONSENT_BLOCK: Record<HelpLang, string> = {
   en:
-    '*Forward only.* Only what you say after you opt in is ever published, nothing from before.\n' +
+    '*Approved first.* The operator looks at every request before anything is public. You can ' +
+    'also ask for one single post to be published: reply to it and say *publish this*.\n' +
+    '*Forward only.* Only what you say after you asked is published, nothing from before, ' +
+    'except a single post you ask for.\n' +
     '*Public until you take it back.* Published words stay on the web, searchable, for as long ' +
     'as you leave them there.\n' +
     '*Taking them back is instant, and then you choose.* _unpublish_ removes everything from ' +
@@ -163,7 +166,11 @@ const CONSENT_BLOCK: Record<HelpLang, string> = {
     'lets you bring them back whenever you like, or *delete* them, which destroys them for ' +
     'good. Until you answer, they stay hidden.',
   de:
-    '*Nur vorwärts.* Veröffentlicht wird nur, was du nach dem Opt-in sagst, nichts von vorher.\n' +
+    '*Erst die Zustimmung.* Der Betreiber sieht sich jede Anfrage an, bevor etwas öffentlich ' +
+    'wird. Du kannst auch einen einzelnen Beitrag veröffentlichen lassen: antworte auf ihn und ' +
+    'sag *veröffentliche das*.\n' +
+    '*Nur vorwärts.* Veröffentlicht wird nur, was du nach der Bitte sagst, nichts von vorher, ' +
+    'außer einem einzelnen Beitrag, um den du bittest.\n' +
     '*Öffentlich, bis du es zurücknimmst.* Veröffentlichte Worte bleiben im Netz, durchsuchbar, ' +
     'solange du sie dort lässt.\n' +
     '*Das Zurücknehmen wirkt sofort, danach entscheidest du.* _unpublish_ nimmt alles auf einmal ' +

@@ -15,6 +15,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { loadMigrationFiles } from '../src/db/migrate.js';
 import { markDeleted, upsertMessage } from '../src/db/messages.js';
@@ -45,6 +46,7 @@ async function main(): Promise<void> {
   };
 
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   // Insert a message from `member` at `sentAt` with group_msg_id `id`.
   async function insert(member: string, id: number, sentAt: string): Promise<void> {

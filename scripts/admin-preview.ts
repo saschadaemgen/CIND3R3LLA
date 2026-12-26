@@ -20,6 +20,7 @@ import { SessionStore } from '../src/web/session.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
 import { recordMediaError, updateMedia, upsertMessage } from '../src/db/messages.js';
 import { recordOptIn } from '../src/db/consent.js';
+import { createRequest } from '../src/db/publication.js';
 import {
   createBotOnboardingProfile,
   updateBotPersonality,
@@ -91,7 +92,7 @@ async function main(): Promise<void> {
   // --- Seed placeholder data (never real member data) ---
   const A = 'member-alice-0000000000000000';
   const B = 'member-bob-00000000000000000';
-  await recordOptIn(db, A, '2026-07-10T08:00:00Z');
+  await recordOptIn(db, A, '2026-07-10T08:00:00Z', 'before-approval');
 
   const seed = (id: number, member: string, type: string, text: string | null, sentAt: string) =>
     upsertMessage(db, {
@@ -145,6 +146,19 @@ async function main(): Promise<void> {
     'Posted before Alice opted in — stays unpublished.',
     '2026-07-08T09:00:00Z',
   );
+
+  // Two requests waiting on the Approvals page (CCB-S6-023): one standing, one single post.
+  await createRequest(db, {
+    kind: 'standing', state: 'pending', memberId: B, groupId: 1, displayName: 'Bob',
+    withPicture: true, withReactions: true, source: 'natural', lang: 'en',
+    requestedAt: '2026-07-14T10:30:00Z',
+  });
+  const single = await db.query<{ id: string }>('SELECT id FROM messages WHERE group_msg_id = 6');
+  await createRequest(db, {
+    kind: 'single', state: 'pending', memberId: A, groupId: 1, displayName: 'Alice',
+    messageId: Number(single.rows[0]?.id), source: 'natural', lang: 'en',
+    requestedAt: '2026-07-16T08:00:00Z',
+  });
 
   // A bot profile, so the Personality page (CCB-S4-029) has dials to render rather than
   // its empty state. Placeholder character, off-centre dials, so the preview shows what

@@ -8,6 +8,7 @@
  */
 
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
     },
   };
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   const mediaRoot = mkdtempSync(join(tmpdir(), 'cinderella-media-'));
   const writeMedia = (rel: string, bytes: Buffer): void => {

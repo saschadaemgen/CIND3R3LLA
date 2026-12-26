@@ -15,7 +15,12 @@ const MAX_URI = 400_000;
 /** Raster formats only: an SVG handed to the image library would be rendered. */
 const DATA_URI = /^data:image\/(?:jpe?g|png|webp);base64,([A-Za-z0-9+/=]+)$/;
 
-const CONSENTED = 'c.revoked_at IS NULL AND c.picture_consented_at IS NOT NULL';
+/** A released post whose author said their name and picture go with it. */
+const RELEASED_WITH_PICTURE = `EXISTS (SELECT 1 FROM publication_requests q
+  WHERE q.message_id = m.id AND q.kind = 'single' AND q.state = 'approved'
+    AND q.with_name AND q.with_picture)`;
+
+const CONSENTED = 'c.revoked_at IS NULL AND c.approved_at IS NOT NULL AND c.picture_consented_at IS NOT NULL';
 
 export async function hasPictureConsent(db: Queryable, memberId: string): Promise<boolean> {
   const { rows } = await db.query(
@@ -57,6 +62,26 @@ export async function noteMemberPicture(
   dataUri: string | undefined,
 ): Promise<void> {
   if (!(await hasPictureConsent(db, memberId))) return;
+  await storePicture(db, memberId, dataUri);
+}
+
+/**
+ * The picture that goes with one released post (CCB-S6-023). It shows only under that post:
+ * every read checks the release or the standing consent again.
+ */
+export async function releaseMemberPicture(
+  db: Queryable,
+  memberId: string,
+  dataUri: string,
+): Promise<void> {
+  await storePicture(db, memberId, dataUri);
+}
+
+async function storePicture(
+  db: Queryable,
+  memberId: string,
+  dataUri: string | undefined,
+): Promise<void> {
   const base64 =
     dataUri !== undefined && dataUri.length <= MAX_URI ? DATA_URI.exec(dataUri)?.[1] : undefined;
   if (base64 === undefined) {
@@ -93,8 +118,9 @@ export async function memberPictureIds(
     `SELECT m.id, mp.public_id
        FROM published_messages m
        JOIN member_pictures mp ON mp.member_id = m.sender_member_id
-       JOIN consent c ON c.member_id = mp.member_id AND ${CONSENTED}
-      WHERE m.id = ANY($1::bigint[])`,
+      WHERE m.id = ANY($1::bigint[])
+        AND (${RELEASED_WITH_PICTURE} OR EXISTS (SELECT 1 FROM consent c
+             WHERE c.member_id = mp.member_id AND ${CONSENTED}))`,
     [[...itemIds]],
   );
   return new Map(rows.map((r) => [Number(r.id), r.public_id]));
@@ -119,10 +145,11 @@ export async function getMemberPicture(
   const { rows } = await db.query<{ picture: Uint8Array }>(
     `SELECT mp.picture
        FROM member_pictures mp
-       JOIN consent c ON c.member_id = mp.member_id AND ${CONSENTED}
       WHERE mp.public_id = $1
         AND EXISTS (SELECT 1 FROM published_messages m
-                     WHERE m.sender_member_id = mp.member_id${inGroups})`,
+                     WHERE m.sender_member_id = mp.member_id${inGroups}
+                       AND (${RELEASED_WITH_PICTURE} OR EXISTS (SELECT 1 FROM consent c
+                            WHERE c.member_id = mp.member_id AND ${CONSENTED})))`,
     params,
   );
   return rows[0] ? Buffer.from(rows[0].picture) : null;

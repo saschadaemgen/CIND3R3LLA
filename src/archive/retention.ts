@@ -202,6 +202,11 @@ export const SWEEPABLE = `
   AND NOT EXISTS (SELECT 1 FROM consent c WHERE c.member_id = m.sender_member_id)
   AND NOT EXISTS (SELECT 1 FROM consent_actions a WHERE a.member_id = m.sender_member_id)
   AND NOT EXISTS (SELECT 1 FROM consent_gaps g WHERE g.member_id = m.sender_member_id)
+  -- Asked to publish and not yet answered, or released once (CCB-S6-023): their consent row
+  -- does not exist, and the operator is about to read, or the public reads, exactly this.
+  AND NOT EXISTS (SELECT 1 FROM publication_requests q
+                   WHERE q.member_id = m.sender_member_id AND q.state IN ('asking','pending','approved')
+                     AND ((q.kind = 'standing' AND m.sent_at >= q.requested_at) OR q.message_id = m.id))
   -- A hold exists to KEEP something, including every quarantine (migration 022 wears
   -- this table too, so csam and escalated rows are covered by this one clause).
   AND NOT EXISTS (SELECT 1 FROM evidence_holds h WHERE h.message_id = m.id)

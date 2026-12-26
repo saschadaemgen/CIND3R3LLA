@@ -8,6 +8,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { T } from '@simplex-chat/types';
 import type { Queryable } from '../src/db/pool.js';
@@ -43,6 +44,7 @@ async function main(): Promise<void> {
     },
   } as Queryable;
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   const bot = Number(((await db.query(`INSERT INTO cinderella_bot_profiles (slug, display_name) VALUES ('m-bot', 'Cinderella') RETURNING id`)).rows[0] as { id: string }).id);
   const track = async (title: string, artist = 'cannatoshi'): Promise<number> =>

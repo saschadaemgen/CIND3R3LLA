@@ -213,7 +213,33 @@ export function parseGroupMessage(aChatItem: T.AChatItem): CapturedMessage | nul
     file,
     forwarded: chatItem.meta.itemForwarded !== undefined,
     quotedFromBot: chatItem.quotedItem?.chatDir?.type === 'groupSnd',
+    ...quotedRef(chatItem.quotedItem),
+    ...(member.memberContactId !== undefined ? { senderContactId: member.memberContactId } : {}),
     raw: aChatItem,
+  };
+}
+
+/** A member's text in a direct chat, which only the approval conversation reads. */
+export function parseDirectText(
+  aci: T.AChatItem,
+): { contactId: number; text: string; at: string } | null {
+  const { chatInfo, chatItem } = aci;
+  if (chatInfo.type !== 'direct' || chatItem.chatDir.type !== 'directRcv') return null;
+  if (chatItem.content.type !== 'rcvMsgContent' || chatItem.meta.itemEdited) return null;
+  const text = chatItem.content.msgContent.text ?? '';
+  return { contactId: chatInfo.contact.contactId, text, at: chatItem.meta.itemTs };
+}
+
+/** What a reply points at (CCB-S6-023). */
+function quotedRef(quote: T.CIQuote | undefined): Pick<CapturedMessage, 'quoted'> {
+  if (quote === undefined) return {};
+  const writer = quote.chatDir?.type === 'groupRcv' ? quote.chatDir.groupMember.memberId : undefined;
+  return {
+    quoted: {
+      ...(quote.itemId !== undefined ? { itemId: quote.itemId } : {}),
+      ...(quote.sharedMsgId !== undefined ? { sharedId: quote.sharedMsgId } : {}),
+      ...(writer !== undefined ? { memberId: writer } : {}),
+    },
   };
 }
 

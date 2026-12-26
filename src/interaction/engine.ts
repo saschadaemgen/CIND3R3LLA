@@ -36,6 +36,9 @@ import {
   undoReducesExposure,
 } from '../db/consent-actions.js';
 import { applyConsentChange } from '../consent/apply.js';
+import { requestStanding } from '../consent/approval.js';
+import { approvalLine } from '../consent/approval-copy.js';
+import { isPublishing, listRequests, needsApproval, withdrawRequests } from '../db/publication.js';
 import {
   chooseDelete,
   chooseHide,
@@ -1430,12 +1433,21 @@ export class InteractionEngine {
         // earlier posts off the stream.
         const current =
           result.intent === 'PUBLISH' ? await getConsent(this.deps.db, msg.senderMemberId) : null;
-        const active = current !== null && current.revokedAt === null;
+        // Not approved is not publishing: an approval the operator took back is asked for anew.
+        const active =
+          current !== null &&
+          current.revokedAt === null &&
+          (await isPublishing(this.deps.db, msg.senderMemberId));
         const lacksPicture =
           active && !(await hasPictureConsent(this.deps.db, msg.senderMemberId));
         const lacksReactions =
           active && !(await hasReactionConsent(this.deps.db, msg.senderMemberId));
         const extrasOnly = lacksPicture || lacksReactions;
+        if (active && !extrasOnly) {
+          // Asking again changes nothing: the start date stays where it was (CCB-S6-023).
+          await this.sayOwn(msg, s, approvalLine('standingAlreadyActive', lang));
+          return true;
+        }
         const followUpMs = s.followUpSeconds * 1000;
         this.state.setPending(msg.groupId, msg.senderMemberId, {
           kind: 'consent',
@@ -1464,7 +1476,9 @@ export class InteractionEngine {
                 neverQuote: true,
                 suffix: extrasOnly
                   ? extrasNotice(lang, lacksPicture, lacksReactions)
-                  : publishNotice(lang),
+                  : (await needsApproval(this.deps.db, msg.groupId))
+                    ? `${publishNotice(lang)} ${approvalLine('asksFirst', lang)}`
+                    : publishNotice(lang),
               }
             : { neverQuote: true },
         );
@@ -3738,13 +3752,37 @@ export class InteractionEngine {
       await this.reply(msg, s, pending.lang, 'extrasShown', {}, { bypassLimit: true });
       return true;
     }
+    let outcome: Awaited<ReturnType<typeof requestStanding>> | 'cancelled' | 'out' = 'out';
     try {
-      await applyConsentChange(this.deps.db, {
-        memberId: msg.senderMemberId,
-        at: msg.sentAt,
-        action,
-        source: 'natural',
-      });
+      if (action === 'opt_in') {
+        outcome = await requestStanding(this.deps.db, {
+          memberId: msg.senderMemberId,
+          groupId: msg.groupId,
+          groupMemberId: msg.senderGroupMemberId,
+          contactId: msg.senderContactId,
+          botProfileId: this.deps.botProfileId ?? undefined,
+          displayName: msg.senderDisplayName,
+          at: msg.sentAt,
+          source: 'natural',
+          lang: pending.lang,
+          extras: true,
+          picture: msg.senderPicture,
+        });
+      } else {
+        // Somebody who only had a request waiting has nothing to hide or delete.
+        const open = (await listRequests(this.deps.db, { memberId: msg.senderMemberId })).some(
+          (r) => r.state !== 'refused' && r.state !== 'withdrawn',
+        );
+        if (open && (await getConsent(this.deps.db, msg.senderMemberId)) === null) {
+          outcome = 'cancelled';
+        }
+        await applyConsentChange(this.deps.db, {
+          memberId: msg.senderMemberId,
+          at: msg.sentAt,
+          action,
+          source: 'natural',
+        });
+      }
     } catch (err) {
       // Never let a consent decision fail quietly — it is the product's legal
       // backbone. The offer stays open so the member can simply say yes again.
@@ -3755,9 +3793,19 @@ export class InteractionEngine {
       return true;
     }
 
-    if (action === 'opt_in') await this.addExtras(msg);
-
     this.state.clearPending(msg.groupId, msg.senderMemberId);
+    if (outcome !== 'active' && outcome !== 'out') {
+      const line =
+        outcome === 'pending'
+          ? 'standingWaiting'
+          : outcome === 'already-pending'
+            ? 'standingAlreadyWaiting'
+            : outcome === 'already-active'
+              ? 'standingAlreadyActive'
+              : 'requestCancelled';
+      await this.sayOwn(msg, s, approvalLine(line, pending.lang));
+      return true;
+    }
     log.info(
       `Interaction: ${action} recorded for member ${msg.senderMemberId} via natural language.`,
     );
@@ -3778,6 +3826,29 @@ export class InteractionEngine {
     );
     if (action === 'opt_out') return this.askRevokeChoice(msg, s, pending.lang);
     return true;
+  }
+
+  /**
+   * One of the application's own consent sentences, sent like any consent line: never quoted,
+   * never dropped by the limiter, archived as consent talk and so never public.
+   */
+  private async sayOwn(msg: CapturedMessage, s: InteractionSettings, text: string): Promise<void> {
+    const out = formatOutbound(text, {
+      mode: s.replyMode,
+      prefixTemplate: s.namePrefix.enabled
+        ? (s.namePrefix.templates[s.defaultLanguage] ?? s.namePrefix.templates['en'] ?? null)
+        : null,
+      displayName: msg.senderDisplayName,
+      allowQuote: false,
+    });
+    await this.deps.send(msg, out.text, {
+      quote: false,
+      category: 'consent',
+      lang: s.defaultLanguage,
+      mentions: out.prefixName
+        ? [{ displayName: out.prefixName, memberId: msg.senderMemberId }]
+        : [],
+    });
   }
 
   /** The yes named picture and reactions: record both and keep what the profile shows now. */
@@ -4050,6 +4121,18 @@ export class InteractionEngine {
       s.undoWindowSeconds > 0
         ? new Date(new Date(msg.sentAt).getTime() - s.undoWindowSeconds * 1000).toISOString()
         : null;
+
+    // A request still waiting is what "undo" most likely means, and taking it back only
+    // reduces exposure (CCB-S6-023).
+    const waiting = await listRequests(this.deps.db, {
+      memberId: msg.senderMemberId,
+      state: 'pending',
+    });
+    if (waiting.length > 0) {
+      await withdrawRequests(this.deps.db, msg.senderMemberId);
+      await this.sayOwn(msg, s, approvalLine('requestCancelled', lang));
+      return true;
+    }
 
     // A revocation is not undoable (CCB-S3-010 Addendum A). She says so rather
     // than silently doing nothing — "nothing happened" and "that is the one thing

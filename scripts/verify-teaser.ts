@@ -8,6 +8,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,6 +48,7 @@ async function main(): Promise<void> {
     },
   } as Queryable;
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
   for (const member of ['m', 'other']) {
     await recordOptIn(db, member, '2026-07-01T00:00:00Z');
     await grantReactionConsent(db, member, '2026-07-01T00:00:00Z');

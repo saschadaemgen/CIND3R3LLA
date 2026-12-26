@@ -18,11 +18,12 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 282 decisions</strong> — newest first. Highest allocated: <strong>D-283</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 283 decisions</strong> — newest first. Highest allocated: <strong>D-284</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
 | D-283 | The model server writes a bounded log, and its watchdog explains every failed check | IMPLEMENTED |
+| D-284 | Nothing is public before the operator approved it | IMPLEMENTED |
 | D-282 | The core moves to 7.2.0, and its native files are fetched by the deploy | IMPLEMENTED |
 | D-281 | Which song is meant is decided in code, against what she holds | IMPLEMENTED |
 | D-280 | Consent talk is never published, and one consent correction on the operator's declaration | IMPLEMENTED |
@@ -318,6 +319,23 @@ This has gone wrong twice.
 **Status:** IMPLEMENTED (CCB-S6-020 and addendum 1), installed 2026-12-25 on the machine that runs the model. The first install on 2026-12-25 left the model server down for about ten minutes, which the second install corrected; its restart and its stopped and frozen checks passed at 100 percent processor load.
 
 A stalled embedding call on 2026-12-25 could not be explained: the model server wrote no log, and the watchdog recorded only that a check had failed. Its retries were also longer than its task may run, so it was cut off before it could restart a hung server. The watchdog and a log wrapper now live in `deploy/model-server/`, with this machine's values kept in an uncommitted config file. The watchdog restarts only a server that is gone or unanswering on the local address; a failing private address or a missing model is recorded and left alone, because a restart repairs neither and unloads the models. The first run showed the cause of the stalls: the task ran at below-normal priority, so on a saturated PC the watchdog never reached its first line and the server it had started before was starved too. The server and its runners now run above normal, the task no longer runs with administrator rights, and only administrators can change its scripts and configuration.
+
+### D-284 - Nothing is public before the operator approved it
+
+**Status: IMPLEMENTED** (CCB-S6-023, migration 088). Publication needs the group's archive, the
+author's own request and the operator's approval. The gate is in the publication view:
+`consent.approved_at` has no default, so a consent written without saying who approved it
+publishes nothing, and one single post publishes only while its request in
+`publication_requests` is approved. The console approves, refuses and withdraws; no route creates
+a request. A group switch, on by default, turns approval off, and consent written while it is off
+counts as approved, so switching it on again takes nothing down. Every consent that existed
+before was marked approved by the migration, with an audit entry each. A second `/publish` from
+somebody publishing no longer moves their start date. A released post that is edited goes back to
+the operator. The single-post conversation runs in a direct chat where the group allows one and
+the member can receive it, otherwise in the group under the consent-talk rules. The operator is
+told by a bar on every console page and, if he chooses a group owner or admin as himself, by a
+direct message. **Not proven live:** the direct chat with a member who has no contact yet; the
+core's behaviour is read from its 7.2.0 source.
 
 ### D-282 - The core moves to 7.2.0, and its native files are fetched by the deploy
 

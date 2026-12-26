@@ -27,6 +27,8 @@ export interface ConsentChange {
   at: string;
   action: ConsentAction;
   source: ConsentSource;
+  /** For an opt-in the operator approved, or one in a group that needs no approval. */
+  approvedBy?: string;
 }
 
 export interface ConsentChangeResult {
@@ -47,7 +49,7 @@ export async function applyConsentChange(
 
   let hadActive = false;
   if (change.action === 'opt_in') {
-    await recordOptIn(db, change.memberId, change.at);
+    await recordOptIn(db, change.memberId, change.at, change.approvedBy);
     hadActive = prior.existed && prior.revokedAt === null;
   } else {
     hadActive = await recordOptOut(db, change.memberId, change.at);

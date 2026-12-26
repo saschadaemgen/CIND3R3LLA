@@ -23,6 +23,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type * as T from 'simplex-chat/dist/types.js';
 import type { Queryable } from '../src/db/pool.js';
@@ -136,6 +137,7 @@ async function main(): Promise<void> {
     },
   };
   for (const migration of await loadMigrationFiles()) await pg.exec(migration.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   /* ── 1. The limits ──────────────────────────────────────────────────────── */
 

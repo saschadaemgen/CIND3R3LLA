@@ -1842,3 +1842,10 @@ Consent requests, questions, answers and confirmations cannot be published. A me
 this and never released, after a crash for example, stays private. A consent that did not come
 from the member's own yes is marked on the row, shown on the Consent page, audited, and cleared
 on withdrawal. No route or command can create one.
+
+## Approval before publication (CCB-S6-023, D-284)
+
+A request is created only by the member's own message; the console can answer it and nothing else.
+The gate is a column with no default, so a path that forgets approval fails closed. A request
+whose state cannot be read is not public. The single-post conversation and every answer in it are
+consent talk. In a direct chat she reads only texts from a contact that has a request of its own.

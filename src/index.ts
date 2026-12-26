@@ -85,6 +85,12 @@ import {
 import { recitalSendPort } from './bot/recital-port.js';
 import { enqueueJob } from './queue/store.js';
 import { registerCapture } from './capture/handler.js';
+import { ApprovalChat } from './consent/approval-chat.js';
+import { NOTIFY_SETTING, runNotices, type NoticeChannel } from './consent/approval-notices.js';
+import { makeApprovalTransport } from './bot/approval-port.js';
+import { parseDirectText } from './bot/parse.js';
+import { formatOutbound } from './interaction/reply.js';
+import { setSetting } from './db/settings.js';
 import { makePersistenceHooks } from './capture/persist.js';
 import { withBotCapture, type BotReplyMeta } from './capture/bot-message.js';
 import { checkPublishedMedia } from './media/pipeline.js';
@@ -609,6 +615,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     deps.host.runtime.ownership.answersCommands(groupId);
 
   hooks.onCommand = makeConsentHandler(interaction, (g, m) => noteReply(g, m), {
+    botProfileId,
     send: sendAndArchive,
     askRevokeChoice: (msg) => askRevokeChoice(msg),
     answersCommands,
@@ -740,19 +747,78 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
 
   const runtimePolicy = new RuntimePolicyService(getPool());
   hooks.onInteraction = (msg) =>
-    runtimePolicy.handleInteraction(msg, async () => engine.handle(msg));
+    runtimePolicy.handleInteraction(msg, async () => {
+      // One bot speaks for a group, as with the consent commands.
+      if (answersCommands(msg.groupId) && (await approval.handleGroup(msg))) {
+        approvalItems.add(`${msg.groupId}:${msg.itemId}`);
+        return true;
+      }
+      return engine.handle(msg);
+    });
   // CCB-S3-009: the message is already archived by now; this records what kind
   // of instruction it was, which is what the category switches act on.
   hooks.onInstruction = async (msg, category) => {
+    const approvalTalk = approvalItems.delete(`${msg.groupId}:${msg.itemId}`);
     await setMemberCategory(
       getPool(),
       msg.groupId,
       msg.itemId,
-      category ?? engine.lastHandledCategory(),
+      category ?? (approvalTalk ? 'consent' : engine.lastHandledCategory()),
     );
   };
   hooks.isAddressed = (msg) => engine.isExplicitAddress(msg);
-  hooks.mayBeConsent = (msg) => engine.mayBeConsent(msg);
+
+  // Approval before publication (CCB-S6-023): the conversation about one post, in a direct
+  // chat where one can be had and in the group where it cannot.
+  const approvalTransport = makeApprovalTransport({
+    chat: deps.host.chat,
+    runScheduled: bot.runScheduled,
+    slug: bot.config.slug,
+  });
+  const approval = new ApprovalChat({
+    db: getPool(),
+    botProfileId,
+    lang: () => interaction.get(botProfileId).defaultLanguage,
+    addressed: (msg) => msg.quotedFromBot || engine.isExplicitAddress(msg),
+    sayInGroup: async (msg, text) => {
+      const s = interaction.get(botProfileId);
+      const out = formatOutbound(text, {
+        mode: s.replyMode,
+        prefixTemplate: s.namePrefix.enabled
+          ? (s.namePrefix.templates[s.defaultLanguage] ?? s.namePrefix.templates['en'] ?? null)
+          : null,
+        displayName: msg.senderDisplayName,
+        allowQuote: false,
+      });
+      await sendAndArchive(msg, out.text, {
+        quote: false,
+        category: 'consent',
+        lang: s.defaultLanguage,
+        mentions: out.prefixName
+          ? [{ displayName: out.prefixName, memberId: msg.senderMemberId }]
+          : [],
+      });
+    },
+    transport: approvalTransport,
+  });
+  void approval.load().catch((err: unknown) => {
+    status.error(
+      `Open publication conversations could not be read: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  });
+  noticeChannels.set(botProfileId, {
+    transport: approvalTransport,
+    sendGroup: (groupId, text) => bot.sendGroupText(groupId, text),
+  });
+  bot.events.on('newChatItems', async ({ chatItems }) => {
+    for (const item of chatItems) {
+      const direct = parseDirectText(item);
+      if (direct) await approval.handleDirect(direct.contactId, direct.text, direct.at);
+    }
+  });
+  // Items the approval conversation took, so they are filed as consent talk.
+  const approvalItems = new Set<string>();
+  hooks.mayBeConsent = (msg) => engine.mayBeConsent(msg) || approval.mayBeConsent(msg);
   // A reaction that does not count is said so once, privately (CCB-S6-014).
   const countReaction = hooks.onReaction;
   hooks.onReaction = async (reaction) => {
@@ -956,6 +1022,7 @@ async function startCaptureWorker(
     // them. Without this the first message to a freshly booted bot races the load and is
     // answered with the shared laws and no ladders, which is a correct-but-wrong first
     // reply that nothing would ever explain.
+    noticeChannels.clear();
     const graphs: BotGraph[] = [];
     for (const bot of host.bots) {
       const id = bot.config.botProfileId;
@@ -1325,6 +1392,32 @@ function watchMemberships(host: RuntimeHost, plugins: PluginService): void {
   }
 }
 
+/** How each hosted bot reaches members and the operator for approval notices. */
+const noticeChannels = new Map<number, NoticeChannel>();
+
+/** Decisions and new requests go out every few seconds; a failure is tried again. */
+function startApprovalNotices(): void {
+  let running = false;
+  const tick = async (): Promise<void> => {
+    if (running) return;
+    running = true;
+    try {
+      await runNotices({
+        db: getPool(),
+        channel: (id) => noticeChannels.get(id ?? -1) ?? [...noticeChannels.values()][0],
+        saveTarget: (target) => setSetting(getPool(), NOTIFY_SETTING, target),
+      });
+    } catch (err) {
+      status.error(
+        `Publication notices failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      running = false;
+    }
+  };
+  setInterval(() => void tick(), 15_000).unref();
+}
+
 /** Each hosted bot's rooms, for the dashboard. Derived from the live room index. */
 function botSummaries(host: RuntimeHost): ReturnType<typeof botGroupSummaries> {
   return botGroupSummaries(
@@ -1592,6 +1685,7 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
   // AGE, so tomorrow's pass takes what last night's would have.
   try {
     startRetentionSweeper(retentionRunner(getPool(), cfg.mediaRoot, withTransaction));
+    startApprovalNotices();
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     status.error(`Retention sweeper failed to start: ${message}`);

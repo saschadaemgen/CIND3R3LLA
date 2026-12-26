@@ -20,6 +20,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { loadMigrationFiles } from '../src/db/migrate.js';
 import { upsertMessage } from '../src/db/messages.js';
@@ -67,6 +68,7 @@ async function main(): Promise<void> {
     },
   };
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   let nextItemId = 100;
   const at = (n: number): string => new Date(Date.UTC(2026, 0, 1, 12, n)).toISOString();

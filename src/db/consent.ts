@@ -5,6 +5,7 @@
 
 import { withdrawReactionConsent } from './reactions.js';
 import type { Queryable } from './pool.js';
+import { withdrawRequests } from './publication.js';
 import { withdrawPictureConsent } from './member-pictures.js';
 
 /**
@@ -29,19 +30,30 @@ export interface ConsentRecord {
  * publishing stays forward-only from the latest opt-in.
  *
  * @param at - the /publish command's group-message timestamp (ISO 8601).
+ * @param approvedBy - who approved it. LEFT OUT, the consent is not approved and publishes
+ *   nothing (CCB-S6-023): the column has no default, so forgetting it fails closed.
  */
-export async function recordOptIn(db: Queryable, memberId: string, at: string): Promise<void> {
+export async function recordOptIn(
+  db: Queryable,
+  memberId: string,
+  at: string,
+  approvedBy?: string,
+): Promise<void> {
+  const columns = approvedBy === undefined ? '' : ', approved_at, approved_by';
+  const values = approvedBy === undefined ? '' : ', now(), $3';
   await db.query(
-    `INSERT INTO consent (member_id, opted_in_at, revoked_at, revocation_mode)
-     VALUES ($1, $2, NULL, NULL)
+    `INSERT INTO consent (member_id, opted_in_at, revoked_at, revocation_mode${columns})
+     VALUES ($1, $2, NULL, NULL${values})
      ON CONFLICT (member_id) DO UPDATE SET
+       approved_at     = EXCLUDED.approved_at,
+       approved_by     = EXCLUDED.approved_by,
        opted_in_at     = EXCLUDED.opted_in_at,
        revoked_at      = NULL,
        -- An active consent carries no revocation choice. Leaving a stale 'delete'
        -- here would make a later revocation inherit a destructive decision the
        -- member never repeated.
        revocation_mode = NULL`,
-    [memberId, at],
+    approvedBy === undefined ? [memberId, at] : [memberId, at, approvedBy],
   );
 }
 
@@ -56,6 +68,8 @@ export async function recordOptOut(db: Queryable, memberId: string, at: string):
   // Their reactions leave every count, and the counts under their posts go with the posts
   // (CCB-S6-013).
   await withdrawReactionConsent(db, memberId);
+  // Every released post, and every request still waiting (CCB-S6-023). Nobody's approval.
+  await withdrawRequests(db, memberId);
   const { rowCount } = await db.query(
     // The revocation itself hides everything immediately, whatever the member
     // goes on to choose. 'pending' is the interim: hidden, and not consent to

@@ -157,6 +157,17 @@ export const MEMBER_DATA_SOURCES: readonly MemberDataSource[] = Object.freeze([
     retainedBecause: 'It is what keeps a restore from publishing what was said while hidden.',
   },
   {
+    table: 'publication_requests',
+    memberColumns: ['member_id', 'group_member_id'],
+    category: 'consent',
+    class: 'consent',
+    label:
+      'What you asked to publish and the decision on it, with your name as it was then. An ' +
+      'unfinished conversation is removed after a day, a refused or withdrawn request after 30 ' +
+      'days; your picture is kept with it only until the decision.',
+    retainedBecause: 'It is the record of what you asked and what was decided.',
+  },
+  {
     table: 'pending_destructions',
     memberColumns: ['member_id'],
     category: 'consent',

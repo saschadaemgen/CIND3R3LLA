@@ -51,6 +51,41 @@ export function setRuntimeAdminHandle(h: RuntimeHost | null): void {
   handle = h;
 }
 
+/**
+ * The owners and admins of the groups she is in, one of whom the operator says is him
+ * (CCB-S6-023). Empty when no runtime is running.
+ */
+export async function listOperatorCandidates(): Promise<
+  {
+    botProfileId: number;
+    groupId: number;
+    groupMemberId: number;
+    contactId?: number;
+    name: string;
+  }[]
+> {
+  const host = handle;
+  if (!host) return [];
+  const found = [];
+  for (const bot of host.bots) {
+    for (const g of await host.runtime.listGroups(bot.simplexUserId)) {
+      if (!membershipIsCurrent(g.membership?.memberStatus)) continue;
+      for (const m of await host.runtime.listMembers(bot.simplexUserId, g.groupId)) {
+        const role = String(m.memberRole);
+        if (role !== 'owner' && role !== 'admin') continue;
+        found.push({
+          botProfileId: bot.config.botProfileId,
+          groupId: g.groupId,
+          groupMemberId: m.groupMemberId,
+          ...(m.memberContactId !== undefined ? { contactId: m.memberContactId } : {}),
+          name: `${m.memberProfile.displayName} (${m.memberRole} of ${g.localDisplayName}, via ${bot.config.displayName})`,
+        });
+      }
+    }
+  }
+  return found;
+}
+
 /** Whether a runtime action can be attempted at all right now. */
 export function runtimeAdminAvailable(): boolean {
   return handle !== null;

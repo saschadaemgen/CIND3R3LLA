@@ -56,7 +56,7 @@ export async function applyReaction(db: Queryable, r: MemberReaction): Promise<v
      SELECT m.id, c.member_id, $4
        FROM messages m
        JOIN published_message_index p ON p.id = m.id
-       JOIN consent c ON c.member_id = $3 AND c.revoked_at IS NULL
+       JOIN consent c ON c.member_id = $3 AND c.revoked_at IS NULL AND c.approved_at IS NOT NULL
         AND c.reactions_consented_at <= $5::timestamptz
       WHERE m.group_id = $1 AND m.group_msg_id = $2
         AND EXISTS (

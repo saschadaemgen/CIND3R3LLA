@@ -32,6 +32,7 @@ import {
   page,
   setNavItems,
   reportBarHtml,
+  approvalBarHtml,
   REPORT_BAR_MARKER,
   type SafeHtml,
 } from './html.js';
@@ -44,6 +45,7 @@ import { countCredentials } from '../db/webauthn.js';
 import { SessionStore, csrfOk, readSession, type AuthedSession } from './session.js';
 import { registerPublicEmbed, isPublicFront } from './front/embed.js';
 import { countOpenReports } from '../db/reports.js';
+import { countPendingRequests } from '../db/publication.js';
 import { demoEnabled } from '../demo/guard.js';
 import { registerDemo } from '../demo/routes.js';
 
@@ -216,7 +218,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       typeof payload === 'string' &&
       payload.includes(REPORT_BAR_MARKER)
     ) {
-      return payload.replace(REPORT_BAR_MARKER, reportBarHtml(await countOpenReports(db)));
+      return payload.replace(
+        REPORT_BAR_MARKER,
+        approvalBarHtml(await countPendingRequests(db)) + reportBarHtml(await countOpenReports(db)),
+      );
     }
     return payload;
   });
@@ -474,6 +479,12 @@ export function registerNav(): void {
           href: '/retention',
           label: 'Retention',
           icon: icon('shield'),
+        },
+        {
+          key: 'approvals',
+          href: '/approvals',
+          label: 'Approvals',
+          icon: icon('consent'),
         },
         {
           key: 'reports',

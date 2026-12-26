@@ -1003,6 +1003,13 @@ reasoning for not building it now is part of the fix, not an oversight.
 - [ ] `verify:revocation` fails two checks ("the literal word destroys", "the mode is recorded
       as delete") on the code as it stood before CCB-S6-001. Cause not examined.
 
+## Approval before publication (CCB-S6-023, D-284): what it leaves
+
+- **The direct chat is not proven live** for a member without a contact: whether the member's app
+  shows the invitation and lets them answer. The group fallback ("here") covers a miss.
+- **The website's privacy text and home page** have to say that publication needs approval and
+  what a request stores.
+
 ## Filters and sharing (CCB-S6-010, D-275): what it leaves
 
 - **The post's own page (`/m/<id>`) still has the old look.**

@@ -13,6 +13,7 @@
  */
 
 import { mkdtemp, mkdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -72,6 +73,7 @@ async function main(): Promise<void> {
     },
   };
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   const mediaRoot = await mkdtemp(join(tmpdir(), 'cinderella-screen-media-'));
   const quarantineRoot = await mkdtemp(join(tmpdir(), 'cinderella-screen-quar-'));

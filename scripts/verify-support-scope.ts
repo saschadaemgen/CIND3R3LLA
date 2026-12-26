@@ -25,6 +25,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { loadMigrationFiles } from '../src/db/migrate.js';
 import { registerCapture, type CaptureHooks } from '../src/capture/handler.js';
@@ -65,6 +66,7 @@ async function main(): Promise<void> {
     },
   };
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   // Alice opted in BEFORE anything she says here, so nothing but the scope gate
   // could keep an ordinary message of hers off the public archive.

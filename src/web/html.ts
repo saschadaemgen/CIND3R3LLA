@@ -527,6 +527,15 @@ const REPORT_FLAG_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="n
 
 export const REPORT_BAR_MARKER = '<!--cinderella-report-bar-->';
 
+/** Members waiting for a decision, on every page (CCB-S6-023). */
+export function approvalBarHtml(count: number): string {
+  if (count <= 0) return '';
+  return html`<a href="/approvals" class="admin-report-bar">
+    ${raw(REPORT_FLAG_SVG)}
+    <span>${count} publication request${count === 1 ? '' : 's'} waiting for your approval</span>
+  </a>`.value;
+}
+
 export function reportBarHtml(count: number): string {
   if (count <= 0) return '';
 

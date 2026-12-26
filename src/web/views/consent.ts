@@ -60,7 +60,11 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
                         </td>
                         <td class="px-3 py-2 text-sm">${groupsOf(c.groupIds)}</td>
                         <td class="px-3 py-2">
-                          ${c.revokedAt ? badge('revoked', 'red') : badge('confirmed', 'green')}
+                          ${c.revokedAt
+                            ? badge('revoked', 'red')
+                            : c.approvedAt
+                              ? badge('confirmed', 'green')
+                              : badge('not approved', 'amber')}
                         </td>
                         <td class="px-3 py-2">${state(!c.revokedAt, c.pictureAt)}</td>
                         <td class="px-3 py-2">${state(!c.revokedAt, c.reactionsAt)}</td>

@@ -9,6 +9,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 
 import {
@@ -44,6 +45,7 @@ async function freshDb(): Promise<{ pg: PGlite; db: Queryable }> {
     },
   };
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
   return { pg, db };
 }
 

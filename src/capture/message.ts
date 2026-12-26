@@ -105,6 +105,13 @@ export interface CapturedMessage {
    */
   quotedFromBot: boolean;
   /**
+   * What this message replies to, when it replies to anything (CCB-S6-023): the quoted item's
+   * id in the group, its shared id, and the member who wrote it (absent for her own).
+   */
+  quoted?: { itemId?: number; sharedId?: string; memberId?: string } | undefined;
+  /** The sender's direct contact with the bot, when one exists (CCB-S6-023). */
+  senderContactId?: number | undefined;
+  /**
    * The protocol's own representation, opaque (CCB-S3-020 §2).
    *
    * `RawItem` is `unknown`: carry it, hand it back to the adapter, never inspect

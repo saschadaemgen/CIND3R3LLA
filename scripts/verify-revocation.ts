@@ -18,6 +18,7 @@
  */
 
 import { mkdtemp, mkdir, writeFile, readdir, stat } from 'node:fs/promises';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -70,6 +71,7 @@ async function main(): Promise<void> {
     },
   };
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   const mediaRoot = await mkdtemp(join(tmpdir(), 'cinderella-revocation-'));
   // PGlite is a single connection, so a transaction is just BEGIN/COMMIT on it.

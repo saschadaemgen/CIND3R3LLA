@@ -19,6 +19,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { Queryable } from '../src/db/pool.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { updateMedia, upsertMessage } from '../src/db/messages.js';
 import { recordOptIn, recordOptOut } from '../src/db/consent.js';
 import { grantPictureConsent, noteMemberPicture } from '../src/db/member-pictures.js';
@@ -87,8 +88,11 @@ async function main(): Promise<void> {
     `INSERT INTO cinderella_bot_profiles (slug, display_name) VALUES ('seam-bot', 'Cinderella') RETURNING id`,
   );
 
-  await recordOptIn(db, MEMBER, '2026-07-01T00:00:00Z');
-  await recordOptIn(db, LEAVER, '2026-07-01T00:00:00Z');
+  // Written as these rows were then: the schema here is still the one before 079.
+  await db.query(
+    "INSERT INTO consent (member_id, opted_in_at) VALUES ($1, '2026-07-01T00:00:00Z'), ($2, '2026-07-01T00:00:00Z')",
+    [MEMBER, LEAVER],
+  );
   let seq = 100;
   const post = async (
     groupId: number,
@@ -165,6 +169,7 @@ async function main(): Promise<void> {
 
   console.log('\n1. Migration 079 links the songs already posted');
   for (const m of migrations.slice(last)) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
   const linked = await db.query<{ n: string }>(
     'SELECT count(*) AS n FROM messages WHERE music_track_id = $1',
     [trackId],

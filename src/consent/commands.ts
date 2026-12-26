@@ -7,8 +7,12 @@
  */
 
 import { log } from '../log.js';
-import { getPool } from '../db/pool.js';
+import { getPool, type Queryable } from '../db/pool.js';
+import { getConsent } from '../db/consent.js';
 import { applyConsentChange } from './apply.js';
+import { requestStanding } from './approval.js';
+import { approvalLine } from './approval-copy.js';
+import { listRequests } from '../db/publication.js';
 import { hasPictureConsent } from '../db/member-pictures.js';
 import { hasReactionConsent } from '../db/reactions.js';
 import { status } from '../web/status.js';
@@ -69,7 +73,7 @@ const ARRIVAL_TEMPLATE = `I'm {wake}, and yes, I run this place.
 
 Before you settle in, one thing you should know. By default, whatever you say here stays here, between us. I publish nothing of yours to the outside world unless you tell me to.
 
-If you want your words to step into the light and join the public record, that is your call. Say so, and I will carry your messages, meaning your text, images, video and links, out to my public archive, a searchable page kept for good, with your name on it. From the moment you say yes, and only forward from there. Never behind your back.
+If you want your words to step into the light and join the public record, that is your call. Say so, and I will carry your messages, meaning your text, images, video and links, out to my public archive, a searchable page kept for good, with your name on it. The operator looks at your request first, and nothing is public until then. After that it runs from the moment you asked, only forward. Never behind your back.
 
 Three things worth knowing before you decide.
 Forward only: I only ever publish what you say after you opt in, never anything from before.
@@ -150,6 +154,10 @@ async function reply(
  * Builds the command handler used by the capture pipeline. Records consent and
  * replies with a confirmation.
  */
+async function hasConsentRow(db: Queryable, memberId: string): Promise<boolean> {
+  return (await getConsent(db, memberId)) !== null;
+}
+
 export function makeConsentHandler(
   interaction: { get(): InteractionSettings } | undefined,
   /** Called after a confirmation is sent, so the follow-up window opens (§7c). */
@@ -198,6 +206,10 @@ export function makeConsentHandler(
      * was cold.
      */
     answersCommands?: (groupId: number) => boolean;
+    /** For the offline checks; the pool in production. */
+    db?: Queryable;
+    /** Which bot holds a request opened by /publish (CCB-S6-023). */
+    botProfileId?: number;
   },
 ): (msg: CapturedMessage, command: ConsentCommand) => Promise<void> {
   return async (msg, command) => {
@@ -212,7 +224,7 @@ export function makeConsentHandler(
       );
       return;
     }
-    const db = getPool();
+    const db = opts.db ?? getPool();
     // Read the presentation settings ONCE, up front, and never between recording
     // a consent change and confirming it: a throw in that gap would send the
     // failure notice for a decision that was actually written.
@@ -231,13 +243,29 @@ export function makeConsentHandler(
       // handshake applies to natural language only. They share the write path
       // with it so both are journalled and undoable in the same way.
       if (command === 'publish') {
-        await applyConsentChange(db, {
+        const outcome = await requestStanding(db, {
           memberId: msg.senderMemberId,
+          groupId: msg.groupId,
+          groupMemberId: msg.senderGroupMemberId,
+          contactId: msg.senderContactId,
+          botProfileId: opts.botProfileId,
+          displayName: msg.senderDisplayName,
           at: msg.sentAt,
-          action: 'opt_in',
           source: 'slash',
+          lang: presentation.defaultLanguage,
         });
-        log.info(`Consent: opt-in recorded for member ${msg.senderMemberId}.`);
+        log.info(`Consent: /publish from member ${msg.senderMemberId}: ${outcome}.`);
+        if (outcome !== 'active') {
+          const line =
+            outcome === 'pending'
+              ? 'standingWaiting'
+              : outcome === 'already-pending'
+                ? 'standingAlreadyWaiting'
+                : 'standingAlreadyActive';
+          await reply(msg, approvalLine(line, presentation.defaultLanguage), presentation, opts.send);
+          onReplied?.(msg.groupId, msg.senderMemberId);
+          return;
+        }
         // The command publishes words. A picture is only shown, and reactions are only counted,
         // after a question that names them.
         const complete =
@@ -249,12 +277,22 @@ export function makeConsentHandler(
         await reply(msg, PUBLISH_REPLY + pictureHint, presentation, opts.send);
         onReplied?.(msg.groupId, msg.senderMemberId);
       } else {
+        // Somebody who only had a request waiting has nothing to hide or delete.
+        const nothingGiven =
+          (await listRequests(db, { memberId: msg.senderMemberId })).some(
+            (r) => r.state !== 'refused' && r.state !== 'withdrawn',
+          ) && !(await hasConsentRow(db, msg.senderMemberId));
         const { hadActive } = await applyConsentChange(db, {
           memberId: msg.senderMemberId,
           at: msg.sentAt,
           action: 'opt_out',
           source: 'slash',
         });
+        if (nothingGiven) {
+          await reply(msg, approvalLine('requestCancelled', presentation.defaultLanguage), presentation, opts.send);
+          onReplied?.(msg.groupId, msg.senderMemberId);
+          return;
+        }
         log.info(
           `Consent: opt-out recorded for member ${msg.senderMemberId} (had active consent: ${hadActive}).`,
         );

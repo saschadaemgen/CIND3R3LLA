@@ -334,3 +334,9 @@ Internal-mode consent erasure, so no caller defaults into the wrong scope) and
 implementation would need is recorded where wire facts live rather than here: a channel post
 surfaces with direction `channelRcv` and **no member**, and must never reach the consent path
 (wire-format §8h, D-187).
+
+## Approval before publication (CCB-S6-023)
+
+A second adapter must give the capture path what a reply points at (`CapturedMessage.quoted`) and
+the sender's direct contact if one exists, and offer the two calls of `ApprovalTransport`
+(`src/consent/approval-chat.ts`): send into a direct chat, and invite a group member to one.

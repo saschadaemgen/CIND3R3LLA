@@ -292,6 +292,8 @@ export interface ConsentView {
   memberId: string;
   optedInAt: string;
   revokedAt: string | null;
+  /** Null: asked but not approved, or the approval was taken back (CCB-S6-023). */
+  approvedAt: string | null;
   /** When the member confirmed the picture and reactions, or null (CCB-S6-014). */
   pictureAt: string | null;
   reactionsAt: string | null;
@@ -308,6 +310,7 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
     member_id: string;
     opted_in_at: string;
     revoked_at: string | null;
+    approved_at: string | null;
     picture_consented_at: string | null;
     reactions_consented_at: string | null;
     extras_declared: string | null;
@@ -316,7 +319,7 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
     message_count: string;
     published_count: string;
   }>(
-    `SELECT c.member_id, c.opted_in_at, c.revoked_at, c.picture_consented_at,
+    `SELECT c.member_id, c.opted_in_at, c.revoked_at, c.approved_at, c.picture_consented_at,
             c.reactions_consented_at, c.extras_declared,
             (SELECT m.sender_display_name FROM messages m WHERE m.sender_member_id = c.member_id
               ORDER BY m.sent_at DESC LIMIT 1)                                               AS display_name,
@@ -331,6 +334,7 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
     memberId: r.member_id,
     optedInAt: r.opted_in_at,
     revokedAt: r.revoked_at,
+    approvedAt: r.approved_at,
     pictureAt: r.picture_consented_at,
     reactionsAt: r.reactions_consented_at,
     declared: r.extras_declared,

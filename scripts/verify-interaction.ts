@@ -12,6 +12,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { T } from '@simplex-chat/types';
 import { loadMigrationFiles } from '../src/db/migrate.js';
@@ -132,6 +133,7 @@ async function main(): Promise<void> {
     },
   };
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   let settings: InteractionSettings = normalizeInteraction({});
   // `replies` carries the text (what every existing assertion reads); `sent`

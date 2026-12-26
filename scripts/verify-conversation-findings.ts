@@ -8,6 +8,7 @@
  */
 
 import { recordOptIn, recordOptOut } from '../src/db/consent.js';
+import { preApproveConsents } from './lib/pre-approved.js';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
     },
   };
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await preApproveConsents((sql) => pg.exec(sql));
 
   let settings: InteractionSettings = normalizeInteraction(DEFAULT_INTERACTION);
   const replies: string[] = [];
