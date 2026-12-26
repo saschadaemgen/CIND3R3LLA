@@ -2119,7 +2119,12 @@ has the same problem in the other direction (it suggests video channels).
   reading.
 - **Words pinned as coins.** Production holds asset pins a price lookup wrote for ordinary
   words: WEATHER, EVERY, PUBLISH, IPHONE, SHOW, RTX, BTX. They no longer make a sentence a price
-  question. They are still listed on the price plugin's page for the operator to remove.
+  question. **Removed on the operator's instruction on 2026-12-26**, as one transaction that
+  refused to commit unless exactly those seven unlocked rows went: this line said "still listed
+  on the price plugin's page for the operator to remove" until then. Pins are read from the
+  database on every request, so nothing had to be restarted. What remains open is the cause:
+  an unambiguous provider match is still pinned automatically, so a real price question about
+  an ordinary word can write the next one.
 - **Her origin text.** The shipped origin says she thinks on hardware her operator can put his
   hand on and names no cloud. It is the operator's text and was not changed. The run facts
   outrank it by rule, and the two should be read side by side once he has filled the facts in.
