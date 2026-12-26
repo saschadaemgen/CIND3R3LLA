@@ -429,6 +429,7 @@ const PERSONA_META: Record<PersonaKey, { label: string; vars: string }> = {
   unpublishConfirm: { label: 'Unpublish — asking for confirmation', vars: '' },
   unpublished: { label: 'Unpublish — done', vars: '' },
   refuseThirdParty: { label: 'Refusing to act for someone else', vars: '{name}' },
+  consentWhose: { label: 'Asking whom a member means before anything is published', vars: '{ask}' },
   status: { label: 'Status answer', vars: '{total} {public}' },
   searchResult: { label: 'Search answer — something found', vars: '{n} {query}' },
   notUnderstood: { label: 'Not understood', vars: '' },

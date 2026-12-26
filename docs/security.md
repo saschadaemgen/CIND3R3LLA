@@ -1959,3 +1959,11 @@ address first.
 A message to somebody's server is handed to one of her own first. That server learns where the
 message goes and never what is in it; the far one no longer learns this host's address. This is
 SimpleX's own mechanism and what its apps do for servers they do not know.
+
+## Whose consent (CCB-S6-033, D-295)
+
+Consent is first-person, and the engine decides whether a request is, from the member's words and
+not from what a resolver says about them. The decision can only refuse, ask, or pass the request on
+to the handshake, and the handshake acts for the member id that sent the message: no name in a
+message ever selects whose consent is changed. `verify:own-consent` drives every sentence through the
+rules, the recorded answers of production's model, and the worst that model could write.

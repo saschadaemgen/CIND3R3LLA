@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 292 decisions</strong> — newest first. Highest allocated: <strong>D-293</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 293 decisions</strong> — newest first. Highest allocated: <strong>D-295</strong>. Not allocated: D-108, D-294. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-295 | Whose consent is meant is read from the member's own words, last of all | IMPLEMENTED |
 | D-293 | What she sends goes out through one of her own SimpleX servers | IMPLEMENTED |
 | D-292 | What the application puts under her words is the foot, and it is written down | IMPLEMENTED |
 | D-291 | A linked video plays on one press or says why it does not | IMPLEMENTED |
@@ -321,6 +322,28 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-295 - Whose consent is meant is read from the member's own words, last of all
+
+**Status: IMPLEMENTED** (CCB-S6-033; D-294 belongs to CCB-S6-030, which was open at the time). A
+member wrote "please publish me too" and was refused as if they had asked for somebody else.
+
+**The cause:** the model puts "me" into the slot for another person's name, for this very sentence in
+every other try. The rules read it rightly and named nobody, but naming nobody did not take away
+what the model had named. In thirty days of production it was the only refusal of its kind.
+
+- **The last word is in the engine** (`consent-target.ts`), whichever resolver answered. A name is
+  the asker's own only if every word of it is a word for oneself or for one's own things, or if it is
+  their own display name. That is an allow-list (D-201): what nobody thought of is not theirs.
+- **Somebody else stays refused**, and in two places more than before: "publish my friend" and
+  "publish me and Bob" were only caught while the model was there to name them.
+- **Where it cannot be told she asks and does nothing**, neither offers nor remembers an offer: part
+  of the sender's own name ("publish Lily", from Lily Go), or "my" before a word she does not know.
+- **Nothing became easier.** A request that is the asker's own leads to the same question as always,
+  about their own messages, and one message still publishes nothing.
+- **The refusal names a person or "that member"**, never "me" and no longer "him".
+
 ---
 
 ### D-293 - What she sends goes out through one of her own SimpleX servers

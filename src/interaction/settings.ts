@@ -79,6 +79,7 @@ export const PERSONA_KEYS = [
   'unpublishConfirm', // implied by §4.1 (unpublish also confirms)
   'unpublished', // briefing §5
   'refuseThirdParty', // briefing §5 — {name}
+  'consentWhose', // CCB-S6-033 - it cannot be told whom they mean. {ask}
   'status', // briefing §5 — {total} {public}
   'searchResult', // briefing §5 — {n} {query}
   // CCB-S5-026. A bare '/search' with nothing after it. Its own line because 'I did not
@@ -278,6 +279,7 @@ export const PERSONA_CATEGORY: Record<PersonaKey, ReplyCategory> = {
   unpublishConfirm: 'consent',
   unpublished: 'consent',
   refuseThirdParty: 'consent',
+  consentWhose: 'consent',
   cancelled: 'consent',
   undo: 'consent',
   undoNothing: 'consent',
@@ -749,6 +751,9 @@ const PERSONA_EN: PersonaStrings = {
   refuseThirdParty:
     '🔒 That spell is not mine to cast. Only {name} can open that door, and only for themselves. ' +
     'Ask them to tell me directly.',
+  consentWhose:
+    '🕯️ Do you mean yourself? I can only do that for the one who is asking me. If you do, say ' +
+    '*{ask}*. If you mean somebody else, they have to tell me themselves.',
   status:
     '📜 I keep {total} of your messages. {public} of them shine publicly, the rest rest quietly ' +
     'here with me.',
@@ -1009,6 +1014,9 @@ const PERSONA_DE: PersonaStrings = {
   refuseThirdParty:
     '🔒 Diesen Zauber darf ich nicht wirken. Nur {name} kann diese Tür öffnen, und nur für sich ' +
     'selbst. Bitte ihn, es mir selbst zu sagen.',
+  consentWhose:
+    '🕯️ Meinst du dich selbst? Das kann ich nur für die Person tun, die mich darum bittet. Wenn ' +
+    'ja, sag *{ask}*. Meinst du jemand anderen, muss die Person es mir selbst sagen.',
   status:
     '📜 Ich bewahre {total} deiner Nachrichten. {public} davon leuchten öffentlich, der Rest ruht ' +
     'still bei mir.',

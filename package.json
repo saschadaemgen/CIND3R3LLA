@@ -60,6 +60,7 @@
     "verify:coin-words": "tsx scripts/verify-coin-words.ts",
     "verify:price": "tsx scripts/verify-price.ts",
     "verify:conversation-findings": "tsx scripts/verify-conversation-findings.ts",
+    "verify:own-consent": "tsx scripts/verify-own-consent.ts",
     "verify:publish-routing": "tsx scripts/verify-publish-routing.ts",
     "verify:archive": "tsx scripts/verify-archive.ts",
     "verify:support-scope": "tsx scripts/verify-support-scope.ts",

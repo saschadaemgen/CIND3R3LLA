@@ -27,6 +27,7 @@ import {
   type IntentSlots,
   INTENTS,
 } from './intent.js';
+import { meansOneself } from './consent-target.js';
 import { asksToLookItUp, asksWhatSomethingIs, namesTheArchive, ruleResolver } from './rules.js';
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
@@ -440,6 +441,13 @@ function mergeMatching(model: IntentResult, rules: IntentResult): IntentResult {
       ...rules.slots,
     },
   };
+
+  // "publish me too" came back with "me" as somebody else's name, every other time it was asked
+  // (CCB-S6-033). The engine reads the member's words again whatever stands here; this keeps the
+  // resolver's own answer true as well.
+  if (merged.slots.targetName !== undefined && meansOneself(merged.slots.targetName)) {
+    delete merged.slots.targetName;
+  }
 
   if (rules.langMatched === true && rules.lang === model.lang) {
     merged.langMatched = true;

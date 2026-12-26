@@ -670,7 +670,7 @@ const NEGATION_RADIUS = 3;
  * (`alle meine Nachrichten` = all MY messages) and a false refusal is a bad
  * enough experience to be worth avoiding.
  */
-const THIRD_PARTY_PRONOUNS = new Set([
+export const THIRD_PARTY_PRONOUNS = new Set([
   'him',
   'his',
   'her',
@@ -706,7 +706,7 @@ const THIRD_PARTY_PRONOUNS = new Set([
   'jemanden',
 ]);
 
-const FIRST_PERSON = new Set([
+export const FIRST_PERSON = new Set([
   'i',
   'me',
   'my',
@@ -944,6 +944,11 @@ const COMMON_WORDS = new Set(
   ].flatMap((w) => normTokens(w)),
 );
 
+/** Every phrase that asks to publish, to unpublish or to restore. Each speaks for the asker. */
+export const CONSENT_PHRASES: readonly string[] = LEXICON.filter(
+  (l) => l.intent === 'PUBLISH' || l.intent === 'UNPUBLISH' || l.intent === 'RESTORE',
+).flatMap((l) => [...l.phrases, ...l.keywords]);
+
 /** Every word the lexicon itself knows — those are instructions, not names. */
 const LEXICON_WORDS = new Set(PATTERNS.flatMap((p) => p.tokens));
 
@@ -1067,7 +1072,7 @@ function negatedNear(instr: string[], m: Match): boolean {
  *     `Fotos` is not read as a person; `publish Max` says nothing about the
  *     speaker, so `Max` is.
  */
-function findTargetName(text: string, tokens: Token[]): string | undefined {
+export function findTargetName(text: string, tokens: Token[]): string | undefined {
   const hasFirstPerson = tokens.some((t) => FIRST_PERSON.has(t.norm));
 
   for (const t of tokens) {

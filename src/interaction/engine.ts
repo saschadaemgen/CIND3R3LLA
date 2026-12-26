@@ -99,7 +99,7 @@ import {
 import { formatAmount, formatValue, describeAge } from '../price/format.js';
 import { candidateMetric } from '../plugins/crypto-prices/service.js';
 import { formatOutbound, type OutboundReply } from './reply.js';
-import type { Intent } from './intent.js';
+import type { Intent, IntentResult } from './intent.js';
 import type { MusicPromptFacts } from './personality.js';
 import { findPlaylist, parsePlayRequest, resolvePlay, type Library } from '../plugins/music/request.js';
 import {
@@ -203,6 +203,7 @@ import { listRecitalChapters } from '../db/recital-chapters.js';
 import { listGroupHistory } from '../db/messages.js';
 import { screenLookup } from './lookup-gate.js';
 import { attributionFor } from './attribution.js';
+import { isSomebodysName, whoseConsent } from './consent-target.js';
 import type { SearchResult as WebSearchResult } from '../plugins/web-search/providers/types.js';
 import { recordConversation } from './conversation-log.js';
 import {
@@ -1663,15 +1664,8 @@ export class InteractionEngine {
     switch (result.intent) {
       case 'PUBLISH':
       case 'UNPUBLISH': {
-        const target = result.slots.targetName;
-        if (target !== undefined) {
-          // §4.2 — refuse, take no action, regardless of who is asking.
-          log.info(
-            `Interaction: refused a third-party consent request from member ${msg.senderMemberId}.`,
-          );
-          await this.reply(msg, s, lang, 'refuseThirdParty', { name: target });
-          return true;
-        }
+        // §4.2 — refuse, take no action, regardless of who is asking.
+        if (await this.notTheirOwnConsent(msg, s, lang, instruction, result)) return true;
         // A member who already publishes is asked only for what their yes did not name yet
         // (CCB-S6-008, CCB-S6-013): opting in again would move their start date and take
         // earlier posts off the stream.
@@ -1800,10 +1794,7 @@ export class InteractionEngine {
         // typo-tolerant keyword, and acting immediately would let an ordinary
         // sentence republish a member's whole hidden archive without them ever
         // asking for it. Same handshake, same 'consent' pending kind.
-        if (result.slots.targetName !== undefined) {
-          await this.reply(msg, s, lang, 'refuseThirdParty', { name: result.slots.targetName });
-          return true;
-        }
+        if (await this.notTheirOwnConsent(msg, s, lang, instruction, result)) return true;
         const followUpMs = s.followUpSeconds * 1000;
         this.state.setPending(msg.groupId, msg.senderMemberId, {
           kind: 'restoreConfirm',
@@ -6187,6 +6178,37 @@ export class InteractionEngine {
   }
 
   /**
+   * A request to publish, to unpublish or to restore that is not about the one who asks
+   * (CCB-S6-033, D-295): refused, or asked about when it cannot be told. Returns whether it was
+   * answered here; false means it is their own and takes the ordinary way, which asks them first.
+   */
+  private async notTheirOwnConsent(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    lang: string,
+    instruction: string,
+    result: IntentResult,
+  ): Promise<boolean> {
+    const target = whoseConsent(instruction, result.slots.targetName, msg.senderDisplayName);
+    if (target.whose === 'own') return false;
+    if (target.whose === 'unclear') {
+      log.info(`Interaction: asked member ${msg.senderMemberId} whose consent is meant; did nothing.`);
+      const german = lang.toLowerCase().startsWith('de');
+      const ask =
+        result.intent === 'RESTORE'
+          ? german ? 'stelle meine Worte wieder her' : 'restore my posts'
+          : result.intent === 'UNPUBLISH'
+            ? german ? 'nimm mich raus' : 'unpublish me'
+            : german ? 'veröffentliche mich' : 'publish me';
+      await this.reply(msg, s, lang, 'consentWhose', { ask }, { neverQuote: true });
+      return true;
+    }
+    log.info(`Interaction: refused a third-party consent request from member ${msg.senderMemberId}.`);
+    await this.reply(msg, s, lang, 'refuseThirdParty', target.name === null ? {} : { name: target.name });
+    return true;
+  }
+
+  /**
    * Send text the application did not compose from a persona template.
    *
    * The tail of {@link reply} exactly: the same outbound formatting, the same name
@@ -6250,6 +6272,13 @@ export class InteractionEngine {
     // `{wake}` is available to EVERY line (CCB-S6-003): the publish confirmation was sent
     // with no values at all, and a member read a raw "{wake}".
     const template = this.persona(s, lang, key);
+    // "Only me can open that door" (CCB-S6-033). In this sentence stands a name or "that
+    // member", and no way of calling it can put a word for oneself, or "him", in its place.
+    const named = vars['name'];
+    if (key === 'refuseThirdParty' && (typeof named !== 'string' || !isSomebodysName(named))) {
+      vars = { ...vars, name: this.persona(s, lang, 'redactedMember') };
+    }
+    const nobodyNamed = key === 'refuseThirdParty' && vars['name'] !== named;
     const deterministicDraft = fillPersona(opts.template ? opts.template(template) : template, {
       wake: s.wakeWord,
       ...vars,
@@ -6293,7 +6322,7 @@ export class InteractionEngine {
     // They are collected here, at the one place that knows both, and never
     // inferred from the finished text.
     const mentions: ReplyMention[] = [];
-    if (key === 'refuseThirdParty' && typeof vars['name'] === 'string') {
+    if (key === 'refuseThirdParty' && !nobodyNamed && typeof vars['name'] === 'string') {
       // Typed by the sender about somebody else, so the id is NOT known here and
       // is looked up later — an ambiguous or unknown name stays unpublishable.
       mentions.push({ displayName: vars['name'] });

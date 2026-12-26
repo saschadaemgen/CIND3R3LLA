@@ -1122,6 +1122,9 @@ seamless read, and a song's cover and audio public exactly when its post is),
 second-person follow-up is answered and chatter is not, a play request without a title plays,
 a Book question reaches no web search, a save leaves no reply without its personality,
 and the music rules tell her not to raise music),
+`verify:own-consent` (CCB-S6-033, D-295: "publish me too" is asked and "publish Bob" refused, through
+the rules, the model's recorded answers and wrong ones, in both languages; the unclear ones; and the
+counter-test that brings the fault back),
 `verify:publish-routing` (CCB-S6-002, D-264: the production sentence through the real engine
 against every answer the model can give, directly and after a price question, ending in the
 publish confirmation with no price lookup),
