@@ -15,6 +15,7 @@
 
 import { REACTIONS, type ReactionCount } from './reactions.js';
 import { createHash } from 'node:crypto';
+import type { Playable } from '../media/video-playable.js';
 import type { Queryable } from './pool.js';
 import type { MediaFrame } from '../web/front/media.js';
 import type { PublicAnimation } from '../web/front/gifs.js';
@@ -140,6 +141,8 @@ export interface PublicItem {
     videoId: string;
     startSeconds: number;
     title: string | null;
+    /** Whether it plays on other sites (CCB-S6-029), set by `decorateItems`. Null: not known. */
+    playable?: Playable | null;
   } | null;
   /**
    * The channel this announcement came from (CCB-S5-043, D-215), or null for everything

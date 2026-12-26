@@ -785,6 +785,8 @@ in one database and broken in the one beside it is not a promise.
   path unrepresentable, and the sweepable partial index that SHRINKS as the sweep works.
   The migration's header records the published-file exception the simplified rule made
   empty, for the day bridge media publishes)
+  · 092 where a video plays (CCB-S6-029, D-291: what YouTube said about a linked video, keyed by the
+  video, without a message or a member)
   · 091 a track may be played publicly (CCB-S6-027 addendum 1, D-289: `public_play` on the
   tracks, FALSE for all there were, so a song can be the slideshow's without being in a playlist
   she plays from)
@@ -803,7 +805,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **091**, a track may be played publicly, so the next is 092;
+  (the highest on disk is currently **092**, where a video plays, so the next is 093;
   this line said "currently 088" in a way that could be read either way). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
@@ -1072,6 +1074,10 @@ host, one sound at a time, a waiting view that changes no pixel, no cookie or st
 session. It needs Chrome and Node 22 and is not in the offline set. Neither can judge how the
 view looks or moves; that is seen by looking. **A new kind of row media must be placed in
 `full-view-kind.ts`**, or it silently does not open),
+`verify:video-cards` (CCB-S6-029, D-291: what YouTube's answers mean, who is asked about and how
+often, the card with and without a Play in every view, and which pages name the player's origin.
+`npm run verify:stream-browser` is the companion in a REAL Chrome with a listener in YouTube's
+place, framed in the website's sandbox; it needs Chrome and Node 22 and is not in the offline set),
 `verify:named-thing` (CCB-S6-021, D-290: the five sentences of the demo group through the real
 engine with a model that tells the wrong story every time, whatever the router called them; the
 documents first, no web, an empty web; where the note stands and where not; and what is no

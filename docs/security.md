@@ -1930,3 +1930,17 @@ assigned to an enabled bot. An MP3's tags are not sent, as for a song in the str
 
 The view's policy did not change by a word, which the check compares as text. Nothing is stored;
 the sound choice is a variable.
+
+## Linked videos (CCB-S6-029, D-291)
+
+A stream page's policy names `https://www.youtube-nocookie.com` in `frame-src` whenever its instance
+embeds videos, where it used to depend on the first response. That is the second line. The first is
+unchanged and is what the privacy text promises: nothing of YouTube's is requested from a visitor's
+browser before the press. `verify:stream-browser` counts it with a listener in YouTube's place.
+
+This server asks YouTube whether a video plays on other sites, once for each video that stands in a
+public stream. YouTube learns the server's address and the id of a video that is public here, and
+nothing about a visitor or a member. A video in a message nobody published is not asked about. The
+answer is kept by video, without a message or a member, and removed when no message carries it.
+
+Every link to YouTube carries `noreferrer`: the tab is not told which page it came from.

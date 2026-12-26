@@ -134,6 +134,7 @@ import {
 } from './moderation/service.js';
 import { PluginService } from './plugins/service.js';
 import { KnowledgeService, setKnowledgeService } from './knowledge/service.js';
+import { askYouTube, setVideoAsk } from './media/video-playable.js';
 import { Embedder } from './knowledge/embed.js';
 import { KNOWLEDGE_BASE_ID } from './plugins/knowledge-base/plugin.js';
 import { CryptoPriceService } from './plugins/crypto-prices/service.js';
@@ -1606,6 +1607,9 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
 
   const security = await SecurityService.load(getPool());
   const archive = await ArchiveService.load(getPool());
+  // Which linked videos play on other sites (CCB-S6-029). Asked by this server, for videos that
+  // stand in a public stream; a visitor's browser asks nothing.
+  setVideoAsk((id) => askYouTube(id));
   const interaction = await InteractionService.load(getPool());
   const plugins = await PluginService.load(getPool());
   await AiRuntimeService.load(getPool(), localAi);

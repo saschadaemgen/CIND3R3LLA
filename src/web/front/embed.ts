@@ -180,20 +180,23 @@ function applyEmbedHeaders(
   reply: FastifyReply,
   nonce: string,
   analyticsHost: string,
-  hasVideoCard = false,
+  playsVideos = false,
   ownFonts = false,
   ownFrames = true,
 ): void {
   const scriptSrc = analyticsHost ? `'nonce-${nonce}' ${analyticsHost}` : `'nonce-${nonce}'`;
-  // frame-src is added ONLY on a page that actually contains a video card, and
-  // ONLY for the nocookie player origin (CCB-S3-014 §4). No script-src or img-src
+  // frame-src names the nocookie player origin and nothing else (CCB-S3-014 §4), on a page that
+  // contains a video card, and on a STREAM page whenever its instance embeds videos (CCB-S6-029):
+  // that page loads more posts by itself, and a card that arrived later was drawn, pressed and
+  // then refused by the policy of the first response. This is the second line. The first is
+  // that nothing of the provider's is requested before the press. No script-src or img-src
   // widening: the player brings its own context in an iframe, and thumbnails are
   // served from 'self'. Absent this line, `default-src 'none'` blocks all frames.
   // 'self' is the full view (CCB-S6-025): where no host answers, a stream page shows its own
   // view document in a frame of its own. The view document itself frames nothing.
   const frameSrc = !ownFrames
     ? "frame-src 'none'"
-    : hasVideoCard
+    : playsVideos
       ? `frame-src 'self' ${VIDEO_FRAME_ORIGIN}`
       : "frame-src 'self'";
   // 'self' is required for the live-update client's same-origin poll (CCB-S2-006):
@@ -316,11 +319,8 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       providers: s.video.providers,
       showNotice: s.video.showNotice,
     };
-    // Whether any card on THIS page will render a player, so the CSP frame-src
-    // is widened only where a video card actually exists (CCB-S3-014 §4).
-    const hasVideoCard =
-      videoOpts.embed &&
-      items.some((it) => it.video && it.type === 'link' && videoOpts.providers.includes(it.video.provider));
+    // This page grows, so it is asked what the instance may show and not what is here now.
+    const playsVideos = videoOpts.embed && videoOpts.providers.includes('youtube') && s.media.link;
 
     const renderCtx: RenderContext = {
       presentation,
@@ -354,7 +354,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         : {}),
     };
 
-    applyEmbedHeaders(reply, nonce, analyticsHost, hasVideoCard, view !== null);
+    applyEmbedHeaders(reply, nonce, analyticsHost, playsVideos, view !== null);
     reply.type('text/html; charset=utf-8');
     if (s.seamless) reply.header('vary', 'sec-fetch-dest');
     return view ? renderSeamlessPage(renderCtx, view) : renderEmbedPage(renderCtx);

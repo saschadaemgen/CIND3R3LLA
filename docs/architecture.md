@@ -4745,3 +4745,13 @@ play request to the music lane when the model did not, and to choose the track.
 - **After the answer.** `freeConversation` takes the named thing: unused documents lead to the
   search; without a search a doubted claim becomes `unsureAnswer` and a sure one carries
   `unsureNote`. `claimFromMemory` in `confidence.ts` decides the note everywhere else.
+
+## 85. Linked videos (CCB-S6-029, D-291)
+
+- `media/video-playable.ts`: `askYouTube` reads the oEmbed status, `playability` keeps the answers in
+  `video_playability` (migration 092) and shares a question between everybody drawing the same card.
+  `setVideoAsk` switches the asking on; `index.ts` does, a check does not unless it wants to.
+- `decorateItems` sets `video.playable` on every read that draws a card, so the first page, loaded
+  posts, a refreshed card and the single post agree.
+- `applyEmbedHeaders(..., playsVideos)`: the instance's setting on a stream page, the card itself on
+  a page that cannot grow.

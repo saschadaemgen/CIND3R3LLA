@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 289 decisions</strong> — newest first. Highest allocated: <strong>D-290</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 290 decisions</strong> — newest first. Highest allocated: <strong>D-291</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-291 | A linked video plays on one press or says why it does not | IMPLEMENTED |
 | D-290 | A question about a named thing is looked up, and a doubted story is not told | IMPLEMENTED |
 | D-289 | The slideshow is the full view with a clock | IMPLEMENTED |
 | D-288 | A published video is a cleaned copy | IMPLEMENTED |
@@ -318,6 +319,33 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-291 - A linked video plays on one press or says why it does not
+
+**Status: IMPLEMENTED** (CCB-S6-029 part 1, migration 092). A YouTube post in the stream did not
+play and its link led nowhere. Three causes, each seen in a browser on 2026-12-26:
+
+- **The video's owner forbids it.** YouTube's player said so after the press. It says so before it
+  too, on its published oEmbed address: 401 for a forbidden video, 403 and 404 for one that is
+  private, removed or never was. The server asks once for each video in a public stream, the page
+  waits up to 1.5 seconds for the first answer, and it is asked again after a week. Such a card
+  has no Play: one plain line, and the picture and the link lead to YouTube. No answer is not a no.
+- **The page's own policy.** The player's origin was named only when a video link was in the first
+  response, and a stream loads more by itself. A stream page now names it whenever the instance
+  embeds videos. A page that cannot grow, a single post or the channel block, keeps the narrow
+  rule. The first line stays: nothing is requested from YouTube before the press, counted by a
+  listener standing in YouTube's place for all three ways a card can come into the page.
+- **The share bar of the ordinary look** slid over "Open on YouTube" on hover and took the click.
+  A card that ends in something to press now keeps the bar in its place below it.
+
+**What the website's frame still stops**, and only the website can change: its sandbox has no
+`allow-popups-to-escape-sandbox`, so a tab opened from the stream inherits the sandbox and YouTube
+refuses to load in it (`ERR_BLOCKED_BY_RESPONSE`); and its `allow` has no `autoplay`, so a video
+there needs a second press on YouTube's own button.
+
+Not knowable beforehand: an age limit. YouTube answers 200 for those and its player explains it.
+
 ---
 
 ### D-290 - A question about a named thing is looked up, and a doubted story is not told

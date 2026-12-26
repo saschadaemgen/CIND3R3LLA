@@ -281,6 +281,8 @@ form.filters a.reset{align-self:center;color:var(--muted);font-size:.85rem}
 .item .video-card{margin-top:8px}
 .item .video-play{position:relative;display:block;width:100%;padding:0;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#000;cursor:pointer;aspect-ratio:16/9}
 .item .video-thumb{display:block;width:100%;height:100%;object-fit:cover}
+.item .video-still{display:block;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#000;aspect-ratio:16/9}
+.item .video-still:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .item .video-thumb-placeholder{display:block;width:100%;height:100%;background:linear-gradient(135deg,var(--bg-card),#000)}
 .item .video-play-icon{position:absolute;top:50%;left:50%;width:64px;height:64px;transform:translate(-50%,-50%);border-radius:50%;background:rgba(0,0,0,.55);border:2px solid #fff;transition:var(--tr)}
 .item .video-play-icon::after{content:"";position:absolute;top:50%;left:54%;transform:translate(-50%,-50%);border-style:solid;border-width:12px 0 12px 20px;border-color:transparent transparent transparent #fff}
@@ -327,6 +329,9 @@ form.filters a.reset{align-self:center;color:var(--muted);font-size:.85rem}
    copy-link action confirms in place. Reduced motion: it appears without sliding. */
 .item .share-bar{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px;background:var(--card);border-top:1px solid var(--border);border-radius:0 0 var(--radius) var(--radius);opacity:0;transform:translateY(8px);transition:opacity var(--tr),transform var(--tr);pointer-events:none;z-index:2}
 .item:hover .share-bar,.item:focus-within .share-bar{opacity:1;transform:translateY(0);pointer-events:auto}
+/* A card that ends in something to press keeps the bar in its place below it: the bar that
+   slides in on hover lay over "Open on YouTube" and took the click (CCB-S6-029). */
+.item:has(.video-card,.links,.foot,.dl-btn,.filelink,audio) .share-bar{position:static;opacity:1;transform:none;pointer-events:auto;margin-top:10px;background:none;border-radius:0}
 .item .share-bar.always{position:static;opacity:1;transform:none;pointer-events:auto;margin-top:10px;background:none;border-top-color:var(--border);border-radius:0}
 .item .share-link{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);color:var(--accent);cursor:pointer;text-decoration:none;transition:var(--tr)}
 .item .share-link:hover,.item .share-link:focus-visible{border-color:var(--accent);color:var(--accent-bright)}
@@ -560,6 +565,25 @@ function videoCard(it: PublicItem, mediaUrl: string, video: VideoCardOpts): Safe
   const thumb = it.hasMedia
     ? html`<img class="video-thumb" src="${mediaUrl}" alt="${title}" loading="lazy" />`
     : html`<span class="video-thumb video-thumb-placeholder" aria-hidden="true"></span>`;
+  const site = v.provider === 'youtube' ? 'YouTube' : v.provider;
+  // rel: without `noreferrer` the tab would be told which page it was opened from.
+  const open = html`<a class="video-open" href="${canonical}" rel="nofollow noopener noreferrer" target="_blank"
+        >Open on ${site} →</a
+      >`;
+  // NO PLAY THAT CANNOT WORK (CCB-S6-029, D-291). YouTube has said so beforehand; the picture
+  // and the link lead there instead, and there is nothing here for a press to load.
+  if (v.playable === 'blocked' || v.playable === 'gone') {
+    return html`<div class="video-card video-elsewhere">
+    <a class="video-still" href="${canonical}" rel="nofollow noopener noreferrer" target="_blank" aria-label="Open on ${site}: ${title}">${thumb}</a>
+    <div class="video-meta">
+      <span class="video-title">${title}</span>
+      <span class="video-notice">${v.playable === 'blocked'
+        ? `${site} does not allow this video on other sites.`
+        : `This video is private on ${site} or no longer there.`}</span>
+      ${open}
+    </div>
+  </div>`;
+  }
   return html`<div class="video-card" data-embed="${embedUrlFor(v)}" data-title="${title}">
     <button class="video-play" type="button" aria-label="Play video: ${title}">
       ${thumb}<span class="video-play-icon" aria-hidden="true"></span>
@@ -569,13 +593,11 @@ function videoCard(it: PublicItem, mediaUrl: string, video: VideoCardOpts): Safe
       ${
         video.showNotice
           ? html`<span class="video-notice"
-              >▶ Playing loads content from ${v.provider === 'youtube' ? 'YouTube' : v.provider}.</span
+              >▶ Playing loads content from ${site}.</span
             >`
           : null
       }
-      <a class="video-open" href="${canonical}" rel="nofollow noopener" target="_blank"
-        >Open on ${v.provider === 'youtube' ? 'YouTube' : v.provider} →</a
-      >
+      ${open}
     </div>
   </div>`;
 }

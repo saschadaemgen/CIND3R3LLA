@@ -129,6 +129,7 @@ time{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:13px
 .item .dl-btn svg{width:16px;height:16px}
 .item .video-card{margin-top:8px;max-width:640px}
 .item .video-play{position:relative;display:block;width:100%;padding:0;border:0;border-radius:8px;overflow:hidden;background:#000;cursor:pointer;aspect-ratio:16/9}
+.item .video-still{display:block;border-radius:8px;overflow:hidden;background:#000;aspect-ratio:16/9}
 .item .video-thumb,.item .video-thumb-placeholder{display:block;width:100%;height:100%;object-fit:cover}
 .item .video-play-icon{position:absolute;top:50%;left:50%;width:64px;height:64px;transform:translate(-50%,-50%);border-radius:50%;background:rgba(0,0,0,.55);border:2px solid #fff}
 .item .video-play-icon::after{content:"";position:absolute;top:50%;left:54%;transform:translate(-50%,-50%);border-style:solid;border-width:12px 0 12px 20px;border-color:transparent transparent transparent #fff}

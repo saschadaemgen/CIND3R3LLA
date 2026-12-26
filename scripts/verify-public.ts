@@ -922,10 +922,11 @@ async function main(): Promise<void> {
   check('CSP script-src gained no third-party allowance',
     /script-src 'nonce-[^']+'(;| $)/.test(vidCsp + ' '));
 
-  // A page with NO video card frames its own origin only (CCB-S6-025; it was 'none' before).
+  // A stream page loads more posts by itself, so it names the player's origin whether or not a
+  // video card is in its first response (CCB-S6-029; it was refused to a card that came later).
   const noVidPage = await app.inject({ method: 'GET', url: `${base}?type=text` });
-  check('a page without a video card may frame its own origin and no other',
-    /frame-src 'self'(;|$)/.test((noVidPage.headers['content-security-policy'] ?? '').toString()));
+  check('a stream page without a video card may frame the player too, for the one that comes later',
+    /frame-src 'self' https:\/\/www\.youtube-nocookie\.com(;|$)/.test((noVidPage.headers['content-security-policy'] ?? '').toString()));
 
   // The unpublished video link and its thumbnail are unreachable.
   check('an unpublished video link does NOT render', !vidBody.includes('SECRETvidID'));

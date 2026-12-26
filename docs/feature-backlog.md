@@ -2188,3 +2188,10 @@ has the same problem in the other direction (it suggests video channels).
 - **A name typed in small letters** is read as one only beside a word like "operation".
 - **A long German question with a single capitalised name** ("was weißt du über Rubikon") is not
   recognised, because every German noun has a capital.
+
+## Linked videos (CCB-S6-029, D-291): what it leaves
+
+- **The website's frame** needs `allow-popups-to-escape-sandbox` in its sandbox and `autoplay` in its
+  `allow`. Until then "Open on YouTube" ends in an error page there and a video needs a second press.
+- **An age limit** is not known before the press.
+- **An open page does not notice** when an owner changes the setting; the next load does.

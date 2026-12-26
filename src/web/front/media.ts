@@ -4,6 +4,7 @@
  * reply answers. Reads only through the published views, with the instance's group list.
  */
 
+import { playability, playableOf } from '../../media/video-playable.js';
 import { ARRIVAL_LIMIT_MINUTES, ARRIVAL_WORDS } from './arrive.js';
 import { GIF_WORDS } from './gifs.js';
 import { animationOf, tooLargeToPlay } from '../../media/animation.js';
@@ -92,6 +93,13 @@ export async function decorateItems(
           }
         : null;
     }
+  }
+  const cards = items.flatMap((it) =>
+    it.video && it.type === 'link' && s.video.embed && s.video.providers.includes(it.video.provider) ? [it.video] : [],
+  );
+  if (cards.length > 0) {
+    const known = await playability(db, cards);
+    for (const v of cards) v.playable = playableOf(known, v);
   }
   await frameMedia(db, mediaRoot, items, s, opts);
   return items;
