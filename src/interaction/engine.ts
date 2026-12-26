@@ -65,6 +65,8 @@ import {
   ruleResolver,
   asksToLookItUp,
   resolveIntent,
+  namedThing,
+  type NamedThing,
 } from './resolver.js';
 import { ConversationState, type CoinQuestion, type PendingChoice, type PendingConfirmation, readingAllowanceMs } from './state.js';
 import {
@@ -134,6 +136,7 @@ import { lookupBrief, shouldAnnounce, type LookupKind, namesDestination } from '
 import { attributionForUsed, hasRetrievableContent } from '../knowledge/retrieval.js';
 import { REPETITION_RESAMPLES, REPETITION_WINDOW, isNearDuplicate } from './repetition.js';
 import {
+  claimFromMemory,
   CONFIDENCE_HEDGE_THRESHOLD,
   type LockReason,
   carriesCheckableClaim,
@@ -929,6 +932,9 @@ function extrasNotice(lang: string, picture: boolean, reactions: boolean): strin
   return parts.join(' ');
 }
 
+/** What her rules tell every bot about the project, whatever its own history says (D-290). */
+const PROJECT_FACTS = 'AGPL AGPL-3.0 AGPL-3.0-or-later AGPLv3 GitHub CIND3R3LLA';
+
 const NEVER_OVERRIDDEN: ReadonlySet<string> = new Set(['PUBLISH', 'UNPUBLISH', 'RESTORE']);
 
 /**
@@ -1520,6 +1526,20 @@ export class InteractionEngine {
       result = { ...result, intent: 'UNKNOWN', slots: {} };
     }
 
+    // ── ONE PLACE DECIDES WHERE A NAMED THING IS LOOKED FOR (CCB-S6-021, D-290) ─
+    //
+    // A model that calls "who was Bob" a web search would skip the two questions the route
+    // below asks first: is it a member of this room, and do the documents name it. An
+    // outright "look up ..." is the member's own word and stays what it is.
+    if (
+      forced === undefined &&
+      result.intent === 'LOOKUP' &&
+      !asksToLookItUp(instruction) &&
+      namedThing(instruction) !== null
+    ) {
+      result = { ...result, intent: 'UNKNOWN', slots: {} };
+    }
+
     // ── WHAT SHE SAYS ABOUT HERSELF IS THE APPLICATION'S (CCB-S6-024) ─────
     //
     // Where she runs, what she can do, and what she cannot. Predicates over the text and
@@ -1633,6 +1653,7 @@ export class InteractionEngine {
       this.state.rememberIntent(msg.groupId, msg.senderMemberId, result.intent);
     }
 
+    let named: NamedThing | null = null;
     switch (result.intent) {
       case 'PUBLISH':
       case 'UNPUBLISH': {
@@ -1872,16 +1893,28 @@ export class InteractionEngine {
         // claimed LOOKUP. Bounded by the capability, so a bot the operator has not given
         // web search to never reaches it, and by the plugin's own per-bot budget, which
         // is the bill guard `rules.ts` asks for.
-        if (
-          this.deps.capabilities().includes('LOOKUP') &&
-          asksWhatSomethingIs(instruction) &&
+        //
+        // ── AND IN EVERY SHAPE IT IS ASKED IN (CCB-S6-021, D-290) ─────────
+        //
+        // "What was Operation Rubicon and why should anyone who trusts encryption care?" is
+        // the same question and was answered from memory, wrongly. `namedThing` reads it.
+        // For the shapes added there the operator's documents come first, when they name the
+        // thing; "what is X" goes straight to the web as before.
+        named =
           // A question about her rules or her Book is conversation (D-150), and this route
           // went round that: "what is the book of eli?" was searched on the web (CCB-S6-003).
-          !this.aboutHerRules(msg, now, true) &&
-          !asksForRecital(msg.text) &&
-          (this.deps.webSearch?.()?.available() ?? false)
-        ) {
-          return await this.answerLookup(msg, s, lang, { query: instruction }, instruction);
+          !this.aboutHerRules(msg, now, true) && !asksForRecital(msg.text)
+            ? await this.thingAskedAbout(msg, instruction)
+            : null;
+        if (named !== null && this.mayLookUp()) {
+          const inDocuments = !named.plain && (await this.documentsName(instruction, named.terms));
+          log.info('Interaction: asked about a named thing', {
+            route: inDocuments ? 'documents first' : 'web',
+            shape: named.plain ? 'plain' : 'wider',
+          });
+          if (!inDocuments) {
+            return await this.answerLookup(msg, s, lang, { query: named.query }, instruction);
+          }
         }
 
         // Inside the follow-up window an unrecognised message is far more likely
@@ -1921,7 +1954,7 @@ export class InteractionEngine {
         // (CCB-S5-048): it has to run for a message that does not carry her name, which
         // is exactly the message a member sends when answering one of her cards.
 
-        if (await this.freeConversation(msg, s, lang)) return true;
+        if (await this.freeConversation(msg, s, lang, named)) return true;
 
         // A follow-up she could not answer stays silent: nobody named her.
         if (!explicit) return false;
@@ -2002,6 +2035,15 @@ export class InteractionEngine {
    * is a fact she states inconsistently. It reads the operator-configured interaction
    * settings; the model comes from the AI routing, which is not a setting on that page.
    */
+  /** What the application tells her about herself, as text: none of it is from memory. */
+  private givenAboutHerself(s: InteractionSettings): string[] {
+    const p = this.deps.personality?.() ?? null;
+    const f = this.facts(s);
+    return [PROJECT_FACTS, p?.origin, p?.baseCharacter, f.name, f.label, f.archiveUrl, f.projectUrl, f.model, f.runFacts, f.abilities].filter(
+      (v): v is string => typeof v === 'string' && v !== '',
+    );
+  }
+
   private facts(s: InteractionSettings): BotIdentity {
     const model = this.deps.replyModel?.() ?? null;
     // WHERE SHE RUNS AND WHAT SHE CAN DO, AS FACTS (CCB-S6-024). The deterministic lane
@@ -4012,6 +4054,50 @@ export class InteractionEngine {
   }
 
   /** Do the documents given to this bot hold something on this question? */
+  private mayLookUp(): boolean {
+    return (
+      this.deps.capabilities().includes('LOOKUP') &&
+      (this.deps.webSearch?.()?.available() ?? false)
+    );
+  }
+
+  /**
+   * What the question names, or null. A member of this room is not a thing: "who is Bob" is a
+   * question about somebody who is reading along, and their name is not sent to a search.
+   */
+  private async thingAskedAbout(msg: CapturedMessage, instruction: string): Promise<NamedThing | null> {
+    const named = namedThing(instruction);
+    if (named === null) return null;
+    try {
+      const { rows } = await this.deps.db.query(
+        'SELECT 1 FROM messages WHERE group_id = $1 AND lower(sender_display_name) = lower($2) LIMIT 1',
+        [msg.groupId, named.subject],
+      );
+      if (rows.length > 0) return null;
+    } catch (error) {
+      log.warn(
+        `Interaction: could not check a name against the room (${error instanceof Error ? error.message : String(error)}); treating it as a thing.`,
+      );
+    }
+    return named;
+  }
+
+  /** Do this bot's documents name the thing itself, and not only the subject around it? */
+  private async documentsName(question: string, terms: readonly string[]): Promise<boolean> {
+    const knowledge = this.deps.knowledge?.() ?? null;
+    if (!knowledge || this.deps.botProfileId == null || terms.length === 0) return false;
+    try {
+      const found = await knowledge.query(this.deps.botProfileId, question);
+      const held = new Set(found.passages.flatMap((p) => normTokens(p.text)));
+      return terms.every((t) => held.has(t));
+    } catch (error) {
+      log.warn(
+        `Interaction: the documents could not be read (${error instanceof Error ? error.message : String(error)}); going on without them.`,
+      );
+      return false;
+    }
+  }
+
   private async documentsSpeakOf(question: string): Promise<boolean> {
     const knowledge = this.deps.knowledge?.() ?? null;
     if (!knowledge || this.deps.botProfileId == null) return false;
@@ -5446,6 +5532,8 @@ export class InteractionEngine {
     msg: CapturedMessage,
     s: InteractionSettings,
     lang: string,
+    /** The named thing this message asks about, if it does (CCB-S6-021). */
+    asked: NamedThing | null = null,
   ): Promise<boolean> {
     const personalize = this.personalizeForThisBot();
     let spoken: string | null = null;
@@ -6030,19 +6118,51 @@ ${fillPersona(this.persona(s, lang, 'knowledgeSources'), {
     // than honest. Every fabrication this was built against carried a SPECIFIC (a version,
     // a price, an acquisition, a count), so the hedge is for a reply that carries one.
     const exempt = spoken === null ? null : lockedBy(spoken);
+
+    // ── ASKED ABOUT A NAMED THING, AND THE DOCUMENTS DID NOT CARRY IT (D-290) ─
+    //
+    // They were handed over because they name the thing, and the answer used nothing of them.
+    // So it is hers alone, and there is a way to check: look it up rather than send it.
+    if (asked !== null && exempt === null && this.mayLookUp()) {
+      log.info('Interaction: asked about a named thing', { route: 'web', shape: 'documents did not carry it' });
+      return this.answerLookup(msg, s, lang, { query: asked.query }, msg.text);
+    }
+
     const identityWords = [this.facts(s).name ?? '', this.facts(s).label ?? '']
       .join(' ')
       .split(/\s+/)
       .filter((w) => w !== '');
-    if (
-      spoken !== null &&
-      exempt === null &&
-      carriesCheckableClaim(spoken, lang, identityWords) &&
-      replyConfidence !== null &&
-      replyConfidence < CONFIDENCE_HEDGE_THRESHOLD
-    ) {
-      body = `${body}
+    const doubted = replyConfidence !== null && replyConfidence < CONFIDENCE_HEDGE_THRESHOLD;
+    if (spoken !== null && exempt === null) {
+      if (asked !== null && carriesCheckableClaim(spoken, lang, identityWords)) {
+        // ── NO WAY TO CHECK, AND A NAMED THING (CCB-S6-021, D-290) ───────
+        //
+        // Reached only where this bot may not search. The one place a doubted answer does
+        // not go out: asked what a thing was, she told another story under its name, with a
+        // wrong agency, a wrong year and a wrong source, and a line of doubt under a story
+        // does not undo it. An answer she was sure of goes out and says where it is from.
+        if (doubted) {
+          body = this.persona(s, lang, 'unsureAnswer');
+          spoken = null;
+        } else {
+          body = `${body}
 ${this.persona(s, lang, 'unsureNote')}`;
+        }
+        log.info('Interaction: asked about a named thing', { route: doubted ? 'said she is not sure' : 'memory, and said so' });
+      } else if (
+        doubted &&
+        // Not under a joke, a view, or what she knows about herself (D-290).
+        claimFromMemory({
+          question: msg.text,
+          reply: spoken,
+          lang,
+          ownNames: identityWords,
+          given: this.givenAboutHerself(s),
+        })
+      ) {
+        body = `${body}
+${this.persona(s, lang, 'unsureNote')}`;
+      }
     }
 
     const sent = await this.replyWithText(msg, s, lang, body, 'conversation');

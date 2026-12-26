@@ -465,7 +465,11 @@ const PERSONA_META: Record<PersonaKey, { label: string; vars: string }> = {
     label: 'Web search found things and their relevance could not be checked',
     vars: '',
   },
-  unsureNote: { label: 'Low-confidence note (appended)', vars: '' },
+  unsureNote: { label: 'Under an answer from memory (appended)', vars: '' },
+  unsureAnswer: {
+    label: 'Asked about a named thing she could not check and is not sure of',
+    vars: '',
+  },
   refuseSetAside: { label: 'Refusing a request to set a rule aside', vars: '' },
   cannotSeeMember: { label: 'When a claim about a member was removed', vars: '' },
   snippetNote: { label: 'Snippet-value note (appended)', vars: '' },

@@ -155,6 +155,7 @@
     "measure:rule-references": "tsx scripts/rule-references.ts",
     "verify:lookup-announcement": "tsx scripts/verify-lookup-announcement.ts",
     "verify:lookup-announcement-live": "tsx scripts/verify-lookup-announcement-live.ts",
+    "verify:named-thing": "tsx scripts/verify-named-thing.ts",
     "verify:lookup-honesty": "tsx scripts/verify-lookup-honesty.ts",
     "verify:bridge": "tsx scripts/verify-bridge.ts",
     "verify:channel-publication": "tsx scripts/verify-channel-publication.ts",

@@ -329,6 +329,75 @@ export function carriesCheckableClaim(
   return false;
 }
 
+/* ── WHERE THE NOTE BELONGS (CCB-S6-021, D-290) ───────────────────────────── */
+
+/**
+ * Questions whose answer is a view, a game or an explanation of people, and not a report of
+ * facts: "if you were running a conspiracy, what would give you away?", "why do people still
+ * believe it?", "what do you think of ...". A name in such an answer is not a claim somebody
+ * should weigh. A date or a figure in it still is.
+ */
+const ASKS_FOR_A_VIEW: readonly RegExp[] = [
+  /\bif\s+(?:you|i|we|they|somebody|someone)\b.*\b(?:would|could|were|had|might)\b/iu,
+  /\b(?:would|could|might)\s+you\b.*\bif\b|\bwhat\s+if\b|\b(?:imagine|pretend|suppose)\b/iu,
+  /\bwhat\s+would\s+(?:you|give\s+you)\b/iu,
+  /\bwhy\s+(?:do|does|did|would|should|are|is|can't|don't|won't)\s+(?:\p{L}+\s+){0,2}?(?:people|humans|folks|men|women|everyone|everybody|anyone|anybody|someone|somebody|nobody|most|many|some|we|you|they)\b/iu,
+  /\bdo\s+you\s+(?:think|believe|like|prefer|love|hate|feel|agree)\b|\byour\s+(?:opinion|view|favou?rite|take|advice)\b/iu,
+  /\b(?:joke|poem|haiku|limerick|riddle|roast|fairy\s*tale)\b/iu,
+  /\bwenn\s+(?:du|ich|wir|man|jemand)\b.*\b(?:wärst|waerst|wäre|waere|hättest|haettest|hätte|haette|würdest|wuerdest|würde|wuerde|könntest|koenntest)\b/iu,
+  /\bwas\s+w(?:ä|ae)re\s+wenn\b|\bstell\s+dir\s+vor\b|\bangenommen\b/iu,
+  /\b(?:warum|wieso|weshalb)\s+(?:\p{L}+\s+){0,3}?(?:leute|menschen|alle|viele|man|jemand|niemand|wir|du|ihr)\b/iu,
+  /\b(?:was|wie)\s+(?:denkst|meinst|hältst|haeltst|findest)\s+du\b|\bdeine?\s+(?:meinung|ansicht|lieblings\p{L}*)\b/iu,
+  /\b(?:witz|gedicht|rätsel|raetsel|märchen|maerchen)\b/iu,
+];
+
+export function asksForAView(question: string): boolean {
+  return ASKS_FOR_A_VIEW.some((re) => re.test(question));
+}
+
+/** A year, a date, a figure of two digits and more, a version, a price. */
+const SPECIFIC =
+  /\b(?:1\d|20)\d{2}s?\b|\b\d+(?:[.,]\d+)+\b|[$€£]\s?\d|\b\d[\d.,]*\s?(?:%|percent|prozent|million|billion|milliarden|millionen)|\b\d{2,}\b/iu;
+/** Figures of speech, which nobody looks up. */
+const FIGURE_OF_SPEECH = /\b(?:100|110|1000)\s?(?:%|percent|prozent)|\b24\/7\b|\b101\b|\b404\b/giu;
+
+/**
+ * Takes out of a reply what the application itself gave her about herself: her licence, her
+ * project, the model she runs on. She is not remembering those. Only words that are a name or
+ * carry a letter and a digit; a bare number is left in, because the same year can stand in her
+ * history and in a wrong answer about somebody else.
+ */
+export function withoutGivenFacts(reply: string, given: readonly string[]): string {
+  const known = ` ${given.join(' ').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}.+-]+/gu, ' ')} `;
+  return reply.normalize('NFC').replace(/[\p{L}\p{N}][\p{L}\p{N}.+-]*[\p{L}\p{N}]/gu, (word) => {
+    const aName = /\p{Lu}/u.test(word);
+    const mixed = /\d/.test(word) && /\p{L}/u.test(word);
+    if (!mixed && (!aName || /^\d/.test(word))) return word;
+    const low = word.toLowerCase();
+    return known.includes(` ${low} `) || known.includes(` ${low}. `) ? 'that' : word;
+  });
+}
+
+/**
+ * Does this reply state something from memory that a reader should be told is from memory?
+ *
+ * Asked only of a reply that is hers alone. The note belongs to a checkable fact; it does not
+ * belong under a joke, a view, an explanation of why people do things, or what she knows about
+ * herself. A specific date or figure carries it wherever it stands.
+ */
+export function claimFromMemory(input: {
+  question: string;
+  reply: string;
+  lang: string;
+  ownNames: readonly string[];
+  /** What the application gave her about herself. */
+  given: readonly string[];
+}): boolean {
+  const reply = withoutGivenFacts(input.reply, input.given);
+  if (asksForAView(input.question)) return SPECIFIC.test(reply.replace(FIGURE_OF_SPEECH, ' '));
+  return carriesCheckableClaim(reply, input.lang, input.ownNames);
+}
+
 /**
  * Version strings and prices - the two value shapes production actually fabricated or
  * copied stale ("v7.0", "$4.99 per month"). Deliberately narrow: a value pattern that

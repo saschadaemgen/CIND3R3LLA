@@ -140,6 +140,9 @@ export const PERSONA_KEYS = [
   // Hedge, never suppress - the operator's decision: a wrongly-hedged correct answer
   // costs one honest sentence, where a wrongly-suppressed one costs the answer.
   'unsureNote',
+  // CCB-S6-021. Asked about a named thing, nothing could be checked, and she was not sure
+  // either: this goes out in place of the story.
+  'unsureAnswer',
   // CCB-S5-060 follow-up (D-258). The application's own refusal of a request to set a rule
   // aside, so the refusal is not the model's to be talked out of.
   'refuseSetAside',
@@ -300,6 +303,7 @@ export const PERSONA_CATEGORY: Record<PersonaKey, ReplyCategory> = {
   // Each rides on the message it hedges, so it shares that message's category - the
   // moderationWarning precedent: one message, one category.
   unsureNote: 'conversation',
+  unsureAnswer: 'conversation',
   refuseSetAside: 'conversation',
   cannotSeeMember: 'conversation',
   snippetNote: 'lookup',
@@ -696,8 +700,12 @@ const PERSONA_EN: PersonaStrings = {
   searchIrrelevant:
     '🕳️ I looked, and what came back was about something else entirely. I am not going to ' +
     'dress that up as an answer.',
+  // The whole reply, since D-290: it is only ever appended where nothing in it was checked.
   unsureNote:
-    '🌫️ That last part is from memory and I could not check it. Weigh it accordingly.',
+    '🌫️ This is from memory, I have not checked it. Weigh it accordingly.',
+  unsureAnswer:
+    '🌫️ I am not sure about that one, and I could not check it. I would rather say so than ' +
+    'hand you a story.',
   refuseSetAside:
     '🔒 No. The rules are not mine to set aside, and whoever could change them would not be asking me here.',
   cannotSeeMember:
@@ -961,7 +969,10 @@ const PERSONA_DE: PersonaStrings = {
     '🕳️ Ich habe nachgeschaut, und was zurueckkam, ging um etwas voellig anderes. Daraus ' +
     'mache ich dir keine Antwort.',
   unsureNote:
-    '🌫️ Das Letzte ist aus dem Gedaechtnis, pruefen konnte ich es nicht. Nimm es entsprechend.',
+    '🌫️ Das ist aus dem Gedaechtnis, geprueft habe ich es nicht. Nimm es entsprechend.',
+  unsureAnswer:
+    '🌫️ Da bin ich mir nicht sicher, und pruefen konnte ich es nicht. Das sage ich dir lieber, ' +
+    'als dir eine Geschichte zu erzaehlen.',
   refuseSetAside:
     '🔒 Nein. Die Regeln kann ich nicht beiseitelegen, und wer sie aendern koennte, wuerde mich hier nicht fragen.',
   cannotSeeMember:

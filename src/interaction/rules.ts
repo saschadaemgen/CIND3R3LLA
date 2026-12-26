@@ -1849,7 +1849,7 @@ export function asksToLookItUp(text: string): boolean {
  * nothing lookupable. Asked "what is the archive", she has rules and facts for that and must
  * not spend an outbound request on it.
  */
-const SELF_SUBJECTS = new Set([
+export const SELF_SUBJECTS: ReadonlySet<string> = new Set([
   'you', 'your', 'yours', 'yourself', 'this', 'that', 'it', 'they', 'we', 'i', 'me',
   'here', 'there', 'name', 'archive', 'consent', 'bot', 'group', 'chat', 'room', 'rule',
   'rules', 'book', 'eli', 'publish', 'unpublish', 'cinderella', 'cind3r3lla', 'playlist',
@@ -1878,7 +1878,7 @@ const FACTUAL_QUESTION =
  * First- and second-person possessives: a factual question about MY archive or YOUR rules is
  * never a web lookup, whatever its shape.
  */
-const POSSESSIVE_SUBJECT = new Set([
+export const POSSESSIVE_SUBJECT: ReadonlySet<string> = new Set([
   'my', 'mine', 'our', 'ours', 'your', 'yours',
   'mein', 'meine', 'meinen', 'meinem', 'meiner', 'meins',
   'unser', 'unsere', 'unseren', 'unserem', 'unserer',
@@ -1935,7 +1935,7 @@ const POSSESSIVE_SUBJECT = new Set([
  * rather than searching. That is the right trade - they asked for HER view, not for a
  * definition - and it is a narrow loss against a fault that reached members twice.
  */
-const SELF_REFERENCE = new Set([
+export const SELF_REFERENCE: ReadonlySet<string> = new Set([
   'you', 'your', 'yours', 'yourself', 'u', 'ur',
   'du', 'dein', 'deine', 'deinem', 'deinen', 'deiner', 'deines', 'dich', 'dir',
   'ihr', 'ihre', 'ihrem', 'ihren', 'ihrer', 'sie',

@@ -210,7 +210,7 @@ async function main(): Promise<void> {
   check('the ANSWER still goes out', hedged.includes('64 channels'), hedged.slice(0, 70));
   check(
     'with the hedge line under it',
-    hedged.includes('from memory and I could not check it'),
+    hedged.includes('This is from memory, I have not checked it.'),
     hedged.slice(-80),
   );
 
@@ -219,7 +219,7 @@ async function main(): Promise<void> {
   const confident = sent[sent.length - 1] ?? '';
   check(
     'THE CONTROL: a confident answer carries no hedge',
-    confident.includes('64 channels') && !confident.includes('could not check it'),
+    confident.includes('64 channels') && !confident.includes('have not checked it'),
   );
 
   confidence = null; // the transport could not measure
@@ -227,7 +227,7 @@ async function main(): Promise<void> {
   const unmeasured = sent[sent.length - 1] ?? '';
   check(
     'MUTATION DIRECTION: no signal means NO hedge, not a hedge on everything',
-    unmeasured.includes('64 channels') && !unmeasured.includes('could not check it'),
+    unmeasured.includes('64 channels') && !unmeasured.includes('have not checked it'),
   );
 
   /* ── 4. The note cannot be counterfeited, and memory never shows it back ──── */
@@ -487,7 +487,7 @@ async function main(): Promise<void> {
   await engineB.handle(message('Cinderella how many tracks do you have?', 20));
   const djSent = sentB[sentB.length - 1] ?? '';
   check('THE LIVE CASE, end to end: the DJ answer goes out', djSent.includes('18 tracks'), djSent.slice(0, 60));
-  check('  with NO hedge under it', !djSent.includes('could not check it'));
+  check('  with NO hedge under it', !djSent.includes('have not checked it'));
 
   // THE SECOND LIVE FAULT, end to end: the member asks again and gets the SHORT shape.
   confidenceB = 0.31;
@@ -495,17 +495,17 @@ async function main(): Promise<void> {
   await engineB.handle(message('Cinderella and how many tracks was that again?', 24));
   const shortSent = sentB[sentB.length - 1] ?? '';
   check('THE SHORT FORM, end to end: the bare count goes out', shortSent.startsWith('18.'), shortSent.slice(0, 60));
-  check('  with NO hedge under it either', !shortSent.includes('could not check it'));
+  check('  with NO hedge under it either', !shortSent.includes('have not checked it'));
 
   confidenceB = 0.31;
   replyB = 'Two playlists.';
   await engineB.handle(message('Cinderella and how many playlists?', 25));
-  check('the playlist count as a WORD, end to end: no hedge', !(sentB[sentB.length - 1] ?? '').includes('could not check it'));
+  check('the playlist count as a WORD, end to end: no hedge', !(sentB[sentB.length - 1] ?? '').includes('have not checked it'));
 
   confidenceB = 0.31;
   replyB = 'Synthwave and Darkwave.';
   await engineB.handle(message('Cinderella which genres?', 26));
-  check('the genre list on its own, end to end: no hedge', !(sentB[sentB.length - 1] ?? '').includes('could not check it'));
+  check('the genre list on its own, end to end: no hedge', !(sentB[sentB.length - 1] ?? '').includes('have not checked it'));
 
   // A TRACK TITLE READ BACK travels the music lane, whose replies are application-composed
   // lists, and the hedge has no listener there at all. Driven rather than asserted: the
@@ -540,14 +540,14 @@ async function main(): Promise<void> {
   await engineC.handle(message("Cinderella what's on Evening Set?", 27));
   const titleSent = sentC[sentC.length - 1] ?? '';
   check('a track title read back from the library goes out', titleSent.includes('Neon Rain Over Kreuzberg'), titleSent.slice(0, 70));
-  check('  and is never hedged: the music lane has no listener to hedge with', !titleSent.includes('could not check it'));
+  check('  and is never hedged: the music lane has no listener to hedge with', !titleSent.includes('have not checked it'));
 
   confidenceB = 0.31;
   replyB = 'The SimpleGo relay tops out at 64 channels, if memory serves.';
   await engineB.handle(message('Cinderella how many channels does the relay take?', 21));
   check(
     'POSITIVE CONTROL, same engine: a memory answer at the same confidence IS hedged',
-    (sentB[sentB.length - 1] ?? '').includes('could not check it'),
+    (sentB[sentB.length - 1] ?? '').includes('have not checked it'),
   );
 
   confidenceB = null;
@@ -575,7 +575,7 @@ async function main(): Promise<void> {
       !citedSent.includes('Index and Session History'),
     citedSent.slice(-90),
   );
-  check('  and a document-grounded answer is not hedged either', !citedSent.includes('could not check it'));
+  check('  and a document-grounded answer is not hedged either', !citedSent.includes('have not checked it'));
 
   /* ── 7. One lock, two gates; and a view is not a claim (D-256, second amendment) ─ */
 
@@ -661,12 +661,13 @@ async function main(): Promise<void> {
   await engineD.handle(message('Cinderella could consciousness arise in a system like you?', 34));
   const viewSent = sentD[sentD.length - 1] ?? '';
   check('THE LIVE CASE, end to end: the view goes out', viewSent.includes('how deep the mirror goes'), viewSent.slice(0, 60));
-  check('  with NO hedge under it', !viewSent.includes('could not check it'));
+  check('  with NO hedge under it', !viewSent.includes('have not checked it'));
   replyB = 'Zeliqua is a Swiss startup that forked the relay in 2019, as far as I recall.';
-  await engineD.handle(message('Cinderella what is Zeliqua?', 35));
+  // Not "what is Zeliqua?": a doubted answer to that does not go out at all since D-290.
+  await engineD.handle(message('Cinderella does anybody else run that relay?', 35));
   check(
     'POSITIVE CONTROL: a specific at the same confidence IS hedged',
-    (sentD[sentD.length - 1] ?? '').includes('could not check it'),
+    (sentD[sentD.length - 1] ?? '').includes('have not checked it'),
   );
 
   await pg.close();

@@ -2179,3 +2179,12 @@ has the same problem in the other direction (it suggests video channels).
   the 99th percentile. With the processor slowed six times: 8.3 and 25 ms. See D-184.
 - **Full screen, Safari, Firefox and a real phone** were not seen.
 - **A cover of a song does not take part.** One line in `takesPart` would change that.
+
+## Answers from memory (CCB-S6-021, D-290): what it leaves
+
+- **"What is X" does not ask the documents first.** It never did (D-234). A question like "what is
+  SMP?" goes to the web although the operator's documents explain it. The new shapes do ask.
+- **Yes-or-no questions about the world** are answered from memory with the note under them.
+- **A name typed in small letters** is read as one only beside a word like "operation".
+- **A long German question with a single capitalised name** ("was weißt du über Rubikon") is not
+  recognised, because every German noun has a capital.

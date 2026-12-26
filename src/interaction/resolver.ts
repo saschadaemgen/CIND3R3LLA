@@ -174,6 +174,9 @@ export {
   namesAPriceOutright,
 } from './rules.js';
 
+/** What the question names, for the route and the search query (CCB-S6-021). */
+export { namedThing, type NamedThing } from './named-thing.js';
+
 /** The rule engine's own reading, whatever resolver is active (CCB-S6-026). */
 export { ruleResolver } from './rules.js';
 

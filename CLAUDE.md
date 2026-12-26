@@ -1071,6 +1071,11 @@ host, one sound at a time, a waiting view that changes no pixel, no cookie or st
 session. It needs Chrome and Node 22 and is not in the offline set. Neither can judge how the
 view looks or moves; that is seen by looking. **A new kind of row media must be placed in
 `full-view-kind.ts`**, or it silently does not open),
+`verify:named-thing` (CCB-S6-021, D-290: the five sentences of the demo group through the real
+engine with a model that tells the wrong story every time, whatever the router called them; the
+documents first, no web, an empty web; where the note stands and where not; and what is no
+question about a named thing, each beside one that is. Fifteen guards removed one at a time, each
+turning it red),
 `verify:slideshow` (CCB-S6-027, D-289: the timeline a visitor runs, at a thousandth of a second
 and at uneven frame rates; what takes part and that what left the stream leaves the show; the
 song only while it is released; the settings through the real form (`scripts/lib/admin-form.ts`

@@ -159,6 +159,9 @@ export const SHIPPED_ATTRIBUTION_OPENERS: readonly string[] = [
   // an emoji-led line start is never ordinary prose. Line-start matching also keeps the
   // note out of the HISTORY she is shown, which is the D-180 half: an appended line she
   // never sees again is a format she cannot learn.
+  '🌫️ This is from memory',
+  '🌫️ Das ist aus dem Gedaechtnis',
+  // The wording until D-290. Her older replies in the archive still carry it.
   '🌫️ That last part is from memory',
   '⚠️ That number is from a search preview',
   '🌫️ Das Letzte ist aus dem Gedaechtnis',

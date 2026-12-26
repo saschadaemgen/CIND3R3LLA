@@ -4730,3 +4730,16 @@ play request to the music lane when the model did not, and to choose the track.
   slideshow" is on the track's editor.
 - **Settings.** `settings.slideshow` of an instance: on, seconds (3 to 15), track. Admin Panel,
   the instance's page, "Slideshow".
+
+## 84. Questions about a named thing (CCB-S6-021, D-290)
+
+- **The reader.** `namedThing(text)` in `interaction/named-thing.ts`: the question that names the
+  thing, the thing, the words that single it out, and whether it is the plain "what is X".
+- **The route** stands where D-234 put it, in the engine's UNKNOWN case above the `!explicit` gate:
+  `thingAskedAbout` (not a member of the room), `documentsName` (every singling-out word stands in a
+  retrieved passage), then `answerLookup`. A LOOKUP the model claimed without an outright "look it
+  up" is turned back to UNKNOWN first, so this is the only way. It logs the route it took, without
+  content.
+- **After the answer.** `freeConversation` takes the named thing: unused documents lead to the
+  search; without a search a doubted claim becomes `unsureAnswer` and a sure one carries
+  `unsureNote`. `claimFromMemory` in `confidence.ts` decides the note everywhere else.

@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 288 decisions</strong> — newest first. Highest allocated: <strong>D-289</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 289 decisions</strong> — newest first. Highest allocated: <strong>D-290</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-290 | A question about a named thing is looked up, and a doubted story is not told | IMPLEMENTED |
 | D-289 | The slideshow is the full view with a clock | IMPLEMENTED |
 | D-288 | A published video is a cleaned copy | IMPLEMENTED |
 | D-287 | A lookup turns a word into a coin only when the coin is plainly real | IMPLEMENTED |
@@ -317,6 +318,42 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-290 - A question about a named thing is looked up, and a doubted story is not told
+
+**Status: IMPLEMENTED** (CCB-S6-021, no migration). "What is TLS?" was looked up; "what was
+Operation Rubicon and why should anyone who trusts encryption care?" was answered from memory,
+with a wrong agency, year and source under that name and a line of doubt beneath. The exact
+difference: the definition rule knew the present tense only, and it counted the second half of
+the sentence into the subject, which was then too long to be one. The decisions:
+
+- **The question is read in the shapes people ask it in** (`named-thing.ts`): was and were, "tell
+  me about", "what happened at", "how does X work", the same in German, behind another sentence or
+  with a second question hung on to it. What is searched is the part that names the thing. Outside
+  the old shapes a name has to be there: a capital inside the sentence, an acronym, a word like
+  "operation" beside another. Measured on 45 days of production: one more search among 102
+  messages to her, beside 16 that "what is X" already caused.
+- **The operator's documents come first where they name the thing**, and only in the new shapes;
+  "what is X" goes straight to the web as D-234 decided. If they were handed over and the answer
+  used nothing of them, it is looked up after all.
+- **One place decides.** A model that calls such a question a web search does not skip the two
+  questions before it: do the documents name it, and is it a member of this room. A member's name
+  is not sent to a search engine unless somebody says "look up".
+- **A doubted story about a named thing does not go out.** Only where this bot may not search. This
+  is the one exception to D-255's "hedge, never suppress", and it is the operator's: a wrong agency,
+  a wrong year and a wrong source with a small note underneath is worse than a short honest answer.
+  An answer she was sure of goes out and says it is from memory. A failed or empty search already
+  ended in the application's own line, without asking the model.
+- **The note says what is true**: "This is from memory, I have not checked it." It was only ever
+  appended where nothing in the reply had been checked, so "that last part" was never right.
+- **It belongs to checkable facts.** Not under a joke, a view, or an explanation of why people do
+  things, unless a date or a figure stands in it; and not under what the application itself told
+  her about herself, such as her licence.
+
+Not covered: a yes-or-no question about the world ("did Meta buy X?") is not looked up and carries
+the note as before; a confident wrong answer where no search is possible goes out with the note.
+
 ---
 
 ### D-289 - The slideshow is the full view with a clock
