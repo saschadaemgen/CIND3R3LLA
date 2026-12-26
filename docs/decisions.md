@@ -317,7 +317,7 @@ This has gone wrong twice.
 
 ### D-285 - What she says about herself comes from the operator and the switches, and a command can always be said in plain words
 
-**Status: IMPLEMENTED** (CCB-S6-024, migration 089). A visitor asked ordinary questions for ten
+**Status: IMPLEMENTED** (CCB-S6-024, migration 089), in production since 2026-12-26. A visitor asked ordinary questions for ten
 minutes and was told four untrue things about her, was answered from the wrong feature four
 times, and got silence for three commands. The decisions:
 
