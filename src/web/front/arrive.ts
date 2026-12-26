@@ -8,6 +8,7 @@
  */
 
 import { GIF_CSS, GIF_SCRIPT } from './gifs.js';
+import { OPENER_CSS, OPENER_SCRIPT } from './full-view-client.js';
 
 /** Minutes after which a file that has not completed counts as not arrived. */
 export const ARRIVAL_LIMIT_MINUTES = 10;
@@ -100,5 +101,6 @@ setInterval(poll,3000);
 })();`;
 
 // Animated pictures live in the same boxes and on the same pages (CCB-S6-012).
-export const ARRIVE_CSS = `${BOX_CSS}\n${GIF_CSS}`;
-export const ARRIVE_SCRIPT = `${ARRIVAL_SCRIPT}\n${GIF_SCRIPT}`;
+// So does what opens in the full view (CCB-S6-025): wherever a row's picture is, its opener is.
+export const ARRIVE_CSS = `${BOX_CSS}\n${GIF_CSS}\n${OPENER_CSS}`;
+export const ARRIVE_SCRIPT = `${ARRIVAL_SCRIPT}\n${GIF_SCRIPT}\n${OPENER_SCRIPT}`;

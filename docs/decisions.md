@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 284 decisions</strong> — newest first. Highest allocated: <strong>D-285</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 285 decisions</strong> — newest first. Highest allocated: <strong>D-286</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-286 | The full view is a second document of the stream, shown by the host | IMPLEMENTED |
 | D-285 | What she says about herself comes from the operator and the switches, and a command can always be said in plain words | IMPLEMENTED |
 | D-283 | The model server writes a bounded log, and its watchdog explains every failed check | IMPLEMENTED |
 | D-284 | Nothing is public before the operator approved it | IMPLEMENTED |
@@ -314,6 +315,43 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-286 - The full view is a second document of the stream, shown by the host
+
+**Status: IMPLEMENTED** (CCB-S6-025, no migration). It replaces CCB-S6-016, which was never
+carried out. A picture in the stream used to open as a bare file in a new tab. The decisions:
+
+- **A second document, not an overlay.** The stream frame is as tall as its content and of
+  another origin, so nothing in it can cover the screen or know where the screen is. The view
+  is `/embed/:id?view=lightbox`, a small document of the stream's own origin that the host
+  shows in a second, transparent frame. The contract between the three documents is in
+  `docs/wire-format.md` and is the website's specification.
+- **A message carries a token and numbers, never an address.** The token is `m<post id>`.
+  The view asks its own origin what the token is, through the same published gate, group
+  list and type list as the stream. Both documents read only `window.parent`, through one
+  shared reader that is an allow-list of exact shapes.
+- **Two documents of one origin talk directly where they can.** The row's decoded picture,
+  the visitor's filters and "only one sound" go through the same-origin frame reference, not
+  through the host. The contract stays fourteen messages and the host needs no knowledge of
+  filters or sound.
+- **A host that does not answer gets the view inside the stream frame**, over the part that is
+  on screen, after 400 ms, and videos play in their rows. Never a new tab without a word.
+- **"Metadata removed" is decided per item on the server** and is shown only where the public
+  file is the cleaned copy and the strip setting is on. Never on a video: a public video is
+  the member's original file. No video cleaner was built; the finding is in security.md.
+- **The stream may frame its own origin.** `frame-src 'self'` replaces `'none'` on stream
+  pages. The view document frames nothing.
+- **Nothing is stored.** No cookie, no local or session storage; the sound choice is a variable.
+
+Built differently from the briefing or the reference, each on purpose: no position counter
+(the briefing says so against the reference); the video starts when the picture has landed,
+about 0.3 s after the press, because a decoder starting during the flight cost frames; the
+focus goes to the dialog and not to the close control, which would show a focus ring after a
+touch; a turned-round closing sends Closing with no Closed; the share panel is the stream's
+own, drawn inside the view; the corner radius is fixed and scales with the flight.
+
+Not proven: frame timing on a phone and in a headed browser (measured headless on one desktop
+GPU); behaviour in Safari and Firefox (driven in Chrome only).
 
 ### D-285 - What she says about herself comes from the operator and the switches, and a command can always be said in plain words
 

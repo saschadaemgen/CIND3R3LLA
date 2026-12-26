@@ -284,6 +284,9 @@ async function main(): Promise<void> {
     '/feed.xml',
     `/m/${String(aText)}`,
     `/card/${String(aText)}`,
+    // The full view (CCB-S6-025): one item's data, and the view document opened by itself.
+    `/view/m${String(aImage)}`,
+    `?view=lightbox&item=m${String(aImage)}`,
   ];
   const foreignIds = [bText, bImage, bUnstripped, bNews];
 
@@ -301,8 +304,12 @@ async function main(): Promise<void> {
       }
     }
     if (body.startsWith('{')) {
-      const ids = (JSON.parse(body) as { ids?: number[] }).ids ?? [];
-      for (const id of ids) if (foreignIds.includes(id)) found.push(`listed id ${String(id)}`);
+      const data = JSON.parse(body) as { ids?: number[]; prev?: string | null; next?: string | null };
+      for (const id of data.ids ?? []) if (foreignIds.includes(id)) found.push(`listed id ${String(id)}`);
+      // The full view's neighbours are tokens: `m` and the post's id.
+      for (const t of [data.prev, data.next]) {
+        if (typeof t === 'string' && foreignIds.includes(Number(t.slice(1)))) found.push(`neighbour ${t}`);
+      }
     }
     return found;
   };
@@ -387,6 +394,8 @@ async function main(): Promise<void> {
     ['card', `/card/${String(bText)}`],
     ['media', `/media/${String(bImage)}`],
     ['announcement permalink', `/m/${String(bNews)}`],
+    ['full view item', `/view/m${String(bImage)}`],
+    ['full view by itself', `?view=lightbox&item=m${String(bImage)}`],
   ] as const) {
     const filtered = await get(`/embed/${demo.id}${path}`);
     const unfiltered = await get(`/embed/${open.id}${path}`);
@@ -400,6 +409,7 @@ async function main(): Promise<void> {
     ['permalink', `/m/${String(aText)}`],
     ['card', `/card/${String(aText)}`],
     ['media', `/media/${String(aImage)}`],
+    ['full view item', `/view/m${String(aImage)}`],
   ] as const) {
     check(
       `CONTROL: the demo ${name} answers 200 filtered`,

@@ -8,7 +8,7 @@
  * scripts it stays a still, and the picture still opens the file.
  */
 
-import { html, type SafeHtml } from '../html.js';
+import { html, raw, type SafeHtml } from '../html.js';
 
 export const GIF_WORDS = {
   en: { play: 'Play', stop: 'Stop', large: 'GIF, too large to play here', open: 'Open the file' },
@@ -33,6 +33,8 @@ export function animatedPicture(
   alt: string,
   size: { width: number; height: number } | null | undefined,
   showDownload: boolean,
+  /** The full-view attribute of this post, or nothing (CCB-S6-025). */
+  view = '',
 ): SafeHtml {
   const { mode, words } = animation;
   const still = `${mediaUrl}?part=still`;
@@ -40,12 +42,12 @@ export function animatedPicture(
   const button = html`<button type="button" class="gif-play" data-play="${words.play}" data-stop="${words.stop}" hidden>${words.play}</button>`;
   if (mode === 'video') {
     // No controls: it behaves like the picture it stands in for.
-    return html`<video class="media gif-video fill" src="${mediaUrl}?part=video" poster="${still}" muted loop playsinline preload="none" aria-label="${alt}" data-anim></video>${button}`;
+    return html`<video class="media gif-video fill" src="${mediaUrl}?part=video" poster="${still}" muted loop playsinline preload="none" aria-label="${alt}" data-anim${raw(view)}></video>${button}`;
   }
   const tooLarge = mode === 'too-large';
   const link = tooLarge && !showDownload ? still : mediaUrl;
   const data = tooLarge ? null : html` data-anim="${mediaUrl}" data-still="${still}"`;
-  return html`<a class="zoom fill" href="${link}" target="_blank" rel="noopener"><img class="media" src="${still}" alt="${alt}" loading="lazy"${dims}${data} /></a>${tooLarge
+  return html`<a class="zoom fill" href="${link}" target="_blank" rel="noopener"${raw(view)}><img class="media" src="${still}" alt="${alt}" loading="lazy"${dims}${data} /></a>${tooLarge
     ? html`<p class="gif-note">${words.large}${showDownload
         ? html` <a href="${mediaUrl}" target="_blank" rel="noopener">${words.open}</a>`
         : null}</p>`

@@ -17,6 +17,7 @@
  */
 
 import { filterKinds } from './filters.js';
+import { buildViewItem, renderViewPage, VIEW_TOKEN } from './full-view.js';
 import { getMemberPicture } from '../../db/member-pictures.js';
 import { open, stat } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
@@ -157,8 +158,11 @@ interface EmbedQuery {
   top?: string;
   /** `/page` direction: 'older' (default) or 'newer'. */
   dir?: string;
-  /** The seamless look's two forms: 'frame' or 'teaser' (CCB-S6-004). */
+  /** The seamless look's two forms, 'frame' or 'teaser' (CCB-S6-004), or 'lightbox': the
+   * full view's own document (CCB-S6-025). */
   view?: string;
+  /** With `view=lightbox`: the item the view opens by itself. */
+  item?: string;
   /** Set to '1' after a report is filed (renders the confirmation banner). */
   reported?: string;
 }
@@ -175,13 +179,20 @@ function applyEmbedHeaders(
   analyticsHost: string,
   hasVideoCard = false,
   ownFonts = false,
+  ownFrames = true,
 ): void {
   const scriptSrc = analyticsHost ? `'nonce-${nonce}' ${analyticsHost}` : `'nonce-${nonce}'`;
   // frame-src is added ONLY on a page that actually contains a video card, and
   // ONLY for the nocookie player origin (CCB-S3-014 §4). No script-src or img-src
   // widening: the player brings its own context in an iframe, and thumbnails are
   // served from 'self'. Absent this line, `default-src 'none'` blocks all frames.
-  const frameSrc = hasVideoCard ? `frame-src ${VIDEO_FRAME_ORIGIN}` : "frame-src 'none'";
+  // 'self' is the full view (CCB-S6-025): where no host answers, a stream page shows its own
+  // view document in a frame of its own. The view document itself frames nothing.
+  const frameSrc = !ownFrames
+    ? "frame-src 'none'"
+    : hasVideoCard
+      ? `frame-src 'self' ${VIDEO_FRAME_ORIGIN}`
+      : "frame-src 'self'";
   // 'self' is required for the live-update client's same-origin poll (CCB-S2-006):
   // fetch() to /embed/:id/state and /fragment. An analytics origin, if configured,
   // is added on top for this instance only.
@@ -243,6 +254,8 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
 
     const s = instance.settings;
     const basePath = `${origin}/embed/${instance.id}`;
+    // The full view's own document (CCB-S6-025). Not a stream page: it lists nothing.
+    if (req.query.view === 'lightbox') return await sendViewDocument(req, reply, s, basePath);
     // Seamless only where the setting is on AND the page is framed or asks for it: the
     // instance's own address opened directly stays a complete page (CCB-S6-004).
     const view = seamlessView(s, req.query, req.headers['sec-fetch-dest']);
@@ -641,6 +654,74 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         nextCursor: chunk.nextCursor,
         hasMore: chunk.hasMore,
       };
+    },
+  );
+
+  // --- The full view (CCB-S6-025, D-286) ---
+  //
+  // One item of the stream by itself, for the view document. The token names a post and
+  // nothing else; everything it leads to is read here through the stream's own scope, so a
+  // post that is not public, belongs to another group of a limited instance, or is of a kind
+  // this instance does not show is a 404, and so is every neighbour that would be.
+  const viewRequest = (s: EmbedSettings, basePath: string, qs: EmbedQuery): Parameters<typeof buildViewItem>[0] => {
+    const { enabledTypes, filters } = resolveView(s, qs);
+    return {
+      db: ctx.db,
+      mediaRoot: ctx.cfg.mediaRoot,
+      settings: s,
+      basePath,
+      enabledTypes,
+      filters,
+      lang: (qs as { lang?: string }).lang === 'de' ? 'de' : 'en',
+      stripOn: ctx.archive.get().stripMediaMetadata,
+    };
+  };
+
+  async function sendViewDocument(
+    req: FastifyRequest<{ Querystring: EmbedQuery }>,
+    reply: FastifyReply,
+    s: EmbedSettings,
+    basePath: string,
+  ): Promise<unknown> {
+    const nonce = randomBytes(16).toString('base64');
+    // As strict as the stream and no wider: own origin only, no analytics, no frames of its
+    // own, and framed wherever the stream may be framed.
+    applyEmbedHeaders(reply, nonce, '', false, true, false);
+    reply.header('x-robots-tag', 'noindex');
+    const token = req.query.item;
+    let direct = null;
+    if (token !== undefined) {
+      // Only the visitor-independent part of the view: a direct open walks the whole stream.
+      direct =
+        typeof token === 'string' && VIEW_TOKEN.test(token)
+          ? await buildViewItem(viewRequest(s, basePath, { view: 'lightbox' }), token)
+          : null;
+      if (!direct) return reply.code(404).type('text/plain').send('Not found');
+    }
+    reply.type('text/html; charset=utf-8');
+    return renderViewPage({
+      nonce,
+      basePath,
+      theme: s.theme,
+      lang: (req.query as { lang?: string }).lang === 'de' ? 'de' : 'en',
+      direct,
+    });
+  }
+
+  app.get<{ Params: { id: string; token: string }; Querystring: EmbedQuery }>(
+    '/embed/:id/view/:token',
+    async (req, reply) => {
+      if (!pageAllowed(reply, req.ip)) return { error: 'rate_limited' };
+      reply.header('cache-control', 'no-store');
+      reply.header('x-content-type-options', 'nosniff');
+      reply.header('x-robots-tag', 'noindex');
+      reply.type('application/json; charset=utf-8');
+      const gone = (): unknown => reply.code(404).send({ error: 'not_found' });
+      const instance = await getEmbedInstance(ctx.db, req.params.id);
+      if (!instance || !VIEW_TOKEN.test(req.params.token)) return gone();
+      const basePath = `${origin}/embed/${instance.id}`;
+      const item = await buildViewItem(viewRequest(instance.settings, basePath, req.query), req.params.token);
+      return item ?? gone();
     },
   );
 

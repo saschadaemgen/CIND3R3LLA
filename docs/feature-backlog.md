@@ -2134,3 +2134,21 @@ has the same problem in the other direction (it suggests video channels).
 - **`/delete` typed twice.** `/delete` answers the hide-or-delete question the way the word
   does, so it leads to the confirmation that asks for the exact word. Typing `/delete` again
   is that word.
+
+## The full view (CCB-S6-025, D-286): what it leaves
+
+- **A video cleaner does not exist.** A published video is the member's original file. On
+  2026-12-26 none of the 14 public ones held a place or a device, but nothing prevents the
+  next one from doing so. Stripping the container tags (`udta`, `Xtra`, `uuid`, creation
+  times) without re-encoding is the task; until then the full view shows no label on a video
+  and the public copy about stripped metadata must not be read as covering videos.
+- **Report is not in the view.** The briefing left it out; a visitor reports from the row.
+- **Back in the unframed stream.** The browser's Back does not close the view there. A host
+  page closes it with message 14.
+- **The silent-host band is as wide as the stream frame.** A host that implements nothing
+  gets a full view no wider than its column, and videos in the row.
+- **Frame timing was measured headless on one machine** (Chrome 159, a 238 Hz desktop GPU).
+  A phone was not measured; see D-184.
+- **`<div id="stream-top-spacer" style="height: 0">`** on the ordinary stream page is refused
+  by its own policy with a console warning (`render.ts`). It was there before this work and
+  costs nothing but the warning.

@@ -1863,3 +1863,33 @@ interaction setting. The page says to write only what a stranger may read.
 A reply is withheld when the message it answers was deleted before the reply left. This is
 about not quoting what a member took back; it is held in process memory for ten minutes and is
 not a guarantee across a restart.
+
+## The full view (CCB-S6-025, D-286)
+
+The view document is a public read of an instance like the stream itself: the same
+`published_messages` gate, the same group list and the same enabled types on the item read
+and on its neighbours, so a post that is not public, or of another group on a limited
+instance, answers 404 and is nobody's neighbour. `verify:stream-groups` sweeps both new reads.
+
+Both documents read a message only from `window.parent`, only as an object with exactly one
+known key whose value has exactly the contract's keys, a token matching
+`[A-Za-z0-9_-]{1,64}` and finite numbers. A message never carries an address, a path or
+markup, and nothing from a message reaches the DOM except through the item read on the
+document's own origin. The messages the two frames send go to any parent (`*`), because the
+host's origin is unknown to them; they hold a token and numbers. A hostile host can therefore
+learn which public item a visitor opened in its own page, which it could already see, and can
+make the view open any PUBLIC item, and nothing more.
+
+The policy changed in one place: stream pages may now frame their own origin
+(`frame-src 'self'`, before `'none'`), which the fallback for a silent host and the unframed
+stream need. The view document frames nothing, loads from its own origin only and has no
+analytics host. It sets no cookie and uses no storage; the browser check reads cookies, local
+and session storage and IndexedDB after a full session.
+
+**What a public video carries (read, not changed).** A video has no stripper
+(`media_strip_skipped`), so the public file is the member's original, byte for byte. Read on
+the production host on 2026-12-26 over the 14 published videos: none carries a location key
+and none a device make or model key; 9 carry container tags (encoder, a Windows `Xtra` box,
+title, and once each artist, date, comment and cover art) and 8 a creation time. A video CAN
+hold a place and a device and would be served unchanged. No cleaner exists, and the full view
+therefore never says "Metadata removed" on a video.

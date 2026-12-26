@@ -179,6 +179,8 @@
     "verify:one-book": "tsx scripts/verify-one-book.ts",
     "verify:smooth": "tsx scripts/verify-smooth.ts",
     "verify:seamless": "tsx scripts/verify-seamless.ts",
+    "verify:full-view": "tsx scripts/verify-full-view.ts",
+    "verify:full-view-browser": "tsx scripts/verify-full-view-browser.ts",
     "verify:stream-groups": "tsx scripts/verify-stream-groups.ts"
   },
   "dependencies": {

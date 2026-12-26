@@ -20,6 +20,7 @@
 import { filterUi, FILTER_CSS, FILTER_HEAD, FILTER_SCRIPT } from './filters.js';
 import { ARRIVE_CSS, ARRIVE_SCRIPT } from './arrive.js';
 import { animatedPicture } from './gifs.js';
+import { viewAttr } from './full-view-kind.js';
 import { html, raw, type SafeHtml } from '../html.js';
 import { THEME_TOGGLE, THEME_TOGGLE_SCRIPT, THEME_VARS_CSS, themeBootScript } from '../theme.js';
 import { DEFAULT_EMBED_SETTINGS, type EmbedSettings } from '../../db/embeds.js';
@@ -416,14 +417,14 @@ export function itemMedia(
   ) {
     return videoCard(it, mediaUrl, video);
   }
-  if (it.song) return songCard(it.song, mediaUrl, showDownload);
+  if (it.song) return songCard(it.song, mediaUrl, showDownload, viewAttr(it));
   if (it.frame) return frameMediaCard(it, it.frame, mediaUrl, showDownload);
   if (it.type === 'image' && it.hasMedia) {
     // The size reserves the space before the picture loads; the link opens it larger.
     const size = it.mediaSize
       ? html` width="${it.mediaSize.width}" height="${it.mediaSize.height}"`
       : html``;
-    return html`<a class="zoom" href="${mediaUrl}" target="_blank" rel="noopener"><img
+    return html`<a class="zoom" href="${mediaUrl}" target="_blank" rel="noopener"${raw(viewAttr(it))}><img
       class="media"
       src="${mediaUrl}"
       alt="Image from ${it.senderDisplayName}"
@@ -476,11 +477,12 @@ function frameMediaCard(
           `Image from ${it.senderDisplayName}`,
           frame,
           showDownload,
+          viewAttr(it),
         )
       : frame.kind === 'image'
-      ? html`<a class="zoom fill" href="${mediaUrl}" target="_blank" rel="noopener"><img class="media" src="${mediaUrl}" alt="Image from ${it.senderDisplayName}" loading="lazy" width="${frame.width}" height="${frame.height}" /></a>`
+      ? html`<a class="zoom fill" href="${mediaUrl}" target="_blank" rel="noopener"${raw(viewAttr(it))}><img class="media" src="${mediaUrl}" alt="Image from ${it.senderDisplayName}" loading="lazy" width="${frame.width}" height="${frame.height}" /></a>`
       : frame.kind === 'video'
-        ? html`<video class="media video fill" src="${mediaUrl}"${frame.preview ? html` poster="${previewUrl}"` : null} controls preload="metadata" playsinline${raw(noDl)}></video>`
+        ? html`<video class="media video fill" src="${mediaUrl}"${frame.preview ? html` poster="${previewUrl}"` : null} controls preload="metadata" playsinline${raw(noDl)}${raw(viewAttr(it))}></video>`
         : frame.kind === 'voice'
           ? html`<audio class="media" src="${mediaUrl}" controls preload="metadata" aria-label="Voice message from ${it.senderDisplayName}"${raw(noDl)}></audio>`
           : html`<a class="filelink" href="${mediaUrl}" rel="noopener">Download file →</a>`;
@@ -521,12 +523,13 @@ function songCard(
   song: NonNullable<PublicItem['song']>,
   mediaUrl: string,
   showDownload: boolean,
+  view: string,
 ): SafeHtml {
   const by = song.artist ? ` by ${song.artist}` : '';
   const noDl = showDownload ? '' : ' controlslist="nodownload"';
   return html`<div class="song">
     ${song.hasCover
-      ? html`<img class="song-cover" src="${mediaUrl}?part=cover" alt="Cover of ${song.title}${by}" width="300" height="300" loading="lazy" />`
+      ? html`<img class="song-cover" src="${mediaUrl}?part=cover" alt="Cover of ${song.title}${by}" width="300" height="300" loading="lazy"${raw(view)} />`
       : null}
     <p class="song-title">${song.title}${by ? html`<span class="song-artist">${by}</span>` : null}</p>
     ${song.hasAudio

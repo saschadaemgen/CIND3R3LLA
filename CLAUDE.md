@@ -798,6 +798,7 @@ in one database and broken in the one beside it is not a promise.
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
   (the highest on disk is currently **089**, what she says about herself, so the next is 090;
+  CCB-S6-025 added none;
   this line said "currently 088" in a way that could be read either way). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
@@ -1047,6 +1048,16 @@ command is never named without the plain wording beside it. Each fix was removed
 source and its case went red; that pass is recorded in the briefing's register row.
 `npm run verify:visitor-live` puts the four questions the report quotes to the real model. Read
 its output rather than its exit code),
+`verify:full-view` (CCB-S6-025, D-286: the view document and its policy, the item read with its
+404s and its neighbours on a limited instance, "Metadata removed" only where the public file is
+the cleaned copy, the message reader's allow-list driven with 23 malformed messages beside 8
+good ones, no storage. Ten guards were removed at the source one at a time and each turned it
+red. `npm run verify:full-view-browser` is the companion in a REAL Chrome, framed in a host
+page of another origin: every message's shape and order, the five ways of closing, a silent
+host, one sound at a time, a waiting view that changes no pixel, no cookie or storage after a
+session. It needs Chrome and Node 22 and is not in the offline set. Neither can judge how the
+view looks or moves; that is seen by looking. **A new kind of row media must be placed in
+`full-view-kind.ts`**, or it silently does not open),
 `verify:music-requests` (CCB-S6-017: the three production sentences play the right track through
 the real engine with a model that calls one of them conversation, plus slips, playlist
 positions, asking when several fit and offers when none does),

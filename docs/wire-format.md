@@ -859,3 +859,113 @@ Console: `GET /approvals`; `POST /approvals/:id/approve`, `/approvals/:id/refuse
 `quotedItem.itemId/sharedMsgId/chatDir` and `groupMember.memberContactId` on a group item, and
 direct items (`chatDir.type = directRcv`) for open requests only. Sent to the core:
 `/_create member contact #<group> <member>`, `/_invite member contact @<contact> <message>`.
+
+## The full view (CCB-S6-025, D-286)
+
+A picture or a video of the stream opens in a full view. The stream stands in a frame of
+another origin that is as tall as its content, so nothing inside it can cover the visitor's
+screen. The full view is therefore a second, small document of the stream's own origin, which
+the host page shows in a second, transparent frame over the whole screen. Three documents
+speak: the host page, the stream frame and the view frame. This section is the contract
+between them, as built.
+
+`rect` is `{ x, y, w, h }`: four finite numbers in CSS pixels, and no other key. `item` is a
+token matching `[A-Za-z0-9_-]{1,64}`. It is `m` followed by the post's id (`m4711`) and it
+carries no address. Every message is an object with exactly one key.
+
+**Addresses.** `<stream>` is the embed's address, `https://<origin>/embed/<id>`.
+
+- `<stream>?view=lightbox` returns the view document: empty, transparent and waiting.
+  `&lang=de` gives German labels.
+- `<stream>?view=lightbox&item=<token>` opens that item by itself with a plain fade. Closing
+  it leads to `<stream>`. A token that is not public answers `404`.
+- `GET <stream>/view/<token>` is what the view document reads for one item (JSON, same
+  origin, `no-store`). It takes the stream's filter parameters `type`, `since`, `until`, `q`.
+  `404` for a post that is not public, that cannot open, or that belongs to another group on
+  an instance limited to groups. Its `prev` and `next` are tokens or `null`.
+
+**Stream frame to host (`window.parent`).**
+
+1. `{ cinderellaEmbedLightboxWarm: true }` on the first press on anything that can open.
+   The host creates the view frame now, so that it is loaded when the click arrives.
+2. `{ cinderellaEmbedLightbox: { item, rect } }` asks to open. `rect` is the row picture's
+   place in the stream frame's own viewport.
+3. `{ cinderellaEmbedLightboxAt: { item, rect } }` answers message 6. `rect` is `null` when
+   the row is no longer in the page.
+
+**Host to stream frame.**
+
+4. `{ cinderellaEmbedLightboxOpened: true }` at once on message 2. Without it within 400 ms
+   the stream opens the view itself (below).
+5. `{ cinderellaEmbedLightboxShown: { item } }`: the stream hides that row picture, keeping
+   its space, and shows again any it hid before.
+6. `{ cinderellaEmbedLightboxWhere: { item } }` asks where that row picture is now.
+7. `{ cinderellaEmbedLightboxClosed: { item } }`: the stream shows the picture again,
+   lights it up once and returns the focus to it.
+
+**View frame to host (`window.parent`).**
+
+8. `{ cinderellaLightboxReady: true }` when the document can take message 12. It is sent
+   once per load, before or after the click.
+9. `{ cinderellaLightboxShown: { item } }` after the first painted frame, and again after
+   Previous or Next. The host passes it on as message 5.
+10. `{ cinderellaLightboxWhere: { item } }` when closing begins. The host passes it on as 6.
+11. `{ cinderellaLightboxClosing: { item } }` when the way back starts, and
+    `{ cinderellaLightboxClosed: { item } }` when it has landed. The host hides the view
+    frame on the second and passes it on as message 7.
+
+**Host to view frame.**
+
+12. `{ cinderellaLightboxShow: { item, rect } }`, `rect` in screen coordinates: message 2's
+    rect plus the stream frame's own `getBoundingClientRect()` left and top.
+13. `{ cinderellaLightboxAt: { item, rect } }` answers message 10, in screen coordinates or
+    `null`. The host scrolls its own page first so that the row picture is on screen.
+14. `{ cinderellaLightboxClose: true }` when the visitor presses Back or Escape while the
+    keyboard is on the host page. The view then closes the ordinary way, with 10 and 11.
+
+**What is not in the briefing's list and holds as built.**
+
+- A press during the way back turns it round. The view has then sent Closing and sends no
+  Closed; a later closing sends Where, Closing and Closed again. A host must not hide the
+  view frame on Closing.
+- A token the view cannot open (not public, withdrawn in the meantime) shows nothing and is
+  reported as Closing then Closed, so the host always gets its frame back.
+- Messages 1 to 3 and 8 to 11 are posted with the target origin `*`, because neither frame
+  can know the host's origin. They carry a token and numbers only. The host posts with the
+  stream's origin as the target and reads a message only when `e.origin` is the stream's
+  origin and `e.source` is the frame it expects.
+
+**What the host has to do.** The whole of it is `HOST_SCRIPT` in
+`scripts/lib/full-view-host.ts`, about sixty lines, which the browser check runs:
+
+- The view frame: `position: fixed`, the whole viewport, no border, `background: transparent`,
+  above everything, `visibility: hidden; pointer-events: none` until message 2 and again
+  after Closed. Its `src` is the stream frame's address without its query plus
+  `?view=lightbox`. It needs `allow="autoplay; clipboard-write"`: without `autoplay` a video
+  starts muted or not at all, without `clipboard-write` the share panel cannot copy. If it is
+  sandboxed it needs `allow-scripts allow-same-origin allow-popups allow-downloads`.
+- Focus: `iframe.focus()` on the view frame when it is shown and once more on Ready (a frame
+  that is still loading loses the focus), and on the stream frame after Closed.
+- Scroll: stop the host page from scrolling while the view is open.
+- No colour of its own behind the view frame. A waiting view changes no pixel of the page.
+
+**A host that does not answer.** With no message 4 within 400 ms the stream stops asking for
+the rest of the page view. It opens the view document in a frame of its own inside the stream
+frame, over the part of the stream frame that is on the screen (measured with an
+`IntersectionObserver`; the whole frame where there is none). The picture is then as large as
+that band allows, and wider than the stream frame it cannot be. A video is not opened there:
+it gets the browser's own controls back and plays in its row, as before this briefing.
+Nothing opens in a new tab. A press with a modifier key or the middle button still follows
+the link to the file, and without scripts a picture is a link to its file and a video has its
+own controls.
+
+**Unframed.** Opened directly, the stream plays the host for itself: the same view document in
+a fixed frame over the window, the page held still while it is open.
+
+**Between the two documents of the stream's origin.** Where the browser lets two frames of one
+origin reach each other (they are in one page), the view reads from the stream document, not
+through messages: the row's already decoded picture to fly with, the visitor's active filters
+so that Previous and Next walk what the visitor sees, and which of the two is sounding, so
+that only one sound plays at a time. The stream also hands Escape, the arrows, space and Tab
+to the view directly while the keyboard is still in the stream frame. A host carries none of
+this.

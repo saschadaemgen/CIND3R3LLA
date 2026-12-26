@@ -913,17 +913,19 @@ async function main(): Promise<void> {
 
   // CSP: frame-src widened to the nocookie origin, ONLY on this page.
   const vidCsp = (vidPage.headers['content-security-policy'] ?? '').toString();
-  check('CSP frame-src allows the nocookie player on a video page',
-    vidCsp.includes('frame-src https://www.youtube-nocookie.com'));
+  // Since CCB-S6-025 a stream page may also frame ITSELF: its own full-view document, for the
+  // host that does not answer. Nothing else joined the list.
+  check('CSP frame-src allows the nocookie player and the page\'s own origin on a video page, and nothing else',
+    /frame-src 'self' https:\/\/www\.youtube-nocookie\.com(;|$)/.test(vidCsp));
   check('CSP img-src is still self only — thumbnail is local',
     vidCsp.includes("img-src 'self'") && !/img-src[^;]*https?:/.test(vidCsp));
   check('CSP script-src gained no third-party allowance',
     /script-src 'nonce-[^']+'(;| $)/.test(vidCsp + ' '));
 
-  // A page with NO video card keeps frame-src 'none'.
+  // A page with NO video card frames its own origin only (CCB-S6-025; it was 'none' before).
   const noVidPage = await app.inject({ method: 'GET', url: `${base}?type=text` });
-  check('a page without a video card keeps frame-src none',
-    (noVidPage.headers['content-security-policy'] ?? '').toString().includes("frame-src 'none'"));
+  check('a page without a video card may frame its own origin and no other',
+    /frame-src 'self'(;|$)/.test((noVidPage.headers['content-security-policy'] ?? '').toString()));
 
   // The unpublished video link and its thumbnail are unreachable.
   check('an unpublished video link does NOT render', !vidBody.includes('SECRETvidID'));

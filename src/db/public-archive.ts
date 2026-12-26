@@ -1077,3 +1077,72 @@ export async function latestPublishedImageId(
   );
   return rows[0] ? Number(rows[0].id) : null;
 }
+
+/* ── THE FULL VIEW (CCB-S6-025) ─────────────────────────────────────────────
+ *
+ * A picture, a song cover or a video of the stream opened by itself, and the ones before and
+ * after it. Both reads go through `buildPublishedWhere` with the 'stream' scope, so the full
+ * view can reach exactly what the stream can: same publication gate, same groups, same
+ * media types, same visitor filters. Neither read exists for anything the stream leaves out.
+ */
+
+/**
+ * Posts that carry something the full view can open. A STATEMENT of what is allowed, and the
+ * renderer decides again per item (`openableKind`), because whether a file has arrived is
+ * not known here.
+ */
+const OPENABLE_SQL = `((m.media_path IS NOT NULL AND m.type IN ('image', 'video'))
+  OR EXISTS (SELECT 1 FROM messages x JOIN cinderella_tracks t ON t.id = x.music_track_id
+              WHERE x.id = m.id AND t.cover_path IS NOT NULL))`;
+
+/** One item of THIS instance's stream by id, or null. Unlike `getPublishedItem` it also
+ * requires the stream scope and an enabled type: the full view is a view of the stream. */
+export async function getStreamItem(
+  db: Queryable,
+  enabledTypes: readonly ArchiveType[],
+  groups: readonly number[],
+  messageId: number,
+): Promise<PublicItem | null> {
+  if (enabledTypes.length === 0) return null;
+  if (!Number.isSafeInteger(messageId) || messageId < 1) return null;
+  const { whereSql, params } = buildPublishedWhere(enabledTypes, { groups }, 'stream');
+  params.push(messageId);
+  const { rows } = await db.query<ItemRow>(
+    `SELECT ${ITEM_COLUMNS} FROM published_messages m ${whereSql} AND m.id = $${params.length}::bigint`,
+    params,
+  );
+  return rows[0] ? mapItem(rows[0]) : null;
+}
+
+/**
+ * The openable posts next to a place in the stream, NEAREST FIRST. `older` walks down the
+ * stream, `newer` walks up. A few are returned, not one, because the caller may find the
+ * nearest one's file has not arrived.
+ */
+export async function listOpenableNear(
+  db: Queryable,
+  enabledTypes: readonly ArchiveType[],
+  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels' | 'groups'>,
+  from: Cursor,
+  dir: CursorDir,
+  limit: number,
+): Promise<PublicItem[]> {
+  if (enabledTypes.length === 0) return [];
+  const { whereSql, params } = buildPublishedWhere(enabledTypes, f, 'stream');
+  const tsP = `$${params.length + 1}`;
+  const idP = `$${params.length + 2}`;
+  const limitP = `$${params.length + 3}`;
+  const cmp = dir === 'older' ? '<' : '>';
+  const order = dir === 'older' ? 'DESC' : 'ASC';
+  const { rows } = await db.query<ItemRow>(
+    `SELECT ${ITEM_COLUMNS}
+       FROM published_messages m
+       ${whereSql} AND ${OPENABLE_SQL}
+        AND (m.sent_at ${cmp} ${tsP}::timestamptz
+             OR (m.sent_at = ${tsP}::timestamptz AND m.id ${cmp} ${idP}::bigint))
+      ORDER BY m.sent_at ${order}, m.id ${order}
+      LIMIT ${limitP}`,
+    [...params, from.sentAt, from.id, Math.max(1, Math.min(limit, 12))],
+  );
+  return rows.map(mapItem);
+}
