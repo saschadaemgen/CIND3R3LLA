@@ -785,6 +785,9 @@ in one database and broken in the one beside it is not a promise.
   path unrepresentable, and the sweepable partial index that SHRINKS as the sweep works.
   The migration's header records the published-file exception the simplified rule made
   empty, for the day bridge media publishes)
+  · 093 the foot of a reply (CCB-S6-029, D-292: `foot_lines` on the messages, which lines the
+  application appended, refused by a CHECK for a member's message, and read off the shipped wording
+  once for the messages that were already there)
   · 092 where a video plays (CCB-S6-029, D-291: what YouTube said about a linked video, keyed by the
   video, without a message or a member)
   · 091 a track may be played publicly (CCB-S6-027 addendum 1, D-289: `public_play` on the
@@ -805,7 +808,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **092**, where a video plays, so the next is 093;
+  (the highest on disk is currently **093**, the foot of a reply, so the next is 094;
   this line said "currently 088" in a way that could be read either way). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
@@ -1074,6 +1077,11 @@ host, one sound at a time, a waiting view that changes no pixel, no cookie or st
 session. It needs Chrome and Node 22 and is not in the offline set. Neither can judge how the
 view looks or moves; that is seen by looking. **A new kind of row media must be placed in
 `full-view-kind.ts`**, or it silently does not open),
+`verify:small-print` (CCB-S6-029, D-292: the lines the application puts under her words, from the
+engine through the recorder to every view, beside a member who typed the same ones; the links; and
+migration 093 over messages that were already there. **A new line of this kind goes into
+`ReplyOptions.foot` and never into the text.** `npm run verify:small-print-browser` measures size,
+colour and contrast in a REAL Chrome; it needs Chrome and Node 22 and is not in the offline set),
 `verify:video-cards` (CCB-S6-029, D-291: what YouTube's answers mean, who is asked about and how
 often, the card with and without a Play in every view, and which pages name the player's origin.
 `npm run verify:stream-browser` is the companion in a REAL Chrome with a listener in YouTube's

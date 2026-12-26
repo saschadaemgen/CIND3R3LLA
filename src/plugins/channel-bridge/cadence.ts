@@ -272,7 +272,27 @@ export function renderAnnouncement(
     remainderLine: (n: number) => string;
   },
 ): string {
-  const blocks: string[] = [];
+  return composeAnnouncement(plan, parts).text;
+}
+
+/**
+ * The announcement, and which of its lines are not the channel's words (CCB-S6-029, D-292): the
+ * line under each post that says where it is from, and the one that says what was left out.
+ */
+export function composeAnnouncement(
+  plan: DigestPlan,
+  parts: { attributionFor: (post: PendingPost) => string; remainderLine: (n: number) => string },
+): { text: string; footLines: number[] } {
+  const lines: string[] = [];
+  const footLines: number[] = [];
+  const block = (words: string | null, under: string): void => {
+    if (lines.length > 0) lines.push('');
+    if (words !== null) lines.push(...words.split('\n'));
+    for (const line of under.split('\n')) {
+      footLines.push(lines.length);
+      lines.push(line);
+    }
+  };
   // ── TRAILING BLANK LINES ARE NOT CONTENT (CCB-S5-042, D-214) ──────────────
   //
   // `trimEnd`, not `trim`, and nothing else. A channel post that ends with a newline - which
@@ -283,14 +303,14 @@ export function renderAnnouncement(
   // This does NOT weaken the verbatim guarantee. Nothing is summarised, reworded or
   // truncated; leading text and every internal line break are untouched. What goes is
   // whitespace after the last visible character, which no reader can see and no writer meant.
-  blocks.push(`${plan.full.text.trimEnd()}\n${parts.attributionFor(plan.full)}`);
+  block(plan.full.text.trimEnd(), parts.attributionFor(plan.full));
   for (const post of plan.summarized) {
     const excerpt =
       post.text.length > DIGEST_EXCERPT_CHARS
         ? `${post.text.slice(0, DIGEST_EXCERPT_CHARS - 1)}…`
         : post.text.trimEnd();
-    blocks.push(`• ${excerpt}\n  ${parts.attributionFor(post)}`);
+    block(`• ${excerpt}`, `  ${parts.attributionFor(post)}`);
   }
-  if (plan.remainder > 0) blocks.push(parts.remainderLine(plan.remainder));
-  return blocks.join('\n\n');
+  if (plan.remainder > 0) block(null, parts.remainderLine(plan.remainder));
+  return { text: lines.join('\n'), footLines };
 }

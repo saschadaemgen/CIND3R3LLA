@@ -57,7 +57,7 @@ interface Item {
 }
 
 const ITEM_KEYS = [
-  'item', 'kind', 'src', 'poster', 'w', 'h', 'alt', 'text', 'name', 'initial', 'avatar', 'bot',
+  'item', 'kind', 'src', 'poster', 'w', 'h', 'alt', 'say', 'foot', 'name', 'initial', 'avatar', 'bot',
   'time', 'timeText', 'reactions', 'cleaned', 'format', 'download', 'share', 'show', 'prev', 'next',
 ].sort();
 

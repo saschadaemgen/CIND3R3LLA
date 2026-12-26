@@ -122,6 +122,8 @@ export interface PublicItem {
    * has no formatting or the view suppressed them for redaction safety. When
    * present, the runs' concatenated text equals `textBody`. */
   formatted: FormattedRun[] | null;
+  /** The lines of `textBody` the application appended (CCB-S6-029), from 0. Hers only. */
+  footLines: number[];
   links: PublicLink[];
   /** True when a downloadable/renderable media file is attached AND published. */
   hasMedia: boolean;
@@ -195,6 +197,7 @@ interface ItemRow {
   type: string;
   text_body: string | null;
   formatted_text: unknown;
+  foot_lines: number[] | null;
   content_marker: string;
   reactions: ReactionCount[] | null;
   has_media: boolean;
@@ -296,6 +299,7 @@ const ITEM_COLUMNS = `md5(concat_ws(':', m.text_body, m.media_path, m.media_deri
             m.id, m.sender_display_name, m.sent_at, m.sent_at::text AS sort_ts,
             md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reaction_totals r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker,
             m.type::text AS type, m.text_body, m.formatted_text,
+            (SELECT x.foot_lines FROM messages x WHERE x.id = m.id) AS foot_lines,
             (m.media_path IS NOT NULL) AS has_media, m.media_mime, m.is_bot, m.reply_to_id,
             m.video_provider, m.video_id, m.video_start, m.video_title,
             m.bridge_channel_public_id, m.bridge_channel_name,
@@ -324,6 +328,7 @@ function mapItem(r: ItemRow): PublicItem {
     type: r.type as ArchiveType,
     textBody: r.text_body,
     formatted: toFormatted(r.formatted_text),
+    footLines: r.is_bot === true ? (r.foot_lines ?? []) : [],
     links: toLinks(r.links),
     hasMedia: r.has_media,
     mediaMime: r.media_mime,

@@ -32,6 +32,7 @@ import {
 import type { Queryable } from '../../db/pool.js';
 import { FONT_FACE_CSS } from './fonts.js';
 import { decorateItems } from './media.js';
+import { messageBlocks, shortText } from './message-text.js';
 import { fmtTime, shareTitle } from './render.js';
 import { sharePanel } from './share-panel.js';
 import { VIEW_CSS, VIEW_SCRIPT, VIEW_WORDS } from './full-view-client.js';
@@ -51,7 +52,9 @@ export interface ViewItem {
   w: number;
   h: number;
   alt: string;
-  text: string;
+  /** What the post says, as text and links, and under it what the application appended. */
+  say: { t: string; href?: string }[];
+  foot: { t: string; href?: string }[][];
   name: string;
   initial: string;
   avatar: string | null;
@@ -183,7 +186,9 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
   const mode = it.animation?.mode;
   const size = it.mediaSize ?? (it.frame ? { width: it.frame.width, height: it.frame.height } : null);
   const format = kind === 'cover' ? null : FORMATS[it.mediaMime ?? ''];
-  const text = (it.song ? `${it.song.title}${by}` : (it.textBody ?? '')).replace(/\s+/g, ' ').trim();
+  const words = it.song
+    ? { say: [{ t: `${it.song.title}${by}` }], foot: [] }
+    : shortText(messageBlocks(it), 400);
   const walking = req.picturesOnly === true && s.slideshow.enabled;
   const [prev, next] = await Promise.all([
     neighbour(req, it, 'newer', walking),
@@ -220,7 +225,7 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
       kind === 'cover'
         ? `Cover of ${it.song?.title ?? ''}${by}`
         : `${kind === 'video' ? 'Video' : 'Image'} from ${it.senderDisplayName}`,
-    text: text.length > 400 ? `${text.slice(0, 399)}…` : text,
+    ...words,
     name: it.senderDisplayName,
     initial: initial(it.senderDisplayName),
     avatar: it.isBot
@@ -356,6 +361,7 @@ function VIEW_MARKUP(w: (typeof VIEW_WORDS)[keyof typeof VIEW_WORDS]): string {
 <button class="lb-btn lb-sound" type="button" id="lbSound" aria-label="${w.sound}" aria-pressed="false">${ICONS.sound}</button>
 </div>
 <p class="lb-text" id="lbText"></p>
+<div class="lb-foot" id="lbFoot" hidden></div>
 <div class="lb-row"><div class="lb-author" id="lbAuthor"></div><div class="lb-chips" id="lbChips"></div></div>
 </div>
 </div>

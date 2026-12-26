@@ -4755,3 +4755,14 @@ play request to the music lane when the model did not, and to choose the track.
   posts, a refreshed card and the single post agree.
 - `applyEmbedHeaders(..., playsVideos)`: the instance's setting on a stream page, the card itself on
   a page that cannot grow.
+
+## 86. The foot of a reply (CCB-S6-029, D-292)
+
+- Written: `ReplyOptions.foot` in the engine -> `BotReplyMeta.footLines` (how many of the last lines)
+  -> `recordBotReply` -> `messages.foot_lines` (line numbers from 0). The bridge:
+  `composeAnnouncement` returns the text and its foot lines, which in a digest stand between posts.
+  A new line of this kind goes into `foot`, never into the text.
+- Read: `PublicItem.footLines`, empty for a member whatever the row says.
+- Drawn: `web/front/message-text.ts`, pure, for every view. `messageBlocks` splits a text into her
+  words and the foot and finds links; `renderBody` makes markup of it, `shortText` the full view's
+  paragraph and foot.

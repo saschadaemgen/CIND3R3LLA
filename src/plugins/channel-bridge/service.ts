@@ -32,6 +32,7 @@ import { status } from '../../web/status.js';
 import {
   afterAnnouncement,
   planTick,
+  composeAnnouncement,
   renderAnnouncement,
   type PendingPost,
 } from './cadence.js';
@@ -324,7 +325,7 @@ async function tickOneMapping(
     mapping.sourceGroupId,
   );
   const lines = deps.linesFor(mapping.botProfileId);
-  const text = renderAnnouncement(plan.announce, {
+  const { text, footLines } = composeAnnouncement(plan.announce, {
     attributionFor: (post) => lines.attributionFor(channelName, post.postedAt),
     remainderLine: (n) => lines.remainderLine(channelName, n),
   });
@@ -339,7 +340,7 @@ async function tickOneMapping(
         await port.sendFile(mapping.destGroupId, featured.mediaPath, text, featured.mediaMime)
       : await port.sendText(mapping.destGroupId, text);
 
-  const messageId = await archiveOwnSend(deps, sent, text, lines.lang, {
+  const messageId = await archiveOwnSend(deps, sent, text, footLines, lines.lang, {
     channelKey,
     channelName,
   });
@@ -378,6 +379,7 @@ async function archiveOwnSend(
   deps: BridgeDeps,
   sent: BridgeSentMessage,
   text: string,
+  footLines: readonly number[],
   lang: string,
   /**
    * The channel this announcement came from (CCB-S5-043, D-215). Written in the SAME
@@ -406,6 +408,7 @@ async function archiveOwnSend(
       mentions: [],
       bridgeChannelKey: origin.channelKey,
       bridgeChannelName: origin.channelName,
+      footLines,
       rawJson: sent.raw,
     });
   } catch (error) {

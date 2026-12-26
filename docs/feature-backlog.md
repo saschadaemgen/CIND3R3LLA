@@ -2195,3 +2195,11 @@ has the same problem in the other direction (it suggests video channels).
   `allow`. Until then "Open on YouTube" ends in an error page there and a video needs a second press.
 - **An age limit** is not known before the press.
 - **An open page does not notice** when an owner changes the setting; the next load does.
+
+## The foot of a reply (CCB-S6-029, D-292): what it leaves
+
+- **The caveat about a number from a preview is missed when a comma or a full stop follows the
+  price** ("$799, darling"): the pattern takes the punctuation along and then does not find the
+  number in the preview. Seen while writing the check, not changed.
+- **A source opened inside the website's frame** inherits the frame's sandbox, like a video (above).
+- **Search results and link previews** still carry the whole text with its addresses.

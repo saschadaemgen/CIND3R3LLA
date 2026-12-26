@@ -35,6 +35,7 @@ import {
   type RenderContext,
 } from './render.js';
 import { FONT_FACE_CSS } from './fonts.js';
+import { FOOT_CSS } from './message-text.js';
 import { MOTION_CSS, MOTION_HEAD, MOTION_SCRIPT } from './motion.js';
 import { LISTEN_SCRIPT, PLAYER_SCRIPT, listenBar } from './player.js';
 
@@ -120,6 +121,7 @@ form.filters a.reset{color:var(--muted);font-size:15px;min-height:44px;display:i
 time{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:13px;color:var(--muted)}
 .reply-to{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:15px;color:var(--muted);text-decoration:none}
 .body{white-space:pre-wrap;margin:2px 0 0}
+${FOOT_CSS}
 .body .secret{background:var(--fg);color:transparent;border-radius:3px}
 .body .secret:hover,.body .secret:focus{background:transparent;color:inherit}
 .body code{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:.85em}

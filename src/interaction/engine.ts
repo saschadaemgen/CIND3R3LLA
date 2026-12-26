@@ -712,14 +712,26 @@ interface ReplyOptions {
    * neither, and the announcement stays bounded by the same limiter as everything else.
    */
   uncounted?: boolean;
-  /** Appended to the reply on its own line (the price disclaimer). */
+  /** Appended to the reply on its own line. Part of the reply itself. */
   suffix?: string;
+  /**
+   * THE FOOT (CCB-S6-029, D-292): what the application puts UNDER her words, each on its own
+   * line, last of all. Where the answer is from and what it is worth, and nothing else. In
+   * SimpleX it reads like any other line; the archive keeps which lines these are, so the
+   * website can set them small. A new line of this kind goes here and never into the text.
+   */
+  foot?: readonly string[];
   /**
    * Never quote, whatever `replyMode` says (CCB-S3-003 §1). Set on the consent
    * confirmation prompts: they may carry a name prefix so the member knows the
    * prompt is theirs, but must not repeat their message back at the group.
    */
   neverQuote?: boolean;
+}
+
+/** The foot as it is sent, or ''. */
+function footText(opts: ReplyOptions): string {
+  return (opts.foot ?? []).map((line) => line.trim()).filter((line) => line !== '').join('\n');
 }
 
 /**
@@ -2943,14 +2955,15 @@ export class InteractionEngine {
       answer.text,
       outcome.results.map((r) => `${r.title}\n${r.snippet}`),
     );
-    const snippetLine = snippetValue ? `\n${this.persona(s, lang, 'snippetNote')}` : '';
+    const foot = [snippetValue ? this.persona(s, lang, 'snippetNote') : '', attribution];
 
     const lookupSent = await this.replyWithText(
       msg,
       s,
       lang,
-      `${answer.text}${snippetLine}${attribution ? `\n${attribution}` : ''}`,
+      answer.text,
       'lookup',
+      { foot },
     );
     // The gate's ring, same terms as the conversation lane (D-253): the model text, only
     // when it left, never the attribution the application appended after it.
@@ -3987,12 +4000,10 @@ export class InteractionEngine {
         const quoteDecimals = 'decimals' in outcome.quote ? outcome.quote.decimals : 8;
         // Attribution and disclaimer each get their own line (§6); the credit
         // names the provider that actually answered, never a fixed string.
-        const suffix = [
+        const foot = [
           outcome.attribution ? `🔗 ${outcome.attribution}` : '',
           cfg.disclaimer ? `⚠️ ${cfg.disclaimer}` : '',
-        ]
-          .filter((x) => x)
-          .join('\n');
+        ];
         // Secondary facts: where it trades, and how old the figure is.
         const detail = [
           // The currency comes from the outcome, which knows what it crossed through
@@ -4019,7 +4030,7 @@ export class InteractionEngine {
             value: formatValue(outcome.value, quoteDecimals),
             detail,
           },
-          { suffix },
+          { foot },
         );
         return true;
       }
@@ -5987,6 +5998,8 @@ export class InteractionEngine {
     }
 
     let body = spoken ?? '';
+    // What the application appends under it, kept apart from it to the end (D-292).
+    const foot: string[] = [];
 
     if (page) {
       const framing = spoken !== null && sceneVoiceUsable(spoken) ? spoken.trim() : '';
@@ -6050,10 +6063,7 @@ export class InteractionEngine {
           );
     const usedTitles = attributionForUsed(passageTitles, evidenced);
     if (usedTitles.length > 0 && spoken !== null) {
-      body = `${body}
-${fillPersona(this.persona(s, lang, 'knowledgeSources'), {
-        sources: usedTitles.join(', '),
-      })}`;
+      foot.push(fillPersona(this.persona(s, lang, 'knowledgeSources'), { sources: usedTitles.join(', ') }));
     }
     // The instrument stays (CCB-S5-056). It now records the DIFFERENCE between what was
     // handed over and what was used, which is the number that would have caught this a
@@ -6133,10 +6143,10 @@ ${fillPersona(this.persona(s, lang, 'knowledgeSources'), {
         // does not undo it. An answer she was sure of goes out and says where it is from.
         if (doubted) {
           body = this.persona(s, lang, 'unsureAnswer');
+          foot.length = 0;
           spoken = null;
         } else {
-          body = `${body}
-${this.persona(s, lang, 'unsureNote')}`;
+          foot.push(this.persona(s, lang, 'unsureNote'));
         }
         log.info('Interaction: asked about a named thing', { route: doubted ? 'said she is not sure' : 'memory, and said so' });
       } else if (
@@ -6150,12 +6160,11 @@ ${this.persona(s, lang, 'unsureNote')}`;
           given: this.givenAboutHerself(s),
         })
       ) {
-        body = `${body}
-${this.persona(s, lang, 'unsureNote')}`;
+        foot.push(this.persona(s, lang, 'unsureNote'));
       }
     }
 
-    const sent = await this.replyWithText(msg, s, lang, body, 'conversation');
+    const sent = await this.replyWithText(msg, s, lang, body, 'conversation', { foot });
     // THE GATE'S RING HOLDS WHAT THE ROOM SAW (D-253): the MODEL text, recorded only when
     // the reply actually left. A rate-limited reply reached nobody, so a later
     // near-duplicate of it is not a repeat to the member and must not be refused as one.
@@ -6198,7 +6207,8 @@ ${this.persona(s, lang, 'unsureNote')}`;
     options: ReplyOptions = {},
     /** Whether it left. Threaded out for the free-conversation diagnostics. */
   ): Promise<boolean> {
-    const out = formatOutbound(text, {
+    const foot = footText(options);
+    const out = formatOutbound(foot ? `${text}\n${foot}` : text, {
       mode: s.replyMode,
       prefixTemplate: this.prefixTemplate(s, lang),
       displayName: msg.senderDisplayName,
@@ -6269,7 +6279,7 @@ ${this.persona(s, lang, 'unsureNote')}`;
       );
     }
 
-    const body = suffix ? `${core}\n${suffix}` : core;
+    const body = [core, suffix, footText(opts)].filter((x) => x).join('\n');
     const out = formatOutbound(body, {
       mode: s.replyMode,
       prefixTemplate: this.prefixTemplate(s, lang),
@@ -6437,7 +6447,12 @@ ${this.persona(s, lang, 'unsureNote')}`;
     }
     const text = this.withoutRawSlots(s, out.text, String(meta.category));
     try {
-      await this.deps.send(msg, text, { quote: out.quote, ...meta });
+      const foot = footText(opts);
+      await this.deps.send(msg, text, {
+        quote: out.quote,
+        ...meta,
+        ...(foot ? { footLines: foot.split('\n').length } : {}),
+      });
     } catch (err) {
       // ERROR and status.error, not a warning (CCB-S5-006 regression hunt). A reply that was
       // worded, formatted and then failed to leave is a fault on the capture path in the

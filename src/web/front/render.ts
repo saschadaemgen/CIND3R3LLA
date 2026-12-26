@@ -17,6 +17,7 @@
  * iframe-height script are inlined under a per-response CSP nonce.
  */
 
+import { FOOT_CSS, messageBlocks, type Piece } from './message-text.js';
 import { filterUi, FILTER_CSS, FILTER_HEAD, FILTER_SCRIPT } from './filters.js';
 import { ARRIVE_CSS, ARRIVE_SCRIPT } from './arrive.js';
 import { animatedPicture } from './gifs.js';
@@ -320,6 +321,9 @@ form.filters a.reset{align-self:center;color:var(--muted);font-size:.85rem}
 .item .body s{text-decoration:line-through}
 .item .body code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:var(--bg-dark);padding:1px 5px;border-radius:5px}
 .item .body small{font-size:.85em;color:var(--muted)}
+${FOOT_CSS}
+/* This look's muted colour is under 4.5 to 1 on both grounds, which a sentence may not be. */
+.item .body .foot{color:color-mix(in srgb,var(--fg) 76%,var(--bg))}
 /* A "secret" run: hidden until hovered/focused, mirroring SimpleX's spoiler. */
 .item .body .secret{background:var(--fg);color:transparent;border-radius:3px;transition:var(--tr)}
 .item .body .secret:hover,.item .body .secret:focus{background:transparent;color:inherit}
@@ -796,12 +800,21 @@ function whoBlock(it: PublicItem, attribution: AttributionOpts): SafeHtml {
 export function renderBody(it: PublicItem): SafeHtml {
   // A song's text IS its title line, which the card under it already shows.
   if (!it.textBody || it.song) return html``;
-  if (!it.formatted) return html`<p class="body">${it.textBody}</p>`;
-  const parts = it.formatted.map((run) => {
-    const tag = run.f ? FORMAT_TAG[run.f] : undefined;
-    return tag ? html`${raw(tag[0])}${run.t}${raw(tag[1])}` : html`${run.t}`;
-  });
-  return html`<p class="body">${parts}</p>`;
+  const line = (pieces: readonly Piece[]): SafeHtml[] =>
+    pieces.map((p) => {
+      // The address is where it leads, and a pointer resting on it says so.
+      if (p.href !== undefined) {
+        return html`<a href="${p.href}" title="${p.href}" target="_blank" rel="nofollow noopener noreferrer">${p.t}</a>`;
+      }
+      const tag = p.f ? FORMAT_TAG[p.f] : undefined;
+      return tag ? html`${raw(tag[0])}${p.t}${raw(tag[1])}` : html`${p.t}`;
+    });
+  const blocks = messageBlocks(it).map((b) =>
+    b.foot
+      ? html`<span class="foot">${b.lines.map((l) => html`<span>${line(l)}</span>`)}</span>`
+      : html`${b.lines.map((l, i) => html`${i > 0 ? '\n' : ''}${line(l)}`)}`,
+  );
+  return html`<p class="body">${blocks}</p>`;
 }
 
 /** Short share title for a card: a snippet of the text, or a type/sender fallback. */

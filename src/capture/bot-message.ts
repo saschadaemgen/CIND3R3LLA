@@ -61,6 +61,8 @@ export interface BotReplyMeta {
    * the question takes the answer with it.
    */
   replyTo?: { groupId: number; itemId: number };
+  /** How many of its last lines the application appended under her words (D-292). */
+  footLines?: number;
 }
 
 /** The one field of a sent group item we need beyond ids. */
@@ -131,6 +133,12 @@ export async function recordBotReply(
     ? await messageIdFor(db, meta.replyTo.groupId, meta.replyTo.itemId)
     : null;
 
+  // Counted from the end, because the foot is always the end; kept as line numbers.
+  const total = text.split('\n').length;
+  const footLines = Array.from({ length: Math.min(meta.footLines ?? 0, total) }, (_, i) => i)
+    .map((i) => total - 1 - i)
+    .reverse();
+
   for (const item of sent) {
     const parsed = parseSentGroupItem(item);
     if (!parsed) continue;
@@ -147,6 +155,7 @@ export async function recordBotReply(
       lang: meta.lang,
       searchBody,
       mentions,
+      footLines,
       rawJson: item,
     });
   }

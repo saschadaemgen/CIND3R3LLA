@@ -104,6 +104,10 @@ literally.
 | link (with text) | `[…](…)` | `[docs](https://example.org/a/b)` | format `hyperLink` — **see the caveat below** |
 | mention | `@` | `@alice` | member mention |
 
+**On the website** (CCB-S6-029, D-292) a `hyperLink` run is drawn as a link with its text. Its `text`
+is the whole `[text](url)`, read on production. A message without runs is read by the same form and
+with the same refusal of a dot in the text. In SimpleX nothing changed.
+
 **`hyperLink` exists, and this table did not know it until CCB-S4-042.** The row above said
 links were auto-detection only. The shipped 6.5.4 parser has a `hyperLink` format carrying
 `showText` and `linkUri`, produced by CommonMark-style `[text](url)` — the one CommonMark

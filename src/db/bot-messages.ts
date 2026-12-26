@@ -68,6 +68,11 @@ export interface BotMessageRow {
   bridgeChannelName?: string | null;
   /** The library track, for a `music` row that is a song (CCB-S6-004, migration 079). */
   musicTrackId?: number | null;
+  /**
+   * The lines of `text` the application appended, counted from 0 (CCB-S6-029, migration 093).
+   * Known to whoever composed the text and to nobody later.
+   */
+  footLines?: readonly number[];
   rawJson: unknown;
 }
 
@@ -88,9 +93,9 @@ export async function insertBotMessage(db: Queryable, row: BotMessageRow): Promi
        (group_id, group_msg_id, shared_msg_id, sender_member_id, sender_display_name,
         sent_at, type, text_body, links_text, raw_json,
         is_bot, bot_category, bot_lang, search_body, mentions_scanned, reply_to_id,
-        bridge_channel_key, bridge_channel_name, music_track_id)
+        bridge_channel_key, bridge_channel_name, music_track_id, foot_lines)
      VALUES ($1, $2, $3, $4, $5, $6, 'text', $7, NULL, $8::jsonb, TRUE, $9, $10, $11, TRUE, $12,
-             $13, $14, $15)
+             $13, $14, $15, $16::int[])
      ON CONFLICT (group_id, group_msg_id) DO NOTHING
      RETURNING id`,
     [
@@ -109,6 +114,7 @@ export async function insertBotMessage(db: Queryable, row: BotMessageRow): Promi
       row.bridgeChannelKey ?? null,
       row.bridgeChannelName ?? null,
       row.musicTrackId ?? null,
+      row.footLines && row.footLines.length > 0 ? [...row.footLines] : null,
     ],
   );
   // DO NOTHING rather than DO UPDATE, deliberately: an UPDATE here could set

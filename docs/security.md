@@ -1944,3 +1944,12 @@ nothing about a visitor or a member. A video in a message nobody published is no
 answer is kept by video, without a message or a member, and removed when no message carries it.
 
 Every link to YouTube carries `noreferrer`: the tab is not told which page it came from.
+
+## Links in a message (CCB-S6-029, D-292)
+
+A member can make a link with a text of its own appear on the public page. Only `http` and `https`
+addresses become one, the text is escaped, the address is the element's `title`, and every such link
+carries `nofollow noopener noreferrer` and opens a new tab. A text with a dot in it stays as typed,
+so a name of one site cannot stand on a link to another; that is SimpleX's own rule. The one place a
+site's name is a link's text is the foot of her own message, and there it is compared with the
+address first.

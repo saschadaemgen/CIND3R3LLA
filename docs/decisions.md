@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 290 decisions</strong> — newest first. Highest allocated: <strong>D-291</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 291 decisions</strong> — newest first. Highest allocated: <strong>D-292</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-292 | What the application puts under her words is the foot, and it is written down | IMPLEMENTED |
 | D-291 | A linked video plays on one press or says why it does not | IMPLEMENTED |
 | D-290 | A question about a named thing is looked up, and a doubted story is not told | IMPLEMENTED |
 | D-289 | The slideshow is the full view with a clock | IMPLEMENTED |
@@ -319,6 +320,31 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-292 - What the application puts under her words is the foot, and it is written down
+
+**Status: IMPLEMENTED** (CCB-S6-029 part 2, migration 093). The website printed the source lines and
+the honesty notes in body size, with the addresses written out. They are small print now: 13 px on
+18, in the muted colour, 10 px under her answer. A source is the site's name and leads to the page.
+
+- **Which lines are the foot is recorded where they are appended**, as line numbers on the message
+  (`foot_lines`), and never read off a sign or a wording when a page is drawn. The engine has one
+  place for such a line, `ReplyOptions.foot`; the channel bridge reports its own. In SimpleX every
+  message reads as before.
+- **A member's message cannot have one.** A CHECK refuses it, so a member who types the same lines
+  gets body text.
+- **The price credit is foot too** ("Powered by CoinGecko" and the operator's disclaimer). The
+  briefing named the web, the documents and the channel posts; this is the same kind of line.
+- **The messages that were already there** were read off the shipped wordings once, by the
+  migration: hers only, and only the last lines. The guard that takes such lines out of what the
+  model returns (D-180) is why that reading can be trusted. 209 messages on production; every line
+  of the kind was found.
+- **The ordinary look has a stronger grey for it.** Its muted colour is a half transparent one and
+  reaches 3.2 to 1 on the light ground and 3.9 on the dark one, which is too faint for a sentence.
+- **A link in SimpleX's form is a link anywhere in a message**, with SimpleX's own refusal: a text
+  with a dot in it is left as it was typed, because `[bank.com](https://...)` can lead anywhere.
+
 ---
 
 ### D-291 - A linked video plays on one press or says why it does not

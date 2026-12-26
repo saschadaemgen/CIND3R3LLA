@@ -184,6 +184,8 @@
     "verify:seamless": "tsx scripts/verify-seamless.ts",
     "verify:full-view": "tsx scripts/verify-full-view.ts",
     "verify:full-view-browser": "tsx scripts/verify-full-view-browser.ts",
+    "verify:small-print": "tsx scripts/verify-small-print.ts",
+    "verify:small-print-browser": "tsx scripts/verify-small-print-browser.ts",
     "verify:video-cards": "tsx scripts/verify-video-cards.ts",
     "verify:stream-browser": "tsx scripts/verify-stream-browser.ts",
     "verify:slideshow": "tsx scripts/verify-slideshow.ts",
