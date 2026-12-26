@@ -157,14 +157,15 @@ function slideshowFields(show: EmbedSettings['slideshow'], songs: readonly Track
     </label>
     ${gone
       ? html`<p class="text-sm text-amber-700">
-          The chosen song is in no playlist of a bot any more, or it was removed. The slideshow
-          runs silent until you choose another one or put it back into a playlist.
+          The chosen song is no longer marked for the slideshow, or it was removed. The slideshow
+          runs silent until you choose another one or mark it again on the Music page.
         </p>`
       : null}
     <p class="text-sm text-slate-500">
       Visitors start it above the stream or from an open picture. Videos do not take part. The
-      song plays to every visitor of this stream; the list holds the music that is in a playlist
-      assigned to a bot. Put a track there on the <a class="underline" href="/music/playlists">Playlists page</a>.
+      song plays to every visitor of this stream, at 40 percent of full volume. The list holds the
+      tracks marked "May be the song of a public slideshow" and the music in a playlist of a bot.
+      Upload, rename or mark a track on the <a class="underline" href="/music">Music page</a>.
     </p>
   </div>`;
 }

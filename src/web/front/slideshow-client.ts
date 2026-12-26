@@ -344,22 +344,35 @@ function endShow(){
 }
 
 /* The song: with sound if the browser lets it, silent if not, and the control says which. */
-var song=null,songOn=false,songTimer=0;
+var song=null,songOn=false,songTimer=0,songGain=null,songCtx=null,songAt=0;
+/* The one place for the level and the fades. The level is of full volume: the song is a
+   background, and music is mastered to stand in front. */
+var SONG_LEVEL=0.4,SONG_IN=800,SONG_OUT=600;
+/* An iPhone does not let a page set the volume of a sound. It says nothing about it, the value
+   simply stays 1, so there the level goes through the sound graph. */
+function songMake(){
+  song=new Audio();song.loop=true;song.preload='auto';song.src=BASE+'/slideshow/song';
+  song.addEventListener('error',function(){songOn=false;songPaint();});
+  song.volume=0.5;
+  if(Math.abs(song.volume-0.5)>0.01){try{var A=W.AudioContext||W.webkitAudioContext;songCtx=new A();songGain=songCtx.createGain();songCtx.createMediaElementSource(song).connect(songGain);songGain.connect(songCtx.destination);}catch(e){songGain=null;}}
+  songSet(0);
+}
+function songSet(v){songAt=v;if(songGain)songGain.gain.value=v;else try{song.volume=v;}catch(e){}}
 function songPaint(){bSong.hidden=!SH||!CFG.show.song;bSong.classList.toggle('off',!songOn);bSong.setAttribute('aria-pressed',String(songOn));bSong.title=songOn?T.soundOn:T.soundOff;}
 function songFade(to,ms,then){
-  clearInterval(songTimer);var a=song.volume,t0=performance.now();
-  songTimer=setInterval(function(){var k=clamp((performance.now()-t0)/ms,0,1);try{song.volume=a+(to-a)*k;}catch(e){}if(k===1){clearInterval(songTimer);if(then)then();}},25);
+  clearInterval(songTimer);var a=songAt,t0=performance.now();
+  songTimer=setInterval(function(){var k=clamp((performance.now()-t0)/ms,0,1);songSet(a+(to-a)*k);if(k===1){clearInterval(songTimer);if(then)then();}},25);
 }
 function songStart(){
   if(!CFG.show.song||S.muted)return songPaint();
-  if(!song){song=new Audio();song.loop=true;song.preload='auto';song.src=BASE+'/slideshow/song';
-    song.addEventListener('error',function(){songOn=false;songPaint();});}
-  clearInterval(songTimer);if(song.paused)song.volume=0;
+  if(!song)songMake();
+  clearInterval(songTimer);if(song.paused)songSet(0);
+  if(songCtx&&songCtx.state!=='running')songCtx.resume();
   var p=song.play();
-  Promise.resolve(p).then(function(){if(!SH||SH.core.state.paused||S.muted){song.pause();return;}songOn=true;hush();songFade(1,800);songPaint();},
+  Promise.resolve(p).then(function(){if(!SH||SH.core.state.paused||S.muted){song.pause();return;}songOn=true;hush();songFade(SONG_LEVEL,SONG_IN);songPaint();},
     function(){songOn=false;songPaint();});
 }
-function songStop(ms){if(!song)return;songOn=false;songPaint();if(song.paused)return;songFade(0,ms||600,function(){song.pause();});}
+function songStop(ms){if(!song)return;songOn=false;songPaint();if(song.paused)return;songFade(0,ms||SONG_OUT,function(){song.pause();});}
 bSong.addEventListener('click',function(){
   if(songOn){S.muted=true;songStop(250);}else{S.muted=false;if(SH&&!SH.core.state.paused)songStart();else{songOn=false;songPaint();}}
 });

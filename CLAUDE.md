@@ -785,6 +785,9 @@ in one database and broken in the one beside it is not a promise.
   path unrepresentable, and the sweepable partial index that SHRINKS as the sweep works.
   The migration's header records the published-file exception the simplified rule made
   empty, for the day bridge media publishes)
+  · 091 a track may be played publicly (CCB-S6-027 addendum 1, D-289: `public_play` on the
+  tracks, FALSE for all there were, so a song can be the slideshow's without being in a playlist
+  she plays from)
   · 090 videos are cleaned (D-288: takes the mark "no stripper for this format" from stored videos,
   which is all it takes: the serving gate withholds a file with neither mark nor derivative, and
   the boot check makes the copies)
@@ -800,7 +803,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **090**, videos are cleaned, so the next is 091;
+  (the highest on disk is currently **091**, a track may be played publicly, so the next is 092;
   this line said "currently 088" in a way that could be read either way). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was

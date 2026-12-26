@@ -15,11 +15,13 @@
  * NOT in the offline set: it needs a Chrome (CHROME_PATH), Node 22 and ffmpeg. It cannot judge
  * how the motion looks. `SHOW_SHOTS=<folder>` keeps the stills around the cuts for that.
  *
+ * `SHOW_SONG=<file.mp3>` plays that song instead of a drawn-up note.
+ *
  *   npx tsx scripts/verify-slideshow-browser.ts
  */
 
 import { execFile } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -86,9 +88,13 @@ async function main(): Promise<void> {
   const stage = await buildStage({ origin: STREAM });
   const { db, ids } = stage;
   await stage.app.listen({ port: streamPort, host: '127.0.0.1' });
-  // A song a player can really play: six seconds, so that its loop is seen too.
+  // A song a player can really play. Its loop is seen by jumping close to its end.
+  const given = process.env['SHOW_SONG'];
+  if (given) copyFileSync(given, join(stage.musicRoot, 'song.mp3'));
+  else {
   const binary: unknown = ffmpegPath;
   await promisify(execFile)(String(binary), ['-y', '-nostdin', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=44100', '-t', '6', '-b:a', '96k', join(stage.musicRoot, 'song.mp3')], { windowsHide: true });
+  }
   const track = await db.query<{ id: string }>(
     `INSERT INTO cinderella_tracks (kind, title, file_path, file_size, mime) VALUES ('music', 'A long note', $1, 1, 'audio/mpeg') RETURNING id`,
     [join(stage.musicRoot, 'song.mp3')],
@@ -224,11 +230,12 @@ async function main(): Promise<void> {
         const mid = await s.seconds(2);
         check('two seconds of drift: 1.03', near(mid.z, 1.03, 0.006) && mid.a === 0, JSON.stringify(mid));
       }
-      // Pictures load in real time, and this clock runs faster than that.
+      // Pictures load and the server confirms them in real time, and this clock runs faster
+      // than that: a little late is this check's doing. The exact five are in the other one.
       await sleep(500);
       const peak = await s.pass('peak');
       const due = 0.7 + (c === 1 ? 2 : 0) + peak.s;
-      check(`cut ${String(c)}: the next one is due five seconds after it`, near(due, 5, 0.08), String(due));
+      check(`cut ${String(c)}: the next one is due five seconds after it`, due > 4.9 && due < 5.4, String(due));
       await s.shot(`cut${String(c)}-e-last`);
     }
     check('the order is the stream\'s, without videos and covers, and it goes round', seen.join() === [...ORDER, 'uncleaned', 'animated'].join(), seen.join());
@@ -385,19 +392,24 @@ async function main(): Promise<void> {
     await s.b.run(s.stream, `(function(){var q=window.cinderellaStream.quiet;window.__quiet=0;window.cinderellaStream.quiet=function(){window.__quiet++;q();}})()`);
     await s.pressInView('#lbShow');
     await s.running();
-    check('started inside the view, Chrome lets it sound', await s.until(async () => { const h = await heard(); return !h.paused && !h.off && h.volume > 0.98; }, 3000), JSON.stringify(await heard()));
+    check('started inside the view, Chrome lets it sound', await s.until(async () => { const h = await heard(); return !h.paused && !h.off && near(h.volume, 0.4, 0.001); }, 3000), JSON.stringify(await heard()));
     let h = await heard();
+    await sleep(400);
+    check('at 40 percent of full volume, and no louder', near((await heard()).volume, 0.4, 0.001), String((await heard()).volume));
+    await s.v('(function(){var a=window.__audio[0];a.currentTime=a.duration-0.6;})()');
+    const wrapped = await s.until(async () => { const x = await heard(); return !x.paused && x.at > 0.1 && x.at < 2; }, 4000);
+    check('from its end it goes back to its start and plays on', wrapped, JSON.stringify(await heard()));
     check('the control is there and says so', !h.hidden && h.title === 'Sound is on', h.title);
     check('it loops, and it is the instance\'s own address with no track in it', h.loop && h.src.endsWith('/slideshow/song'), h.src);
     check('it silenced the stream', (await s.b.run<number>(s.stream, 'window.__quiet')) > 0);
     await s.b.key(' ', 'Space', 32);
     await sleep(250);
     h = await heard();
-    check('a pause fades it: after 250 ms it is quieter and still there', !h.paused && h.volume < 0.8 && h.volume > 0.2, JSON.stringify(h));
+    check('a pause fades it: after 250 ms it is quieter and still there', !h.paused && h.volume < 0.34 && h.volume > 0.05, JSON.stringify(h));
     check('and then it is paused', await s.until(async () => (await heard()).paused, 1500));
     const stood = (await heard()).at;
     await s.b.key(' ', 'Space', 32);
-    check('continued, it goes on where it was', await s.until(async () => { const x = await heard(); return !x.paused && x.at > stood && x.volume > 0.98; }, 3000));
+    check('continued, it goes on where it was', await s.until(async () => { const x = await heard(); return !x.paused && x.at > stood && near(x.volume, 0.4, 0.001); }, 3000));
     await s.pressInView('#lbSong');
     check('the control turns it off', (await s.until(async () => (await heard()).paused, 1500)) && (await heard()).title === 'Sound is off' && (await s.cls('running')));
     await s.pressInView('#lbSong');
@@ -405,7 +417,7 @@ async function main(): Promise<void> {
     await s.v('window.cinderellaQuiet()');
     check('a sound that starts in the stream silences the song', (await s.until(async () => (await heard()).paused, 1500)) && (await heard()).off);
     await s.pressInView('#lbSong');
-    await s.until(async () => (await heard()).volume > 0.9, 2000);
+    await s.until(async () => (await heard()).volume > 0.36, 2000);
     await s.b.key('Escape', 'Escape', 27);
     await s.closed();
     check('closing the view ends it, after its fade', (await s.until(async () => (await heard()).paused, 1500)) && (await heard()).n === 1);
@@ -422,6 +434,19 @@ async function main(): Promise<void> {
     check('started above the stream, Chrome lets it sound too, and the control says so', !st.hidden && !st.off && st.title === 'Sound is on', JSON.stringify(st));
     t.done();
 
+    // An iPhone ignores the volume a page sets and says nothing about it.
+    const i = await visit(songHost);
+    await i.pressInStream(`[data-view="${tok('uncleaned')}"]`);
+    await i.until(() => i.cls('ready'));
+    await i.v(`(function(){Object.defineProperty(HTMLMediaElement.prototype,'volume',{configurable:true,get:function(){return 1;},set:function(){}});
+      var make=AudioContext.prototype.createGain;AudioContext.prototype.createGain=function(){var g=make.call(this);window.__gain=g;window.__ctx=this;return g;};})()`);
+    await i.pressInView('#lbShow');
+    const level = (): Promise<{ v: number; state: string }> => i.v(`({v:window.__gain?window.__gain.gain.value:-1,state:window.__ctx?window.__ctx.state:''})`);
+    check('a device that ignores the volume a page sets (an iPhone): the same 40 percent, another way', await i.until(async () => { const l = await level(); return l.state === 'running' && near(l.v, 0.4, 0.001); }, 3000), JSON.stringify(await level()));
+    await i.b.key('Escape', 'Escape', 27);
+    check('and it fades out there too', await i.until(async () => (await level()).v < 0.001, 2000));
+    i.done();
+
     // A page nobody has pressed anything on: the browser refuses.
     const u = await visit(songHost);
     await u.b.send('Page.navigate', { url: `${STREAM}/embed/${stage.open}?view=lightbox&item=${tok('uncleaned')}` }, u.b.page);
@@ -435,7 +460,7 @@ async function main(): Promise<void> {
     const p = await u.place(u.b.page, '#lbSong');
     await u.b.click(p?.x ?? 0, p?.y ?? 0);
     check('one press on the sound control, and it sounds', await u.until(async () => !(await mute()).off, 2000));
-    check('no error in any document', [s, t, u].every((x) => x.b.errors.length === 0), [s, t, u].flatMap((x) => x.b.errors).join(' | '));
+    check('no error in any document', [s, t, i, u].every((x) => x.b.errors.length === 0), [s, t, i, u].flatMap((x) => x.b.errors).join(' | '));
     u.done();
   }
 

@@ -5777,6 +5777,7 @@ input[type='radio'] {
 .music-drawer-form{display:grid;gap:10px;margin-top:14px}
 .music-field{display:block}
 .music-field input,.music-field select{width:100%}
+.music-field-check{display:flex;align-items:center;gap:8px;margin-top:4px;font-size:13px;color:var(--text-soft);cursor:pointer}
 .music-field-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .music-drawer-saverow{display:flex;align-items:center;gap:9px;margin-top:13px}
 .music-drawer-block{margin-top:13px;padding-top:13px;border-top:1px solid var(--line)}

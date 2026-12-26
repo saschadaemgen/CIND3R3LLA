@@ -33,7 +33,22 @@ import { parseFile, type IAudioMetadata } from 'music-metadata';
 import type { Queryable } from '../../db/pool.js';
 import { ENCODE_VERSION, EncodeError, encodeMusicVideo, probeMedia } from '../../media/encode.js';
 import { log } from '../../log.js';
-import { getTrack, setTrackCover, setTrackEncoded, type Track } from './store.js';
+import { getTrack, insertTrack, setTrackCover, setTrackEncoded, type Track, type TrackKind } from './store.js';
+
+const AUDIO_MIME: Record<string, string> = {
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/opus',
+  '.flac': 'audio/flac',
+  '.wav': 'audio/wav',
+};
+
+function mimeForName(name: string): string {
+  const ext = /\.[A-Za-z0-9]{1,5}$/.exec(name.toLowerCase())?.[0] ?? '';
+  return AUDIO_MIME[ext] ?? 'application/octet-stream';
+}
 
 /** What the tag pre-fills; every field correctable on the console. */
 export interface ReadTags {
@@ -117,6 +132,67 @@ export async function storeTrackCover(
   await writeFile(coverPath, out);
   await setTrackCover(db, trackId, coverPath);
   return coverPath;
+}
+
+export interface AddTrack {
+  bytes: Buffer;
+  fileName: string;
+  kind: TrackKind;
+  /** What was typed. An empty one is filled from the file's tag. */
+  title: string;
+  artist: string;
+  album: string;
+  genre: string;
+  /** A cover chosen beside the file. It wins over the tag's. */
+  cover: Buffer | null;
+  publicPlay?: boolean;
+}
+
+/**
+ * Puts a file into the library: the one way in, for the Admin Panel's upload and for a script
+ * run on the operator's word. Reads the tag, creates the row, moves the file to its place,
+ * stores the cover and queues the encode a cover needs.
+ */
+export async function addTrack(
+  db: Queryable,
+  musicRoot: string,
+  t: AddTrack,
+  /** Queues the encode; the queue itself imports this file. */
+  enqueueEncode: (trackId: number) => Promise<unknown>,
+): Promise<{ trackId: number; title: string; hadCover: boolean; tags: ReadTags; mime: string }> {
+  // Written to a temp file first so the tag reader and the prober work on a real path; moved
+  // into the track's directory once the row exists.
+  await mkdir(join(musicRoot, '.upload-tmp'), { recursive: true });
+  const tempPath = join(musicRoot, '.upload-tmp', `${String(process.pid)}-${String(Math.floor(Math.random() * 1e9))}`);
+  await writeFile(tempPath, t.bytes);
+  const tags = await readTags(tempPath);
+  const title = t.title || tags.title || t.fileName.replace(/\.[A-Za-z0-9]{1,5}$/, '');
+  const mime = mimeForName(t.fileName);
+  const trackId = await insertTrack(db, {
+    kind: t.kind,
+    title,
+    artist: t.artist || tags.artist,
+    album: t.album || tags.album,
+    genre: t.genre || tags.genre,
+    durationSeconds: tags.durationSeconds,
+    filePath: tempPath,
+    fileSize: t.bytes.length,
+    mime,
+    coverPath: null,
+    publicPlay: t.publicPlay === true,
+  });
+  const stored = await storeTrackFile(musicRoot, trackId, tempPath, t.fileName);
+  await db.query(`UPDATE cinderella_tracks SET file_path = $2 WHERE id = $1`, [trackId, stored.filePath]);
+  // Either cover is re-encoded through sharp before anything serves it.
+  const cover = t.cover ?? tags.cover;
+  const hadCover = cover !== null && cover.length > 0;
+  if (hadCover) {
+    await storeTrackCover(db, musicRoot, trackId, cover);
+    // THE ENCODE LEAVES THE REQUEST (the 504): encoding inside the upload outran nginx's 60 s
+    // proxy_read_timeout on the first real track. The queue encodes.
+    await enqueueEncode(trackId);
+  }
+  return { trackId, title, hadCover, tags, mime };
 }
 
 export async function removeTrackFiles(musicRoot: string, trackId: number): Promise<void> {

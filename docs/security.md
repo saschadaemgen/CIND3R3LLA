@@ -1925,8 +1925,8 @@ round and confirmed as public within 1.5 seconds of its cut. The picture on the 
 stays until its cut, at most the seconds per picture, or longer while the visitor pauses.
 
 The song is the operator's file and leaves the library only through the instance that names it,
-only while the slideshow is on, and only while the track is in a playlist assigned to an enabled
-bot. An MP3's tags are not sent, as for a song in the stream.
+only while the slideshow is on, and only while the track is marked for it or in a playlist
+assigned to an enabled bot. An MP3's tags are not sent, as for a song in the stream.
 
 The view's policy did not change by a word, which the check compares as text. Nothing is stored;
 the sound choice is a variable.

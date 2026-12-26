@@ -17,8 +17,8 @@
 
 import type { FastifyInstance } from 'fastify';
 import { createReadStream } from 'node:fs';
-import { stat, writeFile, mkdir, rm, readFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { stat, rm, readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import type { ViewContext } from '../server.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
 import { scopePanel, type ScopeLine } from './ui.js';
@@ -34,7 +34,6 @@ import {
   deleteTrack,
   getAssignment,
   getTrack,
-  insertTrack,
   listAssignments,
   listPlaylists,
   listTracks,
@@ -51,10 +50,9 @@ import {
 } from '../../plugins/music/store.js';
 import {
   libraryDiskUsage,
-  readTags,
+  addTrack,
   removeTrackFiles,
   storeTrackCover,
-  storeTrackFile,
 } from '../../plugins/music/library.js';
 import { enqueueMusicEncode } from '../../queue/jobs/music.js';
 import { ENCODE_VERSION } from '../../media/encode.js';
@@ -82,21 +80,6 @@ function bodyInt(body: unknown, key: string): number | null {
   if (raw === '') return null;
   const n = Number.parseInt(raw, 10);
   return Number.isFinite(n) ? n : null;
-}
-
-const AUDIO_MIME: Record<string, string> = {
-  '.mp3': 'audio/mpeg',
-  '.m4a': 'audio/mp4',
-  '.aac': 'audio/aac',
-  '.ogg': 'audio/ogg',
-  '.opus': 'audio/opus',
-  '.flac': 'audio/flac',
-  '.wav': 'audio/wav',
-};
-
-function mimeForName(name: string): string {
-  const ext = /\.[A-Za-z0-9]{1,5}$/.exec(name.toLowerCase())?.[0] ?? '';
-  return AUDIO_MIME[ext] ?? 'application/octet-stream';
 }
 
 /**
@@ -249,6 +232,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         mime: t.mime,
         file: basename(t.filePath),
         cover: t.coverPath !== null,
+        pub: t.publicPlay,
         vid: encodedSize.get(t.id) ?? 0,
         vidAt: stamp(t.encodedAt),
         plays: plays.get(t.id) ?? 0,
@@ -807,42 +791,16 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         return reply.redirect(back('error=' + encodeURIComponent(`Upload failed: ${message.slice(0, 200)}`)));
       };
       try {
-        // Written to a temp file first so the tag reader and the prober work on
-        // a real path; moved into the track's directory once the row exists.
-        await mkdir(join(cfg.musicRoot, '.upload-tmp'), { recursive: true });
-        const tempPath = join(cfg.musicRoot, '.upload-tmp', `${String(process.pid)}-${String(Math.floor(Math.random() * 1e9))}`);
-        await writeFile(tempPath, bytes);
-        const tags = await readTags(tempPath);
-        const title = typedTitle || tags.title || fileName.replace(/\.[A-Za-z0-9]{1,5}$/, '');
-        const trackId = await insertTrack(db, {
+        const { trackId, title, hadCover, tags, mime } = await addTrack(db, cfg.musicRoot, {
+          bytes,
+          fileName,
           kind,
-          title,
-          artist: typedArtist || tags.artist,
-          album: typedAlbum || tags.album,
-          genre: typedGenre || tags.genre,
-          durationSeconds: tags.durationSeconds,
-          filePath: tempPath,
-          fileSize: bytes.length,
-          mime: mimeForName(fileName),
-          coverPath: null,
-        });
-        const stored = await storeTrackFile(cfg.musicRoot, trackId, tempPath, fileName);
-        await db.query(`UPDATE cinderella_tracks SET file_path = $2 WHERE id = $1`, [trackId, stored.filePath]);
-        // A cover chosen on the form wins over the tag's; either way the bytes
-        // are re-encoded through sharp before anything serves them.
-        const coverBytes =
-          coverData !== '' ? Buffer.from(coverData, 'base64') : tags.cover;
-        const hadCover = coverBytes !== null && coverBytes.length > 0;
-        if (hadCover) {
-          await storeTrackCover(db, cfg.musicRoot, trackId, coverBytes);
-          // THE ENCODE LEAVES THE REQUEST (the 504). This used to encode HERE,
-          // inside the upload request, and the first real track outran nginx's
-          // 60-second proxy_read_timeout: the operator got a 504 with no idea
-          // why, minutes into first use. Upload now stores and returns; the
-          // queue encodes, which is what the queue is for, and a default nginx
-          // needs no raised timeout to survive us.
-          await enqueueMusicEncode(db, trackId, ENCODE_VERSION);
-        }
+          title: typedTitle,
+          artist: typedArtist,
+          album: typedAlbum,
+          genre: typedGenre,
+          cover: coverData !== '' ? Buffer.from(coverData, 'base64') : null,
+        }, (id) => enqueueMusicEncode(db, id, ENCODE_VERSION));
         await writeAudit(db, req.session?.username ?? 'unknown', 'music.track.upload', `track:${String(trackId)}`, {
           title, kind, bytes: bytes.length, hadCover,
         });
@@ -859,7 +817,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
             genre: typedGenre || tags.genre,
             duration: tags.durationSeconds,
             size: bytes.length,
-            mime: mimeForName(fileName),
+            mime,
             file: fileName,
           });
         }
@@ -881,6 +839,8 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         artist: bodyString(req.body, 'artist').trim() || null,
         album: bodyString(req.body, 'album').trim() || null,
         genre: bodyString(req.body, 'genre').trim() || null,
+        // Sent by the page's own form; a caller that does not know the mark leaves it alone.
+        ...('publicPlay' in (req.body ?? {}) ? { publicPlay: bodyString(req.body, 'publicPlay') === '1' } : {}),
       });
       await writeAudit(db, req.session?.username ?? 'unknown', 'music.track.meta', `track:${String(id)}`, { ok });
       return answered(req, reply, ok, ok ? undefined : 'No such track.') ?? reply.redirect(back(ok ? 'saved=1' : 'error=No+such+track.'));

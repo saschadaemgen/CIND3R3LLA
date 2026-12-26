@@ -2169,7 +2169,7 @@ has the same problem in the other direction (it suggests video channels).
 
 ## The slideshow (CCB-S6-027, D-289): what it leaves
 
-- **The operator has not picked a song.** Until then it runs silent with no sound control.
+- **The song on a real iPhone** was not heard. The way round its fixed volume was driven in Chrome.
 - **The first cut of a session loses one frame.** 30 to 55 ms about 290 ms after it, on every
   run; none after that. Not the page's own work (no long task), not the shader and not the row
   behind it: each was tried.

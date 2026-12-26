@@ -37,6 +37,8 @@ export interface Track {
   encodedPath: string | null;
   encodedAt: Date | null;
   encodeVersion: number | null;
+  /** Allowed in the public slideshow although no bot has it in a playlist (migration 091). */
+  publicPlay: boolean;
   uploadedAt: Date;
   updatedAt: Date;
 }
@@ -56,6 +58,7 @@ interface TrackRow {
   encoded_path: string | null;
   encoded_at: string | Date | null;
   encode_version: number | null;
+  public_play: boolean;
   uploaded_at: string | Date;
 }
 
@@ -75,6 +78,7 @@ function mapTrack(r: TrackRow): Track {
     encodedPath: r.encoded_path,
     encodedAt: r.encoded_at === null ? null : new Date(r.encoded_at),
     encodeVersion: r.encode_version,
+    publicPlay: r.public_play,
     uploadedAt: new Date(r.uploaded_at),
     updatedAt: new Date((r as { updated_at?: string | Date }).updated_at ?? r.uploaded_at),
   };
@@ -91,15 +95,16 @@ export interface NewTrack {
   fileSize: number;
   mime: string;
   coverPath: string | null;
+  publicPlay?: boolean;
 }
 
 export async function insertTrack(db: Queryable, t: NewTrack): Promise<number> {
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO cinderella_tracks
-       (kind, title, artist, album, genre, duration_seconds, file_path, file_size, mime, cover_path)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       (kind, title, artist, album, genre, duration_seconds, file_path, file_size, mime, cover_path, public_play)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING id`,
-    [t.kind, t.title, t.artist, t.album, t.genre, t.durationSeconds, t.filePath, t.fileSize, t.mime, t.coverPath],
+    [t.kind, t.title, t.artist, t.album, t.genre, t.durationSeconds, t.filePath, t.fileSize, t.mime, t.coverPath, t.publicPlay === true],
   );
   return Number(rows[0]?.id);
 }
@@ -107,13 +112,22 @@ export async function insertTrack(db: Queryable, t: NewTrack): Promise<number> {
 export async function updateTrackMeta(
   db: Queryable,
   id: number,
-  m: { kind: TrackKind; title: string; artist: string | null; album: string | null; genre: string | null },
+  m: {
+    kind: TrackKind;
+    title: string;
+    artist: string | null;
+    album: string | null;
+    genre: string | null;
+    /** Absent: the mark stays as it is. */
+    publicPlay?: boolean;
+  },
 ): Promise<boolean> {
   const result = await db.query(
     `UPDATE cinderella_tracks
-        SET kind = $2, title = $3, artist = $4, album = $5, genre = $6, updated_at = now()
+        SET kind = $2, title = $3, artist = $4, album = $5, genre = $6,
+            public_play = COALESCE($7::boolean, public_play), updated_at = now()
       WHERE id = $1`,
-    [id, m.kind, m.title, m.artist, m.album, m.genre],
+    [id, m.kind, m.title, m.artist, m.album, m.genre, m.publicPlay ?? null],
   );
   return result.rowCount === 1;
 }
@@ -149,16 +163,16 @@ export async function getTrack(db: Queryable, id: number): Promise<Track | null>
 }
 
 /**
- * Tracks that may be played to the public (CCB-S6-027, D-289): music the operator has released
- * by assigning one of its playlists to an enabled bot. That is the one release this library
- * knows (D-216: a bot plays what its assignments reach); an uploaded track in no assigned
- * playlist is not released, and spots, audiobooks and documentaries are not songs.
+ * Tracks that may be played to the public (CCB-S6-027, D-289): music the operator has released,
+ * either by the mark on the track itself or by assigning one of its playlists to an enabled bot,
+ * which already plays it in a public room (D-216). Any other uploaded track is a draft, and
+ * spots, audiobooks and documentaries are not songs.
  */
-const PLAYABLE_SQL = `t.kind = 'music' AND EXISTS (
+const PLAYABLE_SQL = `t.kind = 'music' AND (t.public_play OR EXISTS (
   SELECT 1 FROM cinderella_playlist_tracks pt
     JOIN cinderella_playlist_assignments a ON a.playlist_id = pt.playlist_id
     JOIN cinderella_bot_profiles b ON b.id = a.bot_profile_id AND b.enabled
-   WHERE pt.track_id = t.id)`;
+   WHERE pt.track_id = t.id))`;
 
 export async function listPlayableTracks(db: Queryable): Promise<Track[]> {
   const { rows } = await db.query<TrackRow>(

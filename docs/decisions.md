@@ -339,10 +339,14 @@ joined by a cross zoom with radial motion blur. The decisions:
 - **What was taken back does not come back.** The next picture is asked for anew each time and
   confirmed again within the last moments before its cut, so neither a picture already decoded
   nor one from an earlier round outlives its consent.
-- **A song may be played publicly when the operator has released it**: kind music, in a playlist
-  assigned to an enabled bot. The library has no other mark, and an uploaded track in no
-  assigned playlist is a draft. Asked on every request; the address names the instance and never
-  a track.
+- **A song may be played publicly when the operator has released it**: kind music, and either
+  marked on the track itself (`public_play`, migration 091) or in a playlist assigned to an
+  enabled bot. The mark came with addendum 1, the same day: his first song is for the slideshow
+  and for no playlist, so that she does not start playing it in a group. Asked on every request;
+  the address names the instance and never a track.
+- **The song is a background**: 40 percent of full volume, 0.8 s in, 0.6 s out, three constants in
+  one place. An iPhone ignores the volume a page sets, so there the level goes through the sound
+  graph; that path was driven in Chrome with the volume made to ignore its setter.
 - **Two pauses.** In the drift the picture stands where it is. During the second of a cut the
   cut is finished first, because a smear standing still is not a picture.
 

@@ -44,6 +44,8 @@ export interface AdminBrowser {
   get(url: string): Promise<string>;
   /** Sends the form back. A string sets a field, null leaves it out (an unticked box). */
   save(action: string, page: string, change: Record<string, string | null>): Promise<number>;
+  /** Sends fields of its own, as a page's script does. */
+  send(action: string, fields: Record<string, string>): Promise<number>;
 }
 
 export async function signIn(app: FastifyInstance, username: string, password: string): Promise<AdminBrowser> {
@@ -56,6 +58,16 @@ export async function signIn(app: FastifyInstance, username: string, password: s
   });
   const cookie = cookieOf(login.headers['set-cookie'], 'cinderella_session');
   if (!cookie) throw new Error(`the sign-in was refused (${String(login.statusCode)})`);
+  const post = async (url: string, payload: string): Promise<number> => {
+    const r = await app.inject({
+      method: 'POST',
+      url,
+      headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      payload,
+    });
+    if (r.statusCode >= 400) throw new Error(`${url} answered ${String(r.statusCode)}: ${r.body.slice(0, 200)}`);
+    return r.statusCode;
+  };
   return {
     async get(url) {
       const r = await app.inject({ url, headers: { cookie } });
@@ -66,14 +78,8 @@ export async function signIn(app: FastifyInstance, username: string, password: s
       const body = new URLSearchParams();
       for (const [k, v] of fieldsOf(page, action)) if (!(k in change)) body.append(k, v);
       for (const [k, v] of Object.entries(change)) if (v !== null) body.append(k, v);
-      const r = await app.inject({
-        method: 'POST',
-        url: action,
-        headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
-        payload: body.toString(),
-      });
-      if (r.statusCode >= 400) throw new Error(`${action} answered ${String(r.statusCode)}: ${r.body.slice(0, 200)}`);
-      return r.statusCode;
+      return post(action, body.toString());
     },
+    send: (action, fields) => post(action, new URLSearchParams(fields).toString()),
   };
 }

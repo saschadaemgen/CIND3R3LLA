@@ -12,14 +12,15 @@
  * seen by looking.
  */
 
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { signIn } from './lib/admin-form.js';
 import { buildStage, releaseTrack } from './lib/full-view-stage.js';
 import { SHOW_CORE, SHOW_VIEW, BLUR_CORE } from '../src/web/front/slideshow-client.js';
 import { getEmbedInstance, normalizeEmbedSettings, updateEmbedInstance, type EmbedSettings } from '../src/db/embeds.js';
 import { viewToken, type ViewItem } from '../src/web/front/full-view.js';
-import { listPlayableTracks } from '../src/plugins/music/store.js';
+import { addTrack } from '../src/plugins/music/library.js';
+import { getTrack, listPlayableTracks } from '../src/plugins/music/store.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -266,6 +267,33 @@ async function server(): Promise<void> {
   check('and is not played even when an instance names it', (await cfg()).song === false && (await app.inject({ url: SONG })).statusCode === 404);
   await releaseTrack(db, stage.trackId);
   check('in a playlist of an enabled bot it is', (await listPlayableTracks(db)).map((x) => x.id).join() === String(stage.trackId));
+  await db.query('DELETE FROM cinderella_playlist_tracks');
+  check('out of the playlist it is gone again', (await app.inject({ url: SONG })).statusCode === 404);
+  // Marked for the slideshow and in no playlist: the operator's first song (addendum 1).
+  const added = await addTrack(db, stage.musicRoot, { bytes: Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x00]), Buffer.alloc(3000, 7)]), fileName: 'noc.mp3', kind: 'music', title: 'noc', artist: '', album: '', genre: '', cover: null, publicPlay: true }, async () => { throw new Error('no cover, no encode'); });
+  const row = await getTrack(db, added.trackId);
+  check('a track goes in through the panel\'s own path, with its file in its place', row?.title === 'noc' && row.artist === null && row.publicPlay && row.mime === 'audio/mpeg' && existsSync(row.filePath) && !row.filePath.includes('.upload-tmp'), JSON.stringify(row));
+  check('marked and in no playlist it is on offer, and it alone', (await listPlayableTracks(db)).map((x) => x.title).join() === 'noc');
+  check('and she cannot play it in a group: it is in no playlist', (await db.query('SELECT 1 FROM cinderella_playlist_tracks WHERE track_id = $1', [added.trackId])).rows.length === 0);
+  await set(stage.limited, (s) => ({ ...s, slideshow: { ...s.slideshow, trackId: added.trackId } }));
+  check('chosen, it is served', (await cfg()).song && (await app.inject({ url: SONG })).statusCode === 200);
+  const adminMusic = await signIn(app, 'operator', 'verify-full-view-password');
+  const meta = async (extra: Record<string, string>): Promise<void> => {
+    const csrf = /"csrf":"([a-f0-9]{64})"/.exec(await adminMusic.get('/music'))?.[1] ?? '';
+    await adminMusic.send(`/music/tracks/${String(added.trackId)}/meta`, { _csrf: csrf, ajax: '1', title: 'Night', artist: '', album: '', genre: '', kind: 'music', ...extra });
+  };
+  await meta({});
+  let now = await getTrack(db, added.trackId);
+  check('renamed on the Music page; a caller that does not know the mark leaves it alone', now?.title === 'Night' && now.publicPlay, JSON.stringify(now));
+  await meta({ publicPlay: '0' });
+  now = await getTrack(db, added.trackId);
+  check('the mark taken off there: not on offer, not served', now?.publicPlay === false && (await listPlayableTracks(db)).length === 0 && (await app.inject({ url: SONG })).statusCode === 404);
+  await meta({ publicPlay: '1' });
+  check('and put back', (await app.inject({ url: SONG })).statusCode === 200);
+  check('the page tells the track editor of the mark', new RegExp(`"id":${String(added.trackId)},[^}]*"pub":true`).test(await adminMusic.get('/music')));
+  await db.query('DELETE FROM cinderella_tracks WHERE id = $1', [added.trackId]);
+  await set(stage.limited, (s) => ({ ...s, slideshow: { ...s.slideshow, trackId: stage.trackId } }));
+  await releaseTrack(db, stage.trackId);
   const tagged = Buffer.concat([Buffer.from('ID3\x04\x00\x00\x00\x00\x00\x14', 'latin1'), Buffer.from('SECRET-TAG-CONTENT..'), Buffer.from([0xff, 0xfb, 0x90, 0x00]), Buffer.alloc(400, 7)]);
   writeFileSync(join(stage.musicRoot, 'song.mp3'), tagged);
   let song = await app.inject({ url: SONG });

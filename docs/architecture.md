@@ -4725,5 +4725,8 @@ play request to the music lane when the model did not, and to choose the track.
 - **The button above the stream** is part of `filterUi`; the opener presses it, asks for the newest
   picture and opens it the ordinary way, from its row or, where that row is not loaded, from
   the button. It asks again after a filter and after a change of the stream.
+- **The library's one way in** is `addTrack` in `plugins/music/library.ts`, used by the upload of the
+  Music page and by a script run on the operator's word. The mark "May be the song of a public
+  slideshow" is on the track's editor.
 - **Settings.** `settings.slideshow` of an instance: on, seconds (3 to 15), track. Admin Panel,
   the instance's page, "Slideshow".

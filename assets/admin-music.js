@@ -342,7 +342,7 @@
       if (!t) return;
       S.drawer = {
         id: id,
-        draft: { title: t.title, artist: t.artist || '', album: t.album || '', genre: t.genre || '', kind: t.kind },
+        draft: { title: t.title, artist: t.artist || '', album: t.album || '', genre: t.genre || '', kind: t.kind, pub: !!t.pub },
         savedAt: '', cpk: null, coverState: '', vidNote: '', delArm: false,
       };
       render();
@@ -632,7 +632,7 @@
       var t = trackById(d.id);
       if (!t) { S.drawer = null; return; }
 
-      var dirtyKeys = ['title', 'artist', 'album', 'genre', 'kind'].filter(function (k) {
+      var dirtyKeys = ['title', 'artist', 'album', 'genre', 'kind', 'pub'].filter(function (k) {
         return (d.draft[k] || '') !== (t[k] || '');
       });
       var dirty = dirtyKeys.length > 0;
@@ -718,6 +718,15 @@
       kindLab.appendChild(kindSel);
       two2.appendChild(kindLab);
       form.appendChild(two2);
+      var pubLab = el('label', 'music-field-check');
+      var pubBox = document.createElement('input');
+      pubBox.type = 'checkbox';
+      pubBox.checked = d.draft.pub;
+      pubBox.addEventListener('change', function () { d.draft.pub = pubBox.checked; render(); });
+      pubLab.appendChild(pubBox);
+      pubLab.appendChild(el('span', '', 'May be the song of a public slideshow'));
+      form.appendChild(pubLab);
+      form.appendChild(el('p', 'music-drawer-copy', 'It is then offered on the Slideshow card of a website stream. Music in a playlist of a bot is offered there anyway.'));
       body.appendChild(form);
 
       var saveRow = el('div', 'music-drawer-saverow');
@@ -728,7 +737,7 @@
       save.addEventListener('click', function () {
         post('/music/tracks/' + t.id + '/meta', {
           title: d.draft.title, artist: d.draft.artist, album: d.draft.album,
-          genre: d.draft.genre, kind: d.draft.kind,
+          genre: d.draft.genre, kind: d.draft.kind, publicPlay: d.draft.pub ? '1' : '0',
         }).then(function (resp) {
           if (!resp.ok) return;
           t.title = d.draft.title.trim() || 'Untitled';
@@ -736,8 +745,9 @@
           t.album = d.draft.album.trim() || null;
           t.genre = d.draft.genre.trim() || null;
           t.kind = d.draft.kind;
+          t.pub = d.draft.pub;
           t.upd = todayStamp();
-          d.draft = { title: t.title, artist: t.artist || '', album: t.album || '', genre: t.genre || '', kind: t.kind };
+          d.draft = { title: t.title, artist: t.artist || '', album: t.album || '', genre: t.genre || '', kind: t.kind, pub: !!t.pub };
           d.savedAt = clock();
           render();
         });
@@ -747,7 +757,7 @@
         var rev = el('button', 'admin-action-button', 'Revert');
         rev.type = 'button';
         rev.addEventListener('click', function () {
-          d.draft = { title: t.title, artist: t.artist || '', album: t.album || '', genre: t.genre || '', kind: t.kind };
+          d.draft = { title: t.title, artist: t.artist || '', album: t.album || '', genre: t.genre || '', kind: t.kind, pub: !!t.pub };
           render();
         });
         saveRow.appendChild(rev);
