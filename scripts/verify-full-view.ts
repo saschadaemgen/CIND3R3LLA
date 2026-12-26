@@ -175,7 +175,7 @@ async function main(): Promise<void> {
   const label = async (name: keyof typeof ids): Promise<boolean | undefined> => (await read(stage.open, tok(name)))?.cleaned;
   for (const name of ['portrait', 'wide', 'square', 'animated'] as const) check(`${name}: the public file is the cleaned copy, labelled`, (await label(name)) === true);
   check('a picture served as it came: no label', (await label('uncleaned')) === false);
-  check('a video: no label', (await label('video')) === false && (await label('upright')) === false);
+  check('a video: the public file is the cleaned copy since D-288, labelled', (await label('video')) === true && (await label('upright')) === true);
   check('a song cover: no label', (await label('cover')) === false);
   const served = await get(portrait.src.replace(ORIGIN, ''));
   check('what the label says is so: the public picture no longer holds what was written into it', served.statusCode === 200 && !served.rawPayload.includes(Buffer.from(EXIF_SECRET)));

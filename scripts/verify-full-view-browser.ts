@@ -14,7 +14,7 @@
  *   - each of the five ways of closing sends Where, then Closing, then Closed, and a press
  *     during the way back turns it round;
  *   - the row's picture gives way and comes back, with the focus;
- *   - no label on a picture served as it came, nor on a video;
+ *   - no label on a picture served as it came;
  *   - one sound at a time across the two documents;
  *   - a waiting view changes not one pixel of a light or a dark host page;
  *   - a host that never answers, the stream by itself, the view by itself, reduced motion;
@@ -384,7 +384,7 @@ async function main(): Promise<void> {
   check('with sound, the browser allowing it', !playing.muted, 'it plays muted here');
   check('the sound control shows which', playing.soundOff === playing.muted);
   check('with its own controls in the view, not the browser\'s', !playing.controls && playing.w === 720);
-  check('a video carries no "Metadata removed"', !(await chips()).includes('Metadata removed') && (await chips()).includes('MP4'), await chips());
+  check('a video says "Metadata removed" too, its public file being the cleaned copy (D-288)', (await chips()).includes('Metadata removed') && (await chips()).includes('MP4'), await chips());
   await s.press(cx, cy);
   check('one more click on a video closes it too', await s.closed());
 

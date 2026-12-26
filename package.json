@@ -56,6 +56,7 @@
     "verify:runtime-policy": "tsx scripts/verify-runtime-policy.ts",
     "verify:ai-replies": "tsx scripts/verify-ai-replies.ts",
     "verify:ai-live": "tsx scripts/verify-local-ai.ts",
+    "verify:video-clean": "tsx scripts/verify-video-clean.ts",
     "verify:coin-words": "tsx scripts/verify-coin-words.ts",
     "verify:price": "tsx scripts/verify-price.ts",
     "verify:conversation-findings": "tsx scripts/verify-conversation-findings.ts",

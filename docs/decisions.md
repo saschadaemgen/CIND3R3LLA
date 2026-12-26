@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 286 decisions</strong> — newest first. Highest allocated: <strong>D-287</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 287 decisions</strong> — newest first. Highest allocated: <strong>D-288</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-288 | A published video is a cleaned copy | IMPLEMENTED |
 | D-287 | A lookup turns a word into a coin only when the coin is plainly real | IMPLEMENTED |
 | D-286 | The full view is a second document of the stream, shown by the host | IMPLEMENTED |
 | D-285 | What she says about herself comes from the operator and the switches, and a command can always be said in plain words | IMPLEMENTED |
@@ -317,6 +318,33 @@ This has gone wrong twice.
 ---
 ---
 
+### D-288 - A published video is a cleaned copy
+
+**Status: IMPLEMENTED** (operator's instruction of 2026-12-26, after CCB-S6-025 had read what a
+public video carries; migration 090). Every published video had been the member's own file.
+
+- **Copied, never encoded again.** Picture and sound pass through unchanged, so nothing is lost
+  and the cost is a fraction of a second. Tags, dates, extra tracks, chapters, covers and
+  `uuid` boxes go because they are not copied.
+- **Messages inside the picture stream go too** (SEI in H.264 and HEVC, metadata in AV1): some
+  dash cameras write coordinates there for every frame. HEVC keeps a second set in its
+  configuration, which ffmpeg's filter does not touch; that one is taken out by hand, at the
+  same length.
+- **The copy is read back and must be clean.** The reader states what a clean file may hold and
+  reports everything else, so a spot nobody thought of withholds the video and does not
+  publish it. This is the allow-list rule of D-201 on the publication path.
+- **What cannot be cleaned is withheld and reported**, as a picture is. The migration only
+  takes the mark "no stripper" away; the existing gate and the boot check do the rest.
+- **"Metadata removed" now stands on videos too**, by the same test as on pictures. This
+  replaces the sentence "never on a video" of D-286.
+- **Voice messages and documents are still published as sent.** Not asked for, and named in the
+  backlog and beside the switch in the console.
+
+Tried on the production host on all 25 stored videos before it was deployed: all cleaned, 0.4 s
+on average, every sound packet and the first 20 seconds of decoded pictures identical, sound and
+picture within 0.33 ms of where they were. Not proven: HEVC and AV1 files from real phones, as
+production holds none; HEVC was tried on a file made for it, AV1 was not tried.
+
 ### D-287 - A lookup turns a word into a coin only when the coin is plainly real
 
 **Status: IMPLEMENTED** (CCB-S6-026, no migration). Production had pinned WEATHER, EVERY,
@@ -368,6 +396,7 @@ carried out. A picture in the stream used to open as a bare file in a new tab. T
 - **"Metadata removed" is decided per item on the server** and is shown only where the public
   file is the cleaned copy and the strip setting is on. Never on a video: a public video is
   the member's original file. No video cleaner was built; the finding is in security.md.
+  (Until D-288, the same day: there is a cleaner, and a cleaned video carries the label.)
 - **The stream may frame its own origin.** `frame-src 'self'` replaces `'none'` on stream
   pages. The view document frames nothing.
 - **Nothing is stored.** No cookie, no local or session storage; the sound choice is a variable.

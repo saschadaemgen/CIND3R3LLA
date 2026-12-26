@@ -564,7 +564,8 @@ async function main(): Promise<void> {
     servedNow?.mediaPath === 'derived/2026/07/9.jpg' && servedNow.stripped,
   );
 
-  check('a format with no stripper is recognised as such', !isStrippable('video/mp4'));
+  // Videos have one since D-288; voice messages and documents do not.
+  check('a format with no stripper is recognised as such', !isStrippable('audio/mp4') && isStrippable('video/mp4'));
 
   /* ── 9. CCB-S3-009 — member questions, and pair coherence ─────────────── */
 

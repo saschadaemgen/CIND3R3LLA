@@ -785,6 +785,9 @@ in one database and broken in the one beside it is not a promise.
   path unrepresentable, and the sweepable partial index that SHRINKS as the sweep works.
   The migration's header records the published-file exception the simplified rule made
   empty, for the day bridge media publishes)
+  · 090 videos are cleaned (D-288: takes the mark "no stripper for this format" from stored videos,
+  which is all it takes: the serving gate withholds a file with neither mark nor derivative, and
+  the boot check makes the copies)
   · 089 what she says about herself (CCB-S6-024, D-285: three conditions - `has-run-facts`,
   `has-no-run-facts`, `has-abilities` - and the rules behind them, constitutional AND critical;
   "not told" is a rule of its own because a prompt that is silent about where she runs is the
@@ -797,8 +800,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **089**, what she says about herself, so the next is 090;
-  CCB-S6-025 added none;
+  (the highest on disk is currently **090**, videos are cleaned, so the next is 091;
   this line said "currently 088" in a way that could be read either way). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
@@ -1048,6 +1050,10 @@ command is never named without the plain wording beside it. Each fix was removed
 source and its case went red; that pass is recorded in the briefing's register row.
 `npm run verify:visitor-live` puts the four questions the report quotes to the real model. Read
 its output rather than its exit code),
+`verify:video-clean` (D-288: a video with a place written into it in every spot known here goes
+in, and nothing of it comes out; the same frames and the same sound, the right way up; the
+original untouched; one that cannot be cleaned withheld; migration 090 over videos published
+before. It makes real videos and takes about a minute),
 `verify:coin-words` (CCB-S6-026, D-287: the seven words production held as coins through the
 real adapters with recorded provider answers, none pinned without a yes, the question and every
 answer in both languages, what counts as size, and the page. Nineteen guards were removed one

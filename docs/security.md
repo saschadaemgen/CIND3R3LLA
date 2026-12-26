@@ -627,10 +627,10 @@ derivative. A missing derivative means stripping has not happened, and the safe 
 is "not publishable" — never "serve the original". Turning the admin switch off therefore
 withholds new media rather than publishing it unstripped.
 
-**What this instance cannot strip.** Video and documents need ffmpeg, which is not installed.
-Those formats are recorded as unstrippable rather than assumed clean, and the admin help text
-says so. They are still served, because the audit below found no metadata in them — but that is
-a measured fact, not a guarantee.
+**What this instance cannot strip.** Voice messages and documents. (Videos were on this list
+until D-288; they are cleaned now.) Those formats are recorded as unstrippable rather than
+assumed clean, and the admin help text says so. They are still served, because the audit below
+found no metadata in them — but that is a measured fact, not a guarantee.
 
 **The filename leak was checked and did not exist.** Public media URLs have always been
 `/embed/<instance>/media/<message-id>` — opaque, no filename, no path — and the sitemap, feed and
@@ -1894,5 +1894,22 @@ and session storage and IndexedDB after a full session.
 the production host on 2026-12-26 over the 14 published videos: none carries a location key
 and none a device make or model key; 9 carry container tags (encoder, a Windows `Xtra` box,
 title, and once each artist, date, comment and cover art) and 8 a creation time. A video CAN
-hold a place and a device and would be served unchanged. No cleaner exists, and the full view
-therefore never says "Metadata removed" on a video.
+hold a place and a device and would be served unchanged. **That was the state until D-288 later
+the same day**; see the next section.
+
+## Videos are cleaned (D-288)
+
+A published video is a copy without its hidden details (`src/media/video-clean.ts`): container
+tags, dates in the headers, tracks beside picture and sound, chapters, covers, `uuid` boxes,
+free space, and messages inside the picture stream and its configuration. The original stays
+encrypted and untouched. The copy is read back against a list of what a clean file may contain;
+anything else withholds the video (404) and reports it, and so does a file ffmpeg cannot read.
+
+While a copy is made, the decrypted original lies in a directory of mode 0700 under `TMPDIR`
+(`/var/lib/cinderella/xftp-tmp` in production) and is removed when the copy is done, whatever
+the outcome. A crash in between leaves it; the boot check removes what is older than an hour.
+ffmpeg's own words are never logged, because its command line and output can hold the member's
+file name.
+
+Not cleaned: voice messages and documents, which are published as they were sent. Not cleanable
+by anything: what the picture shows and the sound says.

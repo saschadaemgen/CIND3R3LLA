@@ -2135,11 +2135,7 @@ has the same problem in the other direction (it suggests video channels).
 
 ## The full view (CCB-S6-025, D-286): what it leaves
 
-- **A video cleaner does not exist.** A published video is the member's original file. On
-  2026-12-26 none of the 14 public ones held a place or a device, but nothing prevents the
-  next one from doing so. Stripping the container tags (`udta`, `Xtra`, `uuid`, creation
-  times) without re-encoding is the task; until then the full view shows no label on a video
-  and the public copy about stripped metadata must not be read as covering videos.
+- [x] **A video cleaner did not exist.** Built the same day, D-288.
 - **Report is not in the view.** The briefing left it out; a visitor reports from the row.
 - **Back in the unframed stream.** The browser's Back does not close the view there. A host
   page closes it with message 14.
@@ -2162,3 +2158,11 @@ has the same problem in the other direction (it suggests video channels).
 - **The list keeps junk.** RTX, SHOW and BTX have several small namesakes today, so a member who
   asks about a graphics card is shown a list of tokens, as before. The briefing kept it.
 - **A price from the web** is as good as the snippets, as for every lookup.
+
+## Videos are cleaned (D-288): what it leaves
+
+- **Voice messages and documents are published as they were sent**, tags included. A voice
+  message recorded in the client carries little; a PDF or an audio file can carry a name.
+- **A second sound track is dropped.** The copy keeps the first one.
+- **Unpublished videos are cleaned when they are first asked for or captured**, not in advance.
+- **HEVC and AV1 from real phones were not seen.** Production's 25 videos are all H.264.

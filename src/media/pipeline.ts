@@ -15,6 +15,7 @@ import { canBecomeVideo, hasGifVideo, makeGifVideo } from './gif-video.js';
 import { isQuarantined } from '../db/holds.js';
 import type { Queryable } from '../db/pool.js';
 import { isStrippable, stripToDerivative } from './strip.js';
+import { sweepCleanScratch } from './video-clean.js';
 import { recordMediaFailure } from './failures.js';
 import type { ExifSummary } from './exif.js';
 
@@ -30,14 +31,32 @@ import type { ExifSummary } from './exif.js';
  * the caller serves nothing. Self-healing means retrying the strip, never
  * falling back to the unstripped original.
  */
-export async function ensureDerivative(
+export function ensureDerivative(
   db: Queryable,
   mediaRoot: string,
   messageId: number,
   relPath: string,
   mime: string | null,
 ): Promise<string | null> {
-  if (!isStrippable(mime)) return null;
+  if (!isStrippable(mime)) return Promise.resolve(null);
+  // A player asks for one video in several pieces at once. They wait for ONE copy (D-288).
+  const key = `${mediaRoot}|${String(messageId)}`;
+  const running = making.get(key);
+  if (running) return running;
+  const job = makeDerivative(db, mediaRoot, messageId, relPath, mime).finally(() => making.delete(key));
+  making.set(key, job);
+  return job;
+}
+
+const making = new Map<string, Promise<string | null>>();
+
+async function makeDerivative(
+  db: Queryable,
+  mediaRoot: string,
+  messageId: number,
+  relPath: string,
+  mime: string | null,
+): Promise<string | null> {
   try {
     const out = await stripAndRecord(db, mediaRoot, messageId, relPath, mime);
     if (out.stripped) {
@@ -51,7 +70,7 @@ export async function ensureDerivative(
     recordMediaFailure({
       messageId,
       reason: 'no-derivative',
-      detail: 'stripping produced no derivative; the image is withheld',
+      detail: 'stripping produced no derivative; the file is withheld',
     });
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
@@ -74,6 +93,8 @@ export async function checkPublishedMedia(
   db: Queryable,
   mediaRoot: string,
 ): Promise<{ checked: number; healed: number; broken: number }> {
+  const left = await sweepCleanScratch();
+  if (left > 0) log.warn(`Media: removed ${String(left)} plain copies an interrupted cleaning left behind.`);
   const { rows } = await db.query<{
     id: string;
     media_path: string;
@@ -164,7 +185,7 @@ export interface StripRecord {
  *
  * A format with no stripper is marked as such rather than left NULL: the serving
  * gate treats a NULL derivative as "not publishable", so without this an
- * unstrippable video would silently disappear from the archive instead of being
+ * unstrippable document would silently disappear from the archive instead of being
  * served with an honest note that its container tags could not be removed.
  */
 export async function stripAndRecord(

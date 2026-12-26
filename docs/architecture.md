@@ -4661,7 +4661,7 @@ play request to the music lane when the model did not, and to choose the track.
   400 ms: its own frame over the visible part), or `self` (unframed: its own fixed frame).
 - **"Metadata removed".** Decided on the server per item: the strip setting is on, the public
   file is the stripped derivative (`media_strips.stripped`), and the kind is a picture or an
-  animated picture. A video never has it: videos are served as the member's original file.
+  animated picture. Videos have it since D-288 (§82).
 - **One sound.** `window.cinderellaStream.quiet()` in the stream and `window.cinderellaQuiet()`
   in the view, called by the other document through the same-origin frame reference when
   something starts to sound. The sound choice lives in a variable; nothing is stored.
@@ -4695,3 +4695,17 @@ play request to the music lane when the model did not, and to choose the track.
   WEATHER.
 - **The page.** Crypto Prices, Answering: the floor and the dominance factor. Pinned assets:
   how each pin came about and when it was last used.
+
+## 82. Videos are cleaned (D-288)
+
+- **The copy.** `cleanVideo(source, mime, out)` in `src/media/video-clean.ts`: ffmpeg with
+  `-c copy`, the first picture and the first sound track, no metadata, no chapters, a
+  `filter_units` pass over the picture stream, then `finishHeader` for the writer's empty tag box
+  and HEVC's configuration, then `videoTraces`, which must find nothing. One at a time.
+  mp4, mov, webm, mkv and avi.
+- **Where it sits.** Behind `isStrippable` and `stripToDerivative` in `strip.ts`, so capture,
+  the boot check, the on-request path and `remediate-media.ts` all use it without knowing.
+  `ensureDerivative` now shares one run between simultaneous requests for one post: a player
+  asks for a video in several pieces at once.
+- **Migration 090** removes the mark "no stripper" from stored videos. A video with neither
+  mark nor derivative is not served; `checkPublishedMedia` makes the copies at boot.

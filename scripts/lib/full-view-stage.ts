@@ -125,7 +125,7 @@ async function gif(w: number, h: number, n: number): Promise<Buffer> {
     .toBuffer();
 }
 
-export async function film(w: number, h: number, tone: number, out: string): Promise<Buffer> {
+export async function film(w: number, h: number, tone: number, out: string, seconds = 6): Promise<Buffer> {
   const binary: unknown = ffmpegPath;
   if (typeof binary !== 'string') throw new Error('ffmpeg-static resolved no binary');
   await run(
@@ -134,7 +134,7 @@ export async function film(w: number, h: number, tone: number, out: string): Pro
       '-y', '-nostdin',
       '-f', 'lavfi', '-i', `testsrc2=size=${String(w)}x${String(h)}:rate=30`,
       '-f', 'lavfi', '-i', `sine=frequency=${String(tone)}:sample_rate=44100`,
-      '-t', '6', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+      '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-movflags', '+faststart', out,
     ],
     { timeout: 120_000, windowsHide: true },
@@ -252,10 +252,9 @@ export async function buildStage(opts: StageOptions = {}): Promise<Stage> {
         : b.subarray(0, 3).toString('latin1') === 'GIF'
           ? { ext: 'gif', mime: 'image/gif' }
           : { ext: 'jpg', mime: 'image/jpeg' };
-  const fake = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(64, 1)]);
-  const wideFilm = opts.videos?.wide ?? (opts.realVideo ? await film(1280, 720, 440, join(musicRoot, 'wide.mp4')) : fake);
+  const wideFilm = opts.videos?.wide ?? (opts.realVideo ? await film(1280, 720, 440, join(musicRoot, 'wide.mp4')) : await film(320, 180, 440, join(musicRoot, 'wide.mp4'), 1));
   const uprightFilm =
-    opts.videos?.upright ?? (opts.realVideo ? await film(720, 1280, 660, join(musicRoot, 'upright.mp4')) : fake);
+    opts.videos?.upright ?? (opts.realVideo ? await film(720, 1280, 660, join(musicRoot, 'upright.mp4')) : await film(180, 320, 660, join(musicRoot, 'upright.mp4'), 1));
 
   const ids = {} as Stage['ids'];
   ids.text = await post(DEMO, ADA, 'Ada', 'text', 'Plain words, nothing to open.');

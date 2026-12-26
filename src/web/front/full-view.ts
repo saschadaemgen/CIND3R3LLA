@@ -184,11 +184,10 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
     time: it.sentAt,
     timeText: fmtTime(it.sentAt),
     reactions: it.reactions.map((r) => ({ r: r.reaction === '❤' ? '❤\uFE0F' : r.reaction, n: r.total })),
-    // TRUE OR ABSENT. A video is served as the member's own file and a cover is the
-    // operator's, so neither is ever labelled; a picture is labelled only while what the
-    // route serves is the stripped copy AND the operator has stripping switched on.
-    cleaned:
-      req.stripOn && media !== null && media.stripped && (kind === 'picture' || kind === 'animated'),
+    // TRUE OR ABSENT. A cover is the operator's own file and is never labelled; a picture or a
+    // video is labelled only while what the route serves is the cleaned copy (videos since
+    // D-288) AND the operator has stripping switched on.
+    cleaned: req.stripOn && media !== null && media.stripped && kind !== 'cover',
     format: format?.[0] ?? '',
     download:
       s.player.showDownload && kind !== 'cover'

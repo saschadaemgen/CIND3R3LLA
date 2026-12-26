@@ -17,10 +17,10 @@
  *    relied on the tag appears sideways — a "privacy fix" that visibly breaks the
  *    archive gets switched off, and then nothing is stripped at all.
  *
- * 3. What cannot be stripped is REPORTED, not silently passed through. This
- *    instance has no video or document stripper (that needs ffmpeg, which is not
- *    installed), so those formats are declared unstrippable and the operator is
- *    told, rather than being left to assume the guarantee covers everything.
+ * 3. What cannot be stripped is REPORTED, not silently passed through. Pictures and,
+ *    since D-288, videos are cleaned. Voice messages and documents have no stripper,
+ *    so those formats are declared unstrippable and the operator is told, rather than
+ *    being left to assume the guarantee covers everything.
  */
 
 import { mkdir, rename, writeFile } from 'node:fs/promises';
@@ -31,6 +31,7 @@ import { stripAnimation, tooLargeToPlay } from './animation.js';
 import { canBecomeVideo, makeGifVideo } from './gif-video.js';
 import { readMediaFile } from './at-rest.js';
 import { readExifSummary, type ExifSummary } from './exif.js';
+import { cleanVideo, isCleanableVideo } from './video-clean.js';
 
 export interface StripResult {
   /** True when a derivative was written. */
@@ -62,7 +63,7 @@ const STRIPPABLE_IMAGE = new Set([
  * clean.
  */
 export function isStrippable(mime: string | null): boolean {
-  return mime !== null && STRIPPABLE_IMAGE.has(mime.toLowerCase());
+  return mime !== null && (STRIPPABLE_IMAGE.has(mime.toLowerCase()) || isCleanableVideo(mime));
 }
 
 /** Where a message's stripped derivative lives, relative to MEDIA_ROOT. */
@@ -115,6 +116,12 @@ export async function stripToDerivative(
   const absDest = join(mediaRoot, derivedRel);
   try {
     await mkdir(dirname(absDest), { recursive: true });
+    if (mime !== null && isCleanableVideo(mime)) {
+      const partial = `${absDest}.tmp`;
+      await cleanVideo(source, mime, partial);
+      await rename(partial, absDest);
+      return { stripped: true, derivedPath: derivedRel, found };
+    }
     // `.rotate()` with no argument bakes the EXIF orientation into the pixels.
     // Re-encoding without `withMetadata()` is what drops EXIF, IPTC and XMP —
     // sharp keeps metadata only when explicitly asked to.
@@ -148,7 +155,7 @@ export async function stripToDerivative(
   } catch (err) {
     // Same redaction as the read failure above: the id, never the name-bearing path.
     log.warn(
-      `Media strip: could not re-encode the original of message ${messageId} (${
+      `Media strip: could not clean the original of message ${messageId} (${
         err instanceof Error ? err.message : String(err)
       }); the original will not be published.`,
     );

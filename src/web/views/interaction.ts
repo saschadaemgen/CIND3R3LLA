@@ -372,8 +372,10 @@ function archiveCard(a: ArchiveSettings, csrf: string): SafeHtml {
         and serial number, capture time, and any owner or copyright name. Photographs from
         phones routinely carry the coordinates of where they were taken. The stored original is
         never modified; the public archive serves a stripped copy, and image orientation is
-        applied to the pixels first so nothing appears rotated. Video and document formats have
-        no stripper on this instance, and are listed as such rather than assumed clean.
+        applied to the pixels first so nothing appears rotated. A published video loses the same
+        details: place, device, title, cover, dates, extra tracks and messages inside the
+        picture stream. Picture and sound are copied unchanged. Voice messages and documents
+        have no stripper and are published as they were sent.
       </span>
 
       <div class="flex flex-col gap-2">
