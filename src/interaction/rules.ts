@@ -20,6 +20,7 @@
  *    allowed.
  */
 
+import { declaredCoins } from '../plugins/crypto-prices/meaning.js';
 import {
   inCatalog,
   unknownResult,
@@ -1327,6 +1328,8 @@ const PRICE_STOPWORDS = new Set([
   'kurs',
   'preis',
   'wert',
+  'cost',
+  'costs',
   'kostet',
   'kosten',
   'bekomme',
@@ -1424,6 +1427,20 @@ function looksLikeConversion(tokens: Token[]): boolean {
   const after = norms.slice(marker + 1).some((_, i) => candidate(marker + 1 + i));
   // Bounded: a long sentence containing "in" is not a conversion request.
   return before && after && norms.length <= 10;
+}
+
+/** What "it" costs is a question about the conversation, not about a thing with a name. */
+const NOT_A_THING = new Set(['it', 'this', 'that', 'they', 'these', 'those', 'everything', 'all', 'one', 'es', 'das', 'dies', 'sie', 'er', 'alles']);
+
+/**
+ * "What does an iPhone cost?" (CCB-S6-026). German had "was kostet" and English had no such
+ * phrase, because the thing stands in the middle of it, so the same question was a price
+ * question in one language and small talk in the other. Short on purpose: up to four words
+ * between the two halves.
+ */
+function asksWhatItCosts(text: string): boolean {
+  const thing = /\bwhat\s+(?:does|do|would|will|did)\s+(\S+(?:\s+\S+){0,3}?)\s+cost\b/iu.exec(text)?.[1];
+  return thing !== undefined && !normTokens(thing).every((t) => NOT_A_THING.has(t));
 }
 
 function extractPriceSlots(tokens: Token[]): PriceSlots {
@@ -1681,6 +1698,11 @@ function resolveRules(text: string, ctx: IntentContext): IntentResult {
     if (slots.base && slots.quote) {
       return { intent: 'PRICE', confidence: 0.9, slots, lang: fallbackLang };
     }
+  }
+
+  if ((!best || best.score < ctx.threshold) && inCatalog(ctx.intents, 'PRICE') && asksWhatItCosts(text)) {
+    const slots: IntentSlots = { ...extractPriceSlots(tokens) };
+    if (slots.base) return { intent: 'PRICE', confidence: 0.9, slots, lang: 'en', langMatched: true };
   }
 
   if (!best || best.score < ctx.threshold) {
@@ -1981,9 +2003,29 @@ export function mentionsConsent(text: string): boolean {
  * bare conversion additionally needs.
  */
 export function namesAPriceOutright(text: string): boolean {
-  if (matchesIntentPattern(text, 'PRICE')) return true;
+  if (matchesIntentPattern(text, 'PRICE') || asksWhatItCosts(text)) return true;
   const norms = tokenize(text).map((t) => t.norm);
   return norms.some((_, i) => parseAmountAt(norms, i) !== undefined);
+}
+
+const PRICE_OF =
+  /\b(?:prices?\s+(?:of|for)|preis\s+(?:von|f(?:ü|ue)r)|kurs\s+(?:von|des)|was\s+koste(?:t|n))\s+(\S.*)$/iu;
+
+/**
+ * Does this message ask what one named thing costs (CCB-S6-026)?
+ *
+ * The model is told that a phone is not a PRICE question, which is right about what a market
+ * can quote and left the question to conversation: she named a price from memory. This is the
+ * deterministic half. Narrow on purpose: the thing is named, and it is not "it".
+ */
+export function asksWhatAThingCosts(text: string): boolean {
+  if (asksWhatItCosts(text)) return true;
+  const thing = PRICE_OF.exec(text)?.[1];
+  if (thing !== undefined) {
+    const words = normTokens(thing);
+    return words.length > 0 && words.length <= 8 && !NOT_A_THING.has(words[0] as string);
+  }
+  return declaredCoins(text).length > 0 && matchesIntentPattern(text, 'PRICE');
 }
 
 /** Does this message carry a price word, an amount or a conversion (CCB-S6-002)? */

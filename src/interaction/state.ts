@@ -63,6 +63,21 @@ export interface PendingChoice {
   expiresAt: number;
 }
 
+/**
+ * "The only thing I find under WEATHER is a small token. Is that the one you mean?"
+ * (CCB-S6-026). The question she asked, and what the member had asked before it.
+ */
+export interface CoinQuestion {
+  symbol: string;
+  option: PendingChoice['options'][number];
+  /** The price question as it was understood, so a yes answers all of it. */
+  slots: { base?: string; quote?: string; amount?: number; baseAlternates?: string[] };
+  /** The member's own words, which is what a no is looked up with. */
+  asked: string;
+  lang: string;
+  expiresAt: number;
+}
+
 interface MemberEntry {
   followUpUntil: number;
   /** Language detected for this member, kept for the follow-up window (§6). */
@@ -71,6 +86,7 @@ interface MemberEntry {
   lastIntent: string | undefined;
   pending: PendingConfirmation | undefined;
   choice: PendingChoice | undefined;
+  coinQuestion?: CoinQuestion | undefined;
   /** Consecutive nickname addresses; resets on a proper address or after a rest. */
   nicknameStreak: number;
   lastNicknameAt: number;
@@ -354,7 +370,28 @@ export class ConversationState {
   }
 
   setPendingChoice(groupId: number, memberId: string, choice: PendingChoice): void {
-    this.member(groupId, memberId).choice = choice;
+    const entry = this.member(groupId, memberId);
+    entry.choice = choice;
+    entry.coinQuestion = undefined;
+  }
+
+  getCoinQuestion(groupId: number, memberId: string, now: number): CoinQuestion | undefined {
+    const entry = this.members.get(ConversationState.key(groupId, memberId));
+    if (!entry?.coinQuestion) return undefined;
+    if (entry.coinQuestion.expiresAt <= now) entry.coinQuestion = undefined;
+    return entry.coinQuestion;
+  }
+
+  /** One open price question per member: asking this one replaces an unanswered list. */
+  setCoinQuestion(groupId: number, memberId: string, question: CoinQuestion): void {
+    const entry = this.member(groupId, memberId);
+    entry.coinQuestion = question;
+    entry.choice = undefined;
+  }
+
+  clearCoinQuestion(groupId: number, memberId: string): void {
+    const entry = this.members.get(ConversationState.key(groupId, memberId));
+    if (entry) entry.coinQuestion = undefined;
   }
 
   clearPendingChoice(groupId: number, memberId: string): void {

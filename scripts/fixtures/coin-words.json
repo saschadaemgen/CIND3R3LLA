@@ -1,0 +1,651 @@
+{
+ "recorded": "2026-12-26",
+ "note": "Answers of the three providers to the seven words that production had pinned, trimmed to the fields the adapters read.",
+ "search": {
+  "BTX": [
+   {
+    "id": "beatswap",
+    "symbol": "BTX",
+    "name": "Beatswap",
+    "market_cap_rank": 1629
+   },
+   {
+    "id": "bigtechexchange",
+    "symbol": "BTX",
+    "name": "BigTechExchange",
+    "market_cap_rank": 7123
+   }
+  ],
+  "RTX": [
+   {
+    "id": "orbitx-dao",
+    "symbol": "RTX",
+    "name": "OrbitX DAO",
+    "market_cap_rank": null
+   },
+   {
+    "id": "ternium-s-a-rstock",
+    "symbol": "RTX",
+    "name": "Ternium S.A. Tokenized Stock (Reality)",
+    "market_cap_rank": null
+   }
+  ],
+  "SHOW": [
+   {
+    "id": "vitanova",
+    "symbol": "SHOW",
+    "name": "VitaNova",
+    "market_cap_rank": 6187
+   },
+   {
+    "id": "show-2",
+    "symbol": "SHOW",
+    "name": "SHOW",
+    "market_cap_rank": null
+   }
+  ],
+  "IPHONE": [],
+  "PUBLISH": [],
+  "WEATHER": [],
+  "EVERY": [
+   {
+    "id": "everyworld",
+    "symbol": "EVERY",
+    "name": "Everyworld",
+    "market_cap_rank": 5109
+   }
+  ]
+ },
+ "markets": [
+  {
+   "id": "beatswap",
+   "market_cap": 3742925
+  },
+  {
+   "id": "bigtechexchange",
+   "market_cap": 36410
+  },
+  {
+   "id": "orbitx-dao",
+   "market_cap": 0
+  },
+  {
+   "id": "ternium-s-a-rstock",
+   "market_cap": null
+  },
+  {
+   "id": "vitanova",
+   "market_cap": 62447
+  },
+  {
+   "id": "show-2",
+   "market_cap": 0
+  },
+  {
+   "id": "everyworld",
+   "market_cap": 122541
+  }
+ ],
+ "map": {
+  "BTX": [
+   {
+    "id": 39089,
+    "symbol": "BTX",
+    "name": "BeatSwap",
+    "rank": 1003,
+    "platform": {
+     "slug": "bnb",
+     "token_address": "0xAa242a47F4cC074E59cbC7D65309B1F21202AaA3"
+    }
+   },
+   {
+    "id": 1654,
+    "symbol": "BTX",
+    "name": "BitCore",
+    "rank": 1929,
+    "platform": null
+   },
+   {
+    "id": 904,
+    "symbol": "BTX",
+    "name": "BitcoinTX",
+    "rank": null,
+    "platform": null
+   },
+   {
+    "id": 3586,
+    "symbol": "BTX",
+    "name": "Bitcoin X",
+    "rank": null,
+    "platform": null
+   },
+   {
+    "id": 31653,
+    "symbol": "BTX",
+    "name": "BitciX",
+    "rank": null,
+    "platform": {
+     "slug": "bitcicoin",
+     "token_address": "0xffdcc0eb46be4ac8f9520e14fd5553605b06a0d6"
+    }
+   },
+   {
+    "id": 32676,
+    "symbol": "BTX",
+    "name": "Batonex Token",
+    "rank": null,
+    "platform": {
+     "slug": "ethereum",
+     "token_address": "0xedD8d60BD6D5bC69B97995C071C721C4d2DeD737"
+    }
+   },
+   {
+    "id": 36733,
+    "symbol": "BTX",
+    "name": "Bitradex Token",
+    "rank": null,
+    "platform": {
+     "slug": "solana",
+     "token_address": "4Z8wM5BEVD5RHZ79AJ5XUN23tsEWSGZne2qqNm647Q9o"
+    }
+   }
+  ],
+  "RTX": [
+   {
+    "id": 39150,
+    "symbol": "RTX",
+    "name": "RateX",
+    "rank": 1589,
+    "platform": {
+     "slug": "bnb",
+     "token_address": "0x4829a1d1fb6ded1f81d26868ab8976648baf9893"
+    }
+   },
+   {
+    "id": 40949,
+    "symbol": "RTX",
+    "name": "NVDA RTX STOCKS",
+    "rank": 7212,
+    "platform": {
+     "slug": "bnb",
+     "token_address": "0x2ec39b165e22944d2fee389219ee64e4924cffff"
+    }
+   },
+   {
+    "id": 35121,
+    "symbol": "RTX",
+    "name": "Remittix",
+    "rank": null,
+    "platform": {
+     "slug": "ethereum",
+     "token_address": "0xe7654694ec16F3163084eC559193e10c7ABA17CB"
+    }
+   },
+   {
+    "id": 36745,
+    "symbol": "RTX",
+    "name": "OrbitX DAO",
+    "rank": null,
+    "platform": {
+     "slug": "bnb",
+     "token_address": "0xeb09E61726922EC613567A63761339DaD49d5D3A"
+    }
+   }
+  ],
+  "SHOW": [
+   {
+    "id": 39085,
+    "symbol": "SHOW",
+    "name": "SHOW",
+    "rank": 995,
+    "platform": {
+     "slug": "ethereum",
+     "token_address": "0x4f37D5c3F8DdC5976eD65B5815705247eDc56120"
+    }
+   },
+   {
+    "id": 2361,
+    "symbol": "SHOW",
+    "name": "Show",
+    "rank": null,
+    "platform": {
+     "slug": "ethereum",
+     "token_address": "0xf41861f194e7ba8de95144a89e0c6ed16ee0b3a0"
+    }
+   }
+  ],
+  "IPHONE": null,
+  "PUBLISH": null,
+  "WEATHER": [
+   {
+    "id": 8630,
+    "symbol": "WEATHER",
+    "name": "Weather Finance",
+    "rank": null,
+    "platform": {
+     "slug": "bnb",
+     "token_address": "0xbe3e4cfd929156f612df36042d79201ecf5344d7"
+    }
+   }
+  ],
+  "EVERY": [
+   {
+    "id": 30357,
+    "symbol": "EVERY",
+    "name": "Everyworld",
+    "rank": null,
+    "platform": {
+     "slug": "ethereum",
+     "token_address": "0x9aFa9999e45484Adf5d8EED8D9Dfe0693BACd838"
+    }
+   }
+  ]
+ },
+ "quotes": {
+  "904": {
+   "quote": {
+    "USD": {
+     "market_cap": null
+    }
+   },
+   "self_reported_market_cap": null
+  },
+  "1654": {
+   "quote": {
+    "USD": {
+     "market_cap": 740802.9267991114
+    }
+   },
+   "self_reported_market_cap": null
+  },
+  "2361": {
+   "quote": {
+    "USD": {
+     "market_cap": null
+    }
+   },
+   "self_reported_market_cap": null
+  },
+  "3586": {
+   "quote": {
+    "USD": {
+     "market_cap": null
+    }
+   },
+   "self_reported_market_cap": null
+  },
+  "8630": {
+   "quote": {
+    "USD": {
+     "market_cap": null
+    }
+   },
+   "self_reported_market_cap": null
+  },
+  "30357": {
+   "quote": {
+    "USD": {
+     "market_cap": null
+    }
+   },
+   "self_reported_market_cap": 0
+  },
+  "31653": {
+   "quote": {
+    "USD": {
+     "market_cap": null
+    }
+   },
+   "self_reported_market_cap": 0
+  },
+  "32676": {
+   "quote": {
+    "USD": {
+     "market_cap": null
+    }
+   },
+   "self_reported_market_cap": 0
+  },
+  "35121": {
+   "quote": {
+    "USD": {
+     "market_cap": null
+    }
+   },
+   "self_reported_market_cap": 0
+  },
+  "36733": {
+   "quote": {
+    "USD": {
+     "market_cap": null
+    }
+   },
+   "self_reported_market_cap": 0
+  },
+  "36745": {
+   "quote": {
+    "USD": {
+     "market_cap": null
+    }
+   },
+   "self_reported_market_cap": 0
+  },
+  "39085": {
+   "quote": {
+    "USD": {
+     "market_cap": 6420136.065715924
+    }
+   },
+   "self_reported_market_cap": 7032691.686857026
+  },
+  "39089": {
+   "quote": {
+    "USD": {
+     "market_cap": 6350973.154618809
+    }
+   },
+   "self_reported_market_cap": 3735997.137253454
+  },
+  "39150": {
+   "quote": {
+    "USD": {
+     "market_cap": 1515925.1185472938
+    }
+   },
+   "self_reported_market_cap": 2178124.5627665725
+  },
+  "40949": {
+   "quote": {
+    "USD": {
+     "market_cap": 0
+    }
+   },
+   "self_reported_market_cap": 6223.442073453942
+  }
+ },
+ "pairs": {
+  "BTX": [
+   {
+    "chainId": "bsc",
+    "baseToken": {
+     "address": "0xAa242a47F4cC074E59cbC7D65309B1F21202AaA3",
+     "name": "BeatSwap",
+     "symbol": "BTX"
+    },
+    "liquidity": {
+     "usd": 7064.89
+    },
+    "volume": {
+     "h24": 13.44
+    },
+    "marketCap": 3743618,
+    "priceUsd": "0.01665"
+   },
+   {
+    "chainId": "bsc",
+    "baseToken": {
+     "address": "0xAa242a47F4cC074E59cbC7D65309B1F21202AaA3",
+     "name": "BeatSwap",
+     "symbol": "BTX"
+    },
+    "liquidity": {
+     "usd": 3.57
+    },
+    "volume": {
+     "h24": 0.27
+    },
+    "marketCap": 3665848,
+    "priceUsd": "0.01631"
+   },
+   {
+    "chainId": "bsc",
+    "baseToken": {
+     "address": "0xAa242a47F4cC074E59cbC7D65309B1F21202AaA3",
+     "name": "BeatSwap",
+     "symbol": "BTX"
+    },
+    "liquidity": {
+     "usd": 0.09
+    },
+    "volume": {
+     "h24": 0
+    },
+    "marketCap": 3592873,
+    "priceUsd": "0.01598"
+   }
+  ],
+  "RTX": [
+   {
+    "chainId": "solana",
+    "baseToken": {
+     "address": "EyiVQN5W1s2z3DPrbZnQuxyzQBPpzvc1inyScUxxpump",
+     "name": "Remittix",
+     "symbol": "RTX"
+    },
+    "liquidity": {
+     "usd": 22071.43
+    },
+    "volume": {
+     "h24": 60.56
+    },
+    "marketCap": 99887,
+    "priceUsd": "0.00009994"
+   },
+   {
+    "chainId": "bsc",
+    "baseToken": {
+     "address": "0x2Ec39B165e22944d2FEE389219ee64E4924cfffF",
+     "name": "NVDA RTX STOCKS",
+     "symbol": "RTX"
+    },
+    "liquidity": {
+     "usd": 9693.12
+    },
+    "volume": {
+     "h24": 18.88
+    },
+    "marketCap": 7793,
+    "priceUsd": "0.000007793"
+   },
+   {
+    "chainId": "solana",
+    "baseToken": {
+     "address": "J1wnHdKvP34fg7TtYdX63UPJMTdXNzJGEqfNJB22vKjU",
+     "name": "RateX",
+     "symbol": "RTX"
+    },
+    "liquidity": {
+     "usd": 11.5
+    },
+    "volume": {
+     "h24": 1.12
+    },
+    "marketCap": 2824366,
+    "priceUsd": "0.05648"
+   },
+   {
+    "chainId": "bsc",
+    "baseToken": {
+     "address": "0x4829A1D1fB6DED1F81d26868ab8976648baF9893",
+     "name": "RateX",
+     "symbol": "RTX"
+    },
+    "liquidity": {
+     "usd": 47.22
+    },
+    "volume": {
+     "h24": 0.36
+    },
+    "marketCap": 6446030,
+    "priceUsd": "0.1259"
+   },
+   {
+    "chainId": "bsc",
+    "baseToken": {
+     "address": "0x4829A1D1fB6DED1F81d26868ab8976648baF9893",
+     "name": "RateX",
+     "symbol": "RTX"
+    },
+    "liquidity": {
+     "usd": 20.57
+    },
+    "volume": {
+     "h24": 0.16
+    },
+    "marketCap": 6920856,
+    "priceUsd": "0.1351"
+   }
+  ],
+  "SHOW": [
+   {
+    "chainId": "ethereum",
+    "baseToken": {
+     "address": "0x4f37D5c3F8DdC5976eD65B5815705247eDc56120",
+     "name": "SHOW",
+     "symbol": "SHOW"
+    },
+    "liquidity": {
+     "usd": 6841.55
+    },
+    "volume": {
+     "h24": 721.84
+    },
+    "marketCap": 346061473,
+    "priceUsd": "4.071"
+   },
+   {
+    "chainId": "bsc",
+    "baseToken": {
+     "address": "0x77f819474E778936543E50f75dfAE1455BD67777",
+     "name": "Show",
+     "symbol": "SHOW"
+    },
+    "liquidity": {
+     "usd": 5709.83
+    },
+    "volume": {
+     "h24": 198.54
+    },
+    "marketCap": 2579,
+    "priceUsd": "0.000002578"
+   },
+   {
+    "chainId": "solana",
+    "baseToken": {
+     "address": "DD98pq6k5NxEx8uNv6ZeY8vuZLTCfwp2hwzLDM7pump",
+     "name": "Show",
+     "symbol": "SHOW"
+    },
+    "liquidity": {
+     "usd": 0
+    },
+    "volume": {
+     "h24": 177.92
+    },
+    "marketCap": 1677.82,
+    "priceUsd": "0.000001677"
+   },
+   {
+    "chainId": "solana",
+    "baseToken": {
+     "address": "4QFg1m8TRbX7bNCe5nKuWNAAwphzFzdeVdjDWtbVpump",
+     "name": "1ST PUMP FUN SHOW LIVE",
+     "symbol": "SHOW"
+    },
+    "liquidity": {
+     "usd": 0
+    },
+    "volume": {
+     "h24": 0.41
+    },
+    "marketCap": 1715.68,
+    "priceUsd": "0.000001715"
+   },
+   {
+    "chainId": "bsc",
+    "baseToken": {
+     "address": "0xf93Bf375d759fc3E37B165411a6cC3C7D1b28078",
+     "name": "THE CRYPTO SHOW",
+     "symbol": "SHOW"
+    },
+    "liquidity": {
+     "usd": 4.82
+    },
+    "volume": {
+     "h24": 0.29
+    },
+    "marketCap": 607,
+    "priceUsd": "0.000006135"
+   },
+   {
+    "chainId": "solana",
+    "baseToken": {
+     "address": "7XJi7QECkovsdxKGDDRR4QGUnHpyPfpaGDQRXMRDiTcY",
+     "name": "SHOW",
+     "symbol": "SHOW"
+    },
+    "liquidity": {
+     "usd": 5799
+    },
+    "volume": {
+     "h24": 9059.36
+    },
+    "marketCap": 10297577,
+    "priceUsd": "6.72"
+   },
+   {
+    "chainId": "solana",
+    "baseToken": {
+     "address": "7XJi7QECkovsdxKGDDRR4QGUnHpyPfpaGDQRXMRDiTcY",
+     "name": "SHOW",
+     "symbol": "SHOW"
+    },
+    "liquidity": {
+     "usd": 102.69
+    },
+    "volume": {
+     "h24": 1802.32
+    },
+    "marketCap": 8147872,
+    "priceUsd": "5.31"
+   },
+   {
+    "chainId": "bsc",
+    "baseToken": {
+     "address": "0xf93Bf375d759fc3E37B165411a6cC3C7D1b28078",
+     "name": "THE CRYPTO SHOW",
+     "symbol": "SHOW"
+    },
+    "liquidity": {
+     "usd": 10.1
+    },
+    "volume": {
+     "h24": 0.61
+    },
+    "marketCap": 605,
+    "priceUsd": "0.000006115"
+   }
+  ],
+  "IPHONE": [],
+  "PUBLISH": [],
+  "WEATHER": [],
+  "EVERY": [
+   {
+    "chainId": "solana",
+    "baseToken": {
+     "address": "5uDgXvr3QjNTv13X5JHR5hqMpzuPwXYZhzwozr9ypump",
+     "name": "EVERY",
+     "symbol": "EVERY"
+    },
+    "liquidity": {
+     "usd": 0
+    },
+    "volume": {
+     "h24": 45.46
+    },
+    "marketCap": 4021,
+    "priceUsd": "0.000004020"
+   }
+  ]
+ }
+}

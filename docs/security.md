@@ -473,8 +473,11 @@ cite a document she was not given. Nothing retrieved can cause an action: the po
 and document titles and holds no capability.
 
 **Outbound calls (CCB-S3-004).** The price feature is the instance's only egress. It sends
-canonical asset ids and a currency code to the configured provider and nothing else — no
-member id, no message text, no group identity. Responses are not trusted: a bad status, a
+canonical asset ids and a currency code to the configured provider, and the one word or contract
+address being asked about while it has no pin — no member id, no message text, no group identity.
+A price question about a thing goes to the web lookup where that is on, under its own gate and
+budget (CCB-S6-026). A token's name comes from a stranger and is shown in one line of at most 60
+characters without formatting marks. Responses are not trusted: a bad status, a
 timeout or a missing price is a failure, never a zero. Volume is bounded by the quote cache
 and a dedicated per-member/per-chat price budget. The feature can be switched off entirely.
 

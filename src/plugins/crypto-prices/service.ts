@@ -15,6 +15,10 @@
  *  - **Ambiguity is a question, never a guess.** When more than one asset claims
  *    the ticker, the member is asked, and their answer is pinned globally so
  *    nobody is ever asked again.
+ *  - **No ordinary word becomes a coin by itself** (CCB-S6-026). There is a token for almost
+ *    every word, so being the only match is no evidence, and neither is dwarfing other small
+ *    ones. A lookup pins on its own only an asset whose listed market capitalisation reaches
+ *    the operator's floor. Anything else waits for a member to say it is what they meant.
  */
 
 import { log } from '../../log.js';
@@ -81,6 +85,8 @@ export type PriceOutcome =
       via?: string;
     }
   | { kind: 'ambiguous'; symbol: string; options: AssetCandidate[]; provider: string }
+  /** Exactly one match, and not plainly real: she asks whether it is meant (CCB-S6-026). */
+  | { kind: 'only-small'; symbol: string; option: AssetCandidate; provider: string }
   | { kind: 'unknown-asset'; symbol: string }
   /**
    * Nothing could answer. `reason` exists so the member is told the right thing
@@ -164,6 +170,19 @@ function weightOf(c: AssetCandidate | undefined): number {
   return 0;
 }
 
+/** Is this asset plainly real, by the one figure that says so (see `minMarketCapUsd`)? */
+export function plainlyReal(c: AssetCandidate, floorUsd: number): boolean {
+  return c.sizeError === undefined && c.marketCap !== undefined && c.marketCap >= floorUsd;
+}
+
+/** What the member's own question already settled (CCB-S6-026). */
+export interface AskedAs {
+  /** Words the member called a coin, upper case. */
+  declared?: readonly string[];
+  /** A contract address in the question: it says which token, not only that it is one. */
+  contract?: string;
+}
+
 /** Human figure shown beside a candidate, so the member can tell them apart. */
 export function candidateMetric(c: AssetCandidate): string {
   if (c.marketCap !== undefined && c.marketCap > 0) return formatCompact(c.marketCap);
@@ -241,9 +260,12 @@ export class CryptoPriceService {
   async resolve(
     symbol: string,
     scope = '*',
+    /** The member said this word is a coin, so a single match needs no question. */
+    declared = false,
   ): Promise<
     | { kind: 'mapping'; mapping: AssetMapping; autoResolved?: boolean }
     | { kind: 'ambiguous'; options: AssetCandidate[]; provider: string }
+    | { kind: 'only-small'; option: AssetCandidate; provider: string }
     | { kind: 'unknown' }
     | { kind: 'unavailable' }
   > {
@@ -268,24 +290,45 @@ export class CryptoPriceService {
         sawProvider = true;
         this.noteHealth(provider.name, true, 'resolved');
         if (candidates.length === 0) continue;
+        const settings = this.deps.settings();
         if (candidates.length === 1) {
           const only = candidates[0] as AssetCandidate;
-          const mapping = await this.pin(symbol, only, provider.name, 'resolved', scope);
-          return { kind: 'mapping', mapping };
+          if (plainlyReal(only, settings.minMarketCapUsd)) {
+            const mapping = await this.pin(symbol, only, provider.name, 'resolved', scope);
+            return { kind: 'mapping', mapping };
+          }
+          if (declared) {
+            const mapping = await this.pin(symbol, only, provider.name, 'member-choice', scope);
+            log.info(`Price: "${symbol}" pinned to ${only.name}; the member called it a coin.`);
+            return { kind: 'mapping', mapping };
+          }
+          if (only.sizeError !== undefined) {
+            // The size could not be read. "A small token" would be a guess about Kaspa, and a
+            // thinner source further down the chain knows less, not more. Say it failed.
+            const cls = classifyFailure(only.sizeError);
+            this.note('resolve', provider.name, symbol, cls.outcome, 0, only.sizeError, cls.status);
+            return { kind: 'unavailable' };
+          }
+          this.note('resolve', provider.name, symbol, 'ok', 0);
+          return { kind: 'only-small', option: only, provider: provider.name };
         }
 
         // §4 — rank by the figure that actually separates a real asset from a
         // clone: market capitalisation, or pool liquidity for DEX results.
         const ranked = [...candidates].sort((a, b) => weightOf(b) - weightOf(a));
-        const settings = this.deps.settings();
 
         // Auto-resolve on dominance. Asking whether someone means Bitcoin or
         // "Bitcoin AI" is not a real question, and putting it to a member who
-        // cannot be expected to know is worse than deciding.
+        // cannot be expected to know is worse than deciding. Dominance among small tokens is
+        // no evidence of anything, so the leader has to be plainly real as well.
         const top = ranked[0] as AssetCandidate;
         const runnerUp = ranked[1];
         const factor = settings.dominanceFactor;
-        if (factor > 0 && weightOf(top) > 0 && weightOf(top) >= weightOf(runnerUp) * factor) {
+        if (
+          factor > 0 &&
+          plainlyReal(top, settings.minMarketCapUsd) &&
+          weightOf(top) >= weightOf(runnerUp) * factor
+        ) {
           const mapping = await this.pin(symbol, top, provider.name, 'resolved', scope);
           log.info(`Price: "${symbol}" auto-resolved to ${top.name} (dominant by ${factor}x).`);
           this.note('resolve', provider.name, symbol, 'ok', 0);
@@ -322,6 +365,73 @@ export class CryptoPriceService {
     // "Every provider answered and none knows it" is a DIFFERENT thing from
     // "nothing answered", and the member is told a different thing (§3).
     return sawProvider ? { kind: 'unknown' } : { kind: 'unavailable' };
+  }
+
+  /**
+   * The asset at a contract address (CCB-S6-026). An address names one token on one chain, so
+   * the member has said both that it is a coin and which.
+   *
+   * It is pinned under the word they used when that word IS the token's ticker and is free,
+   * and under the address otherwise. Never over a pin that exists: a ticker somebody chose
+   * for their token must not reach the row of the coin it imitates.
+   */
+  private async resolveContract(
+    contract: string,
+    word: string | undefined,
+    scope: string,
+  ): Promise<Awaited<ReturnType<CryptoPriceService['resolve']>>> {
+    const same = (m: AssetMapping | null): m is AssetMapping =>
+      m !== null && (m.contract ?? '').toLowerCase() === contract.toLowerCase();
+    for (const key of [word, contract]) {
+      const known = key ? await findMapping(this.deps.db, key, scope) : null;
+      if (same(known)) {
+        void touchMapping(this.deps.db, known.id).catch(() => undefined);
+        return { kind: 'mapping', mapping: known };
+      }
+    }
+    let answered = false;
+    for (const provider of this.chain()) {
+      if (!provider.resolveContract) continue;
+      if (!this.allowCall(provider.name)) {
+        this.note('resolve', provider.name, contract, 'skipped-rate-limit', 0);
+        continue;
+      }
+      try {
+        const found = await provider.resolveContract(contract);
+        answered = true;
+        this.noteHealth(provider.name, true, 'resolved');
+        if (found.length === 0) continue;
+        this.note('resolve', provider.name, contract, 'ok', 0);
+        if (found.length > 1) {
+          return {
+            kind: 'ambiguous',
+            options: found.slice(0, this.deps.settings().maxCandidates),
+            provider: provider.name,
+          };
+        }
+        const only = found[0] as AssetCandidate;
+        const free =
+          word !== undefined &&
+          word.toUpperCase() === only.symbol.trim().toUpperCase() &&
+          !asFiat(word) &&
+          (await findMapping(this.deps.db, word, scope)) === null;
+        const mapping = await this.pin(
+          free ? word : contract,
+          only,
+          provider.name,
+          'member-choice',
+          scope,
+        );
+        return { kind: 'mapping', mapping };
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        const cls = classifyFailure(detail);
+        this.noteHealth(provider.name, false, detail);
+        this.note('resolve', provider.name, contract, cls.outcome, 0, detail, cls.status);
+        log.warn(`Price: ${provider.name} failed to resolve a contract address (${cls.outcome}).`);
+      }
+    }
+    return answered ? { kind: 'unknown' } : { kind: 'unavailable' };
   }
 
   /**
@@ -631,6 +741,7 @@ export class CryptoPriceService {
      * that was never wired up.
      */
     alternates?: readonly string[],
+    asked: AskedAs = {},
   ): Promise<PriceOutcome> {
     // Marks the start of THIS question, so the failure reason reported below is
     // read from this run's attempts and not from an older one's.
@@ -639,7 +750,16 @@ export class CryptoPriceService {
     // against the pin table only — no provider call — so it cannot itself become
     // a resolution.
     let chosen = baseTextIn;
-    if (alternates && alternates.length > 0 && !(await this.isPinned(baseTextIn, scope))) {
+    const isDeclared = (word: string): boolean =>
+      (asked.declared ?? []).includes(word.trim().toUpperCase());
+    // A word the member called a coin is not traded for a neighbour that happens to be known.
+    if (
+      !asked.contract &&
+      !isDeclared(baseTextIn) &&
+      alternates &&
+      alternates.length > 0 &&
+      !(await this.isPinned(baseTextIn, scope))
+    ) {
       for (const alt of alternates) {
         if (alt && alt !== baseTextIn && (await this.isPinned(alt, scope))) {
           chosen = alt;
@@ -648,18 +768,38 @@ export class CryptoPriceService {
       }
     }
     const baseText = chosen;
-    const baseFiat = asFiat(baseText);
-    const baseRes = baseFiat ? null : await this.resolve(baseText, scope);
+    const baseFiat = asked.contract ? undefined : asFiat(baseText);
+    const baseRes = asked.contract
+      ? await this.resolveContract(
+          asked.contract,
+          baseText === asked.contract ? undefined : baseText,
+          scope,
+        )
+      : baseFiat
+        ? null
+        : await this.resolve(baseText, scope, isDeclared(baseText));
     if (baseRes?.kind === 'ambiguous') {
       return {
         kind: 'ambiguous',
-        symbol: baseText,
+        // The key a pick is pinned under. For an address that is the address: the ticker may
+        // belong to somebody else's coin.
+        symbol: asked.contract ?? baseText,
         options: baseRes.options,
         provider: baseRes.provider,
       };
     }
+    if (baseRes?.kind === 'only-small') {
+      return {
+        kind: 'only-small',
+        symbol: baseText,
+        option: baseRes.option,
+        provider: baseRes.provider,
+      };
+    }
     if (baseRes?.kind === 'unknown') return { kind: 'unknown-asset', symbol: baseText };
-    if (baseRes?.kind === 'unavailable') return this.unavailableSince(askedAt, [baseText, quoteText ?? '']);
+    if (baseRes?.kind === 'unavailable') {
+      return this.unavailableSince(askedAt, [asked.contract ?? baseText, quoteText ?? '']);
+    }
     if (!baseRes && baseFiat) {
       // "what is USD worth" is not a question this answers.
       return { kind: 'unknown-asset', symbol: baseText };
@@ -705,7 +845,15 @@ export class CryptoPriceService {
     }
 
     // Asset → asset: cross through the base currency.
-    const otherRes = await this.resolve(quoteName, scope);
+    const otherRes = await this.resolve(quoteName, scope, isDeclared(quoteName));
+    if (otherRes.kind === 'only-small') {
+      return {
+        kind: 'only-small',
+        symbol: quoteName,
+        option: otherRes.option,
+        provider: otherRes.provider,
+      };
+    }
     if (otherRes.kind === 'ambiguous') {
       return {
         kind: 'ambiguous',

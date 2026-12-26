@@ -38,6 +38,12 @@ export interface AssetCandidate {
   marketCap?: number;
   /** Pool liquidity in USD, for DEX results (§4). */
   liquidity?: number;
+  /**
+   * Why the size could not be READ, where the provider has one and the call failed
+   * (CCB-S6-026). Not the same as a small asset: nothing may be said about its size, and
+   * nothing may be pinned on it.
+   */
+  sizeError?: string;
 }
 
 /** A price, and the evidence for where it came from. */
@@ -94,6 +100,12 @@ export interface PriceProvider {
    * than one is normal and is what drives the disambiguation question.
    */
   resolveSymbol(symbol: string): Promise<AssetCandidate[]>;
+
+  /**
+   * Finds a token by its contract address, one candidate per chain it exists on. Only a
+   * source that prices by contract has it (CCB-S6-026).
+   */
+  resolveContract?(contract: string): Promise<AssetCandidate[]>;
 
   /**
    * Prices an asset this provider already knows by id. `chain` and `contract`

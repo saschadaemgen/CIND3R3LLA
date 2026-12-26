@@ -227,7 +227,11 @@ Everything else Cinderella does is inbound. The Crypto Prices plugin adds the on
 whichever of three providers is configured.
 
 - **What leaves the host:** a canonical asset id (or a chain and contract address) and a
-  currency code. No member id, no message text, no group identity.
+  currency code. No member id, no message text, no group identity. When a word has no pin yet,
+  the WORD that was asked about, or the contract address a member wrote, is what the providers
+  are asked for (CCB-S6-026 states it; the word was sent before that too).
+- **The size of a match** is one more read per resolution (CCB-S6-026): CoinGecko
+  `/coins/markets`, CoinMarketCap `/v2/cryptocurrency/quotes/latest` with the matched ids.
 - **Attribution is a licence term.** CoinGecko requires "Powered by CoinGecko" and
   CoinMarketCap requires "Data provided by CoinMarketCap.com" wherever their data is shown.
   A group chat has no footer, so the credit is appended to the reply and names the provider

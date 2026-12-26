@@ -1095,9 +1095,8 @@ Open:
 ## Publish answered as price (CCB-S6-002, D-264) — fixed, and what it leaves
 
 - [x] A publish request is no longer answered by the price plugin.
-- [ ] A symbol is pinned as soon as it resolves, even when no price can be fetched for it, so an
-      ordinary word can become a permanent "coin". Production holds such pins (`PUBLISH`,
-      probably `SHOW`); they can be removed on the Crypto Prices page.
+- [x] A symbol was pinned as soon as it resolved, so an ordinary word could become a permanent
+      "coin". Fixed under CCB-S6-026; the pins it had written were removed on 2026-12-26.
 - [ ] Other short intent phrases still match with typo tolerance and may claim ordinary words.
       Not swept.
 
@@ -2122,9 +2121,8 @@ has the same problem in the other direction (it suggests video channels).
   question. **Removed on the operator's instruction on 2026-12-26**, as one transaction that
   refused to commit unless exactly those seven unlocked rows went: this line said "still listed
   on the price plugin's page for the operator to remove" until then. Pins are read from the
-  database on every request, so nothing had to be restarted. What remains open is the cause:
-  an unambiguous provider match is still pinned automatically, so a real price question about
-  an ordinary word can write the next one.
+  database on every request, so nothing had to be restarted. The cause was
+  fixed under CCB-S6-026: only a plainly real asset is pinned without a member's yes.
 - **Her origin text.** The shipped origin says she thinks on hardware her operator can put his
   hand on and names no cloud. It is the operator's text and was not changed. The run facts
   outrank it by rule, and the two should be read side by side once he has filled the facts in.
@@ -2152,3 +2150,15 @@ has the same problem in the other direction (it suggests video channels).
 - **`<div id="stream-top-spacer" style="height: 0">`** on the ordinary stream page is refused
   by its own policy with a console warning (`render.ts`). It was there before this work and
   costs nothing but the warning.
+
+## No ordinary word becomes a coin by itself (CCB-S6-026, D-287): what it leaves
+
+- **Some words name a coin above the floor.** Measured on 2026-12-26: GAS 59 million, HOME 34
+  million, GAME 15 million. "What does a home cost?" pins HOME without a question. A floor that
+  stopped them would ask about Zano, Pirate Chain, Nano, Epic Cash, Ergo and Firo as well.
+- **Some real coins stand below it or have no listed size** and cost one yes each: Ravencoin
+  9.7 million, Quai, Alephium, Session, Beam, Grin, and PulseChain (PLS) and PulseX (PLSX), for
+  which CoinGecko gives a market cap of zero. The sentence calls each a "small token".
+- **The list keeps junk.** RTX, SHOW and BTX have several small namesakes today, so a member who
+  asks about a graphics card is shown a list of tokens, as before. The briefing kept it.
+- **A price from the web** is as good as the snippets, as for every lookup.

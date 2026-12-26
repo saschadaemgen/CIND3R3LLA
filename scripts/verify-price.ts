@@ -275,7 +275,8 @@ async function main(): Promise<void> {
   });
   let nowMs = 1_000_000;
 
-  primary.knows = [{ id: '5015', symbol: 'TESTCOIN', name: 'Testcoin' }];
+  // With a market cap above the floor: one match alone no longer pins (CCB-S6-026).
+  primary.knows = [{ id: '5015', symbol: 'TESTCOIN', name: 'Testcoin', marketCap: 50_000_000 }];
   primary.price = 60000;
   const first = await svc.resolve('TESTCOIN');
   check('an unambiguous symbol resolves', first.kind === 'mapping');
@@ -492,7 +493,7 @@ async function main(): Promise<void> {
   section('9. Conversion — cross rate through the base currency');
 
   svc.clearCache();
-  primary.knows = [{ id: 'conv2', symbol: 'CONVB', name: 'ConvB' }];
+  primary.knows = [{ id: 'conv2', symbol: 'CONVB', name: 'ConvB', marketCap: 50_000_000 }];
   await svc.resolve('CONVB');
   await upsertMapping(db, {
     symbol: 'HEXX',

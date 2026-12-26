@@ -50,6 +50,16 @@ export interface CryptoPricesSettings {
    * question; 0 disables and always asks.
    */
   dominanceFactor: number;
+  /**
+   * The market capitalisation in USD from which a lookup may pin an asset BY ITSELF
+   * (CCB-S6-026, D-287). Below it she asks, or shows the list.
+   *
+   * Only a listed market capitalisation counts. Measured on 2026-12-26: a rank does not
+   * separate (SHOW 994, Firo 958), a pool does not (the largest of a namesake held 22,000
+   * USD, Wrapped Pulse 642,000), and a DEX's own market cap is price times supply (a SHOW
+   * token claimed 346 million over a pool of 6,800).
+   */
+  minMarketCapUsd: number;
 }
 
 function providerDefaults(enabled: boolean): ProviderSettings {
@@ -75,6 +85,9 @@ export const DEFAULT_CRYPTO_PRICES: CryptoPricesSettings = {
   disclaimer: '',
   maxCandidates: 4,
   dominanceFactor: 100,
+  // The largest of the seven words was SHOW at 6.4 million; Ravencoin stood at 9.7, Firo at
+  // 11.7, Ergo at 12.8 and Kaspa at 691. Ten million stops all seven and lets the rest pass.
+  minMarketCapUsd: 10_000_000,
 };
 
 function rec(v: unknown): Record<string, unknown> {
@@ -171,6 +184,13 @@ export function normalizeCryptoPrices(
     disclaimer: str(o['disclaimer'], previous.disclaimer, 300).trim(),
     maxCandidates: int(o['maxCandidates'], 2, 10, previous.maxCandidates),
     dominanceFactor: int(o['dominanceFactor'], 0, 100_000, previous.dominanceFactor),
+    // Never zero: a floor of nothing is the behaviour that turned WEATHER into a coin.
+    minMarketCapUsd: int(
+      o['minMarketCapUsd'],
+      1_000_000,
+      1_000_000_000_000,
+      previous.minMarketCapUsd,
+    ),
   };
 }
 

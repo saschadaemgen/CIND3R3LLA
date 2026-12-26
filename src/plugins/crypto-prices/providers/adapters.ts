@@ -106,7 +106,7 @@ export class CoinMarketCapProvider implements PriceProvider {
     }
     const data = rec(body)['data'];
     if (!Array.isArray(data)) return [];
-    return data
+    const candidates = data
       .map((raw) => {
         const r = rec(raw);
         const platform = rec(r['platform']);
@@ -124,6 +124,38 @@ export class CoinMarketCapProvider implements PriceProvider {
         return c;
       })
       .filter((c) => c.id !== '');
+    return this.withMarketCaps(candidates.slice(0, 20));
+  }
+
+  /**
+   * The map endpoint gives a rank and no size, and a rank cannot tell a real asset from a
+   * namesake: measured on 2026-12-26, a token called SHOW stood at 994 and Firo at 958
+   * (CCB-S6-026). One more call reads the market capitalisation. The SELF-REPORTED figure in
+   * the same answer is what the project says about itself and is never used.
+   */
+  private async withMarketCaps(candidates: AssetCandidate[]): Promise<AssetCandidate[]> {
+    if (candidates.length === 0) return candidates;
+    try {
+      const body = await httpJson(
+        `${this.base()}/v2/cryptocurrency/quotes/latest` +
+          `?id=${encodeURIComponent(candidates.map((c) => c.id).join(','))}&convert=USD`,
+        {
+          headers: this.headers(),
+          timeoutMs: this.opts.timeoutMs(),
+          ...(this.opts.fetchImpl ? { fetchImpl: this.opts.fetchImpl } : {}),
+        },
+      );
+      const data = rec(rec(body)['data']);
+      for (const c of candidates) {
+        const cap = num(rec(rec(rec(data[c.id])['quote'])['USD'])['market_cap']);
+        if (cap !== undefined) c.marketCap = cap;
+      }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      for (const c of candidates) c.sizeError = detail;
+      log.warn(`CoinMarketCap: reading the size of ${String(candidates.length)} asset(s) failed (${detail}); nothing is pinned on this answer.`);
+    }
+    return candidates;
   }
 
   async fetchQuote(ref: AssetRef, vs: string): Promise<ProviderQuote> {
@@ -238,7 +270,9 @@ export class CoinGeckoProvider implements PriceProvider {
   }
 
   private async withMarketCaps(candidates: AssetCandidate[]): Promise<AssetCandidate[]> {
-    if (candidates.length < 2) return candidates;
+    // One candidate alone needs its figure as much as five do (CCB-S6-026): "the only match"
+    // says nothing about what was matched.
+    if (candidates.length === 0) return candidates;
     try {
       const ids = candidates.map((c) => c.id).join(',');
       const body = await httpJson(
@@ -267,8 +301,10 @@ export class CoinGeckoProvider implements PriceProvider {
       // silently (CCB-S3-023): a swallowed /coins/markets failure would leave the
       // provider looking healthy while contested tickers rank wrongly and can pin
       // the wrong asset. Log it so a degraded ranking is distinguishable.
+      const detail = err instanceof Error ? err.message : String(err);
+      for (const c of candidates) c.sizeError = detail;
       log.warn(
-        `CoinGecko: market-cap enrichment for ranking failed (${err instanceof Error ? err.message : String(err)}); ` +
+        `CoinGecko: market-cap enrichment for ranking failed (${detail}); ` +
           `falling back to rank order for this disambiguation.`,
       );
     }
@@ -354,7 +390,21 @@ export class DexscreenerProvider implements PriceProvider {
     });
   }
 
-  async resolveSymbol(symbol: string): Promise<AssetCandidate[]> {
+  resolveSymbol(symbol: string): Promise<AssetCandidate[]> {
+    const want = symbol.trim().toLowerCase();
+    return this.search(symbol, (baseToken) => s(baseToken['symbol']).toLowerCase() === want);
+  }
+
+  /** The token at an address, once per chain it exists on: forked chains reuse addresses. */
+  resolveContract(contract: string): Promise<AssetCandidate[]> {
+    const want = contract.trim().toLowerCase();
+    return this.search(contract, (baseToken) => s(baseToken['address']).toLowerCase() === want);
+  }
+
+  private async search(
+    symbol: string,
+    wanted: (baseToken: Record<string, unknown>) => boolean,
+  ): Promise<AssetCandidate[]> {
     let body: unknown;
     try {
       body = await this.get(`${this.base()}/latest/dex/search?q=${encodeURIComponent(symbol)}`);
@@ -364,13 +414,12 @@ export class DexscreenerProvider implements PriceProvider {
     const pairs = rec(body)['pairs'];
     if (!Array.isArray(pairs)) return [];
 
-    const want = symbol.trim().toLowerCase();
     // One candidate per (chain, token), keeping the deepest pool's figures.
     const best = new Map<string, AssetCandidate & { liquidity: number }>();
     for (const raw of pairs) {
       const p = rec(raw);
       const baseToken = rec(p['baseToken']);
-      if (s(baseToken['symbol']).toLowerCase() !== want) continue;
+      if (!wanted(baseToken)) continue;
       const chain = s(p['chainId']);
       const contract = s(baseToken['address']);
       if (!chain || !contract) continue;

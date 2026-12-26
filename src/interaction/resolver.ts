@@ -167,11 +167,15 @@ const EXPLICIT_ONLY: Partial<Record<Intent, { names: (text: string) => boolean; 
  */
 export {
   asksToLookItUp,
+  asksWhatAThingCosts,
   asksWhatSomethingIs,
   mentionsConsent,
   namesAPrice,
   namesAPriceOutright,
 } from './rules.js';
+
+/** The rule engine's own reading, whatever resolver is active (CCB-S6-026). */
+export { ruleResolver } from './rules.js';
 
 function explicitOnly(result: IntentResult, text: string): IntentResult {
   const bar = EXPLICIT_ONLY[result.intent];

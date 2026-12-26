@@ -603,12 +603,15 @@ no confirmation, no consent involvement, nothing journalled.
 | `providers/types.ts` | The `PriceProvider` seam: resolve, quote, capabilities, attribution |
 | `providers/adapters.ts` | CoinMarketCap, CoinGecko, Dexscreener |
 | `service.ts` | Lazy resolution, pinning, the quote cache, failover, cross rates |
+| `meaning.ts` | What a member said: was the word called a coin, a contract address, and the answer to "is that the one you mean?" |
 | `settings.ts` | The plugin's own settings, including write-only keys |
 | `../secrets.ts` | AES-256-GCM at rest for provider keys |
 | `../../db/asset-mappings.ts` | The pinned symbol→asset table |
 
-**Resolved once, pinned forever.** A symbol is resolved on first use; one match pins
-automatically, several make her ask and the member's answer is pinned. Pins are global by
+**Resolved once, pinned forever.** A symbol is resolved on first use. A lookup pins by itself
+only an asset whose LISTED market capitalisation reaches `minMarketCapUsd` (10,000,000 by
+default), alone or by dominance; otherwise she asks, and the member's answer is pinned
+(CCB-S6-026, §81). Pins are global by
 default and never silently re-resolved, because provider rankings move and a quietly different
 answer on a later day is worse than no answer. An operator can lock, edit or delete a pin;
 deleting forces a fresh resolution.
@@ -4667,3 +4670,28 @@ play request to the music lane when the model did not, and to choose the track.
 - **Checks.** `verify:full-view` (offline) and `verify:full-view-browser` (a real Chrome
   through `scripts/lib/chrome.ts`, framed by `scripts/lib/full-view-host.ts`, over the stage
   in `scripts/lib/full-view-stage.ts`).
+
+## 81. No ordinary word becomes a coin by itself (CCB-S6-026, D-287)
+
+- **What may pin without asking.** `plainlyReal(candidate, floor)` in
+  `src/plugins/crypto-prices/service.ts`, on both automatic paths of `resolve()`: the only
+  match, and the dominant one. Only a market capitalisation a listing gives counts. Both
+  listing adapters read it for a single candidate too: CoinGecko from `/coins/markets`,
+  CoinMarketCap from `/v2/cryptocurrency/quotes/latest`, because its map gives only a rank.
+  A size whose read FAILED (`sizeError`) is not called small: the lookup is reported as failed.
+- **The question.** Outcome `only-small`, persona line `priceOnlySmall`, state
+  `CoinQuestion` in `state.ts` (per member and room, as long as a pick from the list lasts,
+  dropped by any other instruction). `settleCoinQuestion` in the engine: a yes pins as
+  `member-choice` and answers the whole first question, a no hands the member's own question
+  to the web lookup, or says `priceNotACoin` where web search is off. A pin that exists by
+  then is not rewritten.
+- **Already said.** `declaredCoins` and `contractIn` read the member's words, never a model's
+  slots. An address is resolved by `resolveContract` and pinned under the word beside it when
+  that is the token's free ticker, else under the address.
+- **Reaching the price lane.** `asksWhatAThingCosts` claims "what does X cost", "price of X"
+  and "was kostet X" back from a model that called it conversation, unless this bot's
+  documents hold something on it. A thing no provider lists goes straight to the web lookup
+  where that is on. The weather lane no longer takes a price question about a coin called
+  WEATHER.
+- **The page.** Crypto Prices, Answering: the floor and the dominance factor. Pinned assets:
+  how each pin came about and when it was last used.

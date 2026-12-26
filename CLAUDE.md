@@ -1048,6 +1048,10 @@ command is never named without the plain wording beside it. Each fix was removed
 source and its case went red; that pass is recorded in the briefing's register row.
 `npm run verify:visitor-live` puts the four questions the report quotes to the real model. Read
 its output rather than its exit code),
+`verify:coin-words` (CCB-S6-026, D-287: the seven words production held as coins through the
+real adapters with recorded provider answers, none pinned without a yes, the question and every
+answer in both languages, what counts as size, and the page. Nineteen guards were removed one
+at a time, each turning it red),
 `verify:full-view` (CCB-S6-025, D-286: the view document and its policy, the item read with its
 404s and its neighbours on a limited instance, "Metadata removed" only where the public file is
 the cleaned copy, the message reader's allow-list driven with 23 malformed messages beside 8

@@ -29,6 +29,8 @@
  * the whole of it runs in a harness with nothing else.
  */
 
+import { declaredCoins } from '../plugins/crypto-prices/meaning.js';
+
 /** The three things the operator may state about where she runs. Each may be empty. */
 export interface RunFacts {
   /** Where the bot's own process and database run. */
@@ -477,6 +479,8 @@ export function stripBrushOffs(text: string): { text: string; removed: string[] 
 const WEATHER =
   /\b(?:weather|forecast|temperature\s+(?:in|at|outside|today|tomorrow)|is\s+it\s+(?:raining|snowing|sunny|cold|hot|warm)\b.{0,20}\b(?:in|at|outside|today)|will\s+it\s+(?:rain|snow)|wetter|wettervorhersage|regnet\s+es|schneit\s+es)\b/iu;
 
+const ASKS_A_PRICE = /\b(?:how\s+much\s+(?:is|are)|wie\s*viel\s+(?:ist|sind)|price|cost|costs|kostet|kosten|preis|kurs)\b|\b(?:weather|wetter)\s+(?:is\s+)?(?:worth|wert)\b/iu;
+
 /**
  * A question about the weather. She has no weather feature, and production sent one to
  * the price lookup three times: "Weather in every country" has the shape of a currency
@@ -485,6 +489,9 @@ const WEATHER =
 export function asksAboutWeather(text: string): boolean {
   const t = text.trim();
   if (t.length === 0 || t.length > 160) return false;
+  // "What is the price of WEATHER?" and "$WEATHER" ask about a coin by that name
+  // (CCB-S6-026). Whether there is one is for the price lookup to say, and it asks first.
+  if (ASKS_A_PRICE.test(t) || declaredCoins(t).length > 0) return false;
   return WEATHER.test(t);
 }
 

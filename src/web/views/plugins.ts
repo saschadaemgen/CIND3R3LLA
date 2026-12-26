@@ -55,7 +55,7 @@ import {
   SEARCH_PROVIDER_NOTES,
   describeWebSearchKey,
 } from '../../plugins/web-search/settings.js';
-import { badge, card, pageHeader } from './ui.js';
+import { badge, card, fmtDate, pageHeader } from './ui.js';
 import { CRYPTO_PRICES_ID } from '../../plugins/crypto-prices/plugin.js';
 import { providerKeyStatus } from '../../plugins/crypto-prices/settings.js';
 import { CryptoPriceService, type PinCheck } from '../../plugins/crypto-prices/service.js';
@@ -70,6 +70,15 @@ import {
   updateMapping,
   upsertMapping,
 } from '../../db/asset-mappings.js';
+
+/** How a pin came about, in the operator's words (CCB-S6-026). */
+const PIN_ORIGIN: Record<string, string> = {
+  seed: 'Seed, shipped with her',
+  manual: 'Set by you',
+  'member-choice': 'Chosen by a member',
+  resolved: 'Written by a lookup',
+};
+const pinUsed = (at: string | null): string => (at === null ? 'Never' : fmtDate(at));
 
 const INPUT = 'w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm';
 
@@ -686,6 +695,16 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
               number('rateLimitPerChat', s.rateLimitPerChat, 1, 600),
             )}
             ${field(
+              'Smallest coin pinned without asking (market cap in USD)',
+              number('minMarketCapUsd', s.minMarketCapUsd, 1_000_000, 1_000_000_000_000),
+              'There is a token for almost every word. A lookup pins a coin by itself only when a listed market cap of at least this stands behind it. Below it she asks "Is that the one you mean?" and pins only on a yes. A pool size, a rank or a figure a token reports about itself does not count.',
+            )}
+            ${field(
+              'Dominance factor',
+              number('dominanceFactor', s.dominanceFactor, 0, 100_000),
+              'When several coins share a symbol: how many times larger the biggest must be than the next to be taken without showing the list. It must also reach the market cap above. 0 always shows the list.',
+            )}
+            ${field(
               'Disclaimer (optional, off by default)',
               text('disclaimer', s.disclaimer, 'Market data for information only.'),
               'Appended to every price reply. Empty means none.',
@@ -699,7 +718,8 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
         'Pinned assets',
         html`<p class="mb-3 text-sm text-slate-500">
             A symbol is resolved once and then pinned here, so the same question always means the
-            same asset. Deleting a row makes the next question resolve it again.
+            same asset. Deleting a row makes the next question resolve it again. An ordinary word
+            that a lookup or a member turned into a coin does not belong here: delete it.
             <strong>Locked</strong> rows are never touched by automatic resolution, which is how a
             contested ticker stays pinned to the asset you chose.
           </p>
@@ -713,7 +733,8 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
                   <th class="py-2 pr-3">Asset</th>
                   <th class="py-2 pr-3">Chain / contract</th>
                   <th class="py-2 pr-3">Provider ids</th>
-                  <th class="py-2 pr-3">Source</th>
+                  <th class="py-2 pr-3">How it came about</th>
+                  <th class="py-2 pr-3">Last used</th>
                   <th class="py-2"></th>
                 </tr>
               </thead>
@@ -721,7 +742,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
                 ${
                   mappings.length === 0
                     ? html`<tr>
-                        <td colspan="6" class="py-3 text-sm text-slate-500">
+                        <td colspan="7" class="py-3 text-sm text-slate-500">
                           Nothing pinned yet. The first time someone asks about a symbol it is
                           resolved and recorded here.
                         </td>
@@ -743,7 +764,12 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
                                 .join(', ') || '—'
                             }
                             </td>
-                            <td class="py-2 pr-3 text-xs text-slate-500">${m.source}</td>
+                            <td class="py-2 pr-3 text-xs text-slate-500">
+                              ${PIN_ORIGIN[m.source] ?? m.source}
+                            </td>
+                            <td class="py-2 pr-3 whitespace-nowrap text-xs text-slate-500">
+                              ${pinUsed(m.lastUsedAt)}
+                            </td>
                             <td class="py-2">
                               <div class="flex gap-2">
                                 <form method="post" action="/plugins/crypto-prices">
@@ -977,6 +1003,8 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
             cacheTtlSeconds: str('cacheTtlSeconds'),
             rateLimitPerMember: str('rateLimitPerMember'),
             rateLimitPerChat: str('rateLimitPerChat'),
+            minMarketCapUsd: str('minMarketCapUsd'),
+            dominanceFactor: str('dominanceFactor'),
             disclaimer: str('disclaimer'),
           },
           actor,

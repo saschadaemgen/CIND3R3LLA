@@ -60,11 +60,13 @@ import {
   carryOverSlots,
   mentionsConsent,
   namesAPrice,
+  asksWhatAThingCosts,
   namesAPriceOutright,
+  ruleResolver,
   asksToLookItUp,
   resolveIntent,
 } from './resolver.js';
-import { ConversationState, type PendingChoice, type PendingConfirmation, readingAllowanceMs } from './state.js';
+import { ConversationState, type CoinQuestion, type PendingChoice, type PendingConfirmation, readingAllowanceMs } from './state.js';
 import {
   NEAR_MISS_EXCERPT,
   recordNearMiss,
@@ -83,7 +85,15 @@ import {
 import type { BotReplyMeta, ReplyMention } from '../capture/bot-message.js';
 import type { MemberCategory, ReplyCategory } from '../archive/settings.js';
 import { detectLanguage, fuzzyEquals, normTokens } from './text.js';
-import type { PriceOutcome } from '../plugins/crypto-prices/service.js';
+import type { AskedAs, PriceOutcome } from '../plugins/crypto-prices/service.js';
+import {
+  contractIn,
+  declaredCoins,
+  isCoinNoun,
+  plainName,
+  readCoinAnswer,
+  withoutChain,
+} from '../plugins/crypto-prices/meaning.js';
 import { formatAmount, formatValue, describeAge } from '../price/format.js';
 import { candidateMetric } from '../plugins/crypto-prices/service.js';
 import { formatOutbound, type OutboundReply } from './reply.js';
@@ -460,6 +470,7 @@ export interface InteractionDeps {
       amount: number,
       scope?: string,
       alternates?: string[],
+      asked?: AskedAs,
     ): Promise<PriceOutcome>;
     pin(
       symbol: string,
@@ -672,6 +683,8 @@ export interface WebSearchLookup {
 }
 
 interface ReplyOptions {
+  /** Shapes the line's template before its values are filled in (CCB-S6-026). */
+  template?: (template: string) => string;
   /**
    * Whether this reply opens/refreshes the follow-up window (§2). True for
    * everything except nickname retorts, which must never start a conversation.
@@ -1319,6 +1332,15 @@ export class InteractionEngine {
       this.handledCategory = null;
     }
 
+    // "Is that the one you mean?" (CCB-S6-026). Yes, no, "the coin", "the phone". Anything
+    // else is not an answer and goes on as an ordinary message.
+    const coin = this.state.getCoinQuestion(msg.groupId, msg.senderMemberId, now);
+    if (coin && forced === undefined) {
+      this.handledCategory = 'disambiguation';
+      if (await this.settleCoinQuestion(msg, s, instruction, coin, now)) return true;
+      this.handledCategory = null;
+    }
+
     let result = forced !== undefined
       ? ({ intent: forced, confidence: 1, slots: {}, lang } as Awaited<ReturnType<typeof resolveIntent>>)
       : await resolveIntent(instruction, {
@@ -1420,6 +1442,11 @@ export class InteractionEngine {
     if (pending && result.intent !== 'UNKNOWN') {
       this.state.clearPending(msg.groupId, msg.senderMemberId);
     }
+    // The same for her question about a coin, so that a later "yes" to something else can
+    // never write a pin.
+    if (coin && result.intent !== 'UNKNOWN') {
+      this.state.clearCoinQuestion(msg.groupId, msg.senderMemberId);
+    }
 
     // A message that literally begins with "help"/"hilfe" is a help request
     // (CCB-S3-010 §2a). It has to be forced here because "help consent" and
@@ -1508,6 +1535,36 @@ export class InteractionEngine {
       (await this.answerAboutHerself(msg, s, lang, instruction, explicit, now))
     ) {
       return true;
+    }
+
+    // ── "WHAT DOES AN IPHONE COST?" IS NOT ANSWERED FROM MEMORY (CCB-S6-026) ──
+    //
+    // The model calls a price question about a thing conversation, as it is told to, and the
+    // conversation then named a price nobody had looked up. The rules may claim it back: the
+    // price lane asks, looks up, or says it cannot. Not where the operator's own documents
+    // speak about it, which conversation answers from and names.
+    if (
+      forced === undefined &&
+      !tooLong &&
+      !carried &&
+      result.intent === 'UNKNOWN' &&
+      this.deps.capabilities().includes('PRICE') &&
+      (explicit || instruction.trim().endsWith('?')) &&
+      asksWhatAThingCosts(instruction) &&
+      !mentionsConsent(instruction) &&
+      !this.aboutHerRules(msg, now, true)
+    ) {
+      const ruled = await ruleResolver.resolve(instruction, {
+        threshold,
+        defaultLanguage: lang,
+        intents: this.deps.capabilities(),
+      });
+      if (ruled.intent === 'PRICE' && !(await this.documentsSpeakOf(instruction))) {
+        result = ruled;
+        if (ruled.langMatched === true && s.replyLanguageMode !== 'fixed' && s.persona[ruled.lang]) {
+          lang = ruled.lang;
+        }
+      }
     }
 
     // ── NO PRICE WORD, NO AMOUNT, NO COIN: NOT A PRICE QUESTION (CCB-S6-002) ───
@@ -1732,7 +1789,7 @@ export class InteractionEngine {
       }
 
       case 'PRICE':
-        return this.answerPrice(msg, s, lang, result.slots, now, carried);
+        return this.answerPrice(msg, s, lang, result.slots, now, carried, instruction);
 
       case 'MUSIC':
         return this.answerMusicSafely(msg, s, lang, instruction);
@@ -3694,10 +3751,31 @@ export class InteractionEngine {
      * own — see the ambiguity branch (§1).
      */
     carried = false,
+    /** The member's own words. What they called a coin is read here, never from a model. */
+    words = '',
   ): Promise<boolean> {
     const prices = this.deps.prices?.() ?? null;
     const cfg = this.deps.priceSettings?.();
-    const base = slots.base;
+    const declared = declaredCoins(words);
+    const contract = contractIn(words);
+    let base = slots.base;
+    // "What does the token WEATHER cost" makes "token" the first word that could be an asset.
+    // The one the member named is the one they mean.
+    if (declared.length > 0 && (base === undefined || isCoinNoun(base.split(/\s+/).at(-1) ?? ''))) {
+      base = declared.find((w) => w !== slots.quote?.toUpperCase()) ?? base;
+    }
+    // "What does an RTX 5090 cost?": the number after the name belongs to the name.
+    if (
+      base !== undefined &&
+      slots.amount !== undefined &&
+      /\b(?:what\s+(?:does|do|would|will|did)|was\s+koste(?:t|n))\b/iu.test(words) &&
+      words.toLowerCase().includes(`${base.toLowerCase()} ${String(slots.amount)}`)
+    ) {
+      slots = { ...slots, amount: 1 };
+    }
+    if (contract !== null && (base === undefined || contractIn(base) !== null || isCoinNoun(base))) {
+      base = contract;
+    }
     if (!prices || !cfg) {
       // The plugin is off or unconfigured. PRICE should not even be in the
       // active catalog in that case, so this is the second line of defence.
@@ -3732,6 +3810,7 @@ export class InteractionEngine {
       slots.amount ?? 1,
       '*',
       slots.baseAlternates,
+      { declared, ...(contract !== null ? { contract } : {}) },
     );
 
     // A carried-over question was INFERRED, not asked. It may answer, and it may
@@ -3748,6 +3827,18 @@ export class InteractionEngine {
 
     switch (outcome.kind) {
       case 'unknown-asset':
+        // No coin goes by that word, so there is nothing to ask about: a member who wants to
+        // know what an iPhone costs means the phone (CCB-S6-026). Looked up where this bot
+        // may, unless they said it was a coin, and then the ledger line is the answer.
+        if (
+          words !== '' &&
+          contract === null &&
+          !declared.includes(outcome.symbol.toUpperCase()) &&
+          this.deps.capabilities().includes('LOOKUP') &&
+          (this.deps.webSearch?.()?.available() ?? false)
+        ) {
+          return this.answerLookup(msg, s, lang, { query: words }, words);
+        }
         await this.reply(msg, s, lang, 'priceUnknownAsset', { symbol: outcome.symbol });
         return true;
 
@@ -3790,6 +3881,36 @@ export class InteractionEngine {
             })
             .join('\n'),
         });
+        return true;
+      }
+
+      case 'only-small': {
+        // ONE MATCH IS NO EVIDENCE (CCB-S6-026). There is a token for almost every word, so
+        // she asks once, in a sentence, and nothing is written until the member says yes.
+        const o = outcome.option;
+        this.state.setCoinQuestion(msg.groupId, msg.senderMemberId, {
+          symbol: outcome.symbol,
+          option: {
+            id: o.id,
+            symbol: o.symbol,
+            name: o.name,
+            ...(o.chain ? { chain: o.chain } : {}),
+            ...(o.contract ? { contract: o.contract } : {}),
+            provider: outcome.provider,
+          },
+          slots: { ...slots, base },
+          asked: words,
+          lang,
+          expiresAt: now + Math.max(s.followUpSeconds * 1000, 60_000),
+        });
+        await this.reply(
+          msg,
+          s,
+          lang,
+          'priceOnlySmall',
+          { word: outcome.symbol, name: plainName(o.name || o.symbol), chain: o.chain ?? '' },
+          o.chain ? {} : { template: withoutChain },
+        );
         return true;
       }
 
@@ -3842,7 +3963,10 @@ export class InteractionEngine {
           outcome.kind === 'conversion' ? 'conversion' : 'price',
           {
             amount: formatAmount(outcome.amount),
-            base: outcome.base.symbol,
+            // A pin kept under its address is shown by its name, not by forty characters.
+            base: contractIn(contract ?? '')?.toUpperCase() === outcome.base.symbol
+              ? plainName(outcome.base.displayName)
+              : outcome.base.symbol,
             quote: outcome.quote.symbol,
             value: formatValue(outcome.value, quoteDecimals),
             detail,
@@ -3885,6 +4009,82 @@ export class InteractionEngine {
     }
     // Answer the original question now that the ambiguity is settled.
     return this.answerPrice(msg, s, lang, { base: choice.symbol }, now);
+  }
+
+  /** Do the documents given to this bot hold something on this question? */
+  private async documentsSpeakOf(question: string): Promise<boolean> {
+    const knowledge = this.deps.knowledge?.() ?? null;
+    if (!knowledge || this.deps.botProfileId == null) return false;
+    try {
+      return (await knowledge.query(this.deps.botProfileId, question)).passages.length > 0;
+    } catch (error) {
+      log.warn(
+        `Price: the documents could not be read (${error instanceof Error ? error.message : String(error)}); going on without them.`,
+      );
+      return false;
+    }
+  }
+
+  /**
+   * The member's answer to "is that the one you mean?" (CCB-S6-026).
+   *
+   * A yes is a member's choice, pinned like a pick from the list, and the whole of the first
+   * question is answered. A no writes nothing: what they meant is a thing, so the price of
+   * the thing is looked up on the web where this bot may, and where it may not she says so.
+   */
+  private async settleCoinQuestion(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    instruction: string,
+    question: CoinQuestion,
+    now: number,
+  ): Promise<boolean> {
+    const answer = readCoinAnswer(
+      instruction,
+      (text) => this.matchesList(text, s.affirmations),
+      (text) => this.matchesList(text, s.declines),
+    );
+    if (answer === null) return false;
+    this.state.clearCoinQuestion(msg.groupId, msg.senderMemberId);
+    const { lang, symbol, option } = question;
+
+    if (answer.kind === 'yes') {
+      const prices = this.deps.prices?.() ?? null;
+      if (!prices) return false;
+      try {
+        // Somebody may have settled the word in the meantime, the operator included. A pin
+        // that exists is never rewritten from here.
+        if (!(await prices.isPinned(symbol))) {
+          await prices.pin(symbol, option, option.provider, 'member-choice');
+          log.info(`Price: "${symbol}" pinned to ${option.name}; a member said it is the one meant.`);
+        }
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        log.error(`Price: could not pin "${symbol}": ${detail}`);
+        await this.reply(msg, s, lang, 'priceUnavailable', {});
+        return true;
+      }
+      return this.answerPrice(msg, s, lang, question.slots, now, false, question.asked);
+    }
+
+    log.info(`Price: "${symbol}" is not a coin here; the member meant the thing.`);
+    const web =
+      this.deps.capabilities().includes('LOOKUP') &&
+      (this.deps.webSearch?.()?.available() ?? false);
+    if (!web) {
+      await this.reply(msg, s, lang, 'priceNotACoin', {});
+      return true;
+    }
+    // Their own question goes to the search, with the thing they named beside it. The lookup
+    // words its answer to the question, so it is handed the question and not the "no".
+    const asked = question.asked || symbol;
+    return this.answerLookup(
+      { ...msg, text: asked },
+      s,
+      lang,
+      { query: answer.thing ? `${asked} (${answer.thing})` : asked },
+      asked,
+    );
   }
 
   /**
@@ -5929,7 +6129,8 @@ ${this.persona(s, lang, 'unsureNote')}`;
     const suffix = opts.suffix?.trim();
     // `{wake}` is available to EVERY line (CCB-S6-003): the publish confirmation was sent
     // with no values at all, and a member read a raw "{wake}".
-    const deterministicDraft = fillPersona(this.persona(s, lang, key), {
+    const template = this.persona(s, lang, key);
+    const deterministicDraft = fillPersona(opts.template ? opts.template(template) : template, {
       wake: s.wakeWord,
       ...vars,
     });

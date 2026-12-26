@@ -249,6 +249,8 @@ export const PERSONA_KEYS = [
   'abilityNo', // asked for something no setting gives her - {ability} {abilities}
   'noWeather', // a weather question with web search off
   'priceNoMarket', // the providers answered and none lists it - {symbol}
+  'priceOnlySmall', // one match and a small one: is it meant? - {word} {name} {chain}
+  'priceNotACoin', // it was not, and web search is off for this bot
   'slashUnknown', // a slash command she does not have
   'searchNothing', // /search found nothing - {query}
   'searchNothingWeb', // appended to it when web search is on - {query}
@@ -374,6 +376,8 @@ export const PERSONA_CATEGORY: Record<PersonaKey, ReplyCategory> = {
   noWeather: 'conversation',
   // Echoes the member's own word, like the two price lines beside it.
   priceNoMarket: 'disambiguation',
+  priceOnlySmall: 'disambiguation',
+  priceNotACoin: 'disambiguation',
   slashUnknown: 'help',
   searchNothing: 'search',
   searchNothingWeb: 'search',
@@ -808,6 +812,11 @@ const PERSONA_EN: PersonaStrings = {
   // The providers ANSWERED and none of them lists the word. That is a different fact from a
   // provider being down, and saying "try again in a moment" to it sends a member round in
   // circles: a moment later the coin still does not exist.
+  // CCB-S6-026. There is a token for almost every word, so she asks before a word becomes one.
+  priceOnlySmall:
+    '🪙 The only thing I find under {word} is a small token: {name} on {chain}. Is that the one you mean?',
+  priceNotACoin:
+    '🪙 Then I cannot give you a price: I only know coin prices, and web search is switched off for me.',
   priceNoMarket:
     '🕯️ I asked the markets about *{symbol}* and none of them lists it. That is a coin I do ' +
     'not know, not a provider that is down.',
@@ -1024,6 +1033,10 @@ const PERSONA_DE: PersonaStrings = {
     '🕯️ Ich kenne mehr als ein *{symbol}*. Welches meinst du?\n\n{options}\n\nAntworte mit einer Zahl.',
   priceUnavailable:
     '🌙 Ich erreiche meine Kursanbieter gerade nicht und habe deshalb keine Zahl für dich. Versuch es gleich noch einmal.',
+  priceOnlySmall:
+    '🪙 Unter {word} finde ich nur einen kleinen Token: {name} auf {chain}. Meinst du den?',
+  priceNotACoin:
+    '🪙 Dann kann ich dir keinen Preis nennen: Ich kenne nur Coin-Preise, und die Websuche ist für mich ausgeschaltet.',
   priceNoMarket:
     '🕯️ Ich habe die Märkte nach *{symbol}* gefragt, und keiner führt es. Das ist eine Münze, ' +
     'die ich nicht kenne, kein Anbieter, der ausgefallen ist.',

@@ -250,6 +250,13 @@ export const PLUGIN_SETTING_SCOPES: readonly PluginSettingPlacement[] = Object.f
     label: 'Auto-resolve dominance factor',
     reason: 'The other half of the same disambiguation mechanic, and it travels with it.',
   },
+  {
+    pluginId: CRYPTO_PRICES_ID,
+    key: 'minMarketCapUsd',
+    scope: 'shared',
+    label: 'Smallest coin pinned without asking',
+    reason: 'A pin is shared by every bot, so what may write one is decided once.',
+  },
 
   /* ── Knowledge Base (CCB-S5-022) ────────────────────────────────────────── */
   //

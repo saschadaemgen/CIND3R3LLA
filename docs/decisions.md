@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 285 decisions</strong> — newest first. Highest allocated: <strong>D-286</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 286 decisions</strong> — newest first. Highest allocated: <strong>D-287</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-287 | A lookup turns a word into a coin only when the coin is plainly real | IMPLEMENTED |
 | D-286 | The full view is a second document of the stream, shown by the host | IMPLEMENTED |
 | D-285 | What she says about herself comes from the operator and the switches, and a command can always be said in plain words | IMPLEMENTED |
 | D-283 | The model server writes a bounded log, and its watchdog explains every failed check | IMPLEMENTED |
@@ -315,6 +316,34 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-287 - A lookup turns a word into a coin only when the coin is plainly real
+
+**Status: IMPLEMENTED** (CCB-S6-026, no migration). Production had pinned WEATHER, EVERY,
+PUBLISH, IPHONE, SHOW, RTX and BTX, because being the only match, or dwarfing other small ones,
+was enough. The decisions:
+
+- **Only a listed market capitalisation is evidence of a real asset.** Measured on 2026-12-26 at
+  the three providers. A rank does not separate: SHOW 994, Firo 958, Ravencoin 1066. A pool does
+  not: a namesake held 22,000 USD, Wrapped Pulse 642,000. A DEX's market cap is price times
+  supply: a SHOW token claimed 346 million over a pool of 6,800. What a project reports about
+  itself is not evidence. So the floor is compared with one kind of figure and the other three
+  only order a list.
+- **The floor is 10 million USD.** The largest of the seven was SHOW at 6.4 million; Firo at
+  11.7, Ergo at 12.8, Epic Cash at 16.0 and Zano at 33.5 pass. It is a setting and cannot be
+  zero.
+- **Below it she asks once, and only a yes pins.** A no is a thing, looked up on the web or
+  answered with one honest line. Silence pins nothing.
+- **A member who said "coin" is not asked**: `$WORD`, "the WORD token", a contract address.
+  "Gold coin" and "API token" are not such a statement.
+- **A size that could not be read is not a small size.** A throttled provider would otherwise
+  have her call Kaspa a small token.
+- **The rules may claim a price question back from the model** when it names a thing. The model
+  is told a phone is not a PRICE question, called it conversation, and the conversation named a
+  price from memory. The operator's documents go first.
+- **A thing no provider lists goes to the web without a question**, because there is no token to
+  ask about. Not in the briefing; without it "What does an iPhone cost?" ended today in "I do
+  not know iPhone, ask the keeper to add it".
 
 ### D-286 - The full view is a second document of the stream, shown by the host
 
