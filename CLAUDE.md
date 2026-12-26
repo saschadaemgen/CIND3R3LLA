@@ -1068,6 +1068,13 @@ host, one sound at a time, a waiting view that changes no pixel, no cookie or st
 session. It needs Chrome and Node 22 and is not in the offline set. Neither can judge how the
 view looks or moves; that is seen by looking. **A new kind of row media must be placed in
 `full-view-kind.ts`**, or it silently does not open),
+`verify:slideshow` (CCB-S6-027, D-289: the timeline a visitor runs, at a thousandth of a second
+and at uneven frame rates; what takes part and that what left the stream leaves the show; the
+song only while it is released; the settings through the real form (`scripts/lib/admin-form.ts`
+sends a page's form back as a browser would). Sixteen guards were removed one at a time, each
+turning it red. `npm run verify:slideshow-browser` drives it in a REAL Chrome with the page's
+clock held; it needs Chrome, Node 22 and ffmpeg and is not in the offline set. How the motion
+looks is seen by looking: `SHOW_SHOTS=<folder>` keeps the stills),
 `verify:music-requests` (CCB-S6-017: the three production sentences play the right track through
 the real engine with a model that calls one of them conversation, plus slips, playlist
 positions, asking when several fit and offers when none does),

@@ -587,7 +587,8 @@ async function main(): Promise<void> {
   await sleep(1200);
   check('a swipe goes to the next', (await m.log()).slice(at).map(short).join(' ') === 'view>LightboxShown >streamEmbedLightboxShown');
   at = (await m.log()).length;
-  await m.b.swipe(195, 300, 205, 520, 200);
+  // On the picture and below its controls: a pull that begins on a control is not one.
+  await m.b.swipe(195, 400, 205, 620, 200);
   check('a pull downwards closes', (await m.closed()) && (await m.log()).slice(at).map(short).join(' ') === CLOSE);
   await m.open(tok('portrait'));
   check('a portrait picture fits the phone, with its information on it', await m.vrun<boolean>(`(function(){var r=document.getElementById('lbFrame').getBoundingClientRect();return !document.getElementById('lb').classList.contains('below')&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight})()`));

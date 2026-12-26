@@ -21,10 +21,11 @@
  * THE TWO DOCUMENTS ALSO KNOW EACH OTHER DIRECTLY, because they share an origin and a
  * parent: the view looks through `parent.frames` for a window of its own origin that
  * carries `cinderellaStream`. A page of another origin cannot do that, which is the point.
- * Three things travel this way and none of them through a message: the row's already
+ * Four things travel this way and none of them through a message: the row's already
  * decoded picture (so the flight starts on the first frame instead of after a download),
- * the visitor's filters (so Previous and Next walk what the stream shows), and silence (one
- * sound at a time across both documents). Without it everything still works, later and
+ * the visitor's filters (so Previous and Next walk what the stream shows), silence (one
+ * sound at a time across both documents), and that this opening is a slideshow (`takeShow`,
+ * CCB-S6-027). Without it everything still works, later and
  * with two possible sounds.
  *
  * PER FRAME ONLY `transform` AND `opacity` CHANGE. That is why the light on arrival is
@@ -39,8 +40,11 @@
  * must not contain a backtick or a dollar-brace.
  */
 
+import { BLUR_CORE, SHOW_CORE, SHOW_CSS, SHOW_VIEW, SHOW_WORDS } from './slideshow-client.js';
+
 export const VIEW_WORDS = {
   en: {
+    ...SHOW_WORDS.en,
     title: 'Full view',
     close: 'Close',
     share: 'Share',
@@ -58,6 +62,7 @@ export const VIEW_WORDS = {
     openVideo: 'Play video',
   },
   de: {
+    ...SHOW_WORDS.de,
     title: 'Vollansicht',
     close: 'Schließen',
     share: 'Teilen',
@@ -206,7 +211,8 @@ button.lb-chip:focus-visible .lb-tip,button.lb-chip.on .lb-tip{opacity:1;transfo
 .lb-ava{width:34px;height:34px}
 .lb-who{font-size:15px}
 }
-@media (prefers-reduced-motion:reduce){.lb-ui,.lb-under,.lb-dock>*,.lb-glare,.lb-btn,.lb-tip{transition:none!important}.lb-dock>*{transform:none}}`;
+@media (prefers-reduced-motion:reduce){.lb-ui,.lb-under,.lb-dock>*,.lb-glare,.lb-btn,.lb-tip{transition:none!important}.lb-dock>*{transform:none}}
+${SHOW_CSS}`;
 
 export const VIEW_SCRIPT = String.raw`(function(){'use strict';
 var W=window,D=document,UP=W.parent!==W?W.parent:null;
@@ -218,6 +224,8 @@ function $(id){return D.getElementById(id);}
 var lb=$('lb'),dim=$('lbDim'),aura=$('lbAura'),flare=$('lbFlare'),frame=$('lbFrame'),tilt=$('lbTilt'),slide=$('lbSlide'),mediaBox=$('lbMedia'),glare=$('lbGlare').firstChild,shine=$('lbShine'),edge=$('lbEdge'),ray=edge.firstChild,ui=$('lbUi'),dock=$('lbDock'),under=$('lbUnder'),pop=$('lbPop');
 var actx=aura.firstChild.getContext('2d'),fctx=flare.firstChild.getContext('2d');
 /*MSG_CORE*/
+/*SHOW_CORE*/
+/*BLUR_CORE*/
 var IN={cinderellaLightboxShow:'r',cinderellaLightboxAt:'n',cinderellaLightboxClose:'t'};
 function say(name,body){if(!UP)return;var m={};m[name]=body;try{UP.postMessage(m,'*');}catch(e){}}
 
@@ -227,11 +235,11 @@ function peers(){var out=[];if(!UP)return out;var list=[UP];try{for(var i=0;i<UP
 function peerOf(item){var p=peers();for(var i=0;i<p.length;i++){try{p[i].cinderellaStream.view=W;}catch(e){}}
   for(var j=0;j<p.length;j++){try{if(p[j].cinderellaStream.has(item))return p[j];}catch(e){}}return p[0]||null;}
 function hush(){peers().forEach(function(w){try{w.cinderellaStream.quiet();}catch(e){}});}
-W.cinderellaQuiet=function(){var v=vid();if(v&&!v.paused&&!v.muted)v.pause();};
+W.cinderellaQuiet=function(){if(songOn)songStop(200);var v=vid();if(v&&!v.paused&&!v.muted)v.pause();};
 
 var S={active:false,gen:0,item:null,it:null,el:null,peer:null,direct:false,
   p:0,v:0,target:0,from:null,to:null,size:null,shape:{w:4,h:3},
-  dx:0,dy:0,ds:1,mul:1,dragging:false,landed:false,ready:false,fade:false,nav:false,pending:0,
+  dx:0,dy:0,ds:1,mul:1,z:1,wantShow:false,dragging:false,landed:false,ready:false,fade:false,nav:false,pending:0,
   closing:false,flying:false,begun:false,muted:false,
   tx:0,ty:0,ttx:0,tty:0,last:0};
 var raf=0,auraTimer=0,idleTimer=0,whereTimer=0,cache={};
@@ -253,7 +261,7 @@ function shaped(r){var a=S.shape.w/S.shape.h,w=Math.max(1,r.w),h=Math.max(1,r.h)
   if(w/h>a)h=w/a;else w=h*a;return {x:r.x+r.w/2-w/2,y:r.y+r.h/2-h/2,w:w,h:h};}
 function onScreen(r){return r.w>0&&r.h>0&&r.y+r.h>0&&r.y<W.innerHeight&&r.x+r.w>0&&r.x<W.innerWidth;}
 function current(){var f=S.from,t=S.to,p=S.p;
-  var w=lerp(f.w,t.w,p)*S.ds,h=lerp(f.h,t.h,p)*S.ds;
+  var k=S.ds*S.z,w=lerp(f.w,t.w,p)*k,h=lerp(f.h,t.h,p)*k;
   var cx=lerp(f.x+f.w/2,t.x+t.w/2,p)+S.dx,cy=lerp(f.y+f.h/2,t.y+t.h/2,p)+S.dy;
   return {x:cx-w/2,y:cy-h/2,w:w,h:h,cx:cx,cy:cy};}
 
@@ -261,14 +269,14 @@ function current(){var f=S.from,t=S.to,p=S.p;
 function render(){
   var pc=clamp(S.p,0,1),c=current(),s=c.w/S.size.w;
   frame.style.transform='translate3d('+c.x+'px,'+c.y+'px,0) scale('+s+')';
-  frame.style.opacity=S.fade?pc:1;
+  frame.style.opacity=S.fade?pc:1;if(SH)showPaint(c);
   if(!RM){var f=S.from,t=S.to;
     var vx=(t.x+t.w/2-f.x-f.w/2)*S.v,vy=(t.y+t.h/2-f.y-f.h/2)*S.v;
     var lift=Math.sin(Math.PI*pc)*(S.target?7:-5);
     var rx=clamp(-vy*0.0055,-11,11)+lift+S.tx,ry=clamp(vx*0.0055,-11,11)+S.ty;
     tilt.style.transform='perspective(1500px) rotateX('+rx.toFixed(3)+'deg) rotateY('+ry.toFixed(3)+'deg)';}
   dim.style.opacity=0.9*smooth(pc*1.3)*S.mul;
-  var A=Math.max(c.w,c.h)*1.85*(0.6+0.4*S.p);
+  var A=Math.max(c.w,c.h)/S.z*1.85*(0.6+0.4*S.p);
   var at='translate3d('+(c.cx-A/2)+'px,'+(c.cy-A/2)+'px,0) scale('+(A/40)+')';
   aura.style.transform=at;flare.style.transform=at;
   aura.style.opacity=Math.pow(pc,1.6)*S.mul;
@@ -295,6 +303,7 @@ function tick(now){
     if(Math.abs(S.tx-S.ttx)+Math.abs(S.ty-S.tty)<0.01){S.tx=S.ttx;S.ty=S.tty;}
     busy=true;
   }
+  if(SH&&showStep(dt))busy=true;
   render();
   if(S.target===1&&!S.landed&&S.p>0.94)landed();
   if(S.target===0&&S.p===0){finish();return;}
@@ -315,7 +324,10 @@ function start(v){v.muted=S.muted;var p=v.play();if(p&&p.catch)p.catch(function(
 function media(it,ready){
   clearInterval(auraTimer);auraTimer=0;S.hold=null;
   var el,moving=it.kind==='video'||/[?&]part=video$/.test(it.src);
-  if(moving){
+  if(moving&&ready&&ready.tagName==='VIDEO'){
+    /* A moving picture the slideshow has made ready. */
+    el=ready;S.el=el;S.exact=true;put(el);glow(el);var q=el.play();if(q&&q.catch)q.catch(function(){});
+  }else if(moving){
     el=D.createElement('video');el.playsInline=true;el.setAttribute('playsinline','');el.preload='auto';
     if(it.poster)el.poster=it.poster;
     el.setAttribute('aria-label',it.alt);
@@ -336,7 +348,7 @@ function media(it,ready){
     var run=function(){if(S.el!==el)return;el.src=it.src;if(it.kind==='video')start(el);else{var p=el.play();if(p&&p.catch)p.catch(function(){});}};
     if(it.kind==='video'&&S.begun&&!S.landed&&!RM)S.hold=run;else run();
   }else{
-    el=ready||D.createElement('img');el.alt=it.alt;el.draggable=false;S.el=el;
+    el=ready||D.createElement('img');if(el.tagName==='IMG')el.alt=it.alt;el.draggable=false;S.el=el;
     var done=function(){if(S.el!==el)return;put(el);glow(el);S.exact=true;reshape(el.naturalWidth,el.naturalHeight);};
     /* Shown only once it is decoded, so the row's picture is never replaced by nothing. */
     if(ready){done();}else{el.decoding='async';el.src=it.src;
@@ -372,7 +384,7 @@ function info(it){
   $('lbShare').hidden=!it.share;$('lbShare').setAttribute('aria-expanded','false');
   var dl=$('lbDown');dl.hidden=!it.download;if(it.download){dl.href=it.download.href;dl.setAttribute('download',it.download.name);}else{dl.removeAttribute('href');}
   $('lbPrev').hidden=!it.prev;$('lbNext').hidden=!it.next;
-  syncSound();
+  syncSound();showButtons();
 }
 function syncPlay(){var v=vid();lb.classList.toggle('playing',!!v&&!v.paused&&!v.ended);poke();}
 function syncTime(){var v=vid();if(!v||!v.duration||!isFinite(v.duration))return;
@@ -387,7 +399,7 @@ function place(){
   frame.style.width=z.w+'px';frame.style.height=z.h+'px';
   /* On the picture by default. Underneath when it would cover too much and there is room. */
   ui.appendChild(dock);var below=false;
-  if(S.it&&dock.offsetHeight>z.h*0.4){
+  if(S.it&&!SH&&dock.offsetHeight>z.h*0.4){
     under.appendChild(dock);var uh=under.offsetHeight,my=margins().y;
     if(z.h+uh<=vh-2*my){below=true;z.y=(vh-z.h-uh)/2;}else ui.appendChild(dock);
   }
@@ -431,8 +443,10 @@ function begin(rect){
 }
 function show(item,rect,direct){
   if(S.active)return;
+  uiHome();S.z=1;
   S.active=true;S.gen++;var gen=S.gen;
   S.item=item;S.it=null;S.el=null;S.direct=!!direct;S.peer=direct?null:peerOf(item);
+  S.wantShow=false;try{S.wantShow=!!S.peer&&S.peer.cinderellaStream.takeShow(item)===true;}catch(e){}
   S.dx=S.dy=0;S.ds=1;S.mul=1;S.tx=S.ty=S.ttx=S.tty=0;
   S.landed=S.ready=S.fade=S.nav=S.closing=S.flying=S.begun=S.exact=false;S.pending=0;
   colours();
@@ -454,7 +468,7 @@ function show(item,rect,direct){
     decoded(it,700).then(function(im){if(S.gen!==gen||!S.active||S.closing)return;S.it=it;info(it);begin(rect);fill(it,im);});
   },function(){if(S.gen!==gen||!S.active)return;if(S.begun)close();else giveUp();});
 }
-function fill(it,ready,snap){S.it=it;info(it);media(it,ready);if(snap){place();S.dx=S.dy=0;S.ds=1;S.mul=1;render();}else if(S.begun&&!S.closing)replace();ready2();if(S.landed)warm();}
+function fill(it,ready,snap){S.it=it;info(it);media(it,ready);if(snap){place();S.dx=S.dy=0;S.ds=1;S.mul=1;render();}else if(S.begun&&!S.closing)replace();ready2();if(S.landed&&!SH)warm();}
 function giveUp(){var item=S.item;lb.hidden=true;S.active=false;cache={};say('cinderellaLightboxClosing',{item:item});say('cinderellaLightboxClosed',{item:item});}
 function landed(){
   S.landed=true;if(S.hold){var held=S.hold;S.hold=null;held();}
@@ -468,7 +482,7 @@ function landed(){
   ready2();warm();
 }
 function ready2(){if(S.ready||!S.landed||!S.it||S.closing)return;S.ready=true;lb.classList.add('ready');
-  poke();}
+  poke();if(S.wantShow){S.wantShow=false;startShow();}}
 /* The neighbours are read ahead, so Previous and Next do not wait for the network. */
 function warm(){var it=S.it;if(!it)return;[it.prev,it.next].forEach(function(t){if(t)load(t).then(function(n){if(n.kind!=='video'&&!/[?&]part=video$/.test(n.src)){var im=new Image();im.src=n.src;}},function(){});});}
 
@@ -476,7 +490,10 @@ function warm(){var it=S.it;if(!it)return;[it.prev,it.next].forEach(function(t){
 function close(){
   if(!S.active||S.closing)return;
   if(!S.begun){S.gen++;giveUp();return;}
-  S.closing=true;S.ready=false;S.ttx=S.tty=0;
+  /* Out of the browser's full screen first, so that the way back has the page to land on. */
+  if(D.fullscreenElement&&!S.leaving){S.leaving=true;var on=function(){requestAnimationFrame(function(){S.leaving=false;close();});};D.exitFullscreen().then(on,on);return;}
+  if(S.leaving)return;
+  endShow();S.closing=true;S.ready=false;S.ttx=S.tty=0;
   lb.classList.remove('ready','idle','dragging');closePop();clearTimeout(idleTimer);
   if(S.direct||!UP){back(null);return;}
   say('cinderellaLightboxWhere',{item:S.item});
@@ -494,7 +511,7 @@ function back(rect){
 }
 function finish(){
   var item=S.item,direct=S.direct;
-  lb.hidden=true;clearInterval(auraTimer);auraTimer=0;clearTimeout(idleTimer);
+  lb.hidden=true;uiHome();clearInterval(auraTimer);auraTimer=0;clearTimeout(idleTimer);
   var v=S.el;if(v&&v.tagName==='VIDEO'){try{v.pause();v.removeAttribute('src');v.load();}catch(e){}}
   mediaBox.textContent='';lb.classList.remove('ready','idle','dragging','below','is-video','playing');
   S.active=false;S.closing=false;S.flying=false;S.el=null;S.it=null;S.hold=null;S.gen++;cache={};
@@ -505,6 +522,7 @@ function finish(){
 /* previous and next */
 function go(d){
   if(!S.ready||!S.it)return;
+  if(SH){if(d<0&&!S.it.prev)return;closePop();SH.core.go(d);poke();kick();return;}
   var tokn=d>0?S.it.next:S.it.prev;if(!tokn)return;
   if(S.nav){S.pending=d;return;}
   S.nav=true;S.pending=0;closePop();
@@ -545,6 +563,8 @@ pop.addEventListener('click',function(e){
   try{navigator.clipboard.writeText(url).then(ok,select);}catch(_){select();}
 });
 
+/*SHOW_VIEW*/
+
 /* controls */
 dim.addEventListener('click',function(){if(!pop.hidden){closePop();return;}close();});
 $('lbClose').addEventListener('click',close);
@@ -564,7 +584,7 @@ $('lbSound').addEventListener('click',function(){var v=vid();S.muted=v?!v.muted:
 
 /* A press while it is on its way back turns it round: it flies to the centre again and stays. */
 var swallow=false;
-function turn(){S.closing=false;S.flying=false;S.landed=false;S.target=1;clearTimeout(whereTimer);kick();}
+function turn(){uiHome();place();S.closing=false;S.flying=false;S.landed=false;S.target=1;clearTimeout(whereTimer);kick();}
 lb.addEventListener('pointerdown',function(e){
   swallow=false;
   if(e.button!==0||RM||!S.active||!S.closing||!S.flying||S.target!==0||S.p<=0)return;
@@ -614,12 +634,13 @@ frame.addEventListener('pointercancel',release);
 /* a quiet interface, and a little depth under the mouse */
 function poke(){
   lb.classList.remove('idle');clearTimeout(idleTimer);
+  if(SH){idleTimer=setTimeout(function(){if(SH&&S.ready&&!S.dragging&&pop.hidden&&!SH.core.state.paused)lb.classList.add('idle');},2000);return;}
   if(!HOVER||!S.ready)return;
   idleTimer=setTimeout(function(){if(!S.ready||S.dragging||!pop.hidden)return;var v=vid();if(v&&(v.paused||v.ended))return;lb.classList.add('idle');},3400);
 }
 lb.addEventListener('pointermove',function(e){
   poke();
-  if(!HOVER||RM||!S.ready||S.dragging||P||e.pointerType==='touch')return;
+  if(SH||!HOVER||RM||!S.ready||S.dragging||P||e.pointerType==='touch')return;
   var t=S.to,nx=clamp((e.clientX-(t.x+t.w/2))/(t.w/2),-1.3,1.3),ny=clamp((e.clientY-(t.y+t.h/2))/(t.h/2),-1.3,1.3);
   S.ttx=-ny*2.4;S.tty=nx*3;
   glare.style.transform='translate3d('+((0.5+nx*0.38)*t.w)+'px,'+((0.5+ny*0.38)*t.h)+'px,0)';
@@ -633,6 +654,7 @@ function key(k,shift,onControl){
   if(k==='Escape'){if(!pop.hidden){closePop();try{$('lbShare').focus({preventScroll:true});}catch(_){}}else close();return true;}
   if(k==='ArrowRight'){go(1);return true;}
   if(k==='ArrowLeft'){go(-1);return true;}
+  if(k===' '&&SH){if(onControl)return false;bShow.click();return true;}
   if(k===' '){if(!vid()||onControl)return false;$('lbPlay').click();return true;}
   if(k==='Tab'){
     var scope=pop.hidden?lb:pop;
@@ -661,7 +683,10 @@ W.addEventListener('message',function(e){
 peers().forEach(function(w){try{w.cinderellaStream.view=W;}catch(e){}});
 say('cinderellaLightboxReady',true);
 if(CFG.direct){cache[CFG.direct.item]=Promise.resolve(CFG.direct);show(CFG.direct.item,null,true);}
-})();`.replace('/*MSG_CORE*/', () => MSG_CORE);
+})();`.replace('/*MSG_CORE*/', () => MSG_CORE)
+  .replace('/*SHOW_CORE*/', () => SHOW_CORE)
+  .replace('/*BLUR_CORE*/', () => BLUR_CORE)
+  .replace('/*SHOW_VIEW*/', () => SHOW_VIEW);
 
 /** What the stream's pages add to their own styles for the full view. */
 export const OPENER_CSS = `.lb-view{position:fixed;left:0;top:0;width:100%;height:100%;margin:0;padding:0;border:0;background:transparent;visibility:hidden;pointer-events:none;z-index:2147483000}
@@ -714,7 +739,7 @@ function shown(t){unhide();var el=byToken(t);if(el)pic(el).classList.add('lb-awa
 function where(t){var el=byToken(t);if(!el)return null;var r=pic(el).getBoundingClientRect();
   return r.width>0&&r.height>0?{x:r.left,y:r.top,w:r.width,h:r.height}:null;}
 function closed(t){
-  unhide();openTok=null;var el=byToken(t);if(!el)return;var p=pic(el);
+  unhide();openTok=null;SHOW=null;var el=byToken(t);if(!el){var s=D.querySelector('.show-start');if(s)try{s.focus({preventScroll:true});}catch(e){}return;}var p=pic(el);
   if(!RM&&p.animate)p.animate([{filter:'brightness(1.45)',transform:'scale(1.015)'},{filter:'brightness(1)',transform:'scale(1)'}],{duration:420,easing:'cubic-bezier(.2,.8,.2,1)'});
   var b=el.closest('.mbox'),f=(b&&b.querySelector('button.vplay'))||el;try{f.focus({preventScroll:true});}catch(e){}
 }
@@ -723,7 +748,7 @@ function closed(t){
 function base(){var m=/^(.*\/embed\/[^\/]+)/.exec(location.pathname);return m?m[1]:location.pathname.replace(/\/+$/,'');}
 function ensure(){
   if(L.frame)return;var f=D.createElement('iframe');f.className='lb-view';f.setAttribute('title',DE?'Vollansicht':'Full view');
-  f.setAttribute('allow','autoplay; clipboard-write');f.setAttribute('tabindex','-1');
+  f.setAttribute('allow','autoplay; clipboard-write; fullscreen');f.setAttribute('tabindex','-1');
   f.src=base()+'?view=lightbox'+(DE?'&lang=de':'');D.body.appendChild(f);L.frame=f;
 }
 function post(m){if(!L.frame)return;if(!L.ready){L.queue=m;return;}try{L.frame.contentWindow.postMessage(m,location.origin);}catch(e){}}
@@ -760,21 +785,37 @@ function localWhere(t){
 function warm(){if(warmed)return;warmed=true;if(mode==='ask'||mode==='host')say({cinderellaEmbedLightboxWarm:true});else ensure();}
 function fallback(p){
   /* Found before the play marks go: the press was on one of them. */
-  var v=rowVideo(p.el);
+  var v=p.el?rowVideo(p.el):null;
   mode='band';downgrade();
   if(v){var q=v.play();if(q&&q.catch)q.catch(function(){});try{v.focus({preventScroll:true});}catch(e){}return;}
-  localOpen(p.t,rectOf(p.el));
+  localOpen(p.t,p.r);
 }
-function ask(el){
-  var t=el.getAttribute('data-view');if(!isTok(t)||openTok||pending)return;
-  if(mode==='self'||mode==='band'){localOpen(t,rectOf(el));return;}
-  pending={t:t,el:el};say({cinderellaEmbedLightbox:{item:t,rect:rectOf(el)}});
+function ask(el){openAt(el.getAttribute('data-view'),el,rectOf(el));}
+function openAt(t,el,r){
+  if(!isTok(t)||openTok||pending)return;SHOW=el&&el.classList.contains('show-start')?t:null;
+  if(mode==='self'||mode==='band'){localOpen(t,r);return;}
+  pending={t:t,el:SHOW?null:el,r:r};say({cinderellaEmbedLightbox:{item:t,rect:r}});
   /* A host that does not answer within 400 ms is not one. */
   timer=setTimeout(function(){var p=pending;pending=null;if(p)fallback(p);},400);
 }
 
-D.addEventListener('pointerdown',function(e){if(opener(e.target))warm();},true);
+/* The slideshow's button (CCB-S6-027): the newest picture opens the ordinary way, from its
+   own row where that row is on the page and from the button where it is not. That this
+   opening is a show the view asks here directly; no message says it. */
+var SHOW=null,starting=false;
+function starter(t){return t&&t.closest?t.closest('.show-start'):null;}
+function firstPicture(){var q='lang='+(DE?'de':'en');try{var u=new URLSearchParams(location.search);['type','since','until','q'].forEach(function(k){var v=u.get(k);if(v)q+='&'+k+'='+encodeURIComponent(v);});}catch(e){}
+  return fetch(base()+'/slideshow?'+q,{credentials:'omit',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('gone');return r.json();}).then(function(d){return isTok(d.first)?d.first:null;});}
+function offer(){var b=D.querySelector('.show-start');if(b)firstPicture().then(function(t){b.setAttribute('data-on',t?'1':'0');},function(){});}
+function startFrom(b){
+  if(starting||openTok||pending)return;starting=true;warm();
+  firstPicture().then(function(t){starting=false;if(!t){b.setAttribute('data-on','0');return;}var el=byToken(t);openAt(t,b,rectOf(el||b));},function(){starting=false;});
+}
+D.addEventListener('cinderella:filtered',offer);
+D.addEventListener('cinderella:changed',offer);
+D.addEventListener('pointerdown',function(e){if(opener(e.target)||starter(e.target))warm();},true);
 D.addEventListener('click',function(e){
+  var go=starter(e.target);if(go){startFrom(go);return;}
   var el=opener(e.target);if(!el||e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
   if(mode==='band'&&rowVideo(el))return;
   e.preventDefault();warm();ask(el);
@@ -822,7 +863,8 @@ W.addEventListener('message',function(e){
 
 /* What the view document may ask this one directly. Same origin only: nobody else can. */
 W.cinderellaStream={view:null,
-  has:function(t){return !!byToken(t);},
+  has:function(t){return !!byToken(t)||(!!SHOW&&SHOW===t);},
+  takeShow:function(t){if(!SHOW||SHOW!==t)return false;SHOW=null;return true;},
   picture:function(t){var el=byToken(t);if(!el)return null;var m=el.tagName==='A'?el.querySelector('img'):el;if(!m)return null;
     if(m.tagName==='IMG')return m.complete&&m.naturalWidth>0?{el:m,w:m.naturalWidth,h:m.naturalHeight}:null;
     if(m.tagName==='VIDEO'){var r=pic(el).getBoundingClientRect();return {el:m.readyState>1?m:null,w:m.videoWidth||r.width,h:m.videoHeight||r.height};}

@@ -17,14 +17,15 @@
  */
 
 import { filterKinds } from './filters.js';
-import { buildViewItem, renderViewPage, VIEW_TOKEN } from './full-view.js';
+import { buildShowStart, buildViewItem, renderViewPage, VIEW_TOKEN } from './full-view.js';
 import { getMemberPicture } from '../../db/member-pictures.js';
 import { open, stat } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { getTrack } from '../../plugins/music/store.js';
+import { getPlayableTrack, getTrack } from '../../plugins/music/store.js';
+import type { Track } from '../../plugins/music/store.js';
 import { getEmbedInstance, listEmbedInstances, type EmbedSettings } from '../../db/embeds.js';
 import { VIDEO_FRAME_ORIGIN } from '../../media/video.js';
 import { ensureDerivative } from '../../media/pipeline.js';
@@ -161,6 +162,8 @@ interface EmbedQuery {
   /** The seamless look's two forms, 'frame' or 'teaser' (CCB-S6-004), or 'lightbox': the
    * full view's own document (CCB-S6-025). */
   view?: string;
+  /** '1' from a running slideshow: the item's neighbours are pictures only (CCB-S6-027). */
+  show?: string;
   /** With `view=lightbox`: the item the view opens by itself. */
   item?: string;
   /** Set to '1' after a report is filed (renders the confirmation banner). */
@@ -346,6 +349,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       lang: (req.query as { lang?: string }).lang === 'de' ? 'de' : 'en',
       kinds: filterKinds(s.media),
       listenAlong: s.listenAlong && view !== 'teaser',
+      ...(s.slideshow.enabled && view !== 'teaser'
+        ? { slideshow: (await buildShowStart(viewRequest(s, basePath, req.query))) !== null }
+        : {}),
     };
 
     applyEmbedHeaders(reply, nonce, analyticsHost, hasVideoCard, view !== null);
@@ -677,6 +683,12 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     };
   };
 
+  /** The instance's chosen song while it may be played to the public, or null. */
+  const slideshowTrack = async (s: EmbedSettings) =>
+    s.slideshow.enabled && s.slideshow.trackId !== null
+      ? await getPlayableTrack(ctx.db, s.slideshow.trackId)
+      : null;
+
   async function sendViewDocument(
     req: FastifyRequest<{ Querystring: EmbedQuery }>,
     reply: FastifyReply,
@@ -705,6 +717,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       theme: s.theme,
       lang: (req.query as { lang?: string }).lang === 'de' ? 'de' : 'en',
       direct,
+      slideshow: { seconds: s.slideshow.seconds, song: (await slideshowTrack(s)) !== null },
     });
   }
 
@@ -720,10 +733,37 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       const instance = await getEmbedInstance(ctx.db, req.params.id);
       if (!instance || !VIEW_TOKEN.test(req.params.token)) return gone();
       const basePath = `${origin}/embed/${instance.id}`;
-      const item = await buildViewItem(viewRequest(instance.settings, basePath, req.query), req.params.token);
+      const item = await buildViewItem(
+        { ...viewRequest(instance.settings, basePath, req.query), picturesOnly: req.query.show === '1' },
+        req.params.token,
+      );
       return item ?? gone();
     },
   );
+
+  // --- The slideshow (CCB-S6-027, D-289): where it begins, and its song ---
+  app.get<{ Params: { id: string }; Querystring: EmbedQuery }>(
+    '/embed/:id/slideshow',
+    async (req, reply) => {
+      if (!pageAllowed(reply, req.ip)) return { error: 'rate_limited' };
+      reply.header('cache-control', 'no-store');
+      reply.header('x-content-type-options', 'nosniff');
+      reply.type('application/json; charset=utf-8');
+      const instance = await getEmbedInstance(ctx.db, req.params.id);
+      if (!instance) return reply.code(404).send({ error: 'not_found' });
+      const basePath = `${origin}/embed/${instance.id}`;
+      return { first: await buildShowStart(viewRequest(instance.settings, basePath, req.query)) };
+    },
+  );
+
+  // Named by the instance and never by a track id, so nothing else in the library can be
+  // asked for here. Whether it may be played is decided on this request.
+  app.get<{ Params: { id: string } }>('/embed/:id/slideshow/song', async (req, reply) => {
+    const instance = await getEmbedInstance(ctx.db, req.params.id);
+    const track = instance ? await slideshowTrack(instance.settings) : null;
+    if (!track) return reply.code(404).type('text/plain').send('Not found');
+    return await sendTrackFile(req, reply, track, 'audio', `slideshow of ${req.params.id}`);
+  });
 
   // --- Public content report (CCB-S2-009): flag a published item for operator review ---
   // The ONE mutating public-front route (exempt from the admin CSRF/auth preHandler in
@@ -954,8 +994,21 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     if (!item?.song || !s.media[item.type]) return gone();
     if (part === 'cover' ? !s.media.image : !s.media.voice) return gone();
     const track = await getTrack(ctx.db, item.song.trackId);
-    const stored = part === 'cover' ? track?.coverPath : track?.filePath;
-    if (!track || !stored) return gone();
+    if (!track) return gone();
+    return await sendTrackFile(req, reply, track, part, `message ${messageId}`);
+  }
+
+  /** The bytes of a track's cover or sound. Whether they may go out was decided before. */
+  async function sendTrackFile(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    track: Track,
+    part: 'cover' | 'audio',
+    what: string,
+  ): Promise<unknown> {
+    const gone = (): unknown => reply.code(404).type('text/plain').send('Not found');
+    const stored = part === 'cover' ? track.coverPath : track.filePath;
+    if (!stored) return gone();
     const root = resolve(ctx.cfg.musicRoot);
     const filePath = resolve(root, stored);
     if (!filePath.startsWith(root + sep)) return gone();
@@ -971,7 +1024,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       }
     } catch (error) {
       log.warn(
-        `Media: a published song is unserveable on disk (message ${messageId}: ${
+        `Media: a published song is unserveable on disk (${what}: ${
           error instanceof Error ? error.message : String(error)
         }).`,
       );

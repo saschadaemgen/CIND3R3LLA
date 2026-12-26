@@ -33,7 +33,7 @@ function toView(m){if(!ready){queued=m;return;}log.push({to:'view',data:m});view
 function ensure(){
   if(view)return;
   view=document.createElement('iframe');view.id='cinderella-view';view.title='Full view';
-  view.setAttribute('allow','autoplay; clipboard-write');
+  view.setAttribute('allow','autoplay; clipboard-write; fullscreen');
   view.setAttribute('sandbox','allow-scripts allow-same-origin allow-popups allow-downloads');
   view.src=frame.src.split('?')[0]+'?view=lightbox'+(/[?&]lang=de/.test(frame.src)?'&lang=de':'');
   document.body.appendChild(view);

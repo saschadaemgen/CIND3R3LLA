@@ -2166,3 +2166,16 @@ has the same problem in the other direction (it suggests video channels).
 - **A second sound track is dropped.** The copy keeps the first one.
 - **Unpublished videos are cleaned when they are first asked for or captured**, not in advance.
 - **HEVC and AV1 from real phones were not seen.** Production's 25 videos are all H.264.
+
+## The slideshow (CCB-S6-027, D-289): what it leaves
+
+- **The operator has not picked a song.** Until then it runs silent with no sound control.
+- **The first cut of a session loses one frame.** 30 to 55 ms about 290 ms after it, on every
+  run; none after that. Not the page's own work (no long task), not the shader and not the row
+  behind it: each was tried.
+- **Uploading the next picture costs one frame of the drift** (40 to 60 ms with pictures of 3000
+  to 4000 pixels), where the zoom moves by less than a pixel.
+- **Frame timing was measured on one desktop** (RTX 3090, 240 Hz): 4.2 ms in the middle, 4.3 ms at
+  the 99th percentile. With the processor slowed six times: 8.3 and 25 ms. See D-184.
+- **Full screen, Safari, Firefox and a real phone** were not seen.
+- **A cover of a song does not take part.** One line in `takesPart` would change that.

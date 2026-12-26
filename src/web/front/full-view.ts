@@ -23,6 +23,7 @@ import {
   decodeCursor,
   getPublishedMedia,
   getStreamItem,
+  listNewestPictures,
   listOpenableNear,
   type ArchiveType,
   type PublicFilters,
@@ -67,6 +68,8 @@ export interface ViewItem {
   /** The openable post above it in the stream, and the one below. */
   prev: string | null;
   next: string | null;
+  /** A slideshow can start here: it is switched on, this is a picture, and there is another. */
+  show: boolean;
 }
 
 const FORMATS: Record<string, [label: string, ext: string]> = {
@@ -99,25 +102,59 @@ export interface ViewRequest {
   lang: 'en' | 'de';
   /** "Strip metadata from published media", as it stands now. */
   stripOn: boolean;
+  /** Asked by a running slideshow: `prev` and `next` walk pictures only (CCB-S6-027). */
+  picturesOnly?: boolean;
+}
+
+/** What takes part in the slideshow: pictures and animated pictures. A video's own sound
+ * would fight the song, and a song's cover is not a picture of the stream. */
+export function takesPart(kind: ViewKind | null): boolean {
+  return kind === 'picture' || kind === 'animated';
 }
 
 async function neighbour(
   req: ViewRequest,
   anchor: PublicItem,
   dir: 'older' | 'newer',
+  picturesOnly = false,
 ): Promise<string | null> {
   const from = decodeCursor(anchor.cursor);
   if (!from) return null;
-  const near = await listOpenableNear(req.db, req.enabledTypes, req.filters, from, dir, 4);
+  const near = await listOpenableNear(
+    req.db,
+    req.enabledTypes,
+    req.filters,
+    from,
+    dir,
+    picturesOnly ? 8 : 4,
+    picturesOnly,
+  );
   if (near.length === 0) return null;
   // Decorated in their own order; `decorateItems` may drop one whose file never came.
   const decorated = await decorateItems(req.db, req.mediaRoot, [...near], req.settings, false, {
     lang: req.lang,
   });
   for (const candidate of near) {
-    if (decorated.includes(candidate) && openableKind(candidate)) return viewToken(candidate.id);
+    if (!decorated.includes(candidate)) continue;
+    const kind = openableKind(candidate);
+    if (picturesOnly ? takesPart(kind) : kind) return viewToken(candidate.id);
   }
   return null;
+}
+
+/**
+ * Where the stream's own "Slideshow" button begins: its newest picture, or null while fewer
+ * than two can take part or the instance has the slideshow switched off.
+ */
+export async function buildShowStart(req: ViewRequest): Promise<string | null> {
+  if (!req.settings.slideshow.enabled) return null;
+  const newest = await listNewestPictures(req.db, req.enabledTypes, req.filters, 8);
+  if (newest.length < 2) return null;
+  const kept = await decorateItems(req.db, req.mediaRoot, [...newest], req.settings, false, {
+    lang: req.lang,
+  });
+  const part = newest.filter((it) => kept.includes(it) && takesPart(openableKind(it)));
+  return part.length > 1 && part[0] ? viewToken(part[0].id) : null;
 }
 
 /**
@@ -147,7 +184,18 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
   const size = it.mediaSize ?? (it.frame ? { width: it.frame.width, height: it.frame.height } : null);
   const format = kind === 'cover' ? null : FORMATS[it.mediaMime ?? ''];
   const text = (it.song ? `${it.song.title}${by}` : (it.textBody ?? '')).replace(/\s+/g, ' ').trim();
-  const [prev, next] = await Promise.all([neighbour(req, it, 'newer'), neighbour(req, it, 'older')]);
+  const walking = req.picturesOnly === true && s.slideshow.enabled;
+  const [prev, next] = await Promise.all([
+    neighbour(req, it, 'newer', walking),
+    neighbour(req, it, 'older', walking),
+  ]);
+  const show =
+    s.slideshow.enabled &&
+    takesPart(kind) &&
+    (walking
+      ? (prev ?? next) !== null
+      : (await neighbour(req, it, 'older', true)) !== null ||
+        (await neighbour(req, it, 'newer', true)) !== null);
 
   return {
     item: token,
@@ -206,6 +254,7 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
       : '',
     prev,
     next,
+    show,
   };
 }
 
@@ -221,6 +270,8 @@ export interface ViewPage {
   lang: 'en' | 'de';
   /** The item to open by itself (`&item=`), already read; null for the waiting view. */
   direct: ViewItem | null;
+  /** The slideshow's settings, and whether it has a song that may be played right now. */
+  slideshow: { seconds: number; song: boolean };
 }
 
 /**
@@ -233,7 +284,7 @@ export interface ViewPage {
  */
 export function renderViewPage(page: ViewPage): string {
   const words = VIEW_WORDS[page.lang];
-  const cfg = { base: page.basePath, lang: page.lang, words, direct: page.direct };
+  const cfg = { base: page.basePath, lang: page.lang, words, direct: page.direct, show: page.slideshow };
   return html`<!doctype html>
     <html lang="${page.lang}">
       <head>
@@ -261,6 +312,7 @@ export function renderViewPage(page: ViewPage): string {
 }
 
 const ICONS = {
+  full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   share:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg>',
   download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>',
@@ -287,6 +339,9 @@ function VIEW_MARKUP(w: (typeof VIEW_WORDS)[keyof typeof VIEW_WORDS]): string {
 <div class="lb-edge" id="lbEdge" aria-hidden="true"><i></i></div>
 <div class="lb-ui" id="lbUi">
 <div class="lb-top"><span class="lb-tools">
+<button class="lb-btn" type="button" id="lbShow" aria-label="${w.show}" title="${w.show}" hidden>${ICONS.play}</button>
+<button class="lb-btn lb-sound" type="button" id="lbSong" aria-label="${w.sound}" aria-pressed="false" hidden>${ICONS.sound}</button>
+<button class="lb-btn" type="button" id="lbFull" aria-label="${w.full}" title="${w.full}" aria-pressed="false" hidden>${ICONS.full}</button>
 <button class="lb-btn" type="button" id="lbShare" aria-label="${w.share}" title="${w.share}" aria-expanded="false" hidden>${ICONS.share}</button>
 <a class="lb-btn" id="lbDown" aria-label="${w.download}" title="${w.download}" hidden>${ICONS.download}</a>
 <button class="lb-btn" type="button" id="lbClose" aria-label="${w.close}" title="${w.close}">${ICONS.close}</button>
@@ -308,6 +363,7 @@ function VIEW_MARKUP(w: (typeof VIEW_WORDS)[keyof typeof VIEW_WORDS]): string {
 <div class="lb-under" id="lbUnder"></div>
 </div>
 </figure>
+<canvas class="lb-blur" id="lbBlur" aria-hidden="true"></canvas>
 <div class="lb-pop" id="lbPop" hidden></div>
 </div>`;
 }

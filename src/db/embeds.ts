@@ -27,6 +27,17 @@ export interface EmbedSettings {
   seamless: boolean;
   /** Offer "Listen along": the stream plays what she plays (CCB-S6-005). Off by default. */
   listenAlong: boolean;
+  /**
+   * The slideshow of the full view (CCB-S6-027, D-289). `trackId` is a track of the Music
+   * Library or null for a silent show; whether it may be played is asked again on every read
+   * (`getPlayableTrack`), never stored here.
+   */
+  slideshow: {
+    enabled: boolean;
+    /** Seconds per picture, `SLIDESHOW_SECONDS`. */
+    seconds: number;
+    trackId: number | null;
+  };
   /** Show the profile pictures of members who agreed to it (CCB-S6-008). */
   memberPictures: boolean;
   /** Show reaction totals under published posts (CCB-S6-011). */
@@ -144,6 +155,9 @@ export interface SeoSettings {
   analytics: { scriptUrl: string };
 }
 
+/** Bounds of the time one picture of the slideshow is shown. */
+export const SLIDESHOW_SECONDS = { min: 3, max: 15, default: 5 } as const;
+
 export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
   theme: {
     mode: 'auto',
@@ -154,6 +168,7 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
   layout: 'list',
   seamless: false,
   listenAlong: false,
+  slideshow: { enabled: true, seconds: SLIDESHOW_SECONDS.default, trackId: null },
   memberPictures: true,
   showReactions: true,
   groupIds: [],
@@ -384,6 +399,25 @@ function normalizeGroupIds(input: unknown): number[] {
   return [...new Set(ids)].sort((a, b) => a - b);
 }
 
+function wholeNumber(v: unknown): number | null {
+  const n = typeof v === 'string' && /^\d{1,15}$/.test(v.trim()) ? Number(v.trim()) : v;
+  return typeof n === 'number' && Number.isSafeInteger(n) ? n : null;
+}
+
+function normalizeSlideshow(
+  input: unknown,
+  d: EmbedSettings['slideshow'],
+): EmbedSettings['slideshow'] {
+  const o = asRecord(input);
+  const seconds = wholeNumber(o['seconds']) ?? d.seconds;
+  const track = wholeNumber(o['trackId']);
+  return {
+    enabled: bool(o['enabled'], d.enabled),
+    seconds: Math.min(SLIDESHOW_SECONDS.max, Math.max(SLIDESHOW_SECONDS.min, seconds)),
+    trackId: track !== null && track > 0 ? track : null,
+  };
+}
+
 export function normalizeEmbedSettings(input: unknown): EmbedSettings {
   const d = DEFAULT_EMBED_SETTINGS;
   const o = asRecord(input);
@@ -407,6 +441,7 @@ export function normalizeEmbedSettings(input: unknown): EmbedSettings {
     layout,
     seamless: bool(o['seamless'], d.seamless),
     listenAlong: bool(o['listenAlong'], d.listenAlong),
+    slideshow: normalizeSlideshow(o['slideshow'], d.slideshow),
     memberPictures: bool(o['memberPictures'], d.memberPictures),
     showReactions: bool(o['showReactions'], d.showReactions),
     groupIds: normalizeGroupIds(o['groupIds']),

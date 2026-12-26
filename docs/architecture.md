@@ -4709,3 +4709,21 @@ play request to the music lane when the model did not, and to choose the track.
   asks for a video in several pieces at once.
 - **Migration 090** removes the mark "no stripper" from stored videos. A video with neither
   mark nor derivative is not served; `checkPublishedMedia` makes the copies at boot.
+
+## 83. The slideshow (CCB-S6-027, D-289)
+
+- **Client.** `src/web/front/slideshow-client.ts`, three strings: `SHOW_CORE` (the timeline:
+  drift, rush, peak, arrive, or drift and fade under reduced motion), `BLUR_CORE` (one picture at
+  one place with one strength of blur) and `SHOW_VIEW`, which is inserted into the full view's
+  script and uses its state. The view's zoom is `S.z`, a factor beside the one a pull uses.
+- **The next picture.** `showPrepare` asks `/view/<token>?show=1`, makes the picture ready beside
+  the page and uploads its texture; `showConfirm` asks once more shortly before the cut. After
+  the last one comes the one the show began with; when that is gone, the stream's newest.
+- **Server.** `takesPart` and `buildShowStart` in `full-view.ts`, `listNewestPictures` and the
+  `picturesOnly` walk in `public-archive.ts`, `listPlayableTracks` and `getPlayableTrack` in
+  `plugins/music/store.ts`, the two routes in `embed.ts`.
+- **The button above the stream** is part of `filterUi`; the opener presses it, asks for the newest
+  picture and opens it the ordinary way, from its row or, where that row is not loaded, from
+  the button. It asks again after a filter and after a change of the stream.
+- **Settings.** `settings.slideshow` of an instance: on, seconds (3 to 15), track. Admin Panel,
+  the instance's page, "Slideshow".

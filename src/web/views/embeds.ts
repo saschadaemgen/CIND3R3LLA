@@ -13,11 +13,13 @@ import {
   getEmbedInstance,
   listEmbedInstances,
   normalizeEmbedSettings,
+  SLIDESHOW_SECONDS,
   updateEmbedInstance,
   type EmbedSettings,
 } from '../../db/embeds.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
 import { SHARE_LABELS, SHARE_NETWORKS } from '../share.js';
+import { listPlayableTracks, type Track } from '../../plugins/music/store.js';
 import type { ViewContext } from '../server.js';
 import { badge, card, fmtDate, pageHeader } from './ui.js';
 import { captureRoomState } from '../../capture/room-service.js';
@@ -48,6 +50,11 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
     layout: s('layout'),
     seamless: s('seamless') === 'on',
     listenAlong: s('listenAlong') === 'on',
+    slideshow: {
+      enabled: s('show_enabled') === 'on',
+      seconds: s('show_seconds'),
+      trackId: s('show_track'),
+    },
     memberPictures: s('memberPictures') === 'on',
     showReactions: s('showReactions') === 'on',
     // One checkbox per group, each carrying every record id of that group. Several ticked
@@ -113,6 +120,53 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
       analytics: { scriptUrl: s('seo_analytics_scriptUrl') },
     },
   });
+}
+
+/** The "Slideshow" card (CCB-S6-027). Only songs that may be played publicly are offered. */
+function slideshowFields(show: EmbedSettings['slideshow'], songs: readonly Track[]): SafeHtml {
+  const gone = show.trackId !== null && !songs.some((t) => t.id === show.trackId);
+  return html`<div class="flex flex-col gap-3">
+    ${checkbox('show_enabled', 'Offer visitors a slideshow of the pictures', show.enabled)}
+    <label class="flex flex-col gap-1 text-sm sm:max-w-xs">
+      <span class="font-medium text-slate-600">Seconds per picture (${String(SLIDESHOW_SECONDS.min)} to ${String(SLIDESHOW_SECONDS.max)})</span>
+      <input
+        type="number"
+        name="show_seconds"
+        value="${String(show.seconds)}"
+        min="${String(SLIDESHOW_SECONDS.min)}"
+        max="${String(SLIDESHOW_SECONDS.max)}"
+        step="1"
+        required
+        class="w-24 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+      />
+    </label>
+    <label class="flex flex-col gap-1 text-sm sm:max-w-md">
+      <span class="font-medium text-slate-600">Song</span>
+      <select name="show_track" class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
+        <option value="" ${show.trackId === null ? raw('selected') : ''}>None, the slideshow is silent</option>
+        ${gone
+          ? html`<option value="${String(show.trackId)}" selected>The chosen song is no longer released</option>`
+          : null}
+        ${songs.map(
+          (t) =>
+            html`<option value="${String(t.id)}" ${t.id === show.trackId ? raw('selected') : ''}>
+              ${t.artist ? `${t.title} - ${t.artist}` : t.title}
+            </option>`,
+        )}
+      </select>
+    </label>
+    ${gone
+      ? html`<p class="text-sm text-amber-700">
+          The chosen song is in no playlist of a bot any more, or it was removed. The slideshow
+          runs silent until you choose another one or put it back into a playlist.
+        </p>`
+      : null}
+    <p class="text-sm text-slate-500">
+      Visitors start it above the stream or from an open picture. Videos do not take part. The
+      song plays to every visitor of this stream; the list holds the music that is in a playlist
+      assigned to a bot. Put a track there on the <a class="underline" href="/music/playlists">Playlists page</a>.
+    </p>
+  </div>`;
 }
 
 /** A labelled text input for the SEO form. */
@@ -258,6 +312,8 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
         new Map(names.rows.map((r) => [Number(r.id), r.name])),
       );
 
+      const songs = await listPlayableTracks(ctx.db);
+
       const body = html`
         ${pageHeader(`Embed: ${instance.name}`, `Instance ${instance.id}`)}
         ${
@@ -339,6 +395,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
               </p>
             </div>`,
           )}
+          ${card('Slideshow', slideshowFields(s.slideshow, songs))}
           ${card(
             'Members',
             html`<div class="flex flex-col gap-2">

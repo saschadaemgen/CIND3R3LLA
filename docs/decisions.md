@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 287 decisions</strong> — newest first. Highest allocated: <strong>D-288</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 288 decisions</strong> — newest first. Highest allocated: <strong>D-289</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-289 | The slideshow is the full view with a clock | IMPLEMENTED |
 | D-288 | A published video is a cleaned copy | IMPLEMENTED |
 | D-287 | A lookup turns a word into a coin only when the coin is plainly real | IMPLEMENTED |
 | D-286 | The full view is a second document of the stream, shown by the host | IMPLEMENTED |
@@ -316,6 +317,45 @@ This has gone wrong twice.
 ---
 ---
 ---
+---
+
+### D-289 - The slideshow is the full view with a clock
+
+**Status: IMPLEMENTED** (CCB-S6-027, no migration). Pictures of the stream one after the other,
+joined by a cross zoom with radial motion blur. The decisions:
+
+- **It lives inside the full view and adds no message.** The contract with the host stays the
+  fourteen messages of D-286. That an opening is a show travels where sound already does, from
+  one document of this origin to the other (`takeShow`).
+- **The timeline is a function of time with no document in it.** `verify:slideshow` drives the
+  code a visitor runs. Whatever the frame rate, the last frame before a cut and the first after
+  it are drawn at exactly 2.4 and full blur.
+- **The blur is a WebGL shader**, 24 samples along the line through the centre. A stack of copies
+  at slightly different scales stands in where there is no WebGL. The canvas is there only while
+  there is blur; the drift shows the picture itself.
+- **Pictures are decoded and made smaller beside the page.** A still picture is fetched as a file
+  and goes through `createImageBitmap`. Resizing a 4000 pixel picture from an element held the
+  page still for 116 ms in the middle of the drift. The policy did not have to change.
+- **What was taken back does not come back.** The next picture is asked for anew each time and
+  confirmed again within the last moments before its cut, so neither a picture already decoded
+  nor one from an earlier round outlives its consent.
+- **A song may be played publicly when the operator has released it**: kind music, in a playlist
+  assigned to an enabled bot. The library has no other mark, and an uploaded track in no
+  assigned playlist is a draft. Asked on every request; the address names the instance and never
+  a track.
+- **Two pauses.** In the drift the picture stands where it is. During the second of a cut the
+  cut is finished first, because a smear standing still is not a picture.
+
+Built differently from the briefing, each on purpose: the point above; song covers do not take
+part, since they are not pictures of the stream; on a device without a hover the information
+leaves and the small controls stay at half strength, because one more tap closes the view and
+nothing else could bring them back; the show's controls stand at the edge of the screen and not
+on the picture, which is zooming.
+
+Not proven: the browser's own full screen (a headless Chrome grants it to no page, so the view's
+part was driven against a stand-in); Safari and Firefox; a real phone. Frame times are of one
+desktop with a fast graphics card.
+
 ---
 
 ### D-288 - A published video is a cleaned copy

@@ -183,6 +183,8 @@
     "verify:seamless": "tsx scripts/verify-seamless.ts",
     "verify:full-view": "tsx scripts/verify-full-view.ts",
     "verify:full-view-browser": "tsx scripts/verify-full-view-browser.ts",
+    "verify:slideshow": "tsx scripts/verify-slideshow.ts",
+    "verify:slideshow-browser": "tsx scripts/verify-slideshow-browser.ts",
     "verify:stream-groups": "tsx scripts/verify-stream-groups.ts"
   },
   "dependencies": {

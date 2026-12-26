@@ -58,7 +58,7 @@ interface Item {
 
 const ITEM_KEYS = [
   'item', 'kind', 'src', 'poster', 'w', 'h', 'alt', 'text', 'name', 'initial', 'avatar', 'bot',
-  'time', 'timeText', 'reactions', 'cleaned', 'format', 'download', 'share', 'prev', 'next',
+  'time', 'timeText', 'reactions', 'cleaned', 'format', 'download', 'share', 'show', 'prev', 'next',
 ].sort();
 
 async function main(): Promise<void> {
@@ -219,7 +219,7 @@ async function main(): Promise<void> {
   check('the view reads exactly messages 12, 13 and 14', JSON.stringify(VIEW_IN) === JSON.stringify({ cinderellaLightboxShow: 'r', cinderellaLightboxAt: 'n', cinderellaLightboxClose: 't' }));
   check('the stream reads exactly messages 4 to 7 from its host', JSON.stringify(FROM_HOST) === JSON.stringify({ cinderellaEmbedLightboxOpened: 't', cinderellaEmbedLightboxShown: 'i', cinderellaEmbedLightboxWhere: 'i', cinderellaEmbedLightboxClosed: 'i' }));
   check('and messages 8 to 11 where it is its own host', Object.keys(FROM_VIEW).sort().join() === ['cinderellaLightboxClosed', 'cinderellaLightboxClosing', 'cinderellaLightboxReady', 'cinderellaLightboxShown', 'cinderellaLightboxWhere'].join());
-  for (const sent of ['cinderellaEmbedLightboxWarm:true', 'cinderellaEmbedLightbox:{item:t,rect:rectOf(el)}', 'cinderellaEmbedLightboxAt:{item:m.item,rect:where(m.item)}']) {
+  for (const sent of ['cinderellaEmbedLightboxWarm:true', 'cinderellaEmbedLightbox:{item:t,rect:r}', 'cinderellaEmbedLightboxAt:{item:m.item,rect:where(m.item)}']) {
     check(`the stream sends ${sent.split(':')[0] ?? ''} in the contract's shape`, OPENER_SCRIPT.includes(`{${sent}}`));
   }
   for (const sent of ["say('cinderellaLightboxReady',true)", "say('cinderellaLightboxShown',{item:", "say('cinderellaLightboxWhere',{item:S.item})", "say('cinderellaLightboxClosing',{item:", "say('cinderellaLightboxClosed',{item:"]) {

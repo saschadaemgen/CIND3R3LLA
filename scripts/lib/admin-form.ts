@@ -1,0 +1,79 @@
+/**
+ * The Admin Panel as an operator's browser uses it, for the checks (CCB-S6-027): sign in, read
+ * a page, and send its form back with every field as the page holds it and only the named ones
+ * changed. A hand-written payload proves the route; this also proves the markup.
+ */
+
+import type { FastifyInstance } from 'fastify';
+
+const cookieOf = (raw: unknown, name: string): string => {
+  const all = Array.isArray(raw) ? (raw as string[]) : [String(raw ?? '')];
+  return all.find((c) => c.startsWith(`${name}=`))?.split(';')[0] ?? '';
+};
+const text = (s: string): string =>
+  s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+/** The fields of the form that posts to `action`, as a browser would send them. */
+export function fieldsOf(page: string, action: string): [string, string][] {
+  const at = page.indexOf(`action="${action}"`);
+  if (at < 0) throw new Error(`no form posts to ${action}`);
+  const form = page.slice(at, page.indexOf('</form>', at));
+  const out: [string, string][] = [];
+  const attr = (tag: string, name: string): string | null => {
+    const m = new RegExp(`\\s${name}="([^"]*)"`).exec(tag);
+    return m ? text(m[1] ?? '') : null;
+  };
+  for (const m of form.matchAll(/<input\b[^>]*>|<select\b[^>]*>[\s\S]*?<\/select>|<textarea\b[^>]*>[\s\S]*?<\/textarea>/g)) {
+    const tag = m[0];
+    const name = attr(/^<[^>]*>/.exec(tag)?.[0] ?? '', 'name');
+    if (!name) continue;
+    if (tag.startsWith('<select')) {
+      const options = [...tag.matchAll(/<option\b[^>]*>/g)].map((o) => o[0]);
+      const chosen = options.find((o) => /\sselected\b/.test(o)) ?? options[0];
+      out.push([name, chosen ? (attr(chosen, 'value') ?? '') : '']);
+    } else if (tag.startsWith('<textarea')) {
+      out.push([name, text(tag.replace(/^<[^>]*>\n?/, '').replace(/<\/textarea>$/, ''))]);
+    } else if (/\stype="(checkbox|radio)"/.test(tag)) {
+      if (/\schecked\b/.test(tag)) out.push([name, attr(tag, 'value') ?? 'on']);
+    } else out.push([name, attr(tag, 'value') ?? '']);
+  }
+  return out;
+}
+
+export interface AdminBrowser {
+  get(url: string): Promise<string>;
+  /** Sends the form back. A string sets a field, null leaves it out (an unticked box). */
+  save(action: string, page: string, change: Record<string, string | null>): Promise<number>;
+}
+
+export async function signIn(app: FastifyInstance, username: string, password: string): Promise<AdminBrowser> {
+  const first = await app.inject({ url: '/login' });
+  const login = await app.inject({
+    method: 'POST',
+    url: '/login',
+    payload: { username, password, _csrf: /name="_csrf" value="([^"]+)"/.exec(first.body)?.[1] ?? '' },
+    headers: { cookie: cookieOf(first.headers['set-cookie'], 'cinderella_login_csrf') },
+  });
+  const cookie = cookieOf(login.headers['set-cookie'], 'cinderella_session');
+  if (!cookie) throw new Error(`the sign-in was refused (${String(login.statusCode)})`);
+  return {
+    async get(url) {
+      const r = await app.inject({ url, headers: { cookie } });
+      if (r.statusCode !== 200) throw new Error(`${url} answered ${String(r.statusCode)}`);
+      return r.body;
+    },
+    async save(action, page, change) {
+      const body = new URLSearchParams();
+      for (const [k, v] of fieldsOf(page, action)) if (!(k in change)) body.append(k, v);
+      for (const [k, v] of Object.entries(change)) if (v !== null) body.append(k, v);
+      const r = await app.inject({
+        method: 'POST',
+        url: action,
+        headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+        payload: body.toString(),
+      });
+      if (r.statusCode >= 400) throw new Error(`${action} answered ${String(r.statusCode)}: ${r.body.slice(0, 200)}`);
+      return r.statusCode;
+    },
+  };
+}

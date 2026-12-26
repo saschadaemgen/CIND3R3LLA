@@ -287,6 +287,9 @@ async function main(): Promise<void> {
     // The full view (CCB-S6-025): one item's data, and the view document opened by itself.
     `/view/m${String(aImage)}`,
     `?view=lightbox&item=m${String(aImage)}`,
+    // The slideshow (CCB-S6-027): where it begins, and an item's neighbours as it walks them.
+    '/slideshow',
+    `/view/m${String(aImage)}?show=1`,
   ];
   const foreignIds = [bText, bImage, bUnstripped, bNews];
 
@@ -304,10 +307,10 @@ async function main(): Promise<void> {
       }
     }
     if (body.startsWith('{')) {
-      const data = JSON.parse(body) as { ids?: number[]; prev?: string | null; next?: string | null };
+      const data = JSON.parse(body) as { ids?: number[]; prev?: string | null; next?: string | null; first?: string | null };
       for (const id of data.ids ?? []) if (foreignIds.includes(id)) found.push(`listed id ${String(id)}`);
       // The full view's neighbours are tokens: `m` and the post's id.
-      for (const t of [data.prev, data.next]) {
+      for (const t of [data.prev, data.next, data.first]) {
         if (typeof t === 'string' && foreignIds.includes(Number(t.slice(1)))) found.push(`neighbour ${t}`);
       }
     }

@@ -153,6 +153,8 @@ export interface RenderContext {
   scope?: PublicScope;
   /** "Listen along" is offered on this page (CCB-S6-005). Never on the teaser. */
   listenAlong?: boolean;
+  /** Set where the instance offers a slideshow: whether one can start right now. */
+  slideshow?: boolean;
 }
 
 /**
@@ -623,6 +625,7 @@ export function streamFilters(ctx: RenderContext): SafeHtml {
     byType: ctx.enabledFilters.byType,
     byTime: ctx.enabledFilters.byTime,
     kinds: ctx.kinds ?? [],
+    ...(ctx.slideshow === undefined ? {} : { slideshow: ctx.slideshow }),
   });
 }
 

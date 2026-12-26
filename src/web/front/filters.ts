@@ -15,7 +15,7 @@ export const FILTER_STRINGS = {
     video: 'Video', voice: 'Voice', link: 'Links', file: 'Files', today: 'Today', week: '7 days',
     ever: 'All time', pick: 'Pick dates', from: 'From', to: 'To', apply: 'Apply',
     format: 'YYYY-MM-DD', bad: 'Write a date as YYYY-MM-DD.', clear: 'Clear',
-    one: 'post', many: 'posts', none: 'Nothing matches these filters.',
+    slideshow: 'Slideshow', one: 'post', many: 'posts', none: 'Nothing matches these filters.',
   },
   de: {
     search: 'Im Stream suchen', hint: 'Im Stream suchen, Treffer erscheinen beim Tippen',
@@ -23,7 +23,7 @@ export const FILTER_STRINGS = {
     video: 'Video', voice: 'Sprache', link: 'Links', file: 'Dateien', today: 'Heute', week: '7 Tage',
     ever: 'Immer', pick: 'Daten wählen', from: 'Von', to: 'Bis', apply: 'Anwenden',
     format: 'JJJJ-MM-TT', bad: 'Ein Datum als JJJJ-MM-TT schreiben.', clear: 'Zurücksetzen',
-    one: 'Beitrag', many: 'Beiträge', none: 'Nichts passt zu diesen Filtern.',
+    slideshow: 'Diashow', one: 'Beitrag', many: 'Beiträge', none: 'Nichts passt zu diesen Filtern.',
   },
 } as const;
 
@@ -35,6 +35,14 @@ export interface FilterUi {
   byTime: boolean;
   /** The kinds this instance allows, in the order they are offered. */
   kinds: readonly string[];
+  /** Absent: the instance offers no slideshow. False: it does, but not with these filters. */
+  slideshow?: boolean;
+}
+
+/** The stream's way into the slideshow (CCB-S6-027). Shown only while scripts run and there
+ * are two pictures; `full-view-client.ts` presses it and keeps `data-on` true. */
+function showButton(on: boolean, label: string): SafeHtml {
+  return html`<button type="button" class="show-start" data-on="${on ? '1' : '0'}"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M7 4.5l12 7.5-12 7.5z"></path></svg>${label}</button>`;
 }
 
 export function filterKinds(media: Record<string, boolean>): string[] {
@@ -44,18 +52,19 @@ export function filterKinds(media: Record<string, boolean>): string[] {
 }
 
 export function filterUi(ui: FilterUi): SafeHtml {
-  if (!ui.search && !ui.byType && !ui.byTime) return html``;
   const t = FILTER_STRINGS[ui.lang === 'de' ? 'de' : 'en'];
+  const start = ui.slideshow === undefined ? null : showButton(ui.slideshow, t.slideshow);
+  if (!ui.search && !ui.byType && !ui.byTime) return start ? html`<div class="show-row">${start}</div>` : html``;
   const tag = (group: string, value: string, label: string): SafeHtml =>
     html`<button type="button" class="tag" data-${raw(group)}="${value}" aria-pressed="false">${label}</button>`;
   const count = `${String(ui.total)} ${ui.total === 1 ? t.one : t.many}`;
   return html`<div class="filterui" data-one="${t.one}" data-many="${t.many}" data-bad="${t.bad}">
-    <div class="find">
+    <div class="find-row"><div class="find">
       ${ui.search
         ? html`<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M16 16l5 5"></path></svg><input type="search" class="find-q" aria-label="${t.search}" placeholder="${t.hint}" maxlength="200" />`
         : null}
       <span class="find-count" role="status">${count}</span>
-    </div>
+    </div>${start}</div>
     <div class="tags">
       ${ui.byType
         ? html`<div class="tag-group" role="group" aria-label="${t.kinds}">${tag('kind', '', t.all)}${ui.kinds.map((k) => tag('kind', k, t[k as 'text']))}</div>`
@@ -82,6 +91,14 @@ export const FILTER_CSS = `.filterui{display:none}
 .js form.filters{display:none}
 .filterui [hidden]{display:none!important}
 .find{display:flex;align-items:center;gap:12px;min-height:54px;padding:0 16px;border:1px solid var(--border);border-radius:3px;color:var(--muted)}
+.find-row{display:flex;flex-wrap:wrap;gap:10px}
+.find-row .find{flex:1 1 300px;min-width:0}
+.show-row{padding-bottom:26px}
+.show-start{display:none;align-items:center;gap:10px;min-height:54px;margin:0;padding:0 20px;border:1px solid var(--border);border-radius:3px;background:transparent;color:var(--fg);font:700 16px 'Source Sans 3','Segoe UI',system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.show-start svg{color:var(--accent)}
+.js .show-start[data-on="1"]{display:inline-flex}
+.show-start:hover,.show-start:focus-visible{border-color:var(--accent);outline:none}
+@media (max-width:520px){.show-start{min-height:44px;padding:0 16px}}
 .find:focus-within{border-color:var(--accent)}
 .filterui .find-q{flex:1;min-width:0;border:0;outline:0;margin:0;padding:12px 0;background:transparent;color:var(--fg);font:inherit;font-size:18px}
 .find-count{margin-left:auto;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:14px;white-space:nowrap}

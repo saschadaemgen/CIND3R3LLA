@@ -69,6 +69,9 @@ export interface Stage {
   db: Queryable;
   archive: ArchiveService;
   mediaRoot: string;
+  musicRoot: string;
+  /** The one track of the library. It is in no playlist until a check puts it in one. */
+  trackId: number;
   /** Instances: every group, limited to DEMO, and one in the ordinary look with Download
    * and Share off. */
   open: string;
@@ -123,6 +126,24 @@ async function gif(w: number, h: number, n: number): Promise<Buffer> {
   return sharp(Buffer.concat(frames), { raw: { width: w, height: h * n, channels: 3, pageHeight: h } })
     .gif({ delay: Array<number>(n).fill(120), loop: 0 })
     .toBuffer();
+}
+
+/** Puts a track in a playlist of an enabled bot: what releases it (CCB-S6-027). */
+export async function releaseTrack(db: Queryable, trackId: number): Promise<void> {
+  const bot = await db.query<{ id: string }>('SELECT id FROM cinderella_bot_profiles ORDER BY id LIMIT 1');
+  let botId = bot.rows[0]?.id;
+  if (!botId) {
+    const made = await db.query<{ id: string }>(
+      `INSERT INTO cinderella_bot_profiles (slug, display_name, enabled) VALUES ('stage', 'Stage', TRUE) RETURNING id`,
+    );
+    botId = made.rows[0]?.id;
+  }
+  await db.query('UPDATE cinderella_bot_profiles SET enabled = TRUE WHERE id = $1', [botId]);
+  const list = await db.query<{ id: string }>(
+    `INSERT INTO cinderella_playlists (name) VALUES ('Stage') ON CONFLICT (name) DO UPDATE SET name = 'Stage' RETURNING id`,
+  );
+  await db.query('INSERT INTO cinderella_playlist_tracks (playlist_id, track_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [list.rows[0]?.id, trackId]);
+  await db.query('INSERT INTO cinderella_playlist_assignments (bot_profile_id, playlist_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [botId, list.rows[0]?.id]);
 }
 
 export async function film(w: number, h: number, tone: number, out: string, seconds = 6): Promise<Buffer> {
@@ -371,6 +392,8 @@ export async function buildStage(opts: StageOptions = {}): Promise<Stage> {
     db,
     archive,
     mediaRoot,
+    musicRoot,
+    trackId: Number(track.rows[0]?.id),
     open: open.id,
     limited: limited.id,
     plain: plain.id,

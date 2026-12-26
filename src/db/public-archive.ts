@@ -1095,6 +1095,28 @@ const OPENABLE_SQL = `((m.media_path IS NOT NULL AND m.type IN ('image', 'video'
   OR EXISTS (SELECT 1 FROM messages x JOIN cinderella_tracks t ON t.id = x.music_track_id
               WHERE x.id = m.id AND t.cover_path IS NOT NULL))`;
 
+const PICTURE_SQL = `(m.media_path IS NOT NULL AND m.type = 'image')`;
+
+/** The newest pictures of a stream, for where its slideshow begins (CCB-S6-027). */
+export async function listNewestPictures(
+  db: Queryable,
+  enabledTypes: readonly ArchiveType[],
+  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels' | 'groups'>,
+  limit: number,
+): Promise<PublicItem[]> {
+  if (enabledTypes.length === 0) return [];
+  const { whereSql, params } = buildPublishedWhere(enabledTypes, f, 'stream');
+  const { rows } = await db.query<ItemRow>(
+    `SELECT ${ITEM_COLUMNS}
+       FROM published_messages m
+       ${whereSql} AND ${PICTURE_SQL}
+      ORDER BY m.sent_at DESC, m.id DESC
+      LIMIT $${params.length + 1}`,
+    [...params, Math.max(1, Math.min(limit, 12))],
+  );
+  return rows.map(mapItem);
+}
+
 /** One item of THIS instance's stream by id, or null. Unlike `getPublishedItem` it also
  * requires the stream scope and an enabled type: the full view is a view of the stream. */
 export async function getStreamItem(
@@ -1126,9 +1148,12 @@ export async function listOpenableNear(
   from: Cursor,
   dir: CursorDir,
   limit: number,
+  /** Only posts that carry a picture of their own: what the slideshow walks (CCB-S6-027). */
+  picturesOnly = false,
 ): Promise<PublicItem[]> {
   if (enabledTypes.length === 0) return [];
   const { whereSql, params } = buildPublishedWhere(enabledTypes, f, 'stream');
+  const wanted = picturesOnly ? PICTURE_SQL : OPENABLE_SQL;
   const tsP = `$${params.length + 1}`;
   const idP = `$${params.length + 2}`;
   const limitP = `$${params.length + 3}`;
@@ -1137,7 +1162,7 @@ export async function listOpenableNear(
   const { rows } = await db.query<ItemRow>(
     `SELECT ${ITEM_COLUMNS}
        FROM published_messages m
-       ${whereSql} AND ${OPENABLE_SQL}
+       ${whereSql} AND ${wanted}
         AND (m.sent_at ${cmp} ${tsP}::timestamptz
              OR (m.sent_at = ${tsP}::timestamptz AND m.id ${cmp} ${idP}::bigint))
       ORDER BY m.sent_at ${order}, m.id ${order}

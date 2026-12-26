@@ -888,6 +888,16 @@ carries no address. Every message is an object with exactly one key.
   `404` for a post that is not public, that cannot open, or that belongs to another group on
   an instance limited to groups. Its `prev` and `next` are tokens or `null`.
 
+- `GET <stream>/view/<token>?show=1` is the same read for a running slideshow (CCB-S6-027): `prev`
+  and `next` name pictures only. `show` in the answer says whether a slideshow can start there.
+- `GET <stream>/slideshow` answers `{ first }`, the token of the newest picture, or `null` while
+  fewer than two can take part or the instance has it switched off. Same filter parameters.
+- `GET <stream>/slideshow/song` is the instance's chosen song, with ranges, or `404`.
+
+The slideshow adds no message to the ones below. A host sees it as a full view whose picture
+changes, message 9 each time. The view frame's `allow` needs `fullscreen` for the show's own
+full screen control and `autoplay` for its song.
+
 **Stream frame to host (`window.parent`).**
 
 1. `{ cinderellaEmbedLightboxWarm: true }` on the first press on anything that can open.

@@ -148,6 +148,34 @@ export async function getTrack(db: Queryable, id: number): Promise<Track | null>
   return rows[0] === undefined ? null : mapTrack(rows[0]);
 }
 
+/**
+ * Tracks that may be played to the public (CCB-S6-027, D-289): music the operator has released
+ * by assigning one of its playlists to an enabled bot. That is the one release this library
+ * knows (D-216: a bot plays what its assignments reach); an uploaded track in no assigned
+ * playlist is not released, and spots, audiobooks and documentaries are not songs.
+ */
+const PLAYABLE_SQL = `t.kind = 'music' AND EXISTS (
+  SELECT 1 FROM cinderella_playlist_tracks pt
+    JOIN cinderella_playlist_assignments a ON a.playlist_id = pt.playlist_id
+    JOIN cinderella_bot_profiles b ON b.id = a.bot_profile_id AND b.enabled
+   WHERE pt.track_id = t.id)`;
+
+export async function listPlayableTracks(db: Queryable): Promise<Track[]> {
+  const { rows } = await db.query<TrackRow>(
+    `SELECT t.* FROM cinderella_tracks t WHERE ${PLAYABLE_SQL} ORDER BY lower(t.title), t.id`,
+  );
+  return rows.map(mapTrack);
+}
+
+/** The track, or null when it is gone or is no longer released. Asked on every read. */
+export async function getPlayableTrack(db: Queryable, id: number): Promise<Track | null> {
+  const { rows } = await db.query<TrackRow>(
+    `SELECT t.* FROM cinderella_tracks t WHERE t.id = $1 AND ${PLAYABLE_SQL}`,
+    [id],
+  );
+  return rows[0] ? mapTrack(rows[0]) : null;
+}
+
 export async function listTracks(db: Queryable): Promise<Track[]> {
   const { rows } = await db.query<TrackRow>(
     `SELECT * FROM cinderella_tracks ORDER BY title, id`,
