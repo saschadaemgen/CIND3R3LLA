@@ -197,7 +197,9 @@
     "measure:full-view": "tsx scripts/measure-full-view.ts",
     "verify:slideshow": "tsx scripts/verify-slideshow.ts",
     "verify:slideshow-browser": "tsx scripts/verify-slideshow-browser.ts",
-    "verify:stream-groups": "tsx scripts/verify-stream-groups.ts"
+    "verify:stream-groups": "tsx scripts/verify-stream-groups.ts",
+    "verify:stream-channels": "tsx scripts/verify-stream-channels.ts",
+    "verify:stream-channels-browser": "tsx scripts/verify-stream-channels-browser.ts"
   },
   "dependencies": {
     "@electric-sql/pglite-pgvector": "0.0.5",

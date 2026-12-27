@@ -224,12 +224,22 @@ function publicationCard(opts: {
   unattributed: number;
   inStream: boolean;
   publicOrigin: string;
-  instances: readonly { id: string; name: string }[];
+  /** `every`: it shows every group and ticked no channel, so the switch below decides for it. */
+  instances: readonly { id: string; name: string; channelIds: readonly string[]; every: boolean }[];
   botId: number | null;
 }): SafeHtml {
   const { publications, knownToThisBot, selectableKeys } = opts;
   const publishedChannels = publications.filter((p) => p.publish);
   const instance = opts.instances[0];
+  const every = opts.instances.filter((i) => i.every);
+  const links = (list: readonly { id: string; name: string }[]): SafeHtml[] =>
+    list.map((i, n) => html`${n > 0 ? ', ' : ''}<a class="underline" href="/embeds/${i.id}">${i.name}</a>`);
+  const tickedIn = (publicId: string): SafeHtml => {
+    const where = opts.instances.filter((i) => i.channelIds.includes(publicId));
+    return html`<div class="text-xs text-slate-500">
+      ${where.length > 0 ? html`Ticked in the stream: ${links(where)}` : html`Not ticked in any <a class="underline" href="/embeds">stream</a>`}
+    </div>`;
+  };
 
   /** "1 of 1 archived announcements are public" is not a sentence anybody writes. */
   const publishedLine = (archived: number, published: number): string => {
@@ -255,34 +265,22 @@ function publicationCard(opts: {
       </p>
       <div class="mb-4 rounded-lg border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-900">
         <p>
-          <strong>Publishing a channel puts its archived announcements on the public
-          archive</strong>, under the standalone announcements block and, if you also switch
-          the stream on below, beside your members' messages. The posts are your own text, so
-          no member consent is involved and none is asked for.
+          <strong>Publishing a channel lets anybody read what was announced of it.</strong> Its
+          announcements stand in the announcement block, and its posts, once each, in every
+          stream whose page has the channel ticked under "Channels in this stream". The posts are
+          your own text, so no member consent is involved and none is asked for.
         </p>
         <p class="mt-2">
           <strong>Switching it off removes them.</strong> Publication is worked out on every
-          request rather than stored, so a channel switched off is gone from the standalone
-          block and the stream on the next page load. Nothing is left behind to sweep up.
+          request rather than stored, so a channel switched off is gone from the announcement
+          block and from every stream on the next page load. Nothing is left behind to sweep up.
         </p>
       </div>
-      ${/*
-        SAID HERE BECAUSE THE OPERATOR WOULD OTHERWISE FIND IT BY LOOKING AT HIS OWN SITE
-        (CCB-S5-043). A bridged picture is sent to the group AS a picture (D-214), but the
-        archived row is text: `insertBotMessage` writes no media columns, and the re-hosted
-        bytes live under BRIDGE_MEDIA_ROOT, which the public media route cannot serve because
-        it resolves under MEDIA_ROOT and requires a stripped derivative that nothing produces
-        for that tree. Publishing the picture therefore needs the metadata-stripping pipeline
-        extended over bridge media, which is a safety guarantee rather than a plumbing job, so
-        it was not done here. What is published is the announcement's TEXT, in full.
-      */ ''}
-      <div class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        <strong>Text only, for now.</strong> A published announcement carries its words, in
-        full. It does not carry the channel's picture or file, even though the announcement in
-        the group does: the re-hosted copy sits outside the tree the public media route serves,
-        and serving it would mean extending the metadata stripping that protects every other
-        published image. That is a safety decision rather than a missing wire, so it is a
-        separate piece of work rather than something to switch on.
+      ${/* The archived ANNOUNCEMENT is text (CCB-S5-043). The post's own row, which a stream with a
+        ticked channel shows, has the file, cleaned like a member's (CCB-S6-038). */ ''}
+      <div class="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+        <strong>Pictures and files</strong> are shown where the channel is ticked in a stream, in a
+        cleaned copy without metadata. The announcement block shows the words only.
       </div>
       ${publications.length === 0
         ? html`<p class="mb-3 text-sm text-slate-500">
@@ -307,6 +305,7 @@ function publicationCard(opts: {
                       <div class="text-xs text-slate-500">
                         ${publishedLine(p.archived, p.published)}
                       </div>
+                      ${tickedIn(p.publicId)}
                       ${p.orphaned
                         ? html`<div class="mt-1 text-xs text-amber-800">
                             No bot currently holds this channel, and its posts stay public while
@@ -352,7 +351,7 @@ function publicationCard(opts: {
                       </form>
                     </td>
                     <td class="py-2 text-xs text-slate-500">
-                      <div>Every archived announcement from <strong>${label}</strong>, on both surfaces.</div>
+                      <div>Everything announced from <strong>${label}</strong>, in every stream and in the block.</div>
                       <div class="mt-1 font-mono">${p.channelKey}</div>
                       ${p.publish
                         ? html`<div class="mt-1">Block id: <span class="font-mono">${p.publicId}</span></div>`
@@ -392,15 +391,15 @@ function publicationCard(opts: {
         : null}
       <div class="mb-3 rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm">
         <p>
-          <strong>In the community activity stream:</strong>
+          <strong>In streams of every group without a ticked channel:</strong>
           ${inStreamBadge(opts.inStream)}
         </p>
         <p class="mt-1 text-xs text-slate-500">
-          Publishing decides whether an announcement is public at all. This decides whether a
-          public announcement also appears beside your members' messages in the stream, which
-          is a second audience with a different promise. The standalone block below ignores it
-          on purpose: that block <em>is</em> the announcements, and emptying it from a stream
-          setting would be a control acting on something it does not name.
+          This one switch is for the streams that show every group and have no channel ticked:
+          ${every.length > 0 ? links(every) : 'there is none at the moment'}. They show the announcements of every public
+          channel, each time they were repeated. A stream with a ticked channel does not follow
+          it: there the ticks decide. A stream limited to groups without a ticked channel shows no
+          channel posts. The announcement block below does not follow it either.
         </p>
         ${
           /* THE SWITCH IS HERE, NOT ONLY NAMED HERE (CCB-S5-050, D-235).
@@ -486,12 +485,12 @@ function inStreamBadge(on: boolean): SafeHtml {
   return on
     ? html`${badge('shown', 'green')}
         <span class="text-xs text-slate-600">
-          Published announcements appear in the stream beside members' messages.
+          Announcements of public channels appear there beside members' messages.
         </span>`
     : html`${badge('not shown', 'slate')}
         <span class="text-xs text-slate-600">
-          Published announcements do not appear in the stream. They are still public in the
-          standalone block, and each still has its own permalink.
+          Announcements do not appear there. They are still public in the announcement block,
+          and each still has its own address.
         </span>`;
 }
 
@@ -785,7 +784,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     // stable id is the key everywhere, briefing S1 §9), so the picker offers
     // the groups the bot has captured from by id.
     const destGroups = await db.query<{ group_id: string | number }>(
-      `SELECT DISTINCT group_id FROM messages ORDER BY group_id LIMIT 100`,
+      `SELECT DISTINCT group_id FROM messages WHERE NOT channel_post ORDER BY group_id LIMIT 100`,
     );
 
     const cadenceFields = (
@@ -1102,7 +1101,12 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
           unattributed,
           inStream,
           publicOrigin: ctx.adminCfg.publicOrigin.replace(/\/+$/, ''),
-          instances: embedInstances.map((i) => ({ id: i.id, name: i.name })),
+          instances: embedInstances.map((i) => ({
+            id: i.id,
+            name: i.name,
+            channelIds: i.settings.channelIds,
+            every: i.settings.groupIds.length === 0 && i.settings.channelIds.length === 0,
+          })),
           botId: selectedBotId,
         }) : ''}
 
@@ -1260,12 +1264,8 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                 <p class="mt-2 text-sm text-slate-600">
                   The default is 30 days because the relays expire their own copies in about
                   48 hours; everything past that is a copy kept for your convenience, not for
-                  delivery. No bridge file is ever published: a published announcement is
-                  text on the web, so no public page can lose a picture to this sweep. If
-                  bridge media ever does publish, a published file must be excepted from the
-                  bound before the first one ages past it - a picture vanishing from a live
-                  page is worse than a full disk, and that reasoning is recorded here so it
-                  is not lost with the simplification.
+                  delivery. No public page can lose a picture to this sweep: a stream shows the
+                  archive's own cleaned copy, made when the post was first announced.
                 </p>`,
             )}
             ${card(

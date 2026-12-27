@@ -53,6 +53,8 @@ export interface ChannelPublication {
 export interface ChannelPublicationView extends ChannelPublication {
   /** Archived announcements carrying this channel's origin. */
   archived: number;
+  /** Posts of it that a stream shows once its channel is ticked (CCB-S6-038). */
+  posts: number;
   /** How many of those are public right now, read through `published_messages`. */
   published: number;
   /**
@@ -176,7 +178,7 @@ export async function setChannelPublication(
 /**
  * Every publication row with what it has actually done.
  *
- * `published` is counted through `published_messages`, never recomputed here: the count an
+ * `published` is counted through `published_message_index`, never recomputed here: the count an
  * operator reads on the page has to be the count a visitor can reach, and the only way to
  * guarantee that is to ask the same view. A count derived from the switch alone would say
  * "3 published" for three announcements the quarantine had withheld.
@@ -185,13 +187,16 @@ export async function listChannelPublications(
   db: Queryable,
 ): Promise<ChannelPublicationView[]> {
   const { rows } = await db.query<
-    Row & { archived: string | number; published: string | number; live: string | number }
+    Row & { posts: string | number; archived: string | number; published: string | number; live: string | number }
   >(
     `SELECT p.*,
             (SELECT count(*) FROM messages m
-              WHERE m.bridge_channel_key = p.channel_key) AS archived,
-            (SELECT count(*) FROM published_messages pm
-              WHERE pm.bridge_channel_public_id = p.public_id) AS published,
+              WHERE m.bridge_channel_key = p.channel_key AND NOT m.channel_post) AS archived,
+            (SELECT count(*) FROM messages m
+              WHERE m.bridge_channel_key = p.channel_key AND m.channel_post
+                AND NOT m.group_deleted AND NOT m.deleted) AS posts,
+            (SELECT count(*) FROM published_message_index pm
+              WHERE pm.bridge_channel_public_id = p.public_id AND NOT pm.channel_post) AS published,
             (SELECT count(*) FROM cinderella_bridge_channels c
               WHERE c.channel_key = p.channel_key) AS live
        FROM cinderella_bridge_channel_publication p
@@ -200,6 +205,7 @@ export async function listChannelPublications(
   return rows.map((r) => ({
     ...map(r),
     archived: Number(r.archived),
+    posts: Number(r.posts),
     published: Number(r.published),
     orphaned: Number(r.live) === 0,
   }));

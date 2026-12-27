@@ -10,7 +10,9 @@
  * on a public host.
  */
 
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import argon2 from 'argon2';
@@ -49,11 +51,13 @@ import {
   recordBridgeForward,
   resolveBridgePost,
   upsertBridgeChannel,
+  setPostMedia,
 } from '../src/plugins/channel-bridge/store.js';
 import { buildOrigin, channelKeyFor } from '../src/plugins/channel-bridge/origin.js';
-import { setChannelPublication } from '../src/plugins/channel-bridge/publication.js';
+import { ensureChannelPublication, setChannelPublication } from '../src/plugins/channel-bridge/publication.js';
+import { archiveCarriedPosts } from '../src/plugins/channel-bridge/stream-posts.js';
 import { insertBotMessage } from '../src/db/bot-messages.js';
-import { createEmbedInstance } from '../src/db/embeds.js';
+import { createEmbedInstance, DEFAULT_EMBED_SETTINGS } from '../src/db/embeds.js';
 import { refreshCaptureRooms } from '../src/capture/room-service.js';
 import type { T } from '@simplex-chat/types';
 import {
@@ -319,7 +323,7 @@ async function main(): Promise<void> {
     simplexDbPrefix: './state/simplex/cinderella',
     simplexFilesFolder: './state/files',
     groupName: 'cinderella-test',
-    mediaRoot: process.cwd(),
+    mediaRoot: resolve('./state/preview-media'),
     // Operator assets (CCB-S4-047), so the Recital page can actually take an image.
     assetRoot: resolve('./state/preview-assets'),
     // The music library (CCB-S5-044), so the Music page's upload and storage
@@ -476,16 +480,21 @@ async function main(): Promise<void> {
                 { groupId: 4, localDisplayName: 'Cyb3rD3sk', status: 'connected' },
                 { groupId: 1, localDisplayName: 'Cyb3rD3sk_old', status: 'removed' },
                 { groupId: 6, localDisplayName: 'CIND3R3LLA', status: 'connected' },
+                // Channels (CCB-S6-038): two the bridge knows, one whose joining never finished.
+                { groupId: 901, localDisplayName: 'TownCrier', status: 'connected', link: 'https://simplex.chat/c#preview-placeholder-link' },
+                { groupId: 902, localDisplayName: 'HarbourNotices', status: 'connected', link: 'https://simplex.chat/c#preview-placeholder-link-two' },
+                { groupId: 903, localDisplayName: 'NightWatch', status: 'unknown', link: 'https://simplex.chat/c#preview-placeholder-link-three' },
               ]
             : [{ groupId: 5, localDisplayName: 'Cyb3rD3sk', status: 'connected' }]
-          ).map((g) => ({
+          ).map((g: { groupId: number; localDisplayName: string; status: string; link?: string }) => ({
             groupId: g.groupId,
             localDisplayName: g.localDisplayName,
             membership: { memberStatus: g.status },
+            ...(g.link ? { useRelays: true, viaGroupLinkUri: g.link } : {}),
           })) as unknown as T.GroupInfo[],
         ),
       listMembers: (_uid, groupId) => {
-        const room = groupId === 6 ? 'C' : groupId === 1 || groupId === 4 || groupId === 5 ? 'A' : 'B';
+        const room = groupId > 900 ? `channel${String(groupId)}` : groupId === 6 ? 'C' : groupId === 1 || groupId === 4 || groupId === 5 ? 'A' : 'B';
         return Promise.resolve(
           Array.from({ length: 6 }, (_v, i) => ({ memberId: `prev-${room}-${String(i)}` })) as unknown as T.GroupMember[],
         );
@@ -595,6 +604,29 @@ async function main(): Promise<void> {
   // "create an instance first" branch and the public surfaces 404, which is the state the
   // operator is least likely to be in and the one hardest to judge.
   const previewInstance = await createEmbedInstance(db, 'Preview archive');
+  // A stream with every state a channel can be in (CCB-S6-038): in order, neither carried nor
+  // public, ticked as a group and never joined, and left over.
+  const previewPicture = join(cfg.mediaRoot, 'preview-channel-poster.jpg');
+  mkdirSync(cfg.mediaRoot, { recursive: true });
+  writeFileSync(
+    previewPicture,
+    await sharp({ create: { width: 960, height: 540, channels: 3, background: '#1f6f8b' } }).jpeg().toBuffer(),
+  );
+  await setPostMedia(db, bridgeForwarded.id, { state: 'stored', path: previewPicture, mime: 'image/jpeg', size: 1 });
+  await db.query('UPDATE cinderella_bridge_posts SET repeats_done = 1 WHERE id = $1', [bridgeForwarded.id]);
+  await archiveCarriedPosts({ db, archiveMediaRoot: cfg.mediaRoot });
+  const oldMarket = await ensureChannelPublication(db, 'link:preview-old-market', 'OldMarket');
+  await setChannelPublication(db, 'link:preview-old-market', { publish: true }, 'preview');
+  const crierId = (await ensureChannelPublication(db, previewChannelKey, 'TownCrier')).publicId;
+  const harbourId = (await ensureChannelPublication(db, harbourKey, 'HarbourNotices')).publicId;
+  const demoChat = await createEmbedInstance(db, 'Demo Chat', {
+    ...DEFAULT_EMBED_SETTINGS,
+    seamless: true,
+    groupIds: [4, 5, 903],
+    channelIds: [crierId, harbourId, oldMarket.publicId],
+  });
+  console.log(`  stream page:    http://127.0.0.1:${String(PORT)}/embeds/${demoChat.id}`);
+  console.log(`  its stream:     http://127.0.0.1:${String(PORT)}/embed/${demoChat.id}?view=frame`);
   // The PORT this process actually bound, not the default: 8788 is regularly held by an
   // older preview, and printing a URL that reaches a DIFFERENT build is how "I looked" ends
   // up false in a way that feels true (D-212).

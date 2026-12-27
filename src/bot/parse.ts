@@ -16,6 +16,7 @@ import type { T } from '@simplex-chat/types';
 
 import { recordUnknownScope } from '../capture/scope-diagnostics.js';
 import { chatItemId } from '../db/ids.js';
+import { isChannelRecord } from '../capture/rooms.js';
 import type { MemberRole, RawItem } from '../adapter/types.js';
 import type { SentGroupItem } from '../capture/bot-message.js';
 import type {
@@ -269,6 +270,8 @@ export interface ChannelPost {
   sharedMsgId: string | null;
   postedAt: string;
   text: string;
+  /** The text's formatting as the core parsed it, opaque here (CCB-S6-038). Null for plain text. */
+  formatted?: unknown;
   file: CapturedFile | undefined;
   /** True when the reporting core marks the group as relay-mediated. */
   isChannelGroup: boolean;
@@ -295,13 +298,12 @@ export function parseChannelPost(aChatItem: T.AChatItem): ChannelPost | null {
     sharedMsgId: chatItem.meta.itemSharedMsgId ?? null,
     postedAt: chatItem.meta.itemTs,
     text: msgContent.text ?? '',
+    formatted: chatItem.formattedText ?? null,
     file: buildCapturedFile(chatItem.file),
     // Both signals the installed types carry; either one makes it a channel.
     // First-ever reader of these fields in this codebase (D-105 noted: new
     // surface, covered by verify:bridge rather than assumed covered).
-    isChannelGroup:
-      groupInfo.useRelays === true ||
-      profile.publicGroup?.groupType === ('channel' as T.GroupType),
+    isChannelGroup: isChannelRecord(groupInfo),
     viaLink: groupInfo.viaGroupLinkUri ?? null,
   };
 }

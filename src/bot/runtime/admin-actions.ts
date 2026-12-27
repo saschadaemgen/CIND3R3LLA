@@ -43,6 +43,7 @@ import type { Queryable } from '../../db/pool.js';
 import { applyProfileUpdate, type HostedBot, type RuntimeHost } from './host.js';
 import { describeChatError } from './chat-error.js';
 import { membershipIsCurrent, refreshRoomsNow } from '../../capture/room-service.js';
+import { isChannelRecord } from '../../capture/rooms.js';
 import { flushAvatarToGroups } from '../avatar.js';
 
 /** The live runtime, when one is running. Absent in harnesses and scripts. */
@@ -850,11 +851,7 @@ export async function discoverBotChannels(botProfileId: number): Promise<Discove
   const { host, simplexUserId } = requireReadyBot('no channels can be listed', botProfileId);
   const groups = await host.runtime.listGroups(simplexUserId);
   return groups
-    .filter(
-      (g) =>
-        g.useRelays === true ||
-        (g.groupProfile.publicGroup?.groupType as string | undefined) === 'channel',
-    )
+    .filter(isChannelRecord)
     .map((g) => ({
       sourceGroupId: g.groupId,
       channelName: g.groupProfile.displayName || g.localDisplayName,

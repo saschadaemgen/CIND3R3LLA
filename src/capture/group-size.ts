@@ -8,7 +8,7 @@
 import { log } from '../log.js';
 import { status } from '../web/status.js';
 import { captureRoomState, membershipIsCurrent } from './room-service.js';
-import type { Room } from './rooms.js';
+import { isChannelRecord, isChannelRoom, type Room } from './rooms.js';
 
 /**
  * Below this nothing is shown. In a group of two or three the number says who came or went to
@@ -80,13 +80,14 @@ export function shownSize(size: GroupSize | null, roles: boolean): ShownSize | n
 
 /**
  * The one room these archive ids are records of, or null: a stream of every group, or of
- * several, has no one size, and an id no bot knows today may be any group.
+ * several, has no one size, and an id no bot knows today may be any group. A channel among them
+ * is no group and does not make it two (CCB-S6-038).
  */
 export function onlyRoom(groupIds: readonly number[], rooms: readonly Room[]): Room | null {
   if (groupIds.length === 0) return null;
-  const [first, ...rest] = groupIds.map((id) =>
-    rooms.find((r) => r.records.some((rec) => rec.groupId === id)),
-  );
+  const [first, ...rest] = groupIds
+    .map((id) => rooms.find((r) => r.records.some((rec) => rec.groupId === id)))
+    .filter((r) => r === undefined || !isChannelRoom(r));
   return first !== undefined && rest.every((r) => r === first) ? first : null;
 }
 
@@ -107,7 +108,7 @@ async function read(from: GroupSizeSource, room: Room): Promise<GroupSize | null
     const group = (await from.listGroups(rec.simplexUserId)).find((g) => g.groupId === rec.groupId);
     if (!group?.membership || !membershipIsCurrent(group.membership.memberStatus)) continue;
     // A channel has subscribers, and the core knows only a few of them.
-    if (group.useRelays) continue;
+    if (isChannelRecord(group)) continue;
     return countAsTheAppDoes(await from.listMembers(rec.simplexUserId, rec.groupId), group.membership);
   }
   return null;

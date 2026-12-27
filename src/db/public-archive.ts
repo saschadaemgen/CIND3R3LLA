@@ -68,6 +68,12 @@ export interface PublicFilters {
    * and cannot lift it.
    */
   groups?: readonly number[];
+  /**
+   * The channels this instance ticked (CCB-S6-038), as public ids. Their posts stand in the
+   * stream once each. Absent or empty means the stream was given no channel. From the settings
+   * too: what a visitor picks among them is `channels`.
+   */
+  channelPosts?: readonly string[];
   /** Best rated first, over the posts of this period (CCB-S6-031). Absent: newest first. */
   rated?: RatedPeriod;
   page: number;
@@ -94,6 +100,29 @@ const RATED_SINCE: Record<RatedPeriod, string | null> = {
   week: "m.sent_at >= now() - interval '7 days'",
   all: null,
 };
+
+/**
+ * What an instance was limited to: its groups and its channels, each chosen without the other
+ * (CCB-S6-038). `EmbedSettings` is one. Every read of a single post takes it, and it is
+ * REQUIRED there, so that a new one cannot forget either half.
+ */
+export interface StreamSelection {
+  /** Empty means every group. */
+  groupIds: readonly number[];
+  /** Empty means none. */
+  channelIds: readonly string[];
+}
+
+/** No limit and no channel: what an instance that chose nothing shows. */
+export const WHOLE_ARCHIVE: StreamSelection = { groupIds: [], channelIds: [] };
+
+/** The same as filters of a list. */
+export function selectionFilters(s: StreamSelection): Pick<PublicFilters, 'groups' | 'channelPosts'> {
+  return {
+    ...(s.groupIds.length > 0 ? { groups: s.groupIds } : {}),
+    ...(s.channelIds.length > 0 ? { channelPosts: s.channelIds } : {}),
+  };
+}
 
 export interface PublicLink {
   url: string;
@@ -184,6 +213,8 @@ export interface PublicItem {
    * GROUP by, and what the standalone block names its selection with.
    */
   channel: { publicId: string; name: string | null } | null;
+  /** True when this IS a channel's post and not her announcement of one (CCB-S6-038). */
+  channelPost: boolean;
   /**
    * The library track this post is (CCB-S6-004), or null. Cover and audio are served only
    * through the post, so they are public exactly when it is.
@@ -238,6 +269,7 @@ interface ItemRow {
   video_title: string | null;
   bridge_channel_public_id: string | null;
   bridge_channel_name: string | null;
+  channel_post: boolean;
   links: unknown;
   song: {
     id: number;
@@ -303,21 +335,40 @@ export function decodeCursor(s: string): Cursor | null {
  * parameter is REQUIRED on those reads so that a new one cannot forget it without saying so.
  */
 
-/** `AND group_id = ANY($n)`, pushing the bind value. Empty list adds nothing at all. */
-function groupAnd(groups: readonly number[], params: unknown[]): string {
-  if (groups.length === 0) return '';
-  params.push([...groups]);
-  return ` AND group_id = ANY($${params.length}::bigint[])`;
+/** The channel's posts of the ticked channels. Never true without one. */
+function tickedPosts(channelIds: readonly string[], params: unknown[], m: string): string {
+  params.push([...channelIds]);
+  return `(${m}channel_post AND ${m}bridge_channel_public_id = ANY($${params.length}::text[]))`;
+}
+
+function inGroups(groupIds: readonly number[], params: unknown[], m: string): string {
+  if (groupIds.length === 0) return '';
+  params.push([...groupIds]);
+  return ` AND ${m}group_id = ANY($${params.length}::bigint[])`;
 }
 
 /**
- * The same, for reads that describe the STREAM. A limited stream also leaves channel
- * announcements out, although each one was delivered into some group: they have their own
- * block.
+ * What an instance lets a visitor reach by its address: everything of its groups, and the
+ * posts of its channels. A channel post is reachable only through a stream that ticked it.
  */
-function streamGroupAnd(groups: readonly number[], params: unknown[]): string {
-  if (groups.length === 0) return '';
-  return `${groupAnd(groups, params)} AND bridge_channel_public_id IS NULL`;
+function reachable(of: StreamSelection, params: unknown[], m = ''): string {
+  const rest = `NOT ${m}channel_post${inGroups(of.groupIds, params, m)}`;
+  if (of.channelIds.length === 0) return rest;
+  return `((${rest}) OR ${tickedPosts(of.channelIds, params, m)})`;
+}
+
+/**
+ * What stands in the STREAM (CCB-S6-038). Without a ticked channel it is what it always was:
+ * the operator's switch puts announcements into a stream of every group, and a stream limited to
+ * groups leaves them out. With one, the ticks alone decide: the posts of the ticked channels,
+ * once each, and no announcement of any channel.
+ */
+function inThisStream(of: StreamSelection, params: unknown[], m = ''): string {
+  const own = `${m}in_stream${inGroups(of.groupIds, params, m)}`;
+  if (of.channelIds.length === 0) {
+    return of.groupIds.length === 0 ? own : `${own} AND ${m}bridge_channel_public_id IS NULL`;
+  }
+  return `((${own} AND ${m}bridge_channel_public_id IS NULL) OR ${tickedPosts(of.channelIds, params, m)})`;
 }
 
 function orderedReactions(rows: ReactionCount[] | null): ReactionCount[] {
@@ -335,7 +386,7 @@ const ITEM_COLUMNS = `md5(concat_ws(':', m.text_body, m.media_path, m.media_deri
             (SELECT x.foot_lines FROM messages x WHERE x.id = m.id) AS foot_lines,
             (m.media_path IS NOT NULL AND m.media_strip_skipped IS NULL) AS has_media, m.media_mime, m.is_bot, m.reply_to_id,
             m.video_provider, m.video_id, m.video_start, m.video_title,
-            m.bridge_channel_public_id, m.bridge_channel_name,
+            m.bridge_channel_public_id, m.bridge_channel_name, m.channel_post,
             COALESCE(
               (SELECT json_agg(json_build_object('url', l.url, 'title', l.title) ORDER BY l.id)
                FROM links l WHERE l.message_id = m.id),
@@ -371,11 +422,12 @@ function mapRow(r: ItemRow, rated: boolean): PublicItem {
     type: r.type as ArchiveType,
     textBody: r.text_body,
     formatted: toFormatted(r.formatted_text),
-    footLines: r.is_bot === true ? (r.foot_lines ?? []) : [],
+    footLines: r.is_bot === true && !r.channel_post ? (r.foot_lines ?? []) : [],
     links: toLinks(r.links),
     hasMedia: r.has_media,
     mediaMime: r.media_mime,
-    isBot: r.is_bot === true,
+    // She carried it; the channel wrote it.
+    isBot: r.is_bot === true && !r.channel_post,
     replyToId: r.reply_to_id === null ? null : Number(r.reply_to_id),
     video: r.video_id
       ? {
@@ -389,6 +441,7 @@ function mapRow(r: ItemRow, rated: boolean): PublicItem {
       r.bridge_channel_public_id === null
         ? null
         : { publicId: r.bridge_channel_public_id, name: r.bridge_channel_name },
+    channelPost: r.channel_post === true,
     song: r.song
       ? {
           trackId: Number(r.song.id),
@@ -459,17 +512,14 @@ function buildPublishedWhere(
   // POSITIVE statements of what the surface contains, not exclusions of what it does not:
   // an announcement gains `in_stream` only when the operator said so, and the channel block
   // requires an origin rather than merely excluding members.
+  //
+  // The instance's groups and channels go with it (CCB-S6-001, CCB-S6-038). The channel block
+  // holds announcements, those delivered into the chosen groups.
   if (scope === 'stream') {
-    where.push('m.in_stream');
+    where.push(inThisStream({ groupIds: f.groups ?? [], channelIds: f.channelPosts ?? [] }, params, 'm.'));
   } else {
-    where.push('m.bridge_channel_public_id IS NOT NULL');
-  }
-
-  // The instance's groups (CCB-S6-001). A limited STREAM also leaves announcements out; the
-  // channel block keeps them and shows those delivered into the chosen groups.
-  if (f.groups !== undefined && f.groups.length > 0) {
-    add('m.group_id = ANY(?::bigint[])', [...f.groups]);
-    if (scope === 'stream') where.push('m.bridge_channel_public_id IS NULL');
+    where.push('m.bridge_channel_public_id IS NOT NULL AND NOT m.channel_post');
+    if (f.groups !== undefined && f.groups.length > 0) add('m.group_id = ANY(?::bigint[])', [...f.groups]);
   }
 
   // Instance media visibility (always applied) — never show a disabled type.
@@ -591,7 +641,7 @@ export async function listPublishedItems(
 export async function getPublishedItem(
   db: Queryable,
   messageId: number,
-  groups: readonly number[],
+  of: StreamSelection,
 ): Promise<PublicItem | null> {
   // Upper bound too (CCB-S3-025 review): an id above the safe range cannot match a
   // real BIGINT row and would raise a bigint out-of-range error in the query, so
@@ -600,9 +650,8 @@ export async function getPublishedItem(
     return null;
   }
   const params: unknown[] = [messageId];
-  const inGroups = groupAnd(groups, params);
   const { rows } = await db.query<ItemRow>(
-    `SELECT ${ITEM_COLUMNS} FROM published_messages m WHERE m.id = $1${inGroups}`,
+    `SELECT ${ITEM_COLUMNS} FROM published_messages m WHERE m.id = $1 AND ${reachable(of, params, 'm.')}`,
     params,
   );
   return rows[0] ? mapItem(rows[0]) : null;
@@ -615,14 +664,13 @@ export async function getPublishedItem(
 export async function getPublishedItemsById(
   db: Queryable,
   messageIds: readonly number[],
-  groups: readonly number[],
+  of: StreamSelection,
 ): Promise<Map<number, PublicItem>> {
   const ids = [...new Set(messageIds)].filter((id) => Number.isSafeInteger(id) && id > 0);
   if (ids.length === 0) return new Map();
   const params: unknown[] = [ids];
-  const inGroups = groupAnd(groups, params);
   const { rows } = await db.query<ItemRow>(
-    `SELECT ${ITEM_COLUMNS} FROM published_messages m WHERE m.id = ANY($1::bigint[])${inGroups}`,
+    `SELECT ${ITEM_COLUMNS} FROM published_messages m WHERE m.id = ANY($1::bigint[]) AND ${reachable(of, params, 'm.')}`,
     params,
   );
   return new Map(rows.map(mapItem).map((item) => [item.id, item]));
@@ -992,12 +1040,11 @@ export async function listPublishedSpanState(
 export async function isPublished(
   db: Queryable,
   messageId: number,
-  groups: readonly number[],
+  of: StreamSelection,
 ): Promise<boolean> {
   const params: unknown[] = [messageId];
-  const inGroups = groupAnd(groups, params);
   const { rows } = await db.query<{ one: number }>(
-    `SELECT 1 AS one FROM published_message_index WHERE id = $1${inGroups}`,
+    `SELECT 1 AS one FROM published_message_index WHERE id = $1 AND ${reachable(of, params)}`,
     params,
   );
   return rows.length > 0;
@@ -1019,10 +1066,9 @@ export interface PublishedMedia {
 export async function getPublishedMedia(
   db: Queryable,
   messageId: number,
-  groups: readonly number[],
+  of: StreamSelection,
 ): Promise<PublishedMedia | null> {
   const params: unknown[] = [messageId];
-  const inGroups = groupAnd(groups, params);
   const { rows } = await db.query<{
     media_derived_path: string | null;
     media_mime: string | null;
@@ -1030,7 +1076,7 @@ export async function getPublishedMedia(
   }>(
     `SELECT media_derived_path, media_mime, type::text AS type
      FROM published_messages
-     WHERE id = $1${inGroups}`,
+     WHERE id = $1 AND ${reachable(of, params)}`,
     params,
   );
   const r = rows[0];
@@ -1053,15 +1099,14 @@ export async function getPublishedMedia(
 export async function publishedLastmod(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
-  groups: readonly number[],
+  of: StreamSelection,
 ): Promise<string | null> {
   if (enabledTypes.length === 0) return null;
   const list = enabledTypes.map((t) => `'${t}'`).join(', ');
   const params: unknown[] = [];
-  const inGroups = streamGroupAnd(groups, params);
   const { rows } = await db.query<{ ts: string | null }>(
     `SELECT max(sent_at) AS ts FROM published_message_index
-      WHERE in_stream AND type IN (${list})${inGroups}`,
+      WHERE ${inThisStream(of, params)} AND type IN (${list})`,
     params,
   );
   const ts = rows[0]?.ts;
@@ -1145,15 +1190,14 @@ export async function listPublishedItemRefs(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
   limit: number,
-  groups: readonly number[],
+  of: StreamSelection,
 ): Promise<{ id: number; lastmod: string }[]> {
   if (enabledTypes.length === 0) return [];
   const list = enabledTypes.map((t) => `'${t}'`).join(', ');
   const params: unknown[] = [Math.max(0, Math.floor(limit))];
-  const inGroups = streamGroupAnd(groups, params);
   const { rows } = await db.query<{ id: string; ts: string }>(
     `SELECT id, sent_at::text AS ts FROM published_message_index
-      WHERE in_stream AND type IN (${list})${inGroups}
+      WHERE ${inThisStream(of, params)} AND type IN (${list})
       ORDER BY sent_at DESC, id DESC
       LIMIT $1`,
     params,
@@ -1188,12 +1232,15 @@ export async function listPublishedChannels(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
   scope: PublicScope,
-  groups: readonly number[],
+  of: StreamSelection,
 ): Promise<PublicChannel[]> {
   if (enabledTypes.length === 0) return [];
   const list = enabledTypes.map((t) => `'${t}'`).join(', ');
   const params: unknown[] = [];
-  const inGroups = scope === 'stream' ? streamGroupAnd(groups, params) : groupAnd(groups, params);
+  const here =
+    scope === 'stream'
+      ? inThisStream(of, params)
+      : `NOT channel_post${inGroups(of.groupIds, params, '')}`;
   const { rows } = await db.query<{ pid: string; name: string | null; n: string | number }>(
     `SELECT bridge_channel_public_id AS pid,
             max(bridge_channel_name) AS name,
@@ -1201,7 +1248,7 @@ export async function listPublishedChannels(
        FROM published_message_index
       WHERE bridge_channel_public_id IS NOT NULL
         AND type IN (${list})
-        ${scope === 'stream' ? 'AND in_stream' : ''}${inGroups}
+        AND ${here}
       GROUP BY bridge_channel_public_id
       ORDER BY max(bridge_channel_name) NULLS LAST, bridge_channel_public_id`,
     params,
@@ -1216,14 +1263,13 @@ export async function listPublishedChannels(
 export async function latestPublishedImageId(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
-  groups: readonly number[],
+  of: StreamSelection,
 ): Promise<number | null> {
   if (!enabledTypes.includes('image')) return null;
   const params: unknown[] = [];
-  const inGroups = streamGroupAnd(groups, params);
   const { rows } = await db.query<{ id: string }>(
     `SELECT id FROM published_message_index
-     WHERE in_stream AND type = 'image'::message_type AND media_path IS NOT NULL${inGroups}
+     WHERE ${inThisStream(of, params)} AND type = 'image'::message_type AND media_path IS NOT NULL
      ORDER BY sent_at DESC, id DESC
      LIMIT 1`,
     params,
@@ -1286,12 +1332,12 @@ export async function listNewestPictures(
 export async function getStreamItem(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
-  groups: readonly number[],
+  of: StreamSelection,
   messageId: number,
 ): Promise<PublicItem | null> {
   if (enabledTypes.length === 0) return null;
   if (!Number.isSafeInteger(messageId) || messageId < 1) return null;
-  const { whereSql, params } = buildPublishedWhere(enabledTypes, { groups }, 'stream');
+  const { whereSql, params } = buildPublishedWhere(enabledTypes, selectionFilters(of), 'stream');
   params.push(messageId);
   const { rows } = await db.query<ItemRow>(
     `SELECT ${ITEM_COLUMNS} FROM published_messages m ${whereSql} AND m.id = $${params.length}::bigint`,

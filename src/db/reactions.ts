@@ -37,6 +37,18 @@ export interface MemberReaction {
 }
 
 /**
+ * What was reacted to: the message, and where it is her announcement of a channel post, that
+ * post too (CCB-S6-038). A stream shows the post once, so whoever reacts to two repeats of it
+ * counts once.
+ */
+const REACTED = `SELECT x.id, x.group_id FROM messages x WHERE x.group_id = $1 AND x.group_msg_id = $2
+      UNION
+     SELECT t.id, t.group_id FROM messages a
+       JOIN messages t ON t.channel_post AND t.bridge_channel_key = a.bridge_channel_key
+        AND t.channel_post_ref = a.channel_post_ref
+      WHERE a.group_id = $1 AND a.group_msg_id = $2 AND NOT a.channel_post`;
+
+/**
  * A reaction given or taken back in the group. It is stored only when the post is public, some
  * stream instance that would show it has reactions on, and the member who gave it had already
  * said yes to being counted. One statement, so the consent cannot change in between.
@@ -46,7 +58,7 @@ export async function applyReaction(db: Queryable, r: MemberReaction): Promise<v
     await db.query(
       `DELETE FROM message_reactions
         WHERE member_id = $3 AND reaction = $4
-          AND message_id IN (SELECT id FROM messages WHERE group_id = $1 AND group_msg_id = $2)`,
+          AND message_id IN (SELECT id FROM (${REACTED}) m)`,
       [r.groupId, r.groupMsgId, r.memberId, r.reaction],
     );
     return;
@@ -54,16 +66,17 @@ export async function applyReaction(db: Queryable, r: MemberReaction): Promise<v
   await db.query(
     `INSERT INTO message_reactions (message_id, member_id, reaction)
      SELECT m.id, c.member_id, $4
-       FROM messages m
+       FROM (${REACTED}) m
        JOIN published_message_index p ON p.id = m.id
        JOIN consent c ON c.member_id = $3 AND c.revoked_at IS NULL AND c.approved_at IS NOT NULL
         AND c.reactions_consented_at <= $5::timestamptz
-      WHERE m.group_id = $1 AND m.group_msg_id = $2
-        AND EXISTS (
+      WHERE EXISTS (
           SELECT 1 FROM embed_instances e
            WHERE coalesce((e.settings->>'showReactions')::boolean, TRUE)
-             AND (coalesce(jsonb_array_length(e.settings->'groupIds'), 0) = 0
-                  OR e.settings->'groupIds' @> to_jsonb(m.group_id)))
+             AND CASE WHEN p.channel_post
+                      THEN coalesce(e.settings->'channelIds', '[]') @> to_jsonb(p.bridge_channel_public_id)
+                      ELSE coalesce(jsonb_array_length(e.settings->'groupIds'), 0) = 0
+                           OR e.settings->'groupIds' @> to_jsonb(m.group_id) END)
      ON CONFLICT DO NOTHING`,
     [r.groupId, r.groupMsgId, r.memberId, r.reaction, r.at],
   );

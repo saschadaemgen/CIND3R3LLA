@@ -9,7 +9,7 @@
  * means every group.
  */
 
-import type { CaptureDecision, Room } from '../../capture/rooms.js';
+import { isChannelRoom, type CaptureDecision, type Room } from '../../capture/rooms.js';
 import { html, raw, type SafeHtml } from '../html.js';
 import { card } from './ui.js';
 
@@ -27,8 +27,9 @@ export interface GroupChoice {
 /**
  * The checkboxes: every group with a capturing record, plus whatever is already stored.
  *
- * `channelIds` are the bridge's channel records. A channel is not a group a stream can show,
- * so a room made only of them is not offered.
+ * `channelIds` are the group ids known to be channels, by the core or by the bridge. A channel is
+ * never offered here, ticked or not: a tick already stored for one is shown under "Channels in
+ * this stream" as the mistake it is (CCB-S6-038).
  */
 export function groupChoices(
   rooms: readonly Room[],
@@ -45,8 +46,8 @@ export function groupChoices(
     const ids = [...new Set(room.records.map((r) => r.groupId))].sort((a, b) => a - b);
     const ticked = ids.some((id) => chosen.has(id));
     const capturing = decisions.some((d) => d.roomKey === room.key && d.groupId !== null);
-    const channel = ids.every((id) => channelIds.has(id));
-    if (!ticked && (!capturing || channel)) continue;
+    if (isChannelRoom(room) || ids.every((id) => channelIds.has(id))) continue;
+    if (!ticked && !capturing) continue;
     for (const id of ids) placed.add(id);
     out.push({
       name: room.displayName,
@@ -58,7 +59,7 @@ export function groupChoices(
   }
 
   for (const id of stored) {
-    if (placed.has(id)) continue;
+    if (placed.has(id) || channelIds.has(id)) continue;
     out.push({
       name: lastKnownName.get(id) ?? `Group ${String(id)}`,
       ids: [id],
@@ -77,6 +78,7 @@ const idLabel = (ids: readonly number[]): string =>
 export function streamSentence(choices: readonly GroupChoice[], stored: readonly number[]): string {
   if (stored.length === 0) return 'This stream currently shows every group.';
   const names = choices.filter((c) => c.ticked).map((c) => c.name);
+  if (names.length === 0) return 'This stream currently shows no group: what is ticked is a channel, see below.';
   return `This stream currently shows only: ${names.join(', ')}.`;
 }
 
@@ -143,9 +145,9 @@ export function groupsCard(
       </div>
       <p class="text-xs text-slate-500">Nothing ticked shows every group.</p>
       <p class="text-xs text-slate-500">
-        A stream limited to groups leaves channel announcements out. They stay in the announcement
-        block (<code>/embed/${instanceId}/channels</code>), which then shows those delivered into
-        the ticked groups.
+        Channels are chosen below. The announcement block
+        (<code>/embed/${instanceId}/channels</code>) shows what was announced in the ticked groups,
+        whatever channels are ticked here.
       </p>
     </div>`,
   );

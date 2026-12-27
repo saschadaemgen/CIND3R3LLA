@@ -810,9 +810,10 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **095**, voice messages and documents are cleaned (D-298:
-  the old "no stripper" marks are removed; the public route serves a cleaned copy or nothing,
-  so **a new file format is published only once it has a cleaner**), so the next is 096;
+  (the highest on disk is currently **096**, a stream ticks its channels (D-299: `channel_post`
+  marks the one row of a channel's post beside her announcements of it), so the next is 097;
+  095 cleaned voice messages and documents (D-298: the public route serves a cleaned copy or
+  nothing, so **a new file format is published only once it has a cleaner**);
   this line said "currently 088" in a way that could be read either way). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
@@ -1048,6 +1049,12 @@ in-script twin shows it selecting the standing announcement),
 a filtered instance swept for another group's content with the unfiltered instance as positive
 control, 404 on a foreign permalink, card and media, and the console operated. **A new public
 read of an instance must take the group list and be added to the sweep**),
+`verify:stream-channels` (CCB-S6-038, D-299: the real bridge tick, a post three times in the group
+and once in the stream, ticked and not on every public route, changed and deleted, its picture
+cleaned, the member number, and the page operated through its own form. **A new public read of an
+instance takes the `StreamSelection` and is added here.** Twenty-two guards were removed one at a
+time, each turning it red. `npm run verify:stream-channels-browser` watches a post come into an
+open page in a REAL Chrome; it needs Chrome and Node 22 and is not in the offline set),
 `verify:listen-along` (CCB-S6-005, D-269: one sound at a time driven through the very code the
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
 `verify:gifs` (CCB-S6-012, D-277: the published copy keeps every frame and its timing and no

@@ -26,6 +26,7 @@ import {
   captureGate,
   conflictsOf,
   decideCapture,
+  isChannelRecord,
   roomsOf,
   type CaptureAssignment,
   type CaptureDecision,
@@ -178,7 +179,11 @@ export interface RoomSource {
       groupId: number;
       localDisplayName: string;
       /** The group's SHARED profile. Its `displayName` is what the group is called (D-193). */
-      groupProfile?: { displayName?: string } | undefined;
+      groupProfile?:
+        | { displayName?: string; publicGroup?: { groupType?: unknown } | undefined }
+        | undefined;
+      useRelays?: boolean | undefined;
+      viaGroupLinkUri?: string | undefined;
       updatedAt?: string | undefined;
       membership?: { memberStatus?: string } | undefined;
     }[]
@@ -220,6 +225,8 @@ export async function refreshCaptureRooms(
           // Two questions, two predicates, opposite failure directions (D-201).
           active: membershipCouldReceive(g.membership?.memberStatus),
           current: membershipIsCurrent(g.membership?.memberStatus),
+          channel: isChannelRecord(g),
+          link: g.viaGroupLinkUri ?? null,
         });
       }
     }

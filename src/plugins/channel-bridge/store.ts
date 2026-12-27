@@ -408,6 +408,8 @@ export interface NewBridgePost {
   sharedMsgId: string | null;
   itemId: number;
   text: string;
+  /** The core's parsed runs of the text, for the archive's own row of the post. */
+  formatted?: unknown;
   postedAt: Date;
 }
 
@@ -424,11 +426,19 @@ export async function insertBridgePost(
 ): Promise<{ id: number; created: boolean }> {
   const inserted = await db.query<{ id: string }>(
     `INSERT INTO cinderella_bridge_posts
-       (bot_profile_id, source_group_id, shared_msg_id, item_id, text_body, posted_at)
-     VALUES ($1, $2, $3, $4, $5, $6)
+       (bot_profile_id, source_group_id, shared_msg_id, item_id, text_body, posted_at, formatted)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
      ON CONFLICT ON CONSTRAINT cinderella_bridge_posts_item_unique DO NOTHING
      RETURNING id`,
-    [p.botProfileId, p.sourceGroupId, p.sharedMsgId, p.itemId, p.text, p.postedAt],
+    [
+      p.botProfileId,
+      p.sourceGroupId,
+      p.sharedMsgId,
+      p.itemId,
+      p.text,
+      p.postedAt,
+      p.formatted ? JSON.stringify(p.formatted) : null,
+    ],
   );
   if (inserted.rows[0] !== undefined) return { id: Number(inserted.rows[0].id), created: true };
   const existing = await db.query<{ id: string }>(
@@ -447,12 +457,13 @@ export async function applyPostEdit(
   itemId: number,
   text: string,
   at: Date,
+  formatted: unknown = null,
 ): Promise<number | null> {
   const { rows } = await db.query<{ id: string }>(
-    `UPDATE cinderella_bridge_posts SET text_body = $4, edited_at = $5
+    `UPDATE cinderella_bridge_posts SET text_body = $4, edited_at = $5, formatted = $6::jsonb
       WHERE bot_profile_id = $1 AND source_group_id = $2 AND item_id = $3
       RETURNING id`,
-    [botProfileId, sourceGroupId, itemId, text, at],
+    [botProfileId, sourceGroupId, itemId, text, at, formatted ? JSON.stringify(formatted) : null],
   );
   return rows[0] === undefined ? null : Number(rows[0].id);
 }

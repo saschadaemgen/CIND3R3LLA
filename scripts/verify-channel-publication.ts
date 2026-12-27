@@ -52,7 +52,6 @@ import type { BridgeSendPort } from '../src/bot/bridge-port.js';
 import { buildOrigin, channelKeyFor } from '../src/plugins/channel-bridge/origin.js';
 import {
   insertBridgeMapping,
-  insertBridgePost,
   recordBridgeForward,
   upsertBridgeChannel,
   deleteBridgeChannel,
@@ -65,7 +64,7 @@ import {
   setChannelPublication,
 } from '../src/plugins/channel-bridge/publication.js';
 import { intakeChannelPost, runBridgeTick, type BridgeDeps } from '../src/plugins/channel-bridge/service.js';
-import { listPublishedChannels, listPublishedItems } from '../src/db/public-archive.js';
+import { listPublishedChannels, listPublishedItems, WHOLE_ARCHIVE } from '../src/db/public-archive.js';
 import { ArchiveService, DEFAULT_ARCHIVE } from '../src/archive/settings.js';
 import { DEFAULT_INTERACTION } from '../src/interaction/settings.js';
 import { setLogLevel } from '../src/log.js';
@@ -262,14 +261,19 @@ async function main(): Promise<void> {
       legacy.push(Number(msg.rows[0]?.id));
     }
     for (let i = 0; i < 2; i++) {
-      const post = await insertBridgePost(db, {
-        botProfileId: BOT,
-        sourceGroupId: CHANNEL_GROUP,
-        sharedMsgId: `legacy-${String(i)}`,
-        itemId: 700 + i,
-        text: `legacy announcement ${String(i)}`,
-        postedAt: NOW,
-      });
+      // As the schema stood then: today's writer names columns that came later.
+      const post = {
+        id: Number(
+          (
+            await db.query<{ id: string }>(
+              `INSERT INTO cinderella_bridge_posts
+                 (bot_profile_id, source_group_id, shared_msg_id, item_id, text_body, posted_at)
+               VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+              [BOT, CHANNEL_GROUP, `legacy-${String(i)}`, 700 + i, `legacy announcement ${String(i)}`, NOW],
+            )
+          ).rows[0]?.id,
+        ),
+      };
       await recordBridgeForward(db, {
         mappingId: mapping,
         postId: post.id,
@@ -326,6 +330,8 @@ async function main(): Promise<void> {
       keys.rows[1]?.k === channelKeyFor(null, BOT, OTHER_CHANNEL_GROUP),
       String(keys.rows[1]?.k),
     );
+    // The rest of the way, because the reader below asks for what came after 062 too.
+    for (const m of all) if (m.name >= '063') await pg.exec(m.sql);
     const pubs = await listChannelPublications(db);
     check('a publication row was seeded for every channel', pubs.length === 2, String(pubs.length));
     check(
@@ -571,6 +577,9 @@ async function main(): Promise<void> {
     await pg.exec('DROP VIEW IF EXISTS published_message_index;');
     await pg.exec(sql.slice(start));
     await pg.exec(indexSql);
+    // And the views as they stand today, which name the channel post (CCB-S6-038).
+    const today = files.find((m) => m.name.startsWith('096_'))?.sql ?? '';
+    await pg.exec(today.slice(today.indexOf('CREATE OR REPLACE VIEW message_publish_state')));
     check(
       '  and the real view refuses it again, so the mutation was the only difference',
       !(await publishedIds(db)).includes(MSG),
@@ -638,7 +647,7 @@ async function main(): Promise<void> {
        (group_id, group_msg_id, sender_member_id, sender_display_name, sent_at, type, text_body,
         raw_json, is_bot, bot_category, bot_lang, search_body, mentions_scanned)
      VALUES ($1, 998, 'bot-member-id', 'CIND3R3LLA', $2, 'text', 'noted, you are published',
-             '{}'::jsonb, TRUE, 'consent', 'en', 'noted, you are published', TRUE)
+             '{}'::jsonb, TRUE, 'price', 'en', 'noted, you are published', TRUE)
      RETURNING id`,
     [DEST_GROUP, NOW.toISOString()],
   );
@@ -696,7 +705,7 @@ async function main(): Promise<void> {
     link: OTHER_LINK,
   });
   await setChannelPublication(db, OTHER_KEY, { publish: true }, 'test');
-  const selectable = await listPublishedChannels(db, ALL_TYPES, 'channels', []);
+  const selectable = await listPublishedChannels(db, ALL_TYPES, 'channels', WHOLE_ARCHIVE);
   check(
     'the channel selector offers only channels that have actually published',
     selectable.length === 1 && selectable[0]?.name === 'TownCrier',
@@ -781,7 +790,7 @@ async function main(): Promise<void> {
     'the block id is unchanged, so an embed keeps working and is not the link-derived key',
     anon.rows[0]?.pid === named.rows[0]?.pid && !(anon.rows[0]?.pid ?? '').includes('link:'),
   );
-  const anonSelector = await listPublishedChannels(db, ALL_TYPES, 'channels', []);
+  const anonSelector = await listPublishedChannels(db, ALL_TYPES, 'channels', WHOLE_ARCHIVE);
   check(
     'the selector still offers it, unnamed rather than absent',
     anonSelector.length === 1 && anonSelector[0]?.name === null && anonSelector[0]?.count === 1,

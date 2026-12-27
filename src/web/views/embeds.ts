@@ -26,6 +26,19 @@ import { badge, card, fmtDate, pageHeader } from './ui.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { FEWEST_IN_ROLE, groupSize, onlyRoom, SMALLEST_SHOWN } from '../../capture/group-size.js';
 import { groupChoices, groupsCard } from './embed-groups.js';
+import {
+  channelChoices,
+  channelGroupIds,
+  channelsCard,
+  channelStep,
+  channelTicks,
+  moveToChannels,
+} from './embed-channels.js';
+import { listBridgeChannels } from '../../plugins/channel-bridge/store.js';
+import { CHANNEL_BRIDGE_ID } from '../../plugins/channel-bridge/plugin.js';
+import { listAllPluginOverrides } from '../../db/plugin-overrides.js';
+import { applyPluginOverrides } from '../../plugins/scope.js';
+import { isPluginEnabled } from '../../plugins/registry.js';
 
 /** Builds the ready-to-paste host-page snippet for an instance. */
 export function embedSnippet(publicOrigin: string, instanceId: string): string {
@@ -321,7 +334,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
     return reply.redirect(`/embeds/${instance.id}`);
   });
 
-  app.get<{ Params: { id: string }; Querystring: { saved?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { saved?: string; problem?: string } }>(
     '/embeds/:id',
     async (req, reply) => {
       const instance = await getEmbedInstance(ctx.db, req.params.id);
@@ -330,9 +343,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       const s = instance.settings;
       const snippet = embedSnippet(ctx.adminCfg.publicOrigin, instance.id);
       const { rooms, decisions } = captureRoomState();
-      const channels = await ctx.db.query<{ id: string | number }>(
-        'SELECT source_group_id AS id FROM cinderella_bridge_channels',
-      );
+      const channels = channelGroupIds(rooms, await listBridgeChannels(ctx.db));
       // The name a group had when a bot last joined it, for a stored id no bot holds now.
       const names = await ctx.db.query<{ id: string | number; name: string }>(
         'SELECT group_id AS id, group_name AS name FROM cinderella_bot_group_memberships ORDER BY at',
@@ -340,10 +351,22 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       const choices = groupChoices(
         rooms,
         decisions,
-        new Set(channels.rows.map((r) => Number(r.id))),
+        channels,
         s.groupIds,
         new Map(names.rows.map((r) => [Number(r.id), r.name])),
       );
+
+      // The stored switches and not the running cache: after a start it is empty, and answers "off".
+      const overrides = await listAllPluginOverrides(ctx.db);
+      const bridgeOnFor = (bot: number): boolean =>
+        isPluginEnabled(
+          applyPluginOverrides(ctx.plugins.getStates(), overrides.filter((o) => o.botProfileId === bot)),
+          CHANNEL_BRIDGE_ID,
+        );
+      const channelList = await channelChoices(ctx.db, rooms, s, bridgeOnFor);
+      const openStreams = (await listEmbedInstances(ctx.db))
+        .filter((i) => i.id !== instance.id && i.settings.groupIds.length === 0 && i.settings.channelIds.length === 0)
+        .map((i) => i.name);
 
       const songs = await listPlayableTracks(ctx.db);
 
@@ -358,8 +381,18 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
               </p>`
             : null
         }
+        ${
+          req.query.problem
+            ? html`<p class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+                ${req.query.problem.slice(0, 500)}
+              </p>`
+            : null
+        }
         <form method="post" action="/embeds/${instance.id}" class="flex flex-col gap-6">
           <input type="hidden" name="_csrf" value="${csrf}" />
+          <!-- Enter in a field presses a form's first button. That has to be a plain Save and never
+               one of the steps below, which can make a channel public. -->
+          <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
           ${card(
             'Name',
             html`<input
@@ -371,6 +404,13 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
             />`,
           )}
           ${groupsCard(instance.id, choices, s.groupIds, rooms.length > 0)}
+          ${channelsCard({
+            choices: channelList,
+            rooms,
+            settings: s,
+            announcementsShown: ctx.archive.get().categories.bridge,
+            openStreams,
+          })}
           ${card(
             'Theme',
             html`<div class="flex flex-col gap-4">
@@ -663,7 +703,20 @@ ${snippet}</textarea>`,
       typeof body['name'] === 'string' && body['name'].trim().length > 0
         ? body['name'].trim().slice(0, 80)
         : instance.name;
-    const settings = settingsFromForm(body);
+    const { rooms } = captureRoomState();
+    const actor = req.session?.username ?? 'unknown';
+    let settings = settingsFromForm(body);
+    settings = normalizeEmbedSettings({
+      ...settings,
+      channelIds: await channelTicks(ctx.db, rooms, [body['channels']].flat()),
+    });
+    const step = typeof body['step'] === 'string' ? body['step'] : '';
+    let problem: string | null = null;
+    if (step.startsWith('move:')) {
+      const moved = await moveToChannels(ctx.db, rooms, settings, step.slice('move:'.length));
+      if ('refused' in moved) problem = moved.refused;
+      else settings = moved.settings;
+    }
     await updateEmbedInstance(ctx.db, instance.id, name, settings);
     await writeAudit(
       ctx.db,
@@ -678,7 +731,14 @@ ${snippet}</textarea>`,
     // Measured when it is chosen, so the first visitor does not wait for it (CCB-S6-030).
     const song = settings.slideshow.trackId === null ? null : await getPlayableTrack(ctx.db, settings.slideshow.trackId);
     if (song) void songLevels(ctx.db, ctx.cfg.musicRoot, song);
-    return reply.redirect(`/embeds/${instance.id}?saved=1`);
+    if (step !== '' && !step.startsWith('move:')) {
+      const into = body[`into:${step.slice(step.indexOf(':') + 1)}`];
+      problem = await channelStep(ctx.db, rooms, { ...instance, name, settings }, step, into, actor);
+    }
+    if (problem !== null) {
+      return reply.redirect(`/embeds/${instance.id}?problem=${encodeURIComponent(problem)}#channels`);
+    }
+    return reply.redirect(`/embeds/${instance.id}?saved=1${step === '' ? '' : '#channels'}`);
   });
 
   app.post<{ Params: { id: string } }>('/embeds/:id/delete', async (req, reply) => {

@@ -187,7 +187,7 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
   const id = viewMessageId(token);
   if (id === null) return null;
   const s = req.settings;
-  const it = await getStreamItem(req.db, req.enabledTypes, s.groupIds, id);
+  const it = await getStreamItem(req.db, req.enabledTypes, s, id);
   if (!it) return null;
   const kept = await decorateItems(req.db, req.mediaRoot, [it], s, s.seamless, { lang: req.lang, stripOn: req.stripOn });
   if (!kept.includes(it)) return null;
@@ -196,7 +196,7 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
 
   const mediaUrl = `${req.basePath}/media/${String(it.id)}`;
   // The file the public route would serve. A picture or a video with none is not openable.
-  const media = kind === 'cover' || kind === 'text' ? null : await getPublishedMedia(req.db, it.id, s.groupIds);
+  const media = kind === 'cover' || kind === 'text' ? null : await getPublishedMedia(req.db, it.id, s);
   if (kind !== 'cover' && kind !== 'text' && !media) return null;
 
   const by = it.song?.artist ? ` by ${it.song.artist}` : '';

@@ -99,6 +99,26 @@ export interface GroupRecord {
    * evidenced; capture eligibility may be assumed. See D-201.
    */
   current: boolean;
+  /** The core calls it a channel (`isChannelRecord`), whether or not the bridge knows it. */
+  channel?: boolean;
+  /** The link it was joined through, when the core kept it. Never shown and never logged. */
+  link?: string | null;
+}
+
+/**
+ * Does the core call this group a channel (CCB-S6-038)? It says so in two places and either one
+ * is enough. The one rule for it: capture, the bridge and the console all ask here.
+ */
+export function isChannelRecord(g: {
+  useRelays?: boolean | undefined;
+  groupProfile?: { publicGroup?: { groupType?: unknown } | undefined } | undefined;
+}): boolean {
+  return g.useRelays === true || g.groupProfile?.publicGroup?.groupType === 'channel';
+}
+
+/** A room that is a channel and not a group people talk in. */
+export function isChannelRoom(room: Room): boolean {
+  return room.records.some((r) => r.channel === true);
 }
 
 /** Several records that are one real room. */

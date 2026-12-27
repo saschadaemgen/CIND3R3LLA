@@ -7,6 +7,10 @@
  * one is kept. Thirty days because the relays expire their own copies in ~48 hours, so
  * everything past that is a copy kept for convenience rather than delivery.
  *
+ * SINCE CCB-S6-038 a stream does show a channel post's picture, and it is still not this file:
+ * the archive takes its own copy when the post is first carried (`stream-posts.ts`), so the
+ * paragraph below stands.
+ *
  * Established before building: NO bridge file is ever published. The archived
  * announcement is hardcoded text-only (`insertBotMessage` writes no media column), no
  * public route serves a bridge file, and serving one would bypass the metadata-stripping

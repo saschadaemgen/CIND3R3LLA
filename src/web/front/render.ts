@@ -17,7 +17,7 @@
  * iframe-height script are inlined under a per-response CSP nonce.
  */
 
-import { FOOT_CSS, messageBlocks, type Piece } from './message-text.js';
+import { CHANNEL_CSS, CHANNEL_LABEL, FOOT_CSS, messageBlocks, type Piece } from './message-text.js';
 import { filterUi, sortSelect, SORT_AGAIN, FILTER_CSS, FILTER_HEAD, FILTER_SCRIPT } from './filters.js';
 import { ARRIVE_CSS, ARRIVE_SCRIPT } from './arrive.js';
 import { animatedPicture } from './gifs.js';
@@ -330,6 +330,7 @@ form.filters a.reset{align-self:center;color:var(--muted);font-size:.85rem}
 .item .body code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:var(--bg-dark);padding:1px 5px;border-radius:5px}
 .item .body small{font-size:.85em;color:var(--muted)}
 ${FOOT_CSS}
+${CHANNEL_CSS}
 /* This look's muted colour is under 4.5 to 1 on both grounds, which a sentence may not be. */
 .item .body .foot{color:color-mix(in srgb,var(--fg) 76%,var(--bg))}
 /* A "secret" run: hidden until hovered/focused, mirroring SimpleX's spoiler. */
@@ -772,6 +773,7 @@ export function renderCards(items: PublicItem[], basePath: string, opts: CardOpt
         <div class="meta">
           ${whoBlock(it, opts.attribution)}
           ${it.isBot ? html`<span class="badge-bot" title="Written by CIND3R3LLA">✦</span>` : html``}
+          ${it.channelPost ? html`<span class="chan">${CHANNEL_LABEL[opts.lang === 'de' ? 'de' : 'en']}</span>` : html``}
           ${
             it.replyToId !== null
               ? html`<a class="reply-to" href="#msg-${it.replyToId}" title="In reply to"
@@ -1557,7 +1559,25 @@ export const STREAM_SCRIPT = `(function(){
     if(changed){capNewest();postHeight();}
     for(var k=0;k<loaded.length;k++){var c=loaded[k];var m=mark[c.id];if(m!=null&&c.marker!=null&&m!==c.marker)refreshCard(c,m);}
     if(rated())return;
+    fillIn(s.ids);
     if(atTop()&&s.hasNewer&&loaded.length)doPrepend(loaded[0].cursor,false);
+  }
+  // A post can come in between two that are here already: a channel's post stands at the time
+  // it was written, and reaches the stream a little later (CCB-S6-038).
+  function fillIn(ids){
+    var due=[];for(var i=0;i<ids.length&&due.length<5;i++)if(!idset[String(ids[i])])due.push(i);
+    due.forEach(function(i){
+      var id=String(ids[i]);
+      get(fwd('/card/'+encodeURIComponent(id),'live=1')).then(function(r){return r.ok?r.json():null;}).then(function(d){
+        var li=d&&d.html?parseCards(d.html)[0]:null;
+        if(!li||idset[id])return;
+        for(var n=i+1;n<ids.length;n++)for(var k=0;k<loaded.length;k++)if(loaded[k].id===String(ids[n])&&loaded[k].el.parentNode===ul){
+          li.className+=' card-in';ul.insertBefore(li,loaded[k].el);idset[id]=1;
+          loaded.splice(k,0,{id:id,cursor:li.getAttribute('data-cursor'),marker:li.getAttribute('data-marker'),el:li});
+          watchMedia(li);trimBottom();capNewest();postHeight();return;
+        }
+      }).catch(function(){});
+    });
   }
   function refreshCard(it,marker){
     var was=it.marker;it.marker=marker;

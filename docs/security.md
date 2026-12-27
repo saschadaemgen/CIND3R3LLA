@@ -2011,3 +2011,16 @@ rules, the recorded answers of production's model, and the worst that model coul
   why it stops below five, and why a role held by one person is not shown.
 - What remains, and cannot be taken out of a count: whoever watches it sees that somebody came or
   went, and when. In a small group, somebody who is in it can often tell who.
+
+## A channel's posts in a stream (CCB-S6-038, D-299)
+
+- Public only while the channel's own switch is on, decided in `message_publish_state` on every read,
+  and shown only by a stream that ticked the channel: everywhere else its address answers 404.
+- Ticking and carrying publish nothing. Making public is a press of its own that names what follows.
+- No member's message can become a channel post: the database allows the mark only with a channel's
+  key, and that key only on a `bridge` row of hers.
+- The file served is a cleaned copy (D-298). A channel published unnamed is unnamed as the sender too.
+- A post deleted in the channel leaves every stream at once, whether the bridge is on or off. The one
+  gap: after the channel's record was cleared on the Capture page, a deletion of an older post that
+  arrives through a new membership finds nothing to match, and the post stays until it is removed on
+  the Messages page or the channel is made not public.

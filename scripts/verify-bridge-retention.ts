@@ -457,10 +457,10 @@ async function main(): Promise<void> {
     !pageBefore.body.includes('/bridge/retention/sweep'),
   );
   check(
-    'the recorded reasoning is on the page: relays, text-only, and the future exception',
+    'the reasoning is on the page: relays, and why no public page loses a picture (CCB-S6-038)',
     pageBefore.body.includes('relays expire their own copies in about') &&
-      pageBefore.body.includes('No bridge file is ever published') &&
-      pageBefore.body.includes('worse than a full disk'),
+      pageBefore.body.includes('No public page can lose a picture to this sweep') &&
+      pageBefore.body.includes('own cleaned copy'),
   );
   check(
     'a sweep while off is refused with the reason',

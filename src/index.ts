@@ -294,6 +294,7 @@ function makeBridgeDeps(
   plugins: PluginService,
   storeMedia: BridgeDeps['storeMedia'],
   bridgeMediaRoot: string | null,
+  archiveMediaRoot: string,
 ): BridgeDeps {
   const linesFor = (botProfileId: number): ReturnType<BridgeDeps['linesFor']> => {
     // THIS bot's persona in ITS default language (CCB-S5-006): the strings are
@@ -324,6 +325,7 @@ function makeBridgeDeps(
       return { enabled: s.mediaRetentionEnabled, days: s.mediaRetentionDays };
     },
     mediaRoot: bridgeMediaRoot,
+    archiveMediaRoot,
   };
 }
 
@@ -895,6 +897,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
       deps.plugins,
       bridgeMediaStore(bot.fileReceiver, cfg.bridgeMediaRoot),
       cfg.bridgeMediaRoot,
+      cfg.mediaRoot,
     ),
   );
 
@@ -971,7 +974,7 @@ async function startCaptureWorker(
     // The media root DOES ride on the job deps (CCB-S5-064): the tick never fetches
     // bytes, but its once-a-day retention pass deletes them, and a sweep with no root
     // would be a switch that silently does nothing.
-    setBridgeJobDeps(() => makeBridgeDeps(interaction, plugins, null, cfg.bridgeMediaRoot));
+    setBridgeJobDeps(() => makeBridgeDeps(interaction, plugins, null, cfg.bridgeMediaRoot, cfg.mediaRoot));
     setMusicSendPort(sdkMusicPort(host.runtime));
     setMusicJobDeps(() => makeMusicDeps(cfg, interaction, plugins));
     // D-224: the outbound-file watcher's read, through the scheduler like

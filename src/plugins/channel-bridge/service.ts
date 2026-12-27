@@ -26,14 +26,14 @@ import type { ChannelPost } from '../../bot/parse.js';
 import type { CapturedFile } from '../../capture/message.js';
 import type { BridgeSendPort, BridgeSentMessage } from '../../bot/bridge-port.js';
 import { parseSentGroupItem } from '../../bot/parse.js';
-import { insertBotMessage } from '../../db/bot-messages.js';
+import { insertBotMessage, rewriteAnnouncement } from '../../db/bot-messages.js';
+import { markDeleted } from '../../db/messages.js';
 import { log } from '../../log.js';
 import { status } from '../../web/status.js';
 import {
   afterAnnouncement,
   planTick,
   composeAnnouncement,
-  renderAnnouncement,
   type PendingPost,
 } from './cadence.js';
 import { buildOrigin, channelKeyFor } from './origin.js';
@@ -60,6 +60,7 @@ import {
   type BridgeChannel,
   type BridgeMapping,
 } from './store.js';
+import { archiveCarriedPosts, syncStreamPost, withdrawStreamPosts } from './stream-posts.js';
 import { noteBridgeError, noteBridgeTick } from './bridge-log.js';
 import { describeChatError } from '../../bot/runtime/chat-error.js';
 
@@ -96,6 +97,13 @@ export interface BridgeDeps {
   mediaRetention: () => { enabled: boolean; days: number };
   /** Where the re-hosted files live; null when nothing is hosting (no sweep then). */
   mediaRoot: string | null;
+  /**
+   * The ARCHIVE's media tree (CCB-S6-038), for the one row a carried post gets of its own.
+   * Null when nothing is hosting: then none is written.
+   */
+  archiveMediaRoot?: string | null;
+  /** For the still of a linked video; the checks pass their own. */
+  fetchImpl?: typeof fetch;
   now?: () => Date;
 }
 
@@ -139,6 +147,7 @@ export async function intakeChannelPost(
     sharedMsgId: post.sharedMsgId,
     itemId: post.itemId,
     text: post.text,
+    formatted: post.formatted,
     postedAt: new Date(post.postedAt),
   });
   if (!inserted.created) return { stored: true, loopRefused: false };
@@ -175,6 +184,8 @@ export async function intakeChannelPost(
           mime: stored.mime,
           size: stored.size,
         });
+        // A post carried while its file was still on the way already has its row.
+        await syncStreamPost(deps, inserted.id, { create: false });
       } catch (error) {
         // A fault, not a choice (CCB-S3-023): the file was wanted and the fetch
         // failed, so the state says so and the console shows it. The text still
@@ -199,14 +210,18 @@ export async function intakeChannelEdit(
   post: ChannelPost,
 ): Promise<number | null> {
   if (!deps.isEnabledFor(botProfileId)) return null;
-  return await applyPostEdit(
+  const postId = await applyPostEdit(
     deps.db,
     botProfileId,
     post.groupId,
     post.itemId,
     post.text,
     nowOf(deps),
+    post.formatted,
   );
+  // The stream follows here and not with the group's copies: it needs no transport.
+  if (postId !== null) await syncStreamPost(deps, postId, { create: false });
+  return postId;
 }
 
 /** The source posts were deleted; every copy is withdrawn (see propagateForPost). */
@@ -216,6 +231,7 @@ export async function intakeChannelDeletion(
   sourceGroupId: number,
   itemIds: readonly number[],
 ): Promise<number[]> {
+  await withdrawStreamPosts(deps.db, botProfileId, sourceGroupId, itemIds);
   if (!deps.isEnabledFor(botProfileId)) return [];
   return await markPostsDeleted(deps.db, botProfileId, sourceGroupId, itemIds, nowOf(deps));
 }
@@ -274,6 +290,12 @@ export async function runBridgeTick(deps: BridgeDeps): Promise<TickReport> {
         status.error(`Channel bridge: mapping ${String(mapping.id)} failed: ${message}`);
       }
     }
+  }
+  const archived = await archiveCarriedPosts(deps);
+  for (const message of archived.failed) {
+    log.error(`bridge: a carried post got no row for the stream: ${message}`);
+    noteBridgeError('stream post', new Error(message));
+    status.error(`Channel bridge: a carried post is missing from the streams: ${message}`);
   }
   return report;
 }
@@ -343,6 +365,7 @@ async function tickOneMapping(
   const messageId = await archiveOwnSend(deps, sent, text, footLines, lines.lang, {
     channelKey,
     channelName,
+    postRef: plan.announce.full.sharedMsgId,
   });
 
   for (const post of [plan.announce.full, ...plan.announce.summarized]) {
@@ -386,7 +409,7 @@ async function archiveOwnSend(
    * statement as the message, because the forward log it used to live on is cascaded by a
    * console action and a published item must not be able to lose its provenance.
    */
-  origin: { channelKey: string; channelName: string },
+  origin: { channelKey: string; channelName: string; postRef: string },
 ): Promise<number | null> {
   if (sent.raw === null) return null;
   try {
@@ -408,6 +431,7 @@ async function archiveOwnSend(
       mentions: [],
       bridgeChannelKey: origin.channelKey,
       bridgeChannelName: origin.channelName,
+      channelPostRef: origin.postRef,
       footLines,
       rawJson: sent.raw,
     });
@@ -468,6 +492,8 @@ export async function propagateForPost(
 
     if (alive.length === 0) {
       await port.deleteBroadcast(mapping.destGroupId, [fwd.sentItemId]);
+      // The archive holds the announcement too, and nothing else tells it (CCB-S6-038).
+      await markDeleted(deps.db, mapping.destGroupId, [fwd.sentItemId]);
       for (const p of standing) {
         await recordBridgeForward(deps.db, {
           mappingId: fwd.mappingId,
@@ -491,7 +517,7 @@ export async function propagateForPost(
     const newestFirst = [...alive].sort((a, b) => b.postedAt.getTime() - a.postedAt.getTime());
     const full = newestFirst[0] as PendingPost;
     const rest = newestFirst.slice(1).sort((a, b) => a.postedAt.getTime() - b.postedAt.getTime());
-    const text = renderAnnouncement(
+    const { text, footLines } = composeAnnouncement(
       { full, summarized: rest, remainder: 0 },
       {
         attributionFor: (post) => lines.attributionFor(channelName, post.postedAt),
@@ -499,6 +525,7 @@ export async function propagateForPost(
       },
     );
     await port.updateText(mapping.destGroupId, fwd.sentItemId, text);
+    await rewriteAnnouncement(deps.db, mapping.destGroupId, fwd.sentItemId, text, footLines);
     await recordBridgeForward(deps.db, {
       mappingId: fwd.mappingId,
       postId,

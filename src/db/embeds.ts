@@ -53,6 +53,12 @@ export interface EmbedSettings {
    * existed gets. Ids rather than names, because groups are renamed.
    */
   groupIds: number[];
+  /**
+   * The channels whose posts stand in this stream (CCB-S6-038), as the public ids of
+   * `cinderella_bridge_channel_publication`: that id outlives a rejoin, which gives a channel a
+   * new group id. EMPTY means none, so an instance stored before this field shows what it showed.
+   */
+  channelIds: string[];
   filters: {
     byType: boolean;
     byTime: boolean;
@@ -180,6 +186,7 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
   showReactions: true,
   groupSize: { show: false, roles: false },
   groupIds: [],
+  channelIds: [],
   filters: { byType: true, byTime: true, search: true, byRating: true },
   media: { text: true, image: true, video: true, voice: true, file: true, link: true },
   player: { showDownload: true },
@@ -413,6 +420,15 @@ function normalizeGroupIds(input: unknown): number[] {
   return [...new Set(ids)].sort((a, b) => a - b);
 }
 
+/** The shape `mintChannelPublicId` makes and the database allows, and nothing else. */
+function normalizeChannelIds(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const ids = (input as unknown[]).filter(
+    (v): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(v),
+  );
+  return [...new Set(ids)].sort();
+}
+
 function wholeNumber(v: unknown): number | null {
   const n = typeof v === 'string' && /^\d{1,15}$/.test(v.trim()) ? Number(v.trim()) : v;
   return typeof n === 'number' && Number.isSafeInteger(n) ? n : null;
@@ -460,6 +476,7 @@ export function normalizeEmbedSettings(input: unknown): EmbedSettings {
     showReactions: bool(o['showReactions'], d.showReactions),
     groupSize: normalizeGroupSize(o['groupSize']),
     groupIds: normalizeGroupIds(o['groupIds']),
+    channelIds: normalizeChannelIds(o['channelIds']),
     filters: {
       byType: bool(filters['byType'], d.filters.byType),
       byTime: bool(filters['byTime'], d.filters.byTime),

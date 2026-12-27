@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 297 decisions</strong> — newest first. Highest allocated: <strong>D-298</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 298 decisions</strong> — newest first. Highest allocated: <strong>D-299</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-299 | A stream ticks its channels, and shows a channel's post once, not its announcements | IMPLEMENTED |
 | D-298 | A voice message or a document is published as a cleaned copy, or not at all | IMPLEMENTED |
 | D-297 | The size of the group is the app's own count, switched on by the operator | IMPLEMENTED |
 | D-296 | Top rated is another order of the same stream, and an open page is never reshuffled | IMPLEMENTED |
@@ -326,6 +327,35 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-299 - A stream ticks its channels, and shows a channel's post once, not its announcements
+
+**Status: IMPLEMENTED** (CCB-S6-038, migration 096). Read on the production host on 2026-12-27:
+a stream limited to a group could show no channel post at all, and a channel whose joining had
+never finished was offered as a group.
+
+- **The post gets a row of its own** (`messages.channel_post`), written when a group has first
+  heard it. The archive had held only her announcements: one row for each repeat, several posts in
+  one row for a digest. Hiding repeats would have lost every post that only a digest mentioned.
+- **One row for one post is held by the database**: unique over the channel's key and the post's
+  shared message id, which are the same for two bots and after a rejoin.
+- **It stands at the time the post was written in the channel**, under the channel's name with the
+  word "Channel" beside it, not under hers. An open page inserts it where it belongs.
+- **Carrying stays the condition.** A post no group has heard is not shown, as the briefing has it:
+  the stream is what the community saw. So what is dismissed or too old to be announced stays out.
+- **Ticks are public ids** (`channelIds`), which outlive a rejoin. **None ticked changes nothing**
+  for any stream: the announcements follow the operator's one switch where a stream shows every
+  group, and stay out where it is limited. **With one ticked, the ticks alone decide.**
+- **The steps are where the tick is.** Carrying and making public are buttons of the stream's own
+  form; ticking does neither. Making public says which other streams will show the channel too.
+- **A channel is what the core calls one** (`isChannelRecord`), known to the bridge or not. It is
+  never offered as a group. One stored as a group moves by one press, and never when it is the only
+  tick, because no group means every group.
+- **Its file is the archive's own copy**, stored, screened and cleaned like a member's. The
+  bridge's copy and its retention (D-262) are as they were.
+- **Corrected with it**: an announcement changed or withdrawn in the group stayed as it was in the
+  archive, and public, for the streams that show announcements. It follows now.
+- **Reactions** to any of a post's announcements count under the post, a member once.
 
 ### D-298 - A voice message or a document is published as a cleaned copy, or not at all
 

@@ -1004,6 +1004,13 @@ token is made like every other (`m` and the post's number); the stream answers `
 rectangle of that post's text and hides the text while the slide stands for it. A host that passes
 the messages on as the contract says needs no change.
 
+## What the core calls a channel, and a channel nobody got into (CCB-S6-038, D-299)
+
+`GroupInfo.useRelays` or `groupProfile.publicGroup.groupType === 'channel'`; both were set on both
+channels of the production core. A join that was prepared and never connected leaves such a record
+too: `membership.memberStatus` is `unknown`, the relay's is `accepted`, and no post ever arrives. A
+channel post carries `chatItem.formattedText` like any message.
+
 ## Who the group's list holds (CCB-S6-032, D-297)
 
 Read from the core's store and the source at 7.1.10. Roles: `relay`, `observer`, `author`, `member`,

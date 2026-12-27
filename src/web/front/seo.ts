@@ -285,7 +285,7 @@ function itemJsonLd(c: ItemSeoContext, url: string, headline: string, descriptio
     headline,
     description,
     datePublished: it.sentAt,
-    author: { '@type': 'Person', name: it.senderDisplayName },
+    author: { '@type': it.channelPost ? 'Organization' : 'Person', name: it.senderDisplayName },
   };
   if (it.textBody) node['text'] = it.textBody;
   if (c.seo.jsonld.media && it.hasMedia && it.type === 'image') {
@@ -303,7 +303,7 @@ function postingNode(c: SeoContext, it: PublicItem, type: string): Record<string
     '@id': `${c.basePath}#msg-${it.id}`,
     url: `${c.basePath}#msg-${it.id}`,
     datePublished: it.sentAt,
-    author: { '@type': 'Person', name: it.senderDisplayName },
+    author: { '@type': it.channelPost ? 'Organization' : 'Person', name: it.senderDisplayName },
     isPartOf: { '@id': `${c.origin}/#website` },
   };
   if (it.textBody) node['text'] = it.textBody;

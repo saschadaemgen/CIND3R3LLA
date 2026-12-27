@@ -234,9 +234,10 @@ export const CATEGORY_LABELS: Record<ReplyCategory, { label: string; help: strin
     // the two surfaces make separate: do public announcements belong beside members' words.
     help:
       'Off by default, and this is not the publish switch: whether a channel is public at all ' +
-      'is a switch per channel on the Channel Bridge page. This decides whether already-public ' +
-      'announcements ALSO appear in the activity stream beside what members said. The ' +
-      'standalone announcements block ignores it.',
+      'is a switch per channel on the Channel Bridge page. This decides whether announcements of ' +
+      'public channels appear in the streams that show every group and have no channel ticked. A ' +
+      'stream with a ticked channel shows the posts of the ticked channels and does not follow ' +
+      'this switch, and neither does the announcement block.',
   },
   conversation: {
     label: 'Free conversation',

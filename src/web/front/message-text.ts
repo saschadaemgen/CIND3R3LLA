@@ -150,6 +150,10 @@ function footLine(line: readonly FormattedRun[]): Piece[] {
   return pieces.flatMap((p) => (p.href === undefined && p.f === undefined ? bodyLine([{ f: null, t: p.t }]) : [p]));
 }
 
+/** What stands beside the name of a channel, so that nobody takes it for a member (CCB-S6-038). */
+export const CHANNEL_LABEL = { en: 'Channel', de: 'Kanal' } as const;
+export const CHANNEL_CSS = '.chan{border:1px solid currentColor;border-radius:4px;padding:0 6px;font-size:13px;line-height:18px;color:var(--muted)}';
+
 /** The text of a post, in the order it is read. Empty for a post without text. */
 export function messageBlocks(it: Pick<PublicItem, 'textBody' | 'formatted' | 'footLines' | 'isBot'>): Block[] {
   if (!it.textBody) return [];

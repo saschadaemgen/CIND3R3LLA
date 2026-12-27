@@ -62,7 +62,7 @@ function sanitizeFileName(fileName: string): string {
 }
 
 /** `YYYY/MM` bucket from the message timestamp (UTC), falling back to unknown. */
-function dateBucket(sentAt: string): string {
+export function dateBucket(sentAt: string): string {
   const d = new Date(sentAt);
   if (Number.isNaN(d.getTime())) return 'unknown';
   const year = String(d.getUTCFullYear()).padStart(4, '0');

@@ -71,7 +71,7 @@ export async function decorateItems(
 ): Promise<PublicItem[]> {
   const parentIds = seamless ? items.flatMap((i) => (i.replyToId === null ? [] : [i.replyToId])) : [];
   // Through the same gate as everything else: an unpublished parent is not quoted.
-  const parents = await getPublishedItemsById(db, parentIds, s.groupIds);
+  const parents = await getPublishedItemsById(db, parentIds, s);
   const pictures =
     seamless && s.memberPictures
       ? await memberPictureIds(db, items.map((i) => i.id))

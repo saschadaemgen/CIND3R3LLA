@@ -4827,3 +4827,25 @@ play request to the music lane when the model did not, and to choose the track.
   on and a copy exists.
 - **Migration 095** removes every old mark without a copy, so the boot check judges those files
   afresh. It also takes unpublished voice messages and documents.
+
+## 91. A stream's channels (CCB-S6-038, D-299)
+
+- **Rows.** `plugins/channel-bridge/stream-posts.ts`: `archiveCarriedPosts` runs after every bridge
+  tick and gives each post with `repeats_done > 0` and no `archive_message_id` its row, so a write
+  that failed is made up for a minute later; `syncStreamPost` makes the row say what the post says;
+  `withdrawStreamPosts` answers a deletion in the channel, also while the bridge is switched off.
+  The row's address is the channel's own group id and item id in the core, so it stands in no group
+  that members talk in and in none of her conversation memory.
+- **Reads.** `StreamSelection` (`groupIds`, `channelIds`; `EmbedSettings` is one) is required on every
+  read of a single post. `inThisStream` is what a stream lists, `reachable` what an instance answers
+  by address. `in_stream` is false for a channel post, so only a tick shows one. The announcement
+  block excludes them.
+- **Reactions.** An announcement carries `channel_post_ref`, the post it leads with; `applyReaction`
+  writes to both.
+- **Channels.** `isChannelRecord` (`capture/rooms.ts`) is the one rule; the room index carries
+  `channel` and `link`. `onlyRoom` leaves channels out, so the number of members is the group's.
+- **Admin Panel.** `web/views/embed-channels.ts`: `channelChoices` makes one line per channel key out
+  of the bridge's records, the room index and the publication rows; `channelStep` carries, resumes
+  and publishes; `moveToChannels` corrects a channel stored as a group. The form's first button is a
+  hidden plain Save, because Enter presses the first one and a step can make a channel public.
+- **Stream client.** `fillIn` inserts a post that belongs between two that are on the page.

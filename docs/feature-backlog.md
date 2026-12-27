@@ -2224,3 +2224,13 @@ has the same problem in the other direction (it suggests video channels).
   its mark.
 - **The stripping switch on the Interaction page changes no file.** It only withholds the label.
   Found while reading, not changed.
+
+## A stream's channels (CCB-S6-038, D-299): what it leaves
+
+- **A visitor with scripts has no channel tag among the filters**, since D-275 replaced the plain
+  form. The address `?c=<block id>` and the form without scripts filter by channel.
+- **A post reaches the stream only once a group has heard it.** A channel for the website alone, which
+  no group hears, would need that condition lifted.
+- **Joining a channel again from the stream's page** is a link to the Channels page, not a button.
+- **Posts carried before migration 096 whose announcing is finished** get their row on the first tick
+  after the update, except where the channel's record had been cleared.

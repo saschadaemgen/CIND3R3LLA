@@ -67,6 +67,12 @@ a {
   text-decoration: none;
 }
 
+/* The rule above stands outside the utilities' layer and so beat them: a link that is written
+   as an underlined one looks like one. */
+a.underline {
+  text-decoration: underline;
+}
+
 code,
 kbd,
 pre,

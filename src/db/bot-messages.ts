@@ -66,6 +66,8 @@ export interface BotMessageRow {
    */
   bridgeChannelKey?: string | null;
   bridgeChannelName?: string | null;
+  /** The shared id of the post an announcement leads with (CCB-S6-038): a reaction finds it. */
+  channelPostRef?: string | null;
   /** The library track, for a `music` row that is a song (CCB-S6-004, migration 079). */
   musicTrackId?: number | null;
   /**
@@ -93,9 +95,9 @@ export async function insertBotMessage(db: Queryable, row: BotMessageRow): Promi
        (group_id, group_msg_id, shared_msg_id, sender_member_id, sender_display_name,
         sent_at, type, text_body, links_text, raw_json,
         is_bot, bot_category, bot_lang, search_body, mentions_scanned, reply_to_id,
-        bridge_channel_key, bridge_channel_name, music_track_id, foot_lines)
+        bridge_channel_key, bridge_channel_name, music_track_id, foot_lines, channel_post_ref)
      VALUES ($1, $2, $3, $4, $5, $6, 'text', $7, NULL, $8::jsonb, TRUE, $9, $10, $11, TRUE, $12,
-             $13, $14, $15, $16::int[])
+             $13, $14, $15, $16::int[], $17)
      ON CONFLICT (group_id, group_msg_id) DO NOTHING
      RETURNING id`,
     [
@@ -115,6 +117,7 @@ export async function insertBotMessage(db: Queryable, row: BotMessageRow): Promi
       row.bridgeChannelName ?? null,
       row.musicTrackId ?? null,
       row.footLines && row.footLines.length > 0 ? [...row.footLines] : null,
+      row.channelPostRef ?? null,
     ],
   );
   // DO NOTHING rather than DO UPDATE, deliberately: an UPDATE here could set
@@ -145,6 +148,26 @@ export async function insertBotMessage(db: Queryable, row: BotMessageRow): Promi
     );
   }
   return id;
+}
+
+/**
+ * An announcement that was changed in the group (CCB-S6-038): its archived row says the same
+ * from then on. The formatting belonged to the old words and goes.
+ */
+export async function rewriteAnnouncement(
+  db: Queryable,
+  groupId: number,
+  groupMsgId: number,
+  text: string,
+  footLines: readonly number[],
+): Promise<void> {
+  await db.query(
+    `UPDATE messages
+        SET text_body = $3, search_body = $3, foot_lines = $4::int[],
+            raw_json = raw_json #- '{chatItem,formattedText}'
+      WHERE group_id = $1 AND group_msg_id = $2 AND is_bot AND bot_category = 'bridge'`,
+    [groupId, groupMsgId, text, footLines.length > 0 ? [...footLines] : null],
+  );
 }
 
 /**
