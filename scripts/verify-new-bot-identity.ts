@@ -594,29 +594,40 @@ async function main(): Promise<void> {
     (
       await app.inject({
         method: 'GET',
-        url: `/ai/onboarding?profile=${String(id)}`,
+        url: `/engine/bot-setup?profile=${String(id)}`,
         headers: { cookie },
       })
     ).body.replace(/\s+/g, ' ');
 
-  const onSecond = await pageFor(second);
-  check('the create form asks for a wake word', onSecond.includes('name="wakeWord"'));
+  // CCB-S6-035: the create form and a bot's own page are two views of one address now
+  // (`/engine/bot-setup`, with and without `?new=1`), so each assertion reads the view it is
+  // about. The wake word is asked for on the create form and SHOWN on the bot's page.
+  const createForm = (
+    await app.inject({ method: 'GET', url: '/engine/bot-setup?new=1', headers: { cookie } })
+  ).body.replace(/\s+/g, ' ');
+  check('the create form asks for a wake word', /<input[^>]*name="wakeWord"[^>]*\brequired\b/.test(createForm));
   check(
     '  and says what it is for in the words an operator needs',
-    onSecond.includes('what members call it') && onSecond.includes('what wakes it'),
+    createForm.includes('what members call it') && createForm.includes('what wakes it'),
   );
-  check('  and warns that two bots cannot share one', onSecond.includes('both would answer the same sentence'));
+  check('  and warns that two bots cannot share one', createForm.includes('both would answer the same sentence'));
   check(
     '  and the browser can pre-fill it, so the derivation stays the default',
-    onSecond.includes('data-wake-source') && onSecond.includes('data-wake-word'),
+    createForm.includes('data-wake-source') && createForm.includes('data-wake-word'),
   );
 
+  const onSecond = await pageFor(second);
   check('the detail page carries the identity panel', onSecond.includes('data-identity-panel'));
-  check('  and states the name the bot answers to', onSecond.includes('Sanchez'));
-  check('  and that the name is its own', onSecond.includes('its own'));
+  const answersTo = /id="answers-to"(?:(?!id="retorts").)*/.exec(onSecond)?.[0] ?? '';
+  check('  and states the name the bot answers to', answersTo.includes('<strong>Sanchez</strong>'));
+  // It asserted the words "its own" anywhere on the page, which the rebuilt page says in a
+  // dozen places. Read from the row that states it, or the check passes for any bot.
+  check('  and that the name is its own', answersTo.includes('set by you') && !answersTo.includes('the shared default'));
   check(
     '  and states the moderation dependency, which is not obvious from anywhere else',
-    onSecond.includes('what the violation counter counts'),
+    /A nickname is also what the <a href="\/moderation\/rules">moderation rules<\/a> count, and the retort is what carries their warning/.test(
+      onSecond,
+    ),
   );
 
   // The bot on the shared default must READ as being on it, which is the honest state and
@@ -629,7 +640,66 @@ async function main(): Promise<void> {
     'a bot with a chosen wake word says so rather than claiming to follow its name',
     onFirst.includes('set by you') && !onFirst.includes('follows its name'),
   );
-  check('  and points at where to fix it', onFirst.includes('/interaction/addressing?bot='));
+  check('  and points at where to fix it', onFirst.includes(`/conversation/addressing?bot=${String(first)}`));
+
+  /* ── 6b ────────────────────────────────────────────────────────────────── */
+
+  section('6b. System, Bots: every bot, and the button that makes one the bot being edited');
+
+  // Two bots, which is what it takes for there to be a button at all: the bot being edited
+  // has none, on purpose.
+  const botsPage = async (): Promise<string> =>
+    (await app.inject({ method: 'GET', url: '/system/bots', headers: { cookie } })).body.replace(/\s+/g, ' ');
+  const rowOf = (page: string, id: number): string =>
+    new RegExp(`data-bot-row="${String(id)}"(?:(?!data-bot-row=").)*`).exec(page)?.[0] ?? '';
+  const listed = await botsPage();
+  check(
+    'both bots are listed, each with what it answers to',
+    rowOf(listed, first).includes('Answers to Cinderella') && rowOf(listed, second).includes('Answers to Sanchez'),
+  );
+  check(
+    'the bot being edited is marked, and it is the only one that is',
+    (listed.match(/class="rw bot-row bot-now"/g) ?? []).length === 1 && rowOf(listed, first).includes('editing now'),
+  );
+  check(
+    'the other bot carries the button, posting where the top bar posts, with the token',
+    new RegExp(
+      `<form method="post" action="/console/select-bot"[^>]*> <input type="hidden" name="_csrf" value="[^"]+" /> <input type="hidden" name="returnTo" value="/system/bots" /> <button type="submit" class="bt b2" name="botProfileId" value="${String(second)}"> Edit this bot </button>`,
+    ).test(rowOf(listed, second)) && !rowOf(listed, first).includes('Edit this bot'),
+  );
+  check(
+    'each row links to that bot own setup, and the page offers a new bot',
+    rowOf(listed, second).includes(`href="/engine/bot-setup?profile=${String(second)}"`) &&
+      listed.includes('href="/engine/bot-setup?new=1&amp;returnTo=%2Fsystem%2Fbots"'),
+  );
+  {
+    const token = /name="_csrf" value="([^"]+)"/.exec(listed)?.[1] ?? '';
+    const pressed = await app.inject({
+      method: 'POST',
+      url: '/console/select-bot',
+      headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      payload: `_csrf=${encodeURIComponent(token)}&returnTo=${encodeURIComponent('/system/bots')}&botProfileId=${String(second)}`,
+    });
+    check('pressing it returns to the list', pressed.statusCode === 302 && pressed.headers['location'] === '/system/bots');
+    const after = await botsPage();
+    check(
+      'and the mark has moved to the bot that was pressed',
+      rowOf(after, second).includes('editing now') && !rowOf(after, first).includes('editing now'),
+    );
+    check(
+      'Bot setup follows the choice with no bot named in the address',
+      (await app.inject({ method: 'GET', url: '/engine/bot-setup', headers: { cookie } })).body.includes(
+        'You are setting up SANCH3Z.',
+      ),
+    );
+    // Back, so section 7 starts from the state it always started from.
+    await app.inject({
+      method: 'POST',
+      url: '/console/select-bot',
+      headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      payload: `_csrf=${encodeURIComponent(token)}&returnTo=${encodeURIComponent('/system/bots')}&botProfileId=${String(first)}`,
+    });
+  }
 
   /* ── 7 ─────────────────────────────────────────────────────────────────── */
 
@@ -648,7 +718,7 @@ async function main(): Promise<void> {
   // through the broken one and pass either way.
   const cold = await InteractionService.load(db);
   const pageOf = async (query: string): Promise<string> =>
-    (await app.inject({ method: 'GET', url: `/interaction/addressing${query}`, headers: { cookie } }))
+    (await app.inject({ method: 'GET', url: `/conversation/addressing${query}`, headers: { cookie } }))
       .body;
 
   check(

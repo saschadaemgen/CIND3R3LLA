@@ -1,12 +1,18 @@
 /**
- * Guided AI Bot Setup and persistent SimpleX bot settings.
+ * Engine, Bot setup (CCB-S6-035): create a bot, step by step, and connect the one being
+ * edited.
  *
- * Mostly a settings surface. ONE step now performs a real SimpleX action: creating the
- * bot's contact address (CCB-S4-022). It runs in `src/bot/runtime/admin-actions.ts`
- * against the running runtime and the state advances only on a link the core actually
- * returned, which is the whole difference between this step and the description of it
- * that stood here doing nothing for a season. Contact acceptance, group join and role
- * setting are the next three briefings and are still descriptions.
+ * Two views of one address. `?new=1` is the wizard: a form of four steps that slide, every
+ * one of them readable and the form submittable with no script at all. Without it the page
+ * is the setup of ONE bot, the one the top bar names: its contact address, the people who
+ * asked to reach it, the groups it was invited to, its name, its words and its picture.
+ *
+ * Every step that touches SimpleX runs in `src/bot/runtime/admin-actions.ts` against the
+ * running runtime, as the bot it was GIVEN, and the stored state advances only on what the
+ * core actually returned. This file renders and routes; it decides none of that.
+ *
+ * The page's old address was `/ai/onboarding`. Its forms still post there and the picture
+ * is still read from there; only the page itself moved.
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -66,101 +72,39 @@ import {
 import { WAKE_WORD_MAX_CHARS } from '../../interaction/settings.js';
 import { botIdentity, type BotIdentityFacts } from '../../profiles/bot-identity.js';
 import { listSettingOverridesForBot } from '../../db/interaction-overrides.js';
-import { html, page, raw, type SafeHtml } from '../html.js';
+import { resolveSelectedBot } from '../selected-bot.js';
+import { serviceDown } from './bots.js';
+import { escapeHtml, html, page, raw, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
-import { badge, fmtDate, stat } from './ui.js';
+import {
+  actionForm,
+  factList,
+  field,
+  fmtDate,
+  linkButton,
+  notice,
+  pageHead,
+  row,
+  section,
+  tag,
+  textLink,
+  type Control,
+} from './ui.js';
 import { setBotProfileWords } from '../../profiles/service.js';
 
-const SDK_ROLES: Array<{
-  value: SdkGroupRole;
-  label: string;
-  description: string;
-  operational: boolean;
-}> = [
-  {
-    value: 'relay',
-    label: 'Relay',
-    description: 'SDK role exposed. Bot behavior is not validated yet.',
-    operational: false,
-  },
-  {
-    value: 'observer',
-    label: 'Observer',
-    description: 'Read focused role with limited participation.',
-    operational: true,
-  },
-  {
-    value: 'author',
-    label: 'Author',
-    description: 'SDK role exposed. Bot behavior is not validated yet.',
-    operational: false,
-  },
-  {
-    value: 'member',
-    label: 'Member',
-    description: 'Normal group participation without moderation powers.',
-    operational: true,
-  },
-  {
-    value: 'moderator',
-    label: 'Moderator',
-    description: 'Moderation role for normal operational use.',
-    operational: true,
-  },
-  {
-    value: 'admin',
-    label: 'Admin',
-    description: 'Default role for the controlled initial setup.',
-    operational: true,
-  },
-  {
-    value: 'owner',
-    label: 'Owner',
-    description: 'Highest group role. Not required for the initial setup.',
-    operational: true,
-  },
+/**
+ * The roles a SimpleX group knows, lowest first. The order and the values are what the
+ * record stores and what the form has always offered.
+ */
+const GROUP_ROLES: readonly (readonly [SdkGroupRole, string])[] = [
+  ['relay', 'Relay'],
+  ['observer', 'Observer'],
+  ['author', 'Author'],
+  ['member', 'Member'],
+  ['moderator', 'Moderator'],
+  ['admin', 'Admin'],
+  ['owner', 'Owner'],
 ];
-
-const CAPABILITIES = [
-  ['apiCreateUserAddress', 'SDK available', 'WIRED (CCB-S4-022)'],
-  ['apiGetUserAddress', 'SDK available', 'WIRED (CCB-S4-022)'],
-  ['BotOptions.createAddress', 'Stored', 'Runtime wiring planned'],
-  ['BotOptions.updateAddress', 'Stored', 'Runtime wiring planned'],
-  ['BotOptions.updateProfile', 'Stored', 'Runtime wiring planned'],
-  ['BotAddressSettings.autoAccept', 'Stored', 'Automatic by default'],
-  ['BotAddressSettings.welcomeMessage', 'Stored', 'Runtime wiring planned'],
-  ['BotOptions.allowFiles', 'Stored', 'Enabled by default'],
-  ['BotOptions.commands', 'Stored', 'Default registry retained'],
-  ['receivedContactRequest', 'SDK available', 'Event wiring planned'],
-  ['apiAcceptContactRequest', 'SDK available', 'Action wiring planned'],
-  ['receivedGroupInvitation', 'SDK available', 'Event wiring planned'],
-  ['apiJoinGroup', 'SDK available', 'Action wiring planned'],
-  ['apiListGroups', 'SDK available', 'Discovery wiring planned'],
-  ['apiListMembers', 'SDK available', 'Role verification planned'],
-] as const;
-
-const JOURNEY = [
-  {
-    label: 'Identity',
-    states: ['configured'],
-  },
-  {
-    label: 'Contact',
-    states: ['waiting_contact_request', 'contact_request_pending', 'contact_connected'],
-  },
-  {
-    label: 'Group',
-    states: ['waiting_group_invitation', 'group_invitation_pending', 'joined'],
-  },
-  {
-    label: 'Role',
-    states: ['waiting_expected_role', 'role_verified'],
-  },
-  {
-    label: 'Ready',
-    states: ['ready'],
-  },
-] as const;
 
 /**
  * What a failed onboarding step tells the operator (CCB-S5-018, D-171).
@@ -277,7 +221,7 @@ function formInput(body: Record<string, unknown>): BotCreationInput {
   return {
     slug: text(body['slug']),
     displayName: text(body['displayName']),
-    // Present on the create form only. The edit dialog posts nothing here and the update
+    // Present on the create form only. The edit form posts nothing here and the update
     // path ignores it, which is why `BotCreationInput` and not `BotOnboardingInput` carries
     // it: the type says which of the two forms owns the field.
     wakeWord: text(body['wakeWord']),
@@ -324,146 +268,34 @@ function formInput(body: Record<string, unknown>): BotCreationInput {
   };
 }
 
-function option(value: string, label: string, current: string, description?: string): SafeHtml {
-  return html`<option value="${value}" ${value === current ? raw('selected') : ''}>
-    ${label}${description ? ` | ${description}` : ''}
-  </option>`;
-}
+/* ── Small parts ───────────────────────────────────────────────────────── */
 
-function toggle(
-  name: string,
-  label: string,
-  description: string,
-  enabled: boolean,
-  warning = false,
-): SafeHtml {
-  return html`<label class="setup-toggle ${warning ? 'setup-toggle-warning' : ''}">
-    <input type="checkbox" name="${name}" value="true" ${enabled ? raw('checked') : ''} />
-    <span class="setup-toggle-indicator" aria-hidden="true"></span>
-    <span class="setup-toggle-copy">
-      <strong>${label}</strong>
-      <small>${description}</small>
-    </span>
-  </label>`;
-}
+type Attrs = Record<string, string | number | true>;
 
-function hidden(name: string, value: string | number | boolean): SafeHtml {
-  return html`<input type="hidden" name="${name}" value="${String(value)}" />`;
-}
-
-function workflowIndex(profile: BotOnboardingProfile): number {
-  const found = JOURNEY.findIndex((phase) =>
-    (phase.states as readonly string[]).includes(profile.workflowState),
+function attrs(a: Attrs): SafeHtml {
+  return raw(
+    Object.entries(a)
+      .map(([name, value]) => (value === true ? name : `${name}="${escapeHtml(String(value))}"`))
+      .join(' '),
   );
-  return found < 0 ? 0 : found;
 }
 
-function workflowLabel(profile: BotOnboardingProfile): string {
-  const labels: Record<string, string> = {
-    configured: 'Configuration stored',
-    waiting_contact_request: 'Waiting for a contact request',
-    contact_request_pending: 'Contact request needs attention',
-    contact_connected: 'Direct contact connected',
-    waiting_group_invitation: 'Waiting for a group invitation',
-    group_invitation_pending: 'Group invitation needs attention',
-    joined: 'AI bot joined the group',
-    waiting_expected_role: 'Waiting for the expected role',
-    role_verified: 'SimpleX role verified',
-    ready: 'Ready for policy activation',
-    error: 'Setup requires attention',
+/**
+ * A text field carrying more than `field.text` does: the lengths and the pattern the browser
+ * checks by itself, and the hooks the wizard's script reads.
+ */
+function textControl(name: string, value: string, a: Attrs = {}): Control {
+  return {
+    name,
+    changed: false,
+    html: html`<span class="fw"
+      ><input class="fd" type="text" name="${name}" value="${value}" data-ctl="${name}" ${attrs(a)}
+    /></span>`,
   };
-
-  return labels[profile.workflowState] ?? profile.workflowState;
 }
 
-function nextAction(profile: BotOnboardingProfile): { title: string; description: string } {
-  switch (profile.workflowState) {
-    case 'configured':
-      return {
-        title: 'Create the SimpleX contact address',
-        description:
-          'The settings are stored. Creating the address asks the running SimpleX core for ' +
-          'the contact link, which you then use to add this bot as a contact.',
-      };
-    case 'waiting_contact_request':
-      return {
-        title: 'Send a contact request',
-        description:
-          'The contact link is below. Open your own SimpleX app, add a contact with that ' +
-          'link, and this bot receives the request.',
-      };
-    case 'contact_request_pending':
-      return {
-        title: 'Review the contact request',
-        description:
-          'Someone used the contact link. Accept it below to connect, or reject it if it ' +
-          'is not the request you were expecting.',
-      };
-    case 'contact_connected':
-      return {
-        title: 'Invite the bot into a group',
-        description:
-          'The direct contact is connected. Inviting the bot into a group is the next step ' +
-          'and is not built yet, so nothing here does it for you.',
-      };
-    case 'waiting_group_invitation':
-      return {
-        title: 'Send the group invitation',
-        description: 'The AI bot is connected as a contact and can now be invited to a group.',
-      };
-    case 'group_invitation_pending':
-      return {
-        title: 'Review the group invitation',
-        description:
-          'The bot has been invited to a group. Joining below puts it in the group; it does ' +
-          'not grant it any role beyond the one the invitation carries.',
-      };
-    case 'joined':
-      return {
-        title: `Verify the ${profile.expectedGroupRole} role`,
-        description:
-          'The bot is in the group. Checking the role it actually holds against the role you ' +
-          'expect is the next step and is not built yet.',
-      };
-    case 'waiting_expected_role':
-      return {
-        title: `Waiting for ${profile.expectedGroupRole}`,
-        description: 'Change the role in SimpleX, then run role verification.',
-      };
-    case 'role_verified':
-      return {
-        title: 'Review and activate access policy',
-        description: 'The SimpleX role is verified. Policy activation still requires confirmation.',
-      };
-    case 'ready':
-      return {
-        title: 'Setup complete',
-        description: 'The bot is ready for the next controlled runtime phase.',
-      };
-    default:
-      return {
-        title: 'Review setup status',
-        description: 'Open the technical details and inspect the stored workflow state.',
-      };
-  }
-}
-
-function journey(profile: BotOnboardingProfile): SafeHtml {
-  const current = workflowIndex(profile);
-
-  return html`<ol class="setup-journey" aria-label="AI Bot setup progress">
-    ${JOURNEY.map(
-      (phase, index) =>
-        html`<li
-          class="setup-journey-step"
-          data-state="${index < current ? 'complete' : index === current ? 'current' : 'upcoming'}"
-        >
-          <span class="setup-journey-dot">${index + 1}</span>
-          <span>${phase.label}</span>
-        </li>`,
-    )}
-  </ol>`;
-}
+/** What the browser says when the internal key does not fit its pattern. */
+const SLUG_TITLE = 'Lower-case letters, digits and hyphens. It starts with a letter or a digit.';
 
 /**
  * The page the bot picker sent him from, if it is safe to send him back (CCB-S5-036).
@@ -479,870 +311,926 @@ function safeReturnTo(raw: unknown): string {
   return raw;
 }
 
+/** A line of numbered steps: done, the one that is next, and the ones after it. */
+function stepsLine(label: string, names: readonly string[], done: number, wizard = false): SafeHtml {
+  return html`<ol class="stp${wizard ? ' wz-js' : ''}" aria-label="${label}" ${wizard ? raw('data-setup-steps') : ''}>
+    ${names.map(
+      (name, index) =>
+        html`<li data-state="${index < done ? 'done' : index === done ? 'now' : 'next'}"${index === done ? raw(' aria-current="step"') : ''}>
+          <span class="stn">${String(index + 1)}</span><span>${name}</span>${wizard
+            ? ''
+            : html`<span class="stv">${index < done ? ', done' : index === done ? ', next' : ', not yet'}</span>`}
+        </li>`,
+    )}
+  </ol>`;
+}
+
 /**
- * CREATE ONLY since D-228. A wizard walks decisions in order, which is the right shape
- * for a bot that does not exist yet and the wrong one for changing a single field of one
- * that does - the operator had to step past four screens he did not come for to reach
- * the one he did. Editing got its own flat form, `editDialog`, with the same fields and
- * the same save.
+ * What every save of the record sends along unseen, exactly as it always did.
+ *
+ * Plus ONE field the old forms did not send: the stored auto-reply (`welcome_message`). No
+ * form has offered it for a long time and nothing reads it (the greeting is its own page),
+ * but the handler reads every field of the record, so a save that did not carry it wrote an
+ * empty one over whatever was stored. Carried, a save leaves it as it is.
+ *
+ * ── AND THE SEVEN ANSWERS NOTHING READS (CCB-S6-035, point 16) ────────────────
+ *
+ * Whether contacts are accepted without asking, whether files are taken, how an invitation is
+ * joined, whether the role is checked first, how its abilities are switched on, and the two
+ * chat switches: seven columns on the bot's record that the form always wrote and that no
+ * part of the service reads. A control with no working function behind it is not shown, so
+ * they are no longer offered. They are CARRIED instead, each with the value the record holds,
+ * so a save changes none of them and a new bot is stored with the defaults it always got.
+ * What happens in their place is said once, where the requests and the invitations stand.
  */
-function wizardDialog(
-  csrf: string,
-  input: BotOnboardingInput & { wakeWord?: string },
-  id: string,
-  /**
-   * Where to go after CREATING a bot (CCB-S5-036, D-194).
-   *
-   * The bot picker's "New bot..." entry carries the page the operator came from, and the
-   * POST handler selects the new bot and returns him there. Without this field the handler
-   * never sees it and he lands on this page instead - which is deliberate and safe, but it
-   * is not what the picker promised, and he then has to hunt for the bot he just made in
-   * order to configure it.
-   */
-  returnTo = '',
+function carried(input: BotOnboardingInput): Record<string, string | number> {
+  return {
+    welcomeMessage: input.welcomeMessage,
+    autoAcceptContacts: String(input.autoAcceptContacts),
+    allowFiles: String(input.allowFiles),
+    groupInvitationMode: input.groupInvitationMode,
+    roleVerificationRequired: String(input.roleVerificationRequired),
+    policyActivationMode: input.policyActivationMode,
+    remoteCommandsEnabled: String(input.remoteCommandsEnabled),
+    persistentChangesEnabled: String(input.persistentChangesEnabled),
+    createAddress: String(input.createAddress),
+    updateAddress: String(input.updateAddress),
+    updateProfile: String(input.updateProfile),
+    businessAddress: String(input.businessAddress),
+    commandRegistryMode: input.commandRegistryMode,
+    customCommands: JSON.stringify(input.customCommands),
+    useBotProfile: String(input.useBotProfile),
+    logContacts: String(input.logContacts),
+    logNetwork: String(input.logNetwork),
+    contactRequestRetentionHours: input.contactRequestRetentionHours,
+    groupInvitationRetentionHours: input.groupInvitationRetentionHours,
+    maxPendingContactRequests: input.maxPendingContactRequests,
+  };
+}
+
+/* ── The wizard ────────────────────────────────────────────────────────── */
+
+const WIZARD_STEPS = ['Name', 'Character', 'Start', 'Check and create'] as const;
+
+/**
+ * One step: an ordinary section of the panel, in a wrapper the script can slide. With no
+ * script the wrapper does nothing and the sections simply stand under each other.
+ */
+function wizardStep(
+  index: number,
+  purpose: string | SafeHtml,
+  content: { rows?: SafeHtml[]; advanced?: SafeHtml[]; body?: SafeHtml },
+  scriptOnly = false,
 ): SafeHtml {
-  return html`<dialog id="${id}" class="setup-dialog" data-setup-dialog>
-    <form method="post" action="/ai/onboarding" class="setup-wizard-form" data-setup-form>
-      <input type="hidden" name="_csrf" value="${csrf}" />
-      <input type="hidden" name="action" value="create-profile" />
-      ${returnTo !== '' ? hidden('returnTo', returnTo) : null}
-      ${hidden('createAddress', input.createAddress)}
-      ${hidden('updateAddress', input.updateAddress)}
-      ${hidden('updateProfile', input.updateProfile)}
-      ${hidden('businessAddress', input.businessAddress)}
-      ${hidden('commandRegistryMode', input.commandRegistryMode)}
-      ${hidden('customCommands', JSON.stringify(input.customCommands))}
-      ${hidden('useBotProfile', input.useBotProfile)} ${hidden('logContacts', input.logContacts)}
-      ${hidden('logNetwork', input.logNetwork)}
-      ${hidden('contactRequestRetentionHours', input.contactRequestRetentionHours)}
-      ${hidden('groupInvitationRetentionHours', input.groupInvitationRetentionHours)}
-      ${hidden('maxPendingContactRequests', input.maxPendingContactRequests)}
-
-      <header class="setup-dialog-header">
-        <div>
-          <span class="setup-eyebrow">Guided assistant</span>
-          <h2>Create AI Bot</h2>
-          <p>One clear setup decision is shown at a time.</p>
-        </div>
-        <button
-          type="button"
-          class="setup-dialog-close"
-          data-setup-close
-          aria-label="Close assistant"
-        >
-          ×
-        </button>
-      </header>
-
-      <div class="setup-wizard-progress">
-        <div class="setup-wizard-progress-copy">
-          <span data-setup-step-label>Step 1 of 5</span>
-          <span data-setup-step-title>Identity</span>
-        </div>
-        <div class="setup-wizard-progress-track" aria-hidden="true">
-          <span data-setup-progress></span>
-        </div>
-      </div>
-
-      <div class="setup-wizard-body">
-        <section class="setup-wizard-step" data-setup-step="0">
-          <div class="setup-step-heading">
-            <span>Step 1</span>
-            <h3>Identity</h3>
-            <p>Choose the individual bot name and its internal setup key.</p>
-          </div>
-          <div class="setup-step-explanation" data-step-explanation="identity">
-            <p>
-              Choose the bot name shown to members in SimpleX. The internal key links this bot
-              profile to its saved settings, runtime status, and audit records.
-            </p>
-            <p>
-              Use a clear name and a stable internal key so the bot remains easy to identify later.
-            </p>
-          </div>
-          <div class="setup-field-grid">
-            <label class="setup-field">
-              <span>Bot name</span>
-              <input
-                name="displayName"
-                value="${input.displayName}"
-                required
-                maxlength="80"
-                autocomplete="off"
-                data-review-source="displayName"
-                data-wake-source
-              />
-              <small>This name is shown to members in SimpleX.</small>
-            </label>
-            ${
-              // ── THE WAKE WORD, ASKED FOR (CCB-S5-009) ─────────────────────────
-              //
-              // Creation only, which since D-228 is all this form is. It is a per-bot
-              // interaction override, not a column on this record, and the edit form does
-              // not save overrides: a field there would look like it saved and would not.
-              // The Addressing page is the edit path, and the note below points at it.
-              //
-              // Pre-filled from the bot name by `admin-setup-wizard.js` as the operator
-              // types, and only until they touch this field. The derivation stays the
-              // default and stops being the decision: SANCH3Z should answer to Sanchez, and
-              // nothing in the code can know that.
-              html`<label class="setup-field">
-                    <span>Wake word</span>
-                    <input
-                      name="wakeWord"
-                      value="${input.wakeWord ?? ''}"
-                      required
-                      minlength="2"
-                      maxlength="${String(WAKE_WORD_MAX_CHARS)}"
-                      autocomplete="off"
-                      data-wake-word
-                      data-review-source="wakeWord"
-                    />
-                    <small
-                      >This is what members call it, and it is what wakes it.
-                      <strong>One word</strong>, because a wake word is matched one word at a
-                      time: a two word name would never be heard. It starts from the first word
-                      of the bot name and you can change it, so a bot shown as SANCH3Z probably
-                      answers better to Sanchez. Two bots cannot share one, because both would
-                      answer the same sentence. Change it later on the Addressing page.</small
-                    >
-                  </label>`
-            }
-            <label class="setup-field">
-              <span>Internal key</span>
-              <input
-                name="slug"
-                value="${input.slug}"
-                required
-                minlength="2"
-                maxlength="63"
-                pattern="${SLUG_PATTERN}"
-                autocomplete="off"
-                data-review-source="slug"
-                data-derive="slug"
-              />
-              <small
-                >Technical identifier used to link this bot profile to saved settings and audit
-                records. It starts from the bot name and you can change it; lower case letters,
-                numbers and hyphens.</small
-              >
-            </label>
-          </div>
-          ${
-            // The base character is collected at creation and edited on the Personality
-            // page (CCB-S4-029); the edit form carries a note pointing there instead.
-            html`<label class="setup-field">
-                  <span>Base character</span>
-                  <textarea
-                    name="baseCharacter"
-                    rows="4"
-                    maxlength="${String(BASE_CHARACTER_MAX_CHARS)}"
-                    placeholder="Who she is, in your own words. Cyberpunk, sharp, whatever you want her to be."
-                  >
-${input.personality.baseCharacter}</textarea
-                  >
-                  <small
-                    >Sent at the top of every conversation prompt, where it outranks any generic
-                    idea of a chat assistant. The four voice dials start at their middle and are
-                    turned on the Personality page, which is also where the origin lives: a new
-                    bot starts with no history at all, so it does not arrive believing it is
-                    another bot, and you write its own there. Optional, and editable later.</small
-                  >
-                </label>`
-          }
-          <div class="setup-toggle-grid">
-            ${
-              // THE PRIMARY TOGGLE IS GONE FROM THIS FORM (CCB-S5-008). It asked the operator
-              // to decide something that creating a bot does not decide, under a name that
-              // stopped being true under D-155, and it defaulted to on: so creating a second
-              // bot meant ticking a box labelled "select for the runtime" on a bot that must
-              // not take it, and being refused by the unique index for doing as it said.
-              // A new bot is simply a bot. Which one is the primary is its own action on the
-              // detail card, and hosting is not affected by either.
-              toggle('enabled', 'Enabled', 'Allows this setup to be used later.', input.enabled)
-            }
-          </div>
-        </section>
-
-        <section class="setup-wizard-step" data-setup-step="1" hidden>
-          <div class="setup-step-heading">
-            <span>Step 2</span>
-            <h3>Contact handling</h3>
-            <p>Configure how direct SimpleX contact requests should be handled.</p>
-          </div>
-          <div class="setup-step-explanation" data-step-explanation="contact">
-            <p>
-              Choose how direct SimpleX contact requests are handled. Automatic acceptance creates a
-              direct contact connection without granting group roles or administrative permissions.
-            </p>
-            <p>
-              The optional welcome message and supported file handling are configured here as well.
-            </p>
-          </div>
-          <div class="setup-toggle-grid">
-            ${toggle(
-              'autoAcceptContacts',
-              'Accept contact requests automatically',
-              'Recommended for the first controlled setup.',
-              input.autoAcceptContacts,
-            )}
-            ${toggle(
-              'allowFiles',
-              'Allow files',
-              'Allows supported file handling after runtime wiring is active.',
-              input.allowFiles,
-            )}
-          </div>
-          ${/*
-            THE DEAD CONTROL IS GONE (CCB-S5-041, D-210).
-
-            This asked for a "Welcome message" and stored it in `welcome_message`, where it has
-            sat unread for months: nothing in the tree ever sent it. It is the field that
-            started the three-names confusion - it is not the member greeting (the Welcome
-            plugin owns that) and it is not her arrival notice (`arrivalNotice`); it maps to
-            `AddressSettings.autoReply`, the auto-reply to somebody connecting to the bot's
-            CONTACT ADDRESS, which is a different feature nobody has asked the operator whether
-            he wants.
-
-            So it is removed from the wizard rather than relabelled: a control that collects
-            text reaching nothing is worse than no control, and worst of all on a step he must
-            walk through to reach the ones that work. THE COLUMN AND ANY STORED TEXT ARE LEFT
-            ALONE - dropping data to tidy a form would be the destructive half of a cosmetic
-            fix - and wiring it to `autoReply` stays queued as its own decision.
-          */ ''}
-        </section>
-
-        <section class="setup-wizard-step" data-setup-step="2" hidden>
-          <div class="setup-step-heading">
-            <span>Step 3</span>
-            <h3>Group and role</h3>
-            <p>Choose how invitations are reviewed and which SimpleX role is expected.</p>
-          </div>
-          <div class="setup-step-explanation" data-step-explanation="group-role">
-            <p>
-              Choose which group invitations may be accepted and which SimpleX role should be
-              verified after the bot joins a group.
-            </p>
-            <p>
-              The detected SimpleX role and the internal Access Control policy are evaluated
-              separately.
-            </p>
-          </div>
-          <div class="setup-field-grid">
-            <label class="setup-field">
-              <span>Group invitations</span>
-              <select name="groupInvitationMode" data-review-source="groupInvitationMode">
-                ${option('manual', 'Manual review', input.groupInvitationMode)}
-                ${option('automatic', 'Automatic', input.groupInvitationMode)}
-                ${option(
-                  'approved_contacts',
-                  'Automatic for approved contacts',
-                  input.groupInvitationMode,
-                )}
-                ${option(
-                  'approved_groups',
-                  'Automatic for approved groups',
-                  input.groupInvitationMode,
-                )}
-              </select>
-              <small>Manual review is the safest initial setting.</small>
-            </label>
-            <label class="setup-field">
-              <span>Expected SimpleX role</span>
-              <select name="expectedGroupRole" data-review-source="expectedGroupRole">
-                ${SDK_ROLES.map((role) =>
-                  option(
-                    role.value,
-                    role.label,
-                    input.expectedGroupRole,
-                    role.operational ? undefined : 'advanced',
-                  ),
-                )}
-              </select>
-              <small>Admin remains the controlled test default.</small>
-            </label>
-          </div>
-          <div class="setup-toggle-grid">
-            ${toggle(
-              'roleVerificationRequired',
-              'Require role verification',
-              'Do not prepare access policy until the detected role matches.',
-              input.roleVerificationRequired,
-            )}
-          </div>
-        </section>
-
-        <section class="setup-wizard-step" data-setup-step="3" hidden>
-          <div class="setup-step-heading">
-            <span>Step 4</span>
-            <h3>Permissions and safety</h3>
-            <p>Choose whether this AI bot may execute remote commands or save permanent changes.</p>
-          </div>
-          <div class="setup-step-explanation" data-step-explanation="permissions">
-            <p>
-              Remote commands permit supported administrative actions through chat. Persistent
-              changes allow configuration updates to remain saved after the current request.
-            </p>
-            <p>Keep both switches disabled during the first connection and role tests.</p>
-          </div>
-          <div class="setup-safety-explanation">
-            <strong>Recommended for the first setup</strong>
-            <p>
-              Leave both switches disabled. The bot can be connected and tested without receiving
-              authority to execute remote administration or change persistent configuration.
-            </p>
-          </div>
-          <label class="setup-field">
-            <span>Policy activation</span>
-            <select name="policyActivationMode" data-review-source="policyActivationMode">
-              ${option('manual', 'Manual confirmation', input.policyActivationMode)}
-              ${option(
-                'automatic_after_verification',
-                'Automatic after role verification',
-                input.policyActivationMode,
-              )}
-            </select>
-            <small>Manual confirmation is recommended until the full workflow is tested.</small>
-          </label>
-          <div class="setup-toggle-grid">
-            ${toggle(
-              'remoteCommandsEnabled',
-              'Remote commands',
-              'Stored only. Runtime execution is not active.',
-              input.remoteCommandsEnabled,
-              true,
-            )}
-            ${toggle(
-              'persistentChangesEnabled',
-              'Persistent remote changes',
-              'Stored only. Permanent changes are not active.',
-              input.persistentChangesEnabled,
-              true,
-            )}
-          </div>
-        </section>
-
-        <section class="setup-wizard-step" data-setup-step="4" hidden>
-          <div class="setup-step-heading">
-            <span>Step 5</span>
-            <h3>Review</h3>
-            <p>Check the important choices before saving.</p>
-          </div>
-          <div class="setup-step-explanation" data-step-explanation="review">
-            <p>
-              Check the bot identity, contact rules, invitation mode, expected role, and safety
-              switches before saving.
-            </p>
-            <p>
-              Saving stores the configuration. It does not run SimpleX actions or activate Access
-              Control.
-            </p>
-          </div>
-          <dl class="setup-review-grid">
-            <div>
-              <dt>Bot name</dt>
-              <dd data-review-value="displayName">${input.displayName}</dd>
-            </div>
-            <div>
-              <dt>Internal key</dt>
-              <dd data-review-value="slug">${input.slug}</dd>
-            </div>
-            <div>
-              <dt>Group invitations</dt>
-              <dd data-review-value="groupInvitationMode">${input.groupInvitationMode}</dd>
-            </div>
-            <div>
-              <dt>Expected role</dt>
-              <dd data-review-value="expectedGroupRole">${input.expectedGroupRole}</dd>
-            </div>
-            <div>
-              <dt>Policy activation</dt>
-              <dd data-review-value="policyActivationMode">${input.policyActivationMode}</dd>
-            </div>
-            <div>
-              <dt>Runtime action</dt>
-              <dd>Configuration storage only</dd>
-            </div>
-          </dl>
-          <div class="setup-boundary-note">
-            Saving does not create a SimpleX address, accept a request, join a group, change a role,
-            or activate an access policy.
-          </div>
-        </section>
-      </div>
-
-      <footer class="setup-dialog-footer">
-        <button type="button" class="setup-button setup-button-quiet" data-setup-close>
-          Cancel
-        </button>
-        <button type="submit" class="setup-button setup-button-secondary">Save and exit</button>
-        <span class="setup-dialog-spacer"></span>
-        <button type="button" class="setup-button setup-button-quiet" data-setup-back hidden>
-          Back
-        </button>
-        <button type="button" class="setup-button setup-button-primary" data-setup-next>
-          Continue
-        </button>
-        <button type="submit" class="setup-button setup-button-primary" data-setup-finish hidden>
-          Create AI Bot
-        </button>
-      </footer>
-    </form>
-  </dialog>`;
-}
-
-/**
- * Editing is a FORM, not a wizard (D-228).
- *
- * Creating walks five decisions in order because a new bot has none of the answers yet;
- * editing is changing one answer whose neighbours are already right, and the wizard made
- * the operator walk past four steps he did not come for to change a description. Same
- * fields, same `update-profile` save, no steps: everything visible at once.
- *
- * The wake word and the base character are deliberately NOT here, exactly as they were
- * deliberately not on the edit wizard before it: this save writes neither interaction
- * overrides nor personality columns, and a field that looks saved and is not is the
- * recurring defect on this form. The notes point at the pages that do save them.
- */
-function editDialog(profile: BotOnboardingProfile, csrf: string, id: string): SafeHtml {
-  return html`<dialog id="${id}" class="setup-dialog" data-setup-dialog>
-    <form method="post" action="/ai/onboarding">
-      <input type="hidden" name="_csrf" value="${csrf}" />
-      <input type="hidden" name="action" value="update-profile" />
-      ${hidden('profileId', profile.id)}
-      ${hidden('createAddress', profile.createAddress)}
-      ${hidden('updateAddress', profile.updateAddress)}
-      ${hidden('updateProfile', profile.updateProfile)}
-      ${hidden('businessAddress', profile.businessAddress)}
-      ${hidden('commandRegistryMode', profile.commandRegistryMode)}
-      ${hidden('customCommands', JSON.stringify(profile.customCommands))}
-      ${hidden('useBotProfile', profile.useBotProfile)} ${hidden('logContacts', profile.logContacts)}
-      ${hidden('logNetwork', profile.logNetwork)}
-      ${hidden('contactRequestRetentionHours', profile.contactRequestRetentionHours)}
-      ${hidden('groupInvitationRetentionHours', profile.groupInvitationRetentionHours)}
-      ${hidden('maxPendingContactRequests', profile.maxPendingContactRequests)}
-
-      <header class="setup-dialog-header">
-        <div>
-          <span class="setup-eyebrow">Selected AI Bot</span>
-          <h2>Edit ${profile.displayName}</h2>
-          <p>Every stored setting on one page. Saving runs no SimpleX action.</p>
-        </div>
-        <button
-          type="button"
-          class="setup-dialog-close"
-          data-setup-close
-          aria-label="Close edit form"
-        >
-          ×
-        </button>
-      </header>
-
-      <div class="setup-wizard-body">
-        <section class="setup-edit-section">
-          <div class="setup-step-heading">
-            <span>Identity</span>
-            <h3>Name and key</h3>
-            <p>What members see, and the key that links this record to its settings.</p>
-          </div>
-          <div class="setup-field-grid">
-            <label class="setup-field">
-              <span>Bot name</span>
-              <input
-                name="displayName"
-                value="${profile.displayName}"
-                required
-                maxlength="80"
-                autocomplete="off"
-              />
-              <small>This name is shown to members in SimpleX.</small>
-            </label>
-            <label class="setup-field">
-              <span>Internal key</span>
-              <input
-                name="slug"
-                value="${profile.slug}"
-                required
-                minlength="2"
-                maxlength="63"
-                pattern="${SLUG_PATTERN}"
-                autocomplete="off"
-              />
-              <small
-                >Links this bot profile to saved settings and audit records; lower case
-                letters, numbers and hyphens.</small
-              >
-            </label>
-          </div>
-          <div class="setup-inline-note">
-            The wake word is edited on the
-            <a href="/interaction/addressing?bot=${String(profile.id)}">Addressing page</a>, and
-            the character, origin and voice dials on the
-            <a href="/ai/personality?bot=${String(profile.id)}">Personality page</a>. Nothing on
-            this form affects either.
-          </div>
-          <div class="setup-toggle-grid">
-            ${toggle('enabled', 'Enabled', 'Allows this setup to be used later.', profile.enabled)}
-          </div>
-        </section>
-
-        <section class="setup-edit-section">
-          <div class="setup-step-heading">
-            <span>Contact handling</span>
-            <h3>Direct requests</h3>
-            <p>How direct SimpleX contact requests are handled.</p>
-          </div>
-          <div class="setup-toggle-grid">
-            ${toggle(
-              'autoAcceptContacts',
-              'Accept contact requests automatically',
-              'Recommended for the first controlled setup.',
-              profile.autoAcceptContacts,
-            )}
-            ${toggle(
-              'allowFiles',
-              'Allow files',
-              'Allows supported file handling after runtime wiring is active.',
-              profile.allowFiles,
-            )}
-          </div>
-        </section>
-
-        <section class="setup-edit-section">
-          <div class="setup-step-heading">
-            <span>Group and role</span>
-            <h3>Invitations and expected role</h3>
-            <p>Which invitations may be accepted and which SimpleX role is verified.</p>
-          </div>
-          <div class="setup-field-grid">
-            <label class="setup-field">
-              <span>Group invitations</span>
-              <select name="groupInvitationMode">
-                ${option('manual', 'Manual review', profile.groupInvitationMode)}
-                ${option('automatic', 'Automatic', profile.groupInvitationMode)}
-                ${option(
-                  'approved_contacts',
-                  'Automatic for approved contacts',
-                  profile.groupInvitationMode,
-                )}
-                ${option(
-                  'approved_groups',
-                  'Automatic for approved groups',
-                  profile.groupInvitationMode,
-                )}
-              </select>
-              <small>Manual review is the safest setting.</small>
-            </label>
-            <label class="setup-field">
-              <span>Expected SimpleX role</span>
-              <select name="expectedGroupRole">
-                ${SDK_ROLES.map((role) =>
-                  option(
-                    role.value,
-                    role.label,
-                    profile.expectedGroupRole,
-                    role.operational ? undefined : 'advanced',
-                  ),
-                )}
-              </select>
-              <small>Admin remains the controlled test default.</small>
-            </label>
-          </div>
-          <div class="setup-toggle-grid">
-            ${toggle(
-              'roleVerificationRequired',
-              'Require role verification',
-              'Do not prepare access policy until the detected role matches.',
-              profile.roleVerificationRequired,
-            )}
-          </div>
-        </section>
-
-        <section class="setup-edit-section">
-          <div class="setup-step-heading">
-            <span>Permissions and safety</span>
-            <h3>Remote authority</h3>
-            <p>Whether this bot may execute remote commands or save permanent changes.</p>
-          </div>
-          <label class="setup-field">
-            <span>Policy activation</span>
-            <select name="policyActivationMode">
-              ${option('manual', 'Manual confirmation', profile.policyActivationMode)}
-              ${option(
-                'automatic_after_verification',
-                'Automatic after role verification',
-                profile.policyActivationMode,
-              )}
-            </select>
-            <small>Manual confirmation is recommended until the full workflow is tested.</small>
-          </label>
-          <div class="setup-toggle-grid">
-            ${toggle(
-              'remoteCommandsEnabled',
-              'Remote commands',
-              'Stored only. Runtime execution is not active.',
-              profile.remoteCommandsEnabled,
-              true,
-            )}
-            ${toggle(
-              'persistentChangesEnabled',
-              'Persistent remote changes',
-              'Stored only. Permanent changes are not active.',
-              profile.persistentChangesEnabled,
-              true,
-            )}
-          </div>
-        </section>
-      </div>
-
-      <footer class="setup-dialog-footer">
-        <button type="button" class="setup-button setup-button-quiet" data-setup-close>
-          Cancel
-        </button>
-        <span class="setup-dialog-spacer"></span>
-        <button type="submit" class="setup-button setup-button-primary">Save AI Bot</button>
-      </footer>
-    </form>
-  </dialog>`;
-}
-
-
-/**
- * The control the wizard's "next action" points at.
- *
- * The wizard has described this step since the onboarding work landed and there has
- * never been a control behind it: the page said what to do next and offered no way to
- * do it. This is that way. It renders only in `configured`, only for the bot the
- * operator marked as the runtime's, and it says WHICH SimpleX identity it will act on
- * before it acts, because an address created on the wrong profile in a shared core
- * database is invisible until somebody tries to use the link.
- */
-function createAddressControl(
-  profile: BotOnboardingProfile,
-  csrf: string,
-  hosted: HostedIdentity | null,
-): SafeHtml | null {
-  if (profile.workflowState !== 'configured') return null;
-
-  // NO PRIMARY GUARD (CCB-S5-007). Being the primary was never the question; being HOSTED
-  // is. The old guard existed because the action could not target a bot, and it made
-  // onboarding a second bot impossible.
-  // TWO DIFFERENT FACTS, two different sentences (CCB-S5-007). `hostedIdentity` answers null
-  // both when the runtime is not running at all and when it is running without THIS bot, and
-  // collapsing them told an operator with a stopped bot to go and enable a bot that was
-  // already enabled. `runtimeAdminAvailable` is the one that separates them.
-  const note =
-    hosted === null
-      ? html`<p class="setup-inline-note" data-tone="warning">
-          ${!runtimeAdminAvailable()
-            ? 'The SimpleX runtime is not running in this process, so the address cannot be ' +
-              'created right now. Start the bot, then reload this page.'
-            : profile.enabled
-              ? 'The runtime is running but is not hosting this bot, so there is no identity ' +
-                'to create an address on. A bot is picked up at start, so restart the bot ' +
-                'after enabling it, then reload this page.'
-              : 'This bot is paused, so the runtime is not hosting it and there is no ' +
-                'identity to create an address on. Enable it in Edit setup, then restart.'}
-        </p>`
-      : html`<p class="setup-inline-note">
-          It will be created on the profile the runtime is hosting:
-          <strong>${hosted.displayName}</strong> (SimpleX user ${hosted.simplexUserId}).
-          ${hosted.state === 'ready'
-            ? null
-            : html`<br />The core is still starting up (${hosted.state}); it settles a few
-                seconds after a restart.`}
-          ${hosted.displayName === profile.displayName
-            ? null
-            : html`<br />The name stored here is <strong>${profile.displayName}</strong>, which
-                is not the hosted profile's name. The address is created on the hosted
-                profile, not on this record's name.`}
-        </p>`;
-
-  return html`
-    <form method="post" action="/ai/onboarding" class="setup-next-action-form">
-      <input type="hidden" name="_csrf" value="${csrf}" />
-      <input type="hidden" name="action" value="create-address" />
-      <input type="hidden" name="profileId" value="${profile.id}" />
-      <button type="submit" class="setup-button setup-button-primary">
-        Create the contact address
-      </button>
-    </form>
-    ${note}
-  `;
-}
-
-/**
- * The contact link, once one exists, with what the page is waiting for.
- *
- * Shown for every state from `waiting_contact_request` onwards, not only that one: the
- * link stays useful after the first contact connects, and a panel that vanished at the
- * next step would look like the address had been withdrawn.
- */
-function contactAddressPanel(profile: BotOnboardingProfile): SafeHtml | null {
-  if (!profile.contactAddressLink) return null;
-  const waiting = profile.workflowState === 'waiting_contact_request';
-
-  return html`<section class="setup-address" data-address-panel>
-    <header>
-      <span class="setup-eyebrow">SimpleX contact address</span>
-      ${waiting ? badge('waiting for a contact request', 'amber') : badge('address created', 'green')}
-    </header>
-    <p>
-      Open your own SimpleX app, choose to add a contact, and paste this link. The request
-      then appears below for you to accept.
-    </p>
-    <code class="setup-address-link" data-address-link>${profile.contactAddressLink}</code>
-    <p class="setup-inline-note">
-      Created ${fmtDate(profile.contactAddressCreatedAt ?? profile.updatedAt)} on SimpleX user
-      ${profile.contactAddressUserId ?? 'unknown'}.
-    </p>
-  </section>`;
-}
-
-
-/**
- * The contact requests the core has actually reported (CCB-S4-023).
- *
- * Every request is listed, pending ones first, because a public contact address can be
- * used by anyone who has it and more than one can be outstanding. Showing only the
- * newest would have the operator accept whichever one the page happened to render.
- */
-function contactRequestPanel(requests: readonly BotContactRequest[], csrf: string): SafeHtml | null {
-  if (requests.length === 0) return null;
-  const pending = requests.filter((r) => r.state === 'pending');
-
-  const row = (r: BotContactRequest): SafeHtml => html`<li
-    class="setup-request"
-    data-request-state="${r.state}"
-    data-request-id="${r.contactRequestId}"
+  const title = WIZARD_STEPS[index] ?? '';
+  return html`<div
+    class="wzs${scriptOnly ? ' wz-js' : ''}"
+    data-setup-step="${String(index)}"
+    data-step-title="${title}"
   >
-    <div class="setup-request-who">
-      <strong>${r.requesterName}</strong>
-      <small>
-        Request ${r.contactRequestId}, received ${fmtDate(r.receivedAt)}${r.state === 'accepted'
-          ? html`, accepted as contact ${r.contactId}${r.connectedAt
-              ? html`, connected ${fmtDate(r.connectedAt)}`
-              : html`, <em>connecting</em>`}`
-          : r.state === 'rejected'
-            ? html`, rejected ${fmtDate(r.resolvedAt ?? r.receivedAt)}`
-            : null}
-      </small>
-    </div>
-    ${r.state === 'pending'
-      ? html`<div class="setup-request-actions">
-          <form method="post" action="/ai/onboarding">
-            <input type="hidden" name="_csrf" value="${csrf}" />
-            <input type="hidden" name="action" value="accept-contact" />
-            <input type="hidden" name="profileId" value="${r.botProfileId}" />
-            <input type="hidden" name="contactRequestId" value="${r.contactRequestId}" />
-            <button type="submit" class="setup-button setup-button-primary">Accept</button>
-          </form>
-          <form method="post" action="/ai/onboarding">
-            <input type="hidden" name="_csrf" value="${csrf}" />
-            <input type="hidden" name="action" value="reject-contact" />
-            <input type="hidden" name="profileId" value="${r.botProfileId}" />
-            <input type="hidden" name="contactRequestId" value="${r.contactRequestId}" />
-            <button type="submit" class="setup-button setup-button-quiet">Reject</button>
-          </form>
-        </div>`
-      : html`<span class="setup-request-state">${r.state}</span>`}
-  </li>`;
-
-  return html`<section class="setup-requests" data-request-panel>
-    <header>
-      <span class="setup-eyebrow">Contact requests</span>
-      ${pending.length > 0
-        ? badge(`${pending.length} awaiting your decision`, 'amber')
-        : badge('nothing pending', 'green')}
-    </header>
-    ${pending.length > 0
-      ? html`<p>
-          Someone used the contact link. Accepting connects the bot to them as a direct
-          contact and nothing else: it does not put the bot in any group. Rejecting is
-          silent, the sender is not told.
-        </p>`
-      : null}
-    <ul class="setup-request-list">
-      ${requests.map(row)}
-    </ul>
-  </section>`;
+    ${section({ title: `Step ${String(index + 1)}: ${title}`, id: `step-${String(index + 1)}`, purpose, ...content })}
+  </div>`;
 }
 
+/**
+ * Creating a bot, in four steps.
+ *
+ * ── A FORM IN THE PAGE, NOT A DIALOG ─────────────────────────────────────────
+ *
+ * It was a `<dialog>` that only a script could open, so with no script there was no way to
+ * create a bot at all. It is the page now: with no script every step stands under the one
+ * before it and one button sends the form; with the script the steps slide, one at a time.
+ *
+ * ── AND THE THREE DEFECTS THIS FORM HAS SHIPPED ──────────────────────────────
+ *
+ * A step that is not on screen is still in the form, so a required field on it still blocks
+ * the send. The script therefore brings the step with the first refused field back before
+ * the browser reports it (D-162, CCB-S5-010); the pattern of the internal key is the
+ * constant that compiles in the mode browsers use (D-164); and a button the script has
+ * switched off looks switched off, because the panel styles `:disabled`.
+ */
+function wizard(csrf: string, input: BotCreationInput, returnTo: string, cancelHref: string): SafeHtml {
+  const name = wizardStep(0, 'What it is called, what wakes it, and the key its record is filed under.', {
+    rows: [
+    row({
+      id: 'new-displayname',
+      label: 'Bot name',
+      hint: 'The name members see in SimpleX. Up to 80 characters.',
+      control: textControl('displayName', input.displayName, {
+        required: true,
+        maxlength: 80,
+        autocomplete: 'off',
+        'data-review-source': 'displayName',
+        'data-wake-source': true,
+      }),
+    }),
+    row({
+      id: 'new-wakeword',
+      label: 'Wake word',
+      // Asked for and not derived in silence (CCB-S5-009): a bot shown as SANCH3Z should
+      // answer to Sanchez, and nothing in the code can know that.
+      hint: html`This is what members call it, and it is what wakes it. It starts as the bot name and you
+        can change it: a bot shown as SANCH3Z probably answers better to Sanchez. Two bots cannot share
+        one, because both would answer the same sentence. Later it is changed under
+        <a href="/conversation/addressing">Addressing</a>.`,
+      control: textControl('wakeWord', input.wakeWord, {
+        required: true,
+        minlength: 2,
+        maxlength: WAKE_WORD_MAX_CHARS,
+        autocomplete: 'off',
+        'data-wake-word': true,
+        'data-review-source': 'wakeWord',
+      }),
+    }),
+    row({
+      id: 'new-slug',
+      label: 'Internal key',
+      hint: 'The short name its record and the record of changes are filed under. Members never see it. It starts from the bot name: 2 to 63 lower-case letters, digits and hyphens.',
+      control: textControl('slug', input.slug, {
+        required: true,
+        minlength: 2,
+        maxlength: 63,
+        pattern: SLUG_PATTERN,
+        title: SLUG_TITLE,
+        autocomplete: 'off',
+        'data-review-source': 'slug',
+        'data-derive': 'slug',
+      }),
+    }),
+    ],
+  });
+
+  const character = wizardStep(1, 'Who it is. This is the one part only you can write.', {
+    rows: [
+    row({
+      id: 'new-basecharacter',
+      label: 'Base character',
+      // Collected here and edited on the Personality page (CCB-S4-029).
+      hint: html`Who it is, in your own words. It stands at the top of everything the language model is
+        told when it answers in conversation. You may leave it empty and write it later under
+        <a href="/character/personality">Personality</a>, where its history and the five dials are too. A
+        new bot starts with no history and with every dial in the middle.`,
+      control: field.area('baseCharacter', input.personality.baseCharacter, {
+        rows: 5,
+        maxlength: BASE_CHARACTER_MAX_CHARS,
+        placeholder: 'Who it is, in your own words.',
+      }),
+    }),
+    ],
+  });
+
+  const start = wizardStep(2, 'Whether the service runs it, and the role you mean to give it.', {
+    rows: [
+    row({
+      id: 'new-enabled',
+      label: 'Start it with the service',
+      hint: 'On: the service starts this bot whenever it starts, the first time at its next restart. Off: the bot is kept here and not started.',
+      control: field.toggle('enabled', input.enabled, { value: 'true' }),
+    }),
+    row({
+      id: 'new-expectedgrouprole',
+      label: 'Role you expect it to hold in a group',
+      hint: 'The role you mean to give it in SimpleX. Once it has joined a group, this page shows the role it really holds beside this one. It grants and changes nothing.',
+      control: field.select('expectedGroupRole', input.expectedGroupRole, GROUP_ROLES),
+    }),
+    ],
+  });
+
+  const review = wizardStep(
+    3,
+    'A last look. Go back to change anything.',
+    {
+      body: html`<dl class="kv">
+      <div>
+        <dt>Bot name</dt>
+        <dd data-review-value="displayName"></dd>
+      </div>
+      <div>
+        <dt>Wake word</dt>
+        <dd data-review-value="wakeWord"></dd>
+      </div>
+      <div>
+        <dt>Internal key</dt>
+        <dd data-review-value="slug"></dd>
+      </div>
+      <div>
+        <dt>Base character</dt>
+        <dd data-review-value="baseCharacter" data-set="Written" data-empty="Not written yet"></dd>
+      </div>
+      <div>
+        <dt>Started with the service</dt>
+        <dd data-review-value="enabled" data-on="Yes" data-off="No, kept here and not started"></dd>
+      </div>
+      <div>
+        <dt>Role you expect in a group</dt>
+        <dd data-review-value="expectedGroupRole"></dd>
+      </div>
+    </dl>`,
+    },
+    true,
+  );
+
+  return html`<form method="post" action="/ai/onboarding" class="wz bleed" data-setup-form>
+    <input type="hidden" name="_csrf" value="${csrf}" />
+    <input type="hidden" name="action" value="create-profile" />
+    ${returnTo !== '' ? html`<input type="hidden" name="returnTo" value="${returnTo}" />` : ''}
+    ${Object.entries(carried(input)).map(
+      ([key, value]) => html`<input type="hidden" name="${key}" value="${String(value)}" />`,
+    )}
+    ${stepsLine('The steps of creating a bot', WIZARD_STEPS, 0, true)}
+    <div class="wzv" data-setup-view>
+      <div class="wzt" data-setup-track>${name}${character}${start}${review}</div>
+    </div>
+    <p class="sp">
+      Creating stores the bot in this panel, with its own wake word and its own set of nickname retorts.
+      Nothing is sent to SimpleX yet: a bot that is started with the service gets its SimpleX profile at
+      the next start of the service, and its contact address when you ask for one on this page afterwards.
+    </p>
+    <div class="sa">
+      <button type="button" class="bt b2 wz-js" data-setup-back hidden>Back</button>
+      <button type="button" class="bt b1 wz-js" data-setup-next>Continue</button>
+      <button type="submit" class="bt b1" data-setup-finish>Create the bot</button>
+      <a class="tb" href="${cancelHref}">Cancel</a>
+      <span class="mut sm wz-js" data-setup-step-label aria-live="polite"></span>
+    </div>
+  </form>`;
+}
+
+/* ── One bot: where it stands ──────────────────────────────────────────── */
+
+const CONNECT_STEPS = ['Contact address', 'Contact', 'Group'] as const;
+
+/** How many of the three steps of connecting are behind this bot. */
+function connectDone(state: string): number {
+  switch (state) {
+    case 'configured':
+    case 'error':
+      return 0;
+    case 'waiting_contact_request':
+    case 'contact_request_pending':
+      return 1;
+    case 'contact_connected':
+    case 'waiting_group_invitation':
+    case 'group_invitation_pending':
+      return 2;
+    default:
+      return 3;
+  }
+}
+
+function nextStep(profile: BotOnboardingProfile): { title: string; text: string; href: string; go: string } {
+  switch (profile.workflowState) {
+    case 'configured':
+      return {
+        title: 'Create its contact address',
+        text: 'The bot is stored here. Its contact address is the link you use to add it as a contact from your own SimpleX app.',
+        href: '#address',
+        go: 'Contact address',
+      };
+    case 'waiting_contact_request':
+      return {
+        title: 'Add it as a contact',
+        text: 'Open your own SimpleX app, choose to add a contact and paste the link of the contact address. The request then appears under Contact requests.',
+        href: '#address',
+        go: 'Contact address',
+      };
+    case 'contact_request_pending':
+      return {
+        title: 'Decide the contact request',
+        text: 'Somebody used the contact address. Accept the request if it is the one you sent, reject it if it is not.',
+        href: '#requests',
+        go: 'Contact requests',
+      };
+    case 'contact_connected':
+    case 'waiting_group_invitation':
+      return {
+        title: 'Invite it into a group',
+        text: 'It is a contact now. In your SimpleX app, invite it into the group. The panel cannot send that invitation for you; once it arrives, it appears under Group invitations.',
+        href: '#invitations',
+        go: 'Group invitations',
+      };
+    case 'group_invitation_pending':
+      return {
+        title: 'Decide the group invitation',
+        text: 'The bot was invited into a group. Joining puts it in the group with the role the invitation carries, and nothing more.',
+        href: '#invitations',
+        go: 'Group invitations',
+      };
+    default:
+      return {
+        title: 'It is in a group',
+        text: 'The three steps are done. The role it holds is shown under Group invitations; which bot records a room is decided under Rooms and bots.',
+        href: '/publishing/archive/rooms',
+        go: 'Rooms and bots',
+      };
+  }
+}
+
+function runningRow(profile: BotOnboardingProfile, hosted: HostedIdentity | null): SafeHtml {
+  if (!profile.enabled) {
+    return row({
+      id: 'running',
+      label: 'Running',
+      hint: html`This bot is paused: the service does not start it. Switch
+        <a href="#s-enabled">Start it with the service</a> on, then restart the service.`,
+      control: tag('paused', 'off'),
+    });
+  }
+  if (hosted !== null) {
+    const renamed = hosted.displayName !== profile.displayName;
+    return row({
+      id: 'running',
+      label: 'Running',
+      hint:
+        hosted.state === 'ready'
+          ? `The service runs it as ${hosted.displayName}, SimpleX user ${String(hosted.simplexUserId)}.`
+          : `The service runs it as ${hosted.displayName}, SimpleX user ${String(hosted.simplexUserId)}. SimpleX is still starting up (${hosted.state}); it settles a few seconds after a start.`,
+      ...(renamed
+        ? {
+            warn: `SimpleX still knows it as ${hosted.displayName}. The name stored here, ${profile.displayName}, is put on its profile when the service next starts.`,
+          }
+        : {}),
+      control: hosted.state === 'ready' ? tag('running', 'on') : tag('starting'),
+    });
+  }
+  if (runtimeAdminAvailable()) {
+    return row({
+      id: 'running',
+      label: 'Running',
+      hint: 'The service is running without this bot. A bot is picked up when the service starts, so restart the service.',
+      control: tag('starts at the next restart'),
+    });
+  }
+  // The same words as System, Bots, from the same place: still starting, failed, or not running.
+  const down = serviceDown();
+  return row({ id: 'running', label: 'Running', hint: down.line, control: down.tag });
+}
 
 /**
- * The group invitations the core has reported (CCB-S4-025).
+ * What the operator has made, in one place (CCB-S5-009 Part 3).
+ *
+ * Creating a bot left it in a state he could not read: the name it answers to was on one
+ * page, whether it had retorts of its own on another, whether it ran on a third.
+ *
+ * ── THE RETORT STATE IS THE ONE THAT HAS TO BE HONEST ────────────────────────
+ *
+ * Three states and they are not interchangeable. OWN means text written for this bot.
+ * INHERITED means it answers a nickname in another bot's voice about another bot's name.
+ * NONE means the nickname path answers nothing at all. An operator who calls a bot by a
+ * nickname and gets silence has to be able to tell these apart.
+ */
+function statusSection(
+  profile: BotOnboardingProfile,
+  hosted: HostedIdentity | null,
+  identity: BotIdentityFacts,
+): SafeHtml {
+  const next = nextStep(profile);
+  const bot = `?bot=${String(profile.id)}`;
+  const wakeWarn =
+    identity.wakeWordSource === 'shared'
+      ? 'It has no wake word of its own and its name yields none, so it answers to the shared default and cannot be told apart from another bot on it. Set one under Addressing.'
+      : undefined;
+  const retortWarn =
+    identity.retortSource === 'inherited'
+      ? 'Its retorts are inherited, not its own: it answers a nickname in the voice of another bot, about the name of another bot. Write its own under Nicknames.'
+      : identity.retortSource === 'none'
+        ? 'It has no retorts, so a member who calls it by a nickname gets no reaction at all. Write some under Nicknames.'
+        : undefined;
+
+  return section({
+    title: 'Where it stands',
+    id: 'status',
+    scope: 'bot',
+    botName: profile.displayName,
+    purpose: 'What this bot is today, and the next thing to do to bring it into a group.',
+    rows: [
+      html`<div data-identity-panel>
+        ${stepsLine('The steps of connecting this bot', CONNECT_STEPS, connectDone(profile.workflowState))}
+        ${row({
+          id: 'next',
+          label: `Next: ${next.title}`,
+          hint: next.text,
+          control: textLink(next.href, next.go),
+        })}
+        ${runningRow(profile, hosted)}
+        ${row({
+          id: 'answers-to',
+          label: 'Answers to',
+          hint:
+            identity.wakeWordSource === 'name'
+              ? 'The wake word: what members call it, and what wakes it. It follows the name of the bot, so a rename carries through.'
+              : identity.wakeWordSource === 'own'
+                ? 'The wake word: what members call it, and what wakes it. You set it, so it stays as it is when the bot is renamed.'
+                : 'The wake word: what members call it, and what wakes it.',
+          ...(wakeWarn ? { warn: wakeWarn } : {}),
+          free: true,
+          control: html`<strong>${identity.wakeWord}</strong>
+            ${identity.wakeWordSource === 'name'
+              ? tag('follows its name')
+              : identity.wakeWordSource === 'own'
+                ? tag('set by you')
+                : tag('the shared default', 'warn')}
+            ${textLink(`/conversation/addressing${bot}`, 'Addressing')}`,
+        })}
+        ${row({
+          id: 'retorts',
+          label: 'Nickname retorts',
+          hint: html`What it answers when a member calls it by a nickname. A nickname is also what the
+            <a href="/moderation/rules">moderation rules</a> count, and the retort is what carries their
+            warning: without retorts of its own the warnings still go out, but on their own.`,
+          ...(retortWarn ? { warn: retortWarn } : {}),
+          free: true,
+          control: html`${identity.retortSource === 'own'
+            ? tag(`${String(identity.retortCount)} of its own`)
+            : identity.retortSource === 'inherited'
+              ? tag('inherited, not its own', 'warn')
+              : tag('none', 'warn')}
+          ${textLink(`/conversation/nicknames${bot}`, 'Nicknames')}`,
+        })}
+      </div>`,
+    ],
+  });
+}
+
+/* ── One bot: the three steps ──────────────────────────────────────────── */
+
+/**
+ * Step one: the contact address.
+ *
+ * It says WHICH SimpleX profile it will act on before it acts, because an address created
+ * on the wrong profile in a shared core database is invisible until somebody uses the link.
+ * And it tells two facts apart that used to share one sentence (CCB-S5-007): the service not
+ * running SimpleX at all, and the service running without THIS bot.
+ */
+function addressSection(profile: BotOnboardingProfile, csrf: string, hosted: HostedIdentity | null): SafeHtml {
+  const common = {
+    title: '1. Contact address',
+    id: 'address',
+    scope: 'bot',
+    botName: profile.displayName,
+    purpose: 'The link somebody uses to reach this bot directly. It is the first step, and it is how you add the bot as a contact yourself.',
+  };
+
+  if (profile.contactAddressLink) {
+    const waiting = profile.workflowState === 'waiting_contact_request';
+    return section({
+      ...common,
+      rows: [
+        row({
+          id: 'address-link',
+          label: 'The link',
+          hint: 'Open your own SimpleX app, choose to add a contact, and paste this link. The request then appears below for you to accept.',
+          control: waiting ? tag('waiting for a contact request') : tag('created'),
+        }),
+      ],
+      body: html`<div class="cb" data-address-panel>
+        <code class="code" data-address-link>${profile.contactAddressLink}</code>
+        <p class="mut sm">
+          Created ${fmtDate(profile.contactAddressCreatedAt ?? profile.updatedAt)} on SimpleX user
+          ${profile.contactAddressUserId ?? 'unknown'}.
+        </p>
+      </div>`,
+    });
+  }
+
+  if (profile.workflowState !== 'configured') {
+    return section({
+      ...common,
+      rows: [row({ id: 'address-none', label: 'No contact address', hint: 'None is stored for this bot.' })],
+    });
+  }
+
+  const blocked =
+    hosted !== null
+      ? undefined
+      : !runtimeAdminAvailable()
+        ? 'SimpleX is not running in this service right now, so no address can be created. Start the service, then open this page again.'
+        : profile.enabled
+          ? 'The service is running without this bot, so there is no SimpleX profile to create the address on. A bot is picked up when the service starts: restart the service, then open this page again.'
+          : html`This bot is paused, so the service does not run it and there is no SimpleX profile to create
+              the address on. Switch <a href="#s-enabled">Start it with the service</a> on, then restart the
+              service.`;
+  const on =
+    hosted === null
+      ? ''
+      : ` It is created on the SimpleX profile the service runs for this bot: ${hosted.displayName}, SimpleX user ${String(hosted.simplexUserId)}.` +
+        (hosted.state === 'ready'
+          ? ''
+          : ` SimpleX is still starting up (${hosted.state}); it settles a few seconds after a start.`) +
+        (hosted.displayName === profile.displayName
+          ? ''
+          : ` The name stored here is ${profile.displayName}; the address is created on the profile, whatever it is called.`);
+
+  return section({
+    ...common,
+    rows: [
+      row({
+        id: 'address-create',
+        label: 'Create the contact address',
+        hint: `Asks SimpleX for a contact link for this bot. The step counts as done only when SimpleX returned a link.${on}`,
+        ...(blocked ? { blocked } : {}),
+        control: actionForm({
+          action: '/ai/onboarding',
+          csrf,
+          label: 'Create the contact address',
+          tone: 'primary',
+          fields: { action: 'create-address', profileId: profile.id },
+          disabled: hosted === null,
+        }),
+      }),
+    ],
+  });
+}
+
+/**
+ * Step two: the contact requests the core reported (CCB-S4-023).
+ *
+ * EVERY request is listed, because a public contact address can be used by anyone who has
+ * it and more than one can be outstanding. Showing only the newest would have the operator
+ * accept whichever one the page happened to render.
+ */
+function requestsSection(
+  profile: BotOnboardingProfile,
+  requests: readonly BotContactRequest[],
+  csrf: string,
+): SafeHtml {
+  const pending = requests.filter((r) => r.state === 'pending').length;
+  const one = (r: BotContactRequest): SafeHtml =>
+    row({
+      id: `request-${String(r.contactRequestId)}`,
+      label: r.requesterName,
+      hint: html`Request ${r.contactRequestId}, received
+      ${fmtDate(r.receivedAt)}${r.state === 'accepted'
+        ? html`, accepted as contact
+          ${r.contactId}${r.connectedAt ? html`, connected ${fmtDate(r.connectedAt)}` : ', still connecting'}`
+        : r.state === 'rejected'
+          ? html`, rejected ${fmtDate(r.resolvedAt ?? r.receivedAt)}`
+          : ''}.`,
+      free: true,
+      control:
+        r.state === 'pending'
+          ? html`${actionForm({
+              action: '/ai/onboarding',
+              csrf,
+              label: 'Accept',
+              tone: 'primary',
+              fields: { action: 'accept-contact', profileId: r.botProfileId, contactRequestId: r.contactRequestId },
+            })}${actionForm({
+              action: '/ai/onboarding',
+              csrf,
+              label: 'Reject',
+              fields: { action: 'reject-contact', profileId: r.botProfileId, contactRequestId: r.contactRequestId },
+            })}`
+          : tag(r.state),
+    });
+
+  return section({
+    title: '2. Contact requests',
+    id: 'requests',
+    scope: 'bot',
+    botName: profile.displayName,
+    purpose: 'Everybody who used the contact address. A request waits here until you accept or reject it; this panel accepts none by itself. Accepting makes that person a direct contact of the bot and nothing else: it does not put the bot in any group. Rejecting is silent, the sender is not told.',
+    ...(pending > 0 ? { aside: tag(`${String(pending)} waiting for you`, 'warn') } : {}),
+    rows:
+      requests.length === 0
+        ? [
+            row({
+              id: 'request-none',
+              label: 'No request yet',
+              hint: profile.contactAddressLink
+                ? 'Nobody has used the contact address yet.'
+                : 'A request can only arrive once the contact address exists.',
+            }),
+          ]
+        : [html`<div data-request-panel>${requests.map(one)}</div>`],
+  });
+}
+
+/**
+ * Step three: the group invitations the core reported (CCB-S4-025).
  *
  * The role is shown three ways on purpose once a group is joined: what the invitation
  * offered, what the bot actually holds, and what the operator expects. They are usually
  * the same and they are not the same fact, and a page that showed one of them as all
- * three would be answering step four's question by assuming it.
+ * three would be answering a question by assuming it.
  */
-function groupInvitationPanel(
+function invitationsSection(
+  profile: BotOnboardingProfile,
   invitations: readonly BotGroupInvitation[],
-  expectedRole: string,
   csrf: string,
-): SafeHtml | null {
-  if (invitations.length === 0) return null;
-  const pending = invitations.filter((i) => i.state === 'pending');
-
-  const row = (g: BotGroupInvitation): SafeHtml => html`<li
-    class="setup-request"
-    data-invitation-state="${g.state}"
-    data-group-id="${g.groupId}"
-  >
-    <div class="setup-request-who">
-      <strong>${g.groupName}</strong>
-      <small>
-        Group ${g.groupId}, invited by ${g.inviterName} as ${g.invitedAsRole}, received
-        ${fmtDate(g.receivedAt)}${g.state === 'joined'
-          ? html`, joined as <strong>${g.joinedRole ?? 'unknown'}</strong>${g.joinedAt
-              ? html`, membership live ${fmtDate(g.joinedAt)}`
-              : html`, <em>membership still settling</em>`}`
-          : null}
-      </small>
-    </div>
-    ${g.state === 'pending'
-      ? html`<div class="setup-request-actions">
-          <form method="post" action="/ai/onboarding">
-            <input type="hidden" name="_csrf" value="${csrf}" />
-            <input type="hidden" name="action" value="join-group" />
-            <input type="hidden" name="profileId" value="${g.botProfileId}" />
-            <input type="hidden" name="groupId" value="${g.groupId}" />
-            <button type="submit" class="setup-button setup-button-primary">Join the group</button>
-          </form>
-        </div>`
-      : html`<span class="setup-request-state">joined</span>`}
-  </li>`;
-
+): SafeHtml {
+  const expected = profile.expectedGroupRole;
+  const pending = invitations.filter((i) => i.state === 'pending').length;
   const joined = invitations.filter((g) => g.state === 'joined');
-  const roleMismatch = joined.filter((g) => g.joinedRole !== expectedRole);
+  const mismatch = joined.some((g) => g.joinedRole !== expected);
 
-  return html`<section class="setup-requests" data-invitation-panel>
-    <header>
-      <span class="setup-eyebrow">Group invitations</span>
-      ${pending.length > 0
-        ? badge(`${pending.length} awaiting your decision`, 'amber')
-        : badge('nothing pending', 'green')}
-    </header>
-    ${pending.length > 0
-      ? html`<p>
-          Joining puts the bot in the group with the role the invitation carries. It does
-          not change anyone's role and it does not switch any capture or policy on.
-        </p>`
-      : null}
-    <ul class="setup-request-list">
-      ${invitations.map(row)}
-    </ul>
-    ${joined.length > 0
-      ? html`<p class="setup-inline-note" data-tone="${roleMismatch.length > 0 ? 'warning' : ''}">
-          ${roleMismatch.length > 0
-            ? html`The role held is not the <strong>${expectedRole}</strong> role you expect.`
-            : html`The role held matches the <strong>${expectedRole}</strong> role you expect.`}
-          Either way it is <strong>not verified</strong>: checking and adjusting the role is
-          the next step and is not built yet, so nothing here has enforced it.
-        </p>`
-      : null}
-  </section>`;
+  const one = (g: BotGroupInvitation): SafeHtml =>
+    row({
+      id: `invitation-${String(g.groupId)}`,
+      label: g.groupName,
+      hint: html`Group ${g.groupId}, invited by ${g.inviterName} as ${g.invitedAsRole}, received
+      ${fmtDate(g.receivedAt)}${g.state === 'joined'
+        ? html`, joined as <strong>${g.joinedRole ?? 'unknown'}</strong>${g.joinedAt
+              ? html`, membership live ${fmtDate(g.joinedAt)}`
+              : ', membership still settling'}`
+        : ''}.`,
+      free: true,
+      control:
+        g.state === 'pending'
+          ? actionForm({
+              action: '/ai/onboarding',
+              csrf,
+              label: 'Join the group',
+              tone: 'primary',
+              fields: { action: 'join-group', profileId: g.botProfileId, groupId: g.groupId },
+            })
+          : tag('joined'),
+    });
+
+  return section({
+    title: '3. Group invitations',
+    id: 'invitations',
+    scope: 'bot',
+    botName: profile.displayName,
+    purpose: 'The invitations this bot received. An invitation waits here until you press Join; this panel joins none by itself. Joining puts the bot in the group with the role the invitation carries. It does not change the role of anybody, and it switches no recording and no ability on.',
+    ...(pending > 0 ? { aside: tag(`${String(pending)} waiting for you`, 'warn') } : {}),
+    rows:
+      invitations.length === 0
+        ? [
+            row({
+              id: 'invitation-none',
+              label: 'No invitation yet',
+              hint: 'Once the bot is your contact, invite it into the group from your SimpleX app. The invitation then appears here.',
+            }),
+          ]
+        : [
+            html`<div data-invitation-panel>${invitations.map(one)}</div>`,
+            joined.length > 0
+              ? row({
+                  id: 'role-held',
+                  label: 'The role it holds',
+                  hint: html`${mismatch
+                    ? ''
+                    : html`The role held matches the <strong>${expected}</strong> role you expect. `}It is
+                  not verified either way: the role shown is the one SimpleX reported when the bot joined, and
+                  this panel does not check it again or enforce it. A role is changed in your SimpleX app.`,
+                  ...(mismatch
+                    ? { warn: html`The role held is not the <strong>${expected}</strong> role you expect.` }
+                    : {}),
+                })
+              : null,
+            joined.length > 0
+              ? row({
+                  id: 'after-joining',
+                  label: 'After it joined',
+                  hint: 'Which bot records a room, and what a bot can do there, is decided on other pages.',
+                  control: html`${textLink('/publishing/archive/rooms', 'Rooms and bots')}
+                  ${textLink('/abilities', 'Abilities')}`,
+                })
+              : null,
+          ],
+  });
+}
+
+/* ── One bot: its name, its words, its picture ─────────────────────────── */
+
+/**
+ * The record's own settings: one form, saved whole, exactly as the edit form always was.
+ *
+ * The wake word and the base character are deliberately NOT here: this save writes neither
+ * the per-bot wake word nor a personality column, and a field that looks saved and is not
+ * is the recurring defect on this form. The section says where each of them is saved.
+ */
+function nameSection(profile: BotOnboardingProfile, csrf: string): SafeHtml {
+  const d = defaults();
+  const bot = `?bot=${String(profile.id)}`;
+  return section({
+    title: 'Name and start',
+    id: 'name',
+    scope: 'bot',
+    botName: profile.displayName,
+    purpose: html`What it is called in SimpleX, and whether the service runs it. Its wake word is saved under
+      <a href="/conversation/addressing${bot}">Addressing</a> and its character under
+      <a href="/character/personality${bot}">Personality</a>; nothing here changes either.`,
+    form: {
+      action: '/ai/onboarding',
+      csrf,
+      hidden: { action: 'update-profile', profileId: profile.id, ...carried(profile) },
+    },
+    rows: [
+      row({
+        label: 'Bot name',
+        hint: 'The name members see in SimpleX. A changed name reaches SimpleX when the service next starts. If this is the bot named in the environment of the service (BOT_DISPLAY_NAME), change it there as well: the service refuses to start rather than rename a bot in front of its group.',
+        control: textControl('displayName', profile.displayName, { required: true, maxlength: 80, autocomplete: 'off' }),
+      }),
+      row({
+        label: 'Internal key',
+        hint: 'The short name its record and the record of changes are filed under. Members never see it. 2 to 63 lower-case letters, digits and hyphens.',
+        control: textControl('slug', profile.slug, {
+          required: true,
+          minlength: 2,
+          maxlength: 63,
+          pattern: SLUG_PATTERN,
+          title: SLUG_TITLE,
+          autocomplete: 'off',
+        }),
+      }),
+      row({
+        label: 'Start it with the service',
+        hint: 'On: the service starts this bot whenever it starts. Off: the bot is paused, kept here and not started. Either way the change takes effect at the next restart of the service.',
+        control: field.toggle('enabled', profile.enabled, { value: 'true', def: d.enabled }),
+      }),
+      row({
+        label: 'Role you expect it to hold in a group',
+        hint: 'The role you mean to give it in SimpleX. Under Group invitations the page shows the role it really holds beside this one. It grants and changes nothing.',
+        control: field.select('expectedGroupRole', profile.expectedGroupRole, GROUP_ROLES, { def: d.expectedGroupRole }),
+      }),
+    ],
+  });
+}
+
+/**
+ * What the bot says it is, in the operator's own words (CCB-S5-041, D-209).
+ *
+ * Its own button and not the save bar, on purpose: saving also writes the profile of the
+ * running bot, and what that did (written, nothing to write, not running) is said in the
+ * line the page shows afterwards. The save bar reloads the page and that line would be lost,
+ * which is how a button comes to report a success it did not have (D-210).
+ */
+function wordsSection(profile: BotOnboardingProfile, csrf: string): SafeHtml {
+  return section({
+    title: 'What its profile says',
+    id: 'profile',
+    scope: 'bot',
+    botName: profile.displayName,
+    purpose: 'Two lines on its SimpleX profile, written by you and never by the model. Saving writes them to the profile of the running bot at once; if it is not running they are only stored, and the page says so.',
+    form: {
+      action: '/ai/onboarding',
+      csrf,
+      // `apply` was the value of the button. It is a field here as well, so the request is the
+      // same one however the form is sent.
+      hidden: { action: 'save-words', profileId: profile.id, apply: 'now' },
+      save: 'Save and write to its profile',
+      action_only: true,
+    },
+    rows: [
+      row({
+        label: 'Full name',
+        hint: 'A longer name on its SimpleX profile, beside the bot name. Up to 200 characters. Empty means none.',
+        control: field.text('fullName', profile.fullName ?? '', { maxlength: 200 }),
+      }),
+      row({
+        label: 'Description',
+        hint: 'What it is, in a sentence or two. Up to 160 characters, which is the limit of SimpleX: a longer text is refused, not cut, because a description that lost its last sentence would drop whatever you put at the end. Use a hyphen or a comma, no long dash. Empty means none.',
+        control: field.area('shortDescr', profile.shortDescr ?? '', { rows: 3, maxlength: 160 }),
+      }),
+    ],
+  });
+}
+
+/**
+ * The picture this bot wears (CCB-S5-007, D-161).
+ *
+ * No picture of its own is not a fault: the bot then wears the one the deployment is set up
+ * with, and neither state is styled as a problem.
+ *
+ * ── WHY THE CHOOSER IS A LABEL AND NOT A BARE FILE INPUT (CCB-S5-008) ────────
+ *
+ * It was a bare file input beside an Upload button, the file input read as a caption, the
+ * thing that looked pressable was Upload, the script keeps Upload switched off until a file
+ * is chosen, and a switched-off button looked exactly like a live one. So the chooser is
+ * shaped like a button and is the white one, Upload is quiet until there is something to
+ * upload, and the line beside them says what the state is.
+ *
+ * ── AND THE BUTTON INSTEAD OF "RESTART THE BOT" (CCB-S5-016) ─────────────────
+ *
+ * "Apply to the running bot" exists for what an upload cannot cover: the bot was not running
+ * when the picture was uploaded, or the picture was taken away, or it should be sent again.
+ */
+function pictureSection(profile: BotOnboardingProfile, csrf: string): SafeHtml {
+  const own = profile.avatarPath !== null;
+  return section({
+    title: 'Picture',
+    id: 'picture',
+    scope: 'bot',
+    botName: profile.displayName,
+    purpose: 'The picture members see beside its messages. Every bot can have its own.',
+    rows: [
+      html`<div data-avatar-panel>
+        ${row({
+          id: 'picture-now',
+          label: 'Picture now',
+          hint: own
+            ? 'Its own picture. Taking it away puts the bot back on the deployment default, the picture the service is set up with.'
+            : 'No picture was uploaded for this bot, so it wears the deployment default, the picture the service is set up with.',
+          free: true,
+          control: own
+            ? html`<img
+                  class="av bot-pic"
+                  src="/ai/onboarding/${String(profile.id)}/avatar"
+                  alt="The picture of ${profile.displayName}"
+                />${actionForm({
+                  action: `/ai/onboarding/${String(profile.id)}/avatar/clear`,
+                  csrf,
+                  label: 'Use the deployment default',
+                })}`
+            : tag('deployment default'),
+        })}
+        ${row({
+          id: 'picture-upload',
+          label: 'Upload a picture',
+          hint: html`An image file of up to ${String(Math.round(ASSET_MAX_BYTES / (1024 * 1024)))} MB. It is re-encoded
+            on the server; the database keeps where the file is and never the file. Uploading applies it to
+            the running bot straight away; if the bot is not running, it is stored and applied when it next
+            starts.<span class="bot-noscript"> Choosing a file needs scripts switched on in this browser.</span>`,
+          free: true,
+          control: html`<form
+            method="post"
+            action="/ai/onboarding/${String(profile.id)}/avatar"
+            class="bot-up"
+            data-image-upload
+          >
+            <input type="hidden" name="_csrf" value="${csrf}" />
+            <input type="hidden" name="imageData" value="" />
+            <label class="bt b1 bot-file">
+              <span>Choose an image</span>
+              <input type="file" accept="image/*" />
+            </label>
+            <button type="submit" class="bt b2">Upload</button>
+            <span class="mut sm bot-up-s" data-image-upload-status>No image chosen yet. Choose one, then upload it.</span>
+          </form>`,
+        })}
+        ${row({
+          id: 'picture-apply',
+          label: 'Send it to members again',
+          hint: 'Puts the picture this bot should wear on its SimpleX profile and sends one short message to each of its groups, which is how members receive a new picture. No restart. For when the bot was not running at the upload.',
+          control: actionForm({
+            action: '/ai/onboarding',
+            csrf,
+            label: 'Apply to the running bot',
+            fields: { action: 'apply-face', profileId: profile.id },
+          }),
+        })}
+      </div>`,
+    ],
+  });
+}
+
+function endSection(profile: BotOnboardingProfile, csrf: string): SafeHtml {
+  return section({
+    title: 'Start over, or delete',
+    id: 'end',
+    scope: 'bot',
+    botName: profile.displayName,
+    purpose: 'Two steps that cannot be taken back from this panel. Neither touches SimpleX.',
+    rows: [
+      row({
+        id: 'start-over',
+        label: 'Start the connection over',
+        hint: 'Puts the three steps back to the first and forgets the stored contact address. The SimpleX profile, its contacts and its groups stay as they are, and the requests and invitations listed above stay listed.',
+        control: actionForm({
+          action: '/ai/onboarding',
+          csrf,
+          label: 'Start over',
+          fields: { action: 'reset-workflow', profileId: profile.id },
+          confirm: `Start the connection of ${profile.displayName} over? The stored contact address is forgotten.`,
+        }),
+      }),
+      row({
+        id: 'delete',
+        label: 'Delete this bot',
+        hint: 'Removes this bot from the panel together with everything set for it alone: its own conversation settings, laws, abilities, channel mappings and room assignments. Its SimpleX profile, its memberships and the messages already recorded are not touched, and a running bot keeps running until the service is restarted.',
+        control: actionForm({
+          action: '/ai/onboarding',
+          csrf,
+          label: 'Delete this bot',
+          tone: 'danger',
+          fields: { action: 'delete-profile', profileId: profile.id },
+          confirm: `Delete ${profile.displayName} and everything set for it alone? This cannot be undone here.`,
+        }),
+      }),
+    ],
+  });
+}
+
+function detailsSection(profile: BotOnboardingProfile, hosted: HostedIdentity | null): SafeHtml {
+  return section({
+    title: 'On record',
+    id: 'record',
+    scope: 'bot',
+    botName: profile.displayName,
+    purpose: 'What this panel holds about the bot. Nothing here can be changed.',
+    body: html`<div class="cb">
+      ${factList([
+        ['Number of this bot', String(profile.id)],
+        ['Internal key', profile.slug],
+        ['SimpleX user', hosted === null ? 'Known while the service runs it' : String(hosted.simplexUserId)],
+        ['Created', fmtDate(profile.createdAt)],
+        ['Last changed', fmtDate(profile.updatedAt)],
+        ['SimpleX library it was created with', `${profile.sdkVersion}, types ${profile.sdkTypesVersion}`],
+      ])}
+    </div>`,
+  });
 }
 
 /**
@@ -1439,686 +1327,157 @@ async function applyFaceIfRunning(ctx: ViewContext, profileId: number): Promise<
 function savedMessage(action: string): string {
   switch (action) {
     case 'create-profile':
-      return 'AI bot created.';
+      return 'The bot is created. If it is started with the service, it gets its SimpleX profile at the next start of the service.';
+    case 'update-profile':
+      return 'Saved.';
     case 'delete-profile':
-      return 'AI bot deleted.';
-    // The two halves of the same choice, said in terms of who notices (CCB-S5-041, D-209).
+      return 'The bot is deleted from this panel.';
+    case 'reset-workflow':
+      return 'The connection is back at its first step, and the stored contact address is forgotten.';
+    case 'accept-contact':
+      return 'Accepted. That person is now a direct contact of this bot.';
+    case 'reject-contact':
+      return 'Rejected. The sender was not told.';
+    case 'join-group':
+      return 'Joined. The role shown is the one SimpleX reported.';
+    // What saving the two profile lines did, said by who notices it (CCB-S5-041, D-209, D-210).
     case 'words':
       return (
-        'Saved. Nothing has been sent and nobody has been shown anything: the words reach the ' +
-        'profile when the bot next starts. To deliver them now, press "Save and apply now".'
+        'Saved here. The SimpleX profile of this bot was not changed, because the bot is not ' +
+        'running. Save again once it runs to write the lines to its profile.'
       );
     case 'words-nochange':
-      return (
-        'Saved, and nothing was written to the profile because it already says exactly this. ' +
-        'No message was sent, because there was nothing to tell anybody.'
-      );
+      return 'Saved. Nothing was written to the SimpleX profile, because it already says exactly this.';
     case 'words-live':
-      return (
-        'Done. The profile is written and one short line has gone to each group this bot is ' +
-        'in, which is what carries the new description to members.'
-      );
+      return 'Saved, and written to the SimpleX profile of the running bot.';
     case 'avatar':
       return (
-        'The image is stored, but the bot is not running, so it is not wearing it yet. It ' +
-        'is applied when the bot next starts, or press "Apply to the running bot" once it is up.'
+        'The picture is stored, but the bot is not running, so it does not wear it yet. It is ' +
+        'put on when the bot next starts, or press "Apply to the running bot" once it runs.'
       );
     case 'avatar-live':
       return (
-        'Done. The bot is wearing it now and its groups have been told, so members see the ' +
+        'Done. The running bot wears it now and its groups have been told, so members see the ' +
         'new picture without a restart.'
       );
     case 'avatar-already':
-      return 'That is already the picture the bot is wearing, and its members already have it.';
+      return 'That is already the picture the bot wears, and its members already have it.';
     case 'avatar-cleared':
-      return 'That bot is back to the deployment default image.';
+      return 'This bot is back to the picture the service is set up with.';
     case 'create-address':
-      return 'The contact address was created on the runtime.';
+      return 'The contact address is created. SimpleX returned the link shown below.';
     default:
-      return 'AI bot configuration saved.';
+      return 'Saved.';
   }
 }
 
-/**
- * What the operator has just made, in one place (CCB-S5-009 Part 3).
- *
- * ── WHY THIS PANEL EXISTS AT ALL ─────────────────────────────────────────────
- *
- * Creating a bot left it in a state the operator could not read. The name it answers to was
- * derived invisibly and lived on the Addressing page; whether it had retorts of its own lived
- * on the Nicknames page; whether it had a face was two panels down; whether it had been
- * onboarded was a chip. Four pages to answer "what did I just make". The briefing asked
- * whether the detail page could carry it rather than whether a dashboard should be built, and
- * it can: this sits directly under the header, above the step the operator is being sent to
- * next, and adds one section rather than one page.
- *
- * ── THE RETORT STATE IS THE ONE THAT HAS TO BE HONEST ────────────────────────
- *
- * Three states and they are not interchangeable, which is why the badge names which one it
- * is rather than counting. OWN means text written for this bot, editable, working. INHERITED
- * means it is answering nicknames in the primary's voice about the primary's name, which is
- * the pre-CCB-S5-009 state and reads as normal until a member sees it. NONE means the
- * nickname path answers nothing at all. An operator who pokes a bot with a nickname and gets
- * silence has to be able to tell "off", "empty" and "misconfigured" apart, and until this
- * panel the failure was identical in all three.
- */
-function identityPanel(profile: BotOnboardingProfile, identity: BotIdentityFacts): SafeHtml {
-  const retortBadge =
-    identity.retortSource === 'own'
-      ? badge(`${String(identity.retortCount)} of its own`, 'green')
-      : identity.retortSource === 'inherited'
-        ? badge('inherited, not its own', 'amber')
-        : badge('none', 'amber');
-
-  return html`<section class="setup-primary" data-identity-panel>
-    <header>
-      <span class="setup-eyebrow">Identity</span>
-      ${identity.onboarded ? badge('onboarded', 'green') : badge('not onboarded', 'slate')}
-    </header>
-    <dl class="setup-identity-grid">
-      <div>
-        <dt>Answers to</dt>
-        <dd>
-          <strong>${identity.wakeWord}</strong>
-          ${identity.wakeWordSource === 'name'
-            ? badge('follows its name', 'green')
-            : identity.wakeWordSource === 'own'
-              ? badge('set by you', 'slate')
-              : badge('the shared default', 'amber')}
-        </dd>
-      </div>
-      <div>
-        <dt>Nickname retorts</dt>
-        <dd>${retortBadge}</dd>
-      </div>
-      <div>
-        <dt>Face</dt>
-        <dd>
-          ${identity.hasFace ? badge('its own image', 'green') : badge('deployment default', 'slate')}
-        </dd>
-      </div>
-      <div>
-        <dt>Onboarded</dt>
-        <dd>
-          ${identity.onboarded
-            ? badge('contact address created', 'green')
-            : badge('no contact address yet', 'slate')}
-        </dd>
-      </div>
-    </dl>
-    ${identity.wakeWordSource === 'shared'
-      ? html`<p class="setup-inline-note" data-tone="warning">
-          This bot has no wake word of its own and its display name yields none, so it answers
-          to the deployment default and cannot be told apart from any other bot on it. Set one
-          on the <a href="/interaction/addressing?bot=${String(profile.id)}">Addressing page</a>.
-        </p>`
-      : identity.wakeWordSource === 'own' &&
-          identity.wakeWordFromName !== null &&
-          identity.wakeWordFromName.toLocaleLowerCase() !== identity.wakeWord.toLocaleLowerCase()
-        ? html`<p class="setup-inline-note" data-tone="warning">
-            This bot answers to <strong>${identity.wakeWord}</strong>, which you set, and NOT to
-            its display name. If it was renamed and should follow, save
-            <strong>${identity.wakeWordFromName}</strong> on the
-            <a href="/interaction/addressing?bot=${String(profile.id)}">Addressing page</a>.
-          </p>`
-        : null}
-    ${identity.retortSource === 'own'
-      ? null
-      : html`<p class="setup-inline-note" data-tone="warning">
-          ${identity.retortSource === 'inherited'
-            ? html`Its nickname retorts are inherited rather than its own, so it answers to a
-                nickname in another bot's voice, about another bot's name.`
-            : html`It has no nickname retorts, so a member who calls it by a nickname gets no
-                reaction at all.`}
-          Write some on the
-          <a href="/interaction/nicknames?bot=${String(profile.id)}">Nicknames page</a>.
-        </p>`}
-    <p class="setup-inline-note">
-      The nickname path is also what feeds verbal moderation: a nickname is what the violation
-      counter counts and what the verbal escalation ladder sharpens. A bot with no retorts of
-      its own still counts, and its warnings are sent on their own, but the snub that normally
-      carries them is missing. Set the retorts before you tune the ladders on the
-      <a href="/moderation/rules">Moderation page</a>.
-    </p>
-  </section>`;
-}
-
-/**
- * The face this bot wears (CCB-S5-007, D-161).
- *
- * ── WHAT THIS CONTROL IS, AND WHAT IT IS CAREFUL NOT TO CLAIM ────────────────
- *
- * `AVATAR_PATH` is one image in the environment, so before this the operator could dress the
- * first bot and no other. The column holds a path per bot and NULL means the deployment
- * default, so both states are normal and neither is styled as a problem: a bot with no upload
- * is not misconfigured, it is wearing the shipped face.
- *
- * It writes a ROW. The SimpleX profile is dressed at boot by `startRuntimeHost`, and nothing
- * here reaches into a running core, so the panel says "at next start" rather than "saved" and
- * leaves it at that. The alternative, a page that reported the bot's face had changed while
- * every member still saw the old one, is the "stores an intention" failure the contact address
- * step was built to avoid, and it would be worse here because nothing would ever correct it.
- *
- * Unlike the create-address control this renders for every bot, hosted or not, in every
- * workflow state. Uploading a face for a bot that has not been onboarded yet is a perfectly
- * ordinary thing to do, and gating it on the runtime would make dressing a second bot depend
- * on the runtime being up, which is the shape of defect this whole briefing exists to remove.
- *
- * ── AND WHY THE CHOOSER IS A LABEL AND NOT A BARE FILE INPUT (CCB-S5-008) ────
- *
- * It was a bare `<input type="file">` beside an Upload button, and the operator reported that
- * clicking Upload produced no dialogue, no error and no request. All three were true. The file
- * input rendered at 11px in a muted colour and read as a caption rather than a control, so the
- * thing that looked pressable was Upload; `admin-image-upload.js` disables Upload until a file
- * is chosen; and the console had no `:disabled` styling at all, so a disabled button was
- * indistinguishable from a live one, kept `cursor: pointer`, and swallowed every click in
- * silence. Markup, wiring, route and checks were all correct and the control was dead.
- *
- * So the chooser is now shaped like every other button on the page and carries the accent,
- * Upload is quiet until there is something to upload, and the status line says what the state
- * is rather than being empty. The `:disabled` rule that makes an inert control look inert went
- * on the base class in app.css, because this cannot be the last script to disable a button.
- */
-function avatarPanel(profile: BotOnboardingProfile, csrf: string): SafeHtml {
-  const own = profile.avatarPath !== null;
-
-  return html`<section class="setup-avatar" data-avatar-panel>
-    <header>
-      <span class="setup-eyebrow">Bot avatar</span>
-      ${own ? badge('own image', 'green') : badge('deployment default', 'slate')}
-    </header>
-    <p>
-      The picture members see beside this bot's messages. Every bot has its own, and a bot
-      with none wears the image the deployment ships with, which is the normal state for the
-      first one.
-    </p>
-
-    <div class="setup-avatar-current">
-      ${own
-        ? html`<img
-              src="/ai/onboarding/${profile.id}/avatar"
-              alt="Current avatar for ${profile.displayName}"
-              class="setup-avatar-image"
-            />
-            <form method="post" action="/ai/onboarding/${profile.id}/avatar/clear">
-              <input type="hidden" name="_csrf" value="${csrf}" />
-              <button type="submit" class="setup-button setup-button-quiet">
-                Use the deployment default
-              </button>
-            </form>`
-        : html`<span class="setup-avatar-status">
-            No image uploaded for this bot, so it wears the deployment default.
-          </span>`}
-    </div>
-
-    <form
-      method="post"
-      action="/ai/onboarding/${profile.id}/avatar"
-      data-image-upload
-      class="setup-avatar-form"
-    >
-      <input type="hidden" name="_csrf" value="${csrf}" />
-      <input type="hidden" name="imageData" value="" />
-      <label class="setup-button setup-button-secondary setup-file-button">
-        <span>Choose an image</span>
-        <input type="file" accept="image/*" class="setup-file-input" />
-      </label>
-      <button type="submit" class="setup-button setup-button-quiet">Upload</button>
-      <span data-image-upload-status class="setup-avatar-status">
-        No image chosen yet. Choose one, then upload it.
-      </span>
-    </form>
-
-    ${
-      // ── THE BUTTON, NOT THE SENTENCE (CCB-S5-016) ────────────────────────
-      //
-      // This panel used to end with "restart the bot to put the new face in front of
-      // members", and the console offered no way to restart anything. An instruction
-      // without a tool, and it cost a live avatar once. Uploading applies live now, and
-      // this control exists for the cases upload cannot cover: the runtime was down when
-      // the upload happened, or the face was cleared, or the operator simply wants to
-      // push the current one again.
-      //
-      // Rendered for every bot rather than only for one with an upload, because a bot on
-      // the deployment default has a face too and "apply what this bot should be wearing"
-      // is the same operation either way.
-      html`<form method="post" action="/ai/onboarding" class="setup-words">
-        <input type="hidden" name="_csrf" value="${csrf}" />
-        <input type="hidden" name="action" value="save-words" />
-        <input type="hidden" name="profileId" value="${profile.id}" />
-        <label class="setup-label" for="fullName-${profile.id}">Full name</label>
-        <input
-          id="fullName-${profile.id}"
-          class="setup-input"
-          type="text"
-          name="fullName"
-          maxlength="200"
-          value="${profile.fullName ?? ''}"
-        />
-        <label class="setup-label" for="shortDescr-${profile.id}">Description</label>
-        <textarea
-          id="shortDescr-${profile.id}"
-          class="setup-input"
-          name="shortDescr"
-          rows="3"
-          maxlength="160"
-        >${profile.shortDescr ?? ''}</textarea>
-        <span class="setup-inline-note">
-          Up to 160 characters, which is the SimpleX limit rather than ours. Anything longer is
-          refused rather than shortened, because a description that lost its last sentence would
-          drop whatever you put at the end. Written by you and never generated: this is the one
-          place what she is can be stated in your own words, instead of relying on whether a
-          member's app shows the bot label. Please use a hyphen or a comma rather than a dash.
-        </span>
-        ${/*
-          ONE BUTTON (CCB-S5-041, D-210). This offered two, on a premise that was WRONG: I told
-          the operator a profile only travels with a message, so applying now had to send a line
-          into every group. He tested it - opened the contact, closed it, reopened it - and the
-          name and description were already there, with no message sent and none needed. The
-          core propagates a profile change on its own.
-          So the second button ("apply at the next restart") described a delivery mechanism that
-          does not exist for this field, and did not work either. Saving applies immediately;
-          one button, one behaviour, and no claim about messages.
-        */ ''}
-        <button type="submit" name="apply" value="now" class="setup-button setup-button-secondary">
-          Save
-        </button>
-      </form>
-      <form method="post" action="/ai/onboarding" class="setup-avatar-apply">
-        <input type="hidden" name="_csrf" value="${csrf}" />
-        <input type="hidden" name="action" value="apply-face" />
-        <input type="hidden" name="profileId" value="${profile.id}" />
-        <button type="submit" class="setup-button setup-button-secondary">
-          Apply to the running bot
-        </button>
-        <span class="setup-inline-note">
-          Writes the profile and sends one short message to each of its groups, which is how
-          members receive a new picture. No restart.
-        </span>
-      </form>`
-    }
-
-    <p class="setup-inline-note">
-      The file is re-encoded on the server and stored beside the other console images; the
-      database keeps the path and never the bytes. Uploading applies it to the running bot
-      straight away; if the bot is not running, it is stored and applied when it next starts.
-    </p>
-  </section>`;
-}
-
-function profileListItem(profile: BotOnboardingProfile, selected: boolean): SafeHtml {
-  const issue =
-    profile.workflowState === 'error' ||
-    profile.remoteCommandsEnabled ||
-    profile.persistentChangesEnabled;
-
-  return html`<a
-    href="/ai/onboarding?profile=${profile.id}"
-    class="setup-list-item"
-    data-setup-list-item
-    data-search-value="${profile.displayName} ${profile.slug} ${profile.workflowState}"
-    ${selected ? raw('aria-current="page"') : ''}
-  >
-    <span class="setup-list-avatar">${profile.displayName.slice(0, 1).toUpperCase()}</span>
-    <span class="setup-list-copy">
-      <strong>${profile.displayName}</strong>
-      <small>${workflowLabel(profile)}</small>
-    </span>
-    <span
-      class="setup-list-status"
-      data-tone="${issue
-        ? 'warning'
-        : profile.contactAddressLink
-          ? 'ready'
-          : profile.enabled
-            ? 'muted'
-            : 'muted'}"
-    >
-      ${issue
-        ? 'Review'
-        : profile.contactAddressLink
-          ? 'Onboarded'
-          : profile.enabled
-            ? 'Not onboarded'
-            : 'Paused'}
-    </span>
-  </a>`;
-}
-
-function profileDetails(
-  profile: BotOnboardingProfile,
-  csrf: string,
-  hosted: HostedIdentity | null,
-  requests: readonly BotContactRequest[],
-  invitations: readonly BotGroupInvitation[],
-  identity: BotIdentityFacts,
-): SafeHtml {
-  const action = nextAction(profile);
-  const dialogId = `setup-edit-${profile.id}`;
-
-  return html`
-    <section class="setup-detail-card">
-      <header class="setup-detail-header">
-        <div>
-          <span class="setup-eyebrow">Selected AI Bot</span>
-          <h2>${profile.displayName}</h2>
-          <p>${workflowLabel(profile)}</p>
-        </div>
-        <button
-          type="button"
-          class="setup-button setup-button-secondary"
-          data-setup-open="${dialogId}"
-        >
-          Edit setup
-        </button>
-      </header>
-
-      ${identityPanel(profile, identity)} ${journey(profile)}
-
-      <div class="setup-status-grid">
-        ${stat('Stored state', profile.workflowState)}
-        ${stat('Expected role', profile.expectedGroupRole)}
-        ${stat('Contacts', profile.autoAcceptContacts ? 'Automatic' : 'Manual')}
-        ${stat('Invitations', profile.groupInvitationMode)}
-      </div>
-
-      <section class="setup-next-action">
-        <div class="setup-next-action-icon" aria-hidden="true">${workflowIndex(profile) + 1}</div>
-        <div>
-          <span>Next action</span>
-          <h3>${action.title}</h3>
-          <p>${action.description}</p>
-          ${createAddressControl(profile, csrf, hosted)}
-        </div>
-      </section>
-
-      ${avatarPanel(profile, csrf)}
-      ${contactAddressPanel(profile)}
-      ${contactRequestPanel(requests, csrf)}
-      ${groupInvitationPanel(invitations, profile.expectedGroupRole, csrf)}
-
-      <div class="setup-chip-row">
-        ${badge(profile.enabled ? 'enabled' : 'paused', profile.enabled ? 'green' : 'amber')}
-        ${badge('settings stored', 'green')}
-        ${profile.contactAddressLink
-          ? badge('contact address created on the runtime', 'green')
-          : badge('runtime not applied', 'amber')}
-        ${badge(profile.remoteCommandsEnabled ? 'remote requested' : 'remote blocked', 'slate')}
-        ${badge(
-          profile.persistentChangesEnabled ? 'persistent requested' : 'persistent blocked',
-          'slate',
-        )}
-      </div>
-
-      <div class="setup-detail-actions">
-        <form method="post" action="/ai/onboarding">
-          <input type="hidden" name="_csrf" value="${csrf}" />
-          <input type="hidden" name="action" value="reset-workflow" />
-          <input type="hidden" name="profileId" value="${profile.id}" />
-          <button type="submit" class="setup-button setup-button-quiet">Reset workflow</button>
-        </form>
-        <form method="post" action="/ai/onboarding">
-          <input type="hidden" name="_csrf" value="${csrf}" />
-          <input type="hidden" name="action" value="delete-profile" />
-          <input type="hidden" name="profileId" value="${profile.id}" />
-          <button type="submit" class="setup-button setup-button-danger">
-            Delete stored AI bot
-          </button>
-        </form>
-      </div>
-
-      <p class="setup-updated">
-        Created ${fmtDate(profile.createdAt)}. Updated ${fmtDate(profile.updatedAt)}.
-      </p>
-
-      <details class="setup-technical">
-        <summary>Technical details</summary>
-        <div class="setup-technical-content">
-          <dl class="setup-technical-grid">
-            <div>
-              <dt>Profile ID</dt>
-              <dd>${profile.id}</dd>
-            </div>
-            <div>
-              <dt>Slug</dt>
-              <dd>${profile.slug}</dd>
-            </div>
-            <div>
-              <dt>SDK</dt>
-              <dd>${profile.sdkVersion}</dd>
-            </div>
-            <div>
-              <dt>Types</dt>
-              <dd>${profile.sdkTypesVersion}</dd>
-            </div>
-            <div>
-              <dt>Command mode</dt>
-              <dd>
-                ${
-      profile.commandRegistryMode === 'cinderella_defaults'
-        ? 'Default command set'
-        : 'Custom command set'
-    }
-              </dd>
-            </div>
-            <div>
-              <dt>Contact retention</dt>
-              <dd>${profile.contactRequestRetentionHours} hours</dd>
-            </div>
-          </dl>
-        </div>
-      </details>
-
-      ${editDialog(profile, csrf, dialogId)}
-    </section>
-  `;
-}
-
-function capabilityReference(): SafeHtml {
-  return html`<details class="setup-reference">
-    <summary>SDK reference</summary>
-    <div class="setup-reference-body">
-      <div class="setup-reference-intro">
-        <div>
-          <h2>SimpleX capability inventory</h2>
-          <p>Technical names remain available without dominating the normal setup workflow.</p>
-        </div>
-        <div class="setup-chip-row">
-          ${badge('SimpleX SDK 6.5.4', 'green')} ${badge('Types 0.8.0', 'green')}
-          ${badge('1 of 4 SDK actions wired: create address', 'amber')}
-        </div>
-      </div>
-      <div class="setup-reference-table-wrap">
-        <table class="setup-reference-table">
-          <thead>
-            <tr>
-              <th>Capability</th>
-              <th>Availability</th>
-              <th>Bot state</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${CAPABILITIES.map(
-              ([name, availability, state]) =>
-                html`<tr>
-                  <td><code>${name}</code></td>
-                  <td>${availability}</td>
-                  <td>${state}</td>
-                </tr>`,
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </details>`;
-}
-
 export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): void {
+  /**
+   * The page. Two views of one address: `?new=1` is the wizard, anything else is the setup
+   * of the bot being edited.
+   *
+   * WHICH bot: `?profile=` (what every form on this page returns with), then the bot the top
+   * bar names for this session, then the first one. The same order every other page uses,
+   * through the same resolver.
+   */
   app.get<{
     Querystring: {
       saved?: string;
       error?: string;
       profile?: string;
-      /** Where the bot picker's "New bot..." entry came from (CCB-S5-036). */
+      bot?: string;
       returnTo?: string;
       new?: string;
+      displayName?: string;
+      wakeWord?: string;
+      slug?: string;
     };
-  }>(
-    '/ai/onboarding',
-    async (req, reply) => {
-      const profiles = await listBotOnboardingProfiles(ctx.db);
-      const csrf = req.session?.csrfToken ?? '';
-      // `?profile=` is this page's own name for the same idea, kept because every existing
-      // link and every redirect on this page uses it. Falling back to the SESSION rather
-      // than to the first bot is the CCB-S5-011 change: an operator who switched bots in
-      // the sidebar and then opened AI Bot Setup lands on the bot he was working on.
-      const requestedProfileId = optionalPositiveInteger(req.query.profile);
-      const sessionBot = req.session?.selectedBotProfileId ?? null;
-      const selected =
-        profiles.find((profile) => profile.id === requestedProfileId) ??
-        profiles.find((profile) => profile.id === sessionBot) ??
-        profiles[0] ??
-        null;
-      const createDialogId = 'setup-create';
-      // Read per request, never cached: the runtime may not have started when the
-      // console did, and it may stop while the console stays up. A page that showed a
-      // remembered identity would be describing a bot that is no longer there.
-      // FOR THE SELECTED BOT (CCB-S5-007). With no id this answers for the primary, so the
-      // page reported one bot's SimpleX identity while the operator configured another, and
-      // the four steps below have real side effects on a real profile.
-      const hosted = hostedIdentity(selected?.id);
-      // Read for the selected bot only: the page shows one record at a time, and a
-      // request belongs to the record it arrived for.
-      const requests = selected ? await listContactRequests(ctx.db, selected.id) : [];
-      const invitations = selected ? await listGroupInvitations(ctx.db, selected.id) : [];
-      // Read from the ROWS rather than from the interaction cache, for the same reason the
-      // settings save does: the cache answers with the shared record on a miss, which would
-      // report a bot as inheriting when it has deviations the console just wrote.
-      const identity = selected
-        ? botIdentity({
-            avatarPath: selected.avatarPath,
-            contactAddressLink: selected.contactAddressLink,
-            overrides: await listSettingOverridesForBot(ctx.db, selected.id),
-            shared: ctx.interaction.get(),
-            // So the panel can tell "follows its name" from "on the shared default"
-            // (CCB-S5-030). Without it the two are indistinguishable and the panel reports
-            // the pessimistic one.
-            displayName: selected.displayName,
-          })
-        : null;
+  }>('/engine/bot-setup', async (req, reply) => {
+    const profiles = await listBotOnboardingProfiles(ctx.db);
+    const csrf = req.session?.csrfToken ?? '';
+    const named = [req.query.profile, req.query.bot].find((v) => v !== undefined && /^[0-9]+$/.test(v));
+    const selection = resolveSelectedBot(profiles, named, req.session?.selectedBotProfileId ?? null);
+    const selected = profiles.find((p) => p.id === selection.selectedId) ?? profiles[0];
+    const returnTo = safeReturnTo(req.query.returnTo);
+    const creating = req.query.new === '1' || selected === undefined;
+    const scripts = html`<script src="/assets/admin-setup-wizard.js" defer></script>
+      <script src="/assets/admin-image-upload.js" defer></script>`;
+    reply.type('text/html');
 
-      reply.type('text/html');
-
+    if (creating) {
+      // A refused creation comes back with the three names it was refused over, so the form
+      // does not have to be typed again. Lengths are the fields' own; nothing here is trusted
+      // beyond being text for an input's value.
+      const input = defaults();
+      input.displayName = text(req.query.displayName).slice(0, 80);
+      input.wakeWord = text(req.query.wakeWord).slice(0, WAKE_WORD_MAX_CHARS);
+      input.slug = text(req.query.slug).slice(0, 63);
+      const cancel = returnTo !== '' ? returnTo : selected === undefined ? '/system/bots' : '/engine/bot-setup';
       return page({
-        title: 'AI Bot Setup',
-        active: 'ai:onboarding',
+        title: 'New bot',
+        active: 'engine:bot-setup',
         csrfToken: csrf,
-        // The switcher here mirrors the list beside it rather than replacing it: this page
-        // is where bots are CREATED and deleted, so the list is doing a second job the
-        // sidebar cannot. Both drive the same selection.
-        botSwitcher: {
-          bots: profiles.map((p) => ({ id: p.id, displayName: p.displayName })),
-          selectedId: selected?.id ?? null,
-          selectedName: selected?.displayName ?? null,
-          fromUrl: requestedProfileId !== undefined && requestedProfileId !== sessionBot,
-          returnTo: '/ai/onboarding',
-        },
-        head: html`<script src="/assets/admin-setup-wizard.js" defer></script>
-          <script src="/assets/admin-image-upload.js" defer></script>`,
-        body: html`
-          <section class="setup-page">
-            <header class="setup-page-header">
-              <div>
-                <span class="setup-eyebrow">AI Bot Setup</span>
-                <h1>AI Bot Setup</h1>
-                <p>
-                  Create and configure transport based AI bots with a guided assistant. SimpleX is
-                  available now.
-                </p>
-              </div>
-              <button
-                type="button"
-                class="setup-button setup-button-primary setup-create-button"
-                data-setup-open="${createDialogId}"
-              >
-                Create AI Bot
-              </button>
-            </header>
-
-            ${
-              req.query.saved
-                ? html`<div class="setup-alert" data-tone="success">
-                    ${savedMessage(req.query.saved)}
-                  </div>`
-                : null
-            }
-            ${
-              req.query.error
-                ? html`<div class="setup-alert" data-tone="danger">${req.query.error}</div>`
-                : null
-            }
-
-            <div class="setup-toolbar">
-              <label class="setup-search">
-                <span class="setup-search-icon" aria-hidden="true">⌕</span>
-                <input
-                  type="search"
-                  placeholder="Search AI bots"
-                  aria-label="Search AI bots"
-                  data-setup-search
-                />
-              </label>
-              <div class="setup-toolbar-summary">
-                <strong>${profiles.length}</strong>
-                <span>${profiles.length === 1 ? 'AI Bot' : 'AI Bots'}</span>
-              </div>
-            </div>
-
-            ${
-              profiles.length === 0
-                ? html`<section class="setup-empty">
-                    <div class="setup-empty-icon" aria-hidden="true">C</div>
-                    <h2>No AI bot configured</h2>
-                    <p>
-                      The assistant creates one connected setup without exposing internal tables.
-                    </p>
-                    <button
-                      type="button"
-                      class="setup-button setup-button-primary"
-                      data-setup-open="${createDialogId}"
-                    >
-                      Create the first AI bot
-                    </button>
-                  </section>`
-                : html`<div class="setup-master-detail">
-                    <aside class="setup-list-panel" aria-label="Configured AI bots">
-                      <div class="setup-list-heading">
-                        <span>AI Bots</span>
-                        <strong>${profiles.length}</strong>
-                      </div>
-                      <div class="setup-list" data-setup-list>
-                        ${profiles.map((profile) =>
-                          profileListItem(profile, profile.id === selected?.id),
-                        )}
-                      </div>
-                      <p class="setup-list-empty" data-setup-list-empty hidden>
-                        No matching AI bot.
-                      </p>
-                    </aside>
-                    <div class="setup-detail-panel">
-                      ${selected && identity
-                        ? profileDetails(selected, csrf, hosted, requests, invitations, identity)
-                        : null}
-                    </div>
-                  </div>`
-            }
-            ${capabilityReference()}
-            ${wizardDialog(csrf, defaults(), createDialogId, safeReturnTo(req.query.returnTo))}
-          </section>
-        `,
+        head: scripts,
+        body: html`${pageHead('engine:bot-setup', {
+          title: 'New bot',
+          purpose:
+            'Create a bot in four steps. Only the first asks for something you must fill in; everything can be changed afterwards.',
+          ...(selected === undefined ? {} : { back: { href: '/engine/bot-setup', label: 'Bot setup' } }),
+        })}
+        ${req.query.error
+          ? notice(
+              'warn',
+              'The bot was not created',
+              `${req.query.error} Nothing was stored. A character you had written has to be entered again.`,
+            )
+          : ''}
+        ${wizard(csrf, input, returnTo, cancel)}`,
       });
-    },
-  );
+    }
+
+    const [requests, invitations, overrides] = await Promise.all([
+      listContactRequests(ctx.db, selected.id),
+      listGroupInvitations(ctx.db, selected.id),
+      listSettingOverridesForBot(ctx.db, selected.id),
+    ]);
+    const hosted = hostedIdentity(selected.id);
+    const identity = botIdentity({
+      avatarPath: selected.avatarPath,
+      contactAddressLink: selected.contactAddressLink,
+      overrides,
+      shared: ctx.interaction.get(),
+      displayName: selected.displayName,
+    });
+
+    return page({
+      title: `Bot setup: ${selected.displayName}`,
+      active: 'engine:bot-setup',
+      csrfToken: csrf,
+      head: scripts,
+      botSwitcher: {
+        bots: selection.bots,
+        selectedId: selected.id,
+        selectedName: selected.displayName,
+        fromUrl: selection.fromUrl,
+        returnTo: '/engine/bot-setup',
+      },
+      body: html`${pageHead('engine:bot-setup', {
+        purpose:
+          'Create a bot, step by step, and bring the one you are editing into a group: its contact address, its contact requests, its group invitations, its name and its picture.',
+      })}
+      ${req.query.error ? notice('warn', 'That did not work', req.query.error) : ''}
+      ${req.query.saved ? notice('ok', savedMessage(req.query.saved)) : ''}
+      <div class="sa">
+        ${linkButton('/engine/bot-setup?new=1', 'New bot', 'primary')}
+        ${textLink('/system/bots', profiles.length === 1 ? 'All bots (1)' : `All bots (${String(profiles.length)})`)}
+        <span class="mut">You are setting up ${selected.displayName}. Another bot is chosen in the bar at the top.</span>
+      </div>
+      ${statusSection(selected, hosted, identity)} ${addressSection(selected, csrf, hosted)}
+      ${requestsSection(selected, requests, csrf)} ${invitationsSection(selected, invitations, csrf)}
+      ${nameSection(selected, csrf)} ${wordsSection(selected, csrf)} ${pictureSection(selected, csrf)}
+      ${endSection(selected, csrf)} ${detailsSection(selected, hosted)}`,
+    });
+  });
 
   app.post('/ai/onboarding', async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -2181,19 +1540,19 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
             // success and did nothing, and it took a query against two databases to find out.
             if (applied === 'words-nochange') {
               return reply.redirect(
-                `/ai/onboarding?saved=words-nochange` +
+                `/engine/bot-setup?saved=words-nochange` +
                   `&profile=${encodeURIComponent(String(profileId))}`,
               );
             }
             // A runtime that is down means nothing was DELIVERED, and the words are stored
             // either way - so this says so rather than reporting a success it did not have.
             return reply.redirect(
-              `/ai/onboarding?saved=${applied === 'avatar' ? 'words' : 'words-live'}` +
+              `/engine/bot-setup?saved=${applied}` +
                 `&profile=${encodeURIComponent(String(profileId))}`,
             );
           }
           return reply.redirect(
-            `/ai/onboarding?saved=words&profile=${encodeURIComponent(String(profileId))}`,
+            `/engine/bot-setup?saved=words&profile=${encodeURIComponent(String(profileId))}`,
           );
         }
 
@@ -2210,7 +1569,7 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
             );
           }
           return reply.redirect(
-            `/ai/onboarding?saved=${applied}&profile=${encodeURIComponent(String(profileId))}`,
+            `/engine/bot-setup?saved=${applied}&profile=${encodeURIComponent(String(profileId))}`,
           );
         }
 
@@ -2279,7 +1638,7 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
           break;
 
         default:
-          throw new Error('Unknown AI Bot Setup action.');
+          throw new Error('Unknown Bot setup action.');
       }
 
       // ── CREATED FROM THE BOT PICKER: SELECT IT AND GO BACK (CCB-S5-036) ────
@@ -2309,9 +1668,22 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
         return reply.redirect(safeBack);
       }
       const selected = profileId ? `&profile=${encodeURIComponent(String(profileId))}` : '';
-      return reply.redirect(`/ai/onboarding?saved=${encodeURIComponent(action)}${selected}`);
+      return reply.redirect(`/engine/bot-setup?saved=${encodeURIComponent(action)}${selected}`);
     } catch (error) {
-      return reply.redirect(`/ai/onboarding?error=${encodeURIComponent(errorMessage(error))}`);
+      // Back to where the form was: a refused creation returns to the wizard, and a refused
+      // step returns to the bot it was pressed for, so the reason is read beside its cause.
+      // A refused creation also carries the three names it was refused over, so they do not have
+      // to be typed again. They are a bot's name, its wake word and its key: nothing personal.
+      const kept = (['displayName', 'wakeWord', 'slug'] as const)
+        .map((name) => `&${name}=${encodeURIComponent(text(body[name]).slice(0, 80))}`)
+        .join('');
+      const where =
+        action === 'create-profile'
+          ? `&new=1${kept}${safeReturnTo(body['returnTo']) !== '' ? `&returnTo=${encodeURIComponent(safeReturnTo(body['returnTo']))}` : ''}`
+          : optionalPositiveInteger(body['profileId']) !== null && action !== 'delete-profile'
+            ? `&profile=${String(optionalPositiveInteger(body['profileId']))}`
+            : '';
+      return reply.redirect(`/engine/bot-setup?error=${encodeURIComponent(errorMessage(error))}${where}`);
     }
   });
 
@@ -2338,7 +1710,7 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
     async (req, reply) => {
       const actor = req.session?.username ?? 'unknown';
       const back = (query: string): string =>
-        `/ai/onboarding?${query}&profile=${encodeURIComponent(req.params.id)}`;
+        `/engine/bot-setup?${query}&profile=${encodeURIComponent(req.params.id)}`;
       try {
         const profileId = positiveInteger(req.params.id, 'Bot profile ID', 0);
         const encoded = text((req.body as Record<string, unknown> | null)?.['imageData']);
@@ -2378,7 +1750,7 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
   app.post<{ Params: { id: string } }>('/ai/onboarding/:id/avatar/clear', async (req, reply) => {
     const actor = req.session?.username ?? 'unknown';
     const back = (query: string): string =>
-      `/ai/onboarding?${query}&profile=${encodeURIComponent(req.params.id)}`;
+      `/engine/bot-setup?${query}&profile=${encodeURIComponent(req.params.id)}`;
     try {
       // The row is cleared; the file is left on disk, exactly as the recital's clear does it.
       // Deleting it would be the one destructive operation on this page, and an operator who

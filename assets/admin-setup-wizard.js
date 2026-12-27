@@ -1,86 +1,124 @@
+/**
+ * The create-a-bot wizard of Engine, Bot setup (CCB-S6-035).
+ *
+ * ── WHAT THE PAGE IS WITHOUT THIS FILE ───────────────────────────────────────
+ *
+ * A complete form: every step stands under the one before it and one button creates the
+ * bot. Nothing here is needed to create one. With this file the steps stand side by side
+ * and slide, one on screen at a time, and the last step shows what is about to be created.
+ *
+ * ── THE THREE THINGS IT MUST NOT GET WRONG ───────────────────────────────────
+ *
+ * A step that is off screen is still in the form, so a required field on it still blocks
+ * the send, and the browser cannot point at a field it cannot focus. `revealAndReport`
+ * brings the step back first (CCB-S5-010, D-162). The steps that are off screen are `inert`,
+ * so Tab never walks into a field nobody can see. And the wake word and the internal key
+ * follow the bot name only until somebody types in them.
+ */
 (() => {
   'use strict';
 
-  const dialogs = new Map();
-
-  document.querySelectorAll('[data-setup-dialog]').forEach((dialog) => {
-    if (dialog instanceof HTMLDialogElement && dialog.id) dialogs.set(dialog.id, dialog);
-  });
-
-  function stepData(dialog) {
-    const steps = Array.from(dialog.querySelectorAll('[data-setup-step]'));
-    const back = dialog.querySelector('[data-setup-back]');
-    const next = dialog.querySelector('[data-setup-next]');
-    const finish = dialog.querySelector('[data-setup-finish]');
-    const label = dialog.querySelector('[data-setup-step-label]');
-    const title = dialog.querySelector('[data-setup-step-title]');
-    const progress = dialog.querySelector('[data-setup-progress]');
-
-    return { steps, back, next, finish, label, title, progress };
+  function parts(wizard) {
+    return {
+      steps: Array.from(wizard.querySelectorAll('[data-setup-step]')),
+      view: wizard.querySelector('[data-setup-view]'),
+      track: wizard.querySelector('[data-setup-track]'),
+      back: wizard.querySelector('[data-setup-back]'),
+      next: wizard.querySelector('[data-setup-next]'),
+      finish: wizard.querySelector('[data-setup-finish]'),
+      label: wizard.querySelector('[data-setup-step-label]'),
+      line: Array.from(wizard.querySelectorAll('[data-setup-steps] > li')),
+    };
   }
 
-  function updateReview(dialog) {
-    const form = dialog.querySelector('[data-setup-form]');
-    if (!(form instanceof HTMLFormElement)) return;
+  function currentStep(wizard) {
+    return Number.parseInt(wizard.dataset.setupCurrentStep ?? '0', 10);
+  }
 
-    dialog.querySelectorAll('[data-review-value]').forEach((target) => {
+  /** What is about to be created, read from the fields themselves. */
+  function updateReview(wizard) {
+    wizard.querySelectorAll('[data-review-value]').forEach((target) => {
       const name = target.getAttribute('data-review-value');
       if (!name) return;
 
-      const field = form.elements.namedItem(name);
+      const field = wizard.elements.namedItem(name);
       if (field instanceof HTMLSelectElement) {
-        target.textContent = field.selectedOptions[0]?.textContent?.split(' | ')[0] ?? field.value;
-      } else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
-        target.textContent = field.value || 'Not set';
+        target.textContent = field.selectedOptions[0]?.textContent?.trim() ?? field.value;
+      } else if (field instanceof HTMLInputElement && field.type === 'checkbox') {
+        target.textContent =
+          target.getAttribute(field.checked ? 'data-on' : 'data-off') ?? (field.checked ? 'Yes' : 'No');
+      } else if (field instanceof HTMLTextAreaElement) {
+        target.textContent =
+          target.getAttribute(field.value.trim() !== '' ? 'data-set' : 'data-empty') ?? field.value;
+      } else if (field instanceof HTMLInputElement) {
+        target.textContent = field.value.trim() || 'Not filled in';
       }
     });
   }
 
-  function showStep(dialog, requested) {
-    const data = stepData(dialog);
-    const index = Math.max(0, Math.min(requested, data.steps.length - 1));
-
-    data.steps.forEach((step, stepIndex) => {
-      step.hidden = stepIndex !== index;
-    });
-
-    dialog.dataset.setupCurrentStep = String(index);
-
-    if (data.back instanceof HTMLButtonElement) data.back.hidden = index === 0;
-    if (data.next instanceof HTMLButtonElement) data.next.hidden = index === data.steps.length - 1;
-    if (data.finish instanceof HTMLButtonElement) {
-      data.finish.hidden = index !== data.steps.length - 1;
-    }
-
-    if (data.label) data.label.textContent = `Step ${index + 1} of ${data.steps.length}`;
-
-    const heading = data.steps[index]?.querySelector('h3')?.textContent ?? '';
-    if (data.title) data.title.textContent = heading;
-
-    if (data.progress instanceof HTMLElement) {
-      data.progress.style.width = `${((index + 1) / data.steps.length) * 100}%`;
-    }
-
-    if (index === data.steps.length - 1) updateReview(dialog);
-
-    const firstField = data.steps[index]?.querySelector(
-      'input:not([type="hidden"]), select, textarea',
-    );
-    if (firstField instanceof HTMLElement) {
-      window.setTimeout(() => firstField.focus(), 60);
-    }
+  /**
+   * The room the step on screen needs. The others are beside it and may be taller.
+   *
+   * `following` is for a step that is changing height by itself (a text field dragged
+   * larger, a line wrapping as the window narrows): the view then keeps to it at once. Moving
+   * after it with a motion of its own would cut off what is growing.
+   */
+  function fit(wizard, following) {
+    const data = parts(wizard);
+    const step = data.steps[currentStep(wizard)];
+    if (!(data.view instanceof HTMLElement) || !(step instanceof HTMLElement)) return;
+    data.view.style.transition = following ? 'none' : '';
+    data.view.style.height = `${step.offsetHeight}px`;
   }
 
-  function openDialog(dialog) {
-    showStep(dialog, 0);
-    dialog.showModal();
+  function showStep(wizard, requested, focus) {
+    const data = parts(wizard);
+    const last = data.steps.length - 1;
+    const index = Math.max(0, Math.min(requested, last));
+
+    wizard.dataset.setupCurrentStep = String(index);
+
+    // One motion: the row of steps slides by whole steps. The steps that are off screen
+    // cannot be focused or clicked, so nothing invisible is ever operated.
+    data.steps.forEach((step, stepIndex) => {
+      step.inert = stepIndex !== index;
+    });
+    if (data.track instanceof HTMLElement) {
+      data.track.style.transform = `translateX(${index * -100}%)`;
+    }
+    fit(wizard);
+
+    data.line.forEach((item, itemIndex) => {
+      item.setAttribute('data-state', itemIndex < index ? 'done' : itemIndex === index ? 'now' : 'next');
+      if (itemIndex === index) item.setAttribute('aria-current', 'step');
+      else item.removeAttribute('aria-current');
+    });
+
+    if (data.back instanceof HTMLButtonElement) data.back.hidden = index === 0;
+    if (data.next instanceof HTMLButtonElement) data.next.hidden = index === last;
+    if (data.finish instanceof HTMLButtonElement) data.finish.hidden = index !== last;
+
+    if (data.label) {
+      const title = data.steps[index]?.getAttribute('data-step-title') ?? '';
+      data.label.textContent = `Step ${index + 1} of ${data.steps.length}: ${title}`;
+    }
+
+    if (index === last) updateReview(wizard);
+
+    if (focus) {
+      const first = data.steps[index]?.querySelector('input:not([type="hidden"]), select, textarea');
+      const target = first instanceof HTMLElement ? first : index === last ? data.finish : null;
+      // Without the scroll: the field is still sliding in, and a browser that scrolled to
+      // where it is at this instant would push the page sideways.
+      if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+    }
   }
 
   /**
    * The step a control lives on, or -1 when it is not inside one.
    */
-  function stepIndexOf(dialog, control) {
-    const steps = Array.from(dialog.querySelectorAll('[data-setup-step]'));
+  function stepIndexOf(wizard, control) {
+    const steps = Array.from(wizard.querySelectorAll('[data-setup-step]'));
     for (let i = 0; i < steps.length; i++) {
       if (steps[i].contains(control)) return i;
     }
@@ -92,81 +130,90 @@
    *
    * ── THE DEFECT THIS EXISTS FOR ───────────────────────────────────────────
    *
-   * Every required field lives on step one, and `showStep` sets `hidden` on the others. So an
-   * operator who left step one without filling the internal key and then pressed Finish hit a
-   * wall the browser could not describe: native validation blocks the submit, tries to focus
-   * the offending control, finds it inside a `hidden` subtree, gives up, and logs "An invalid
-   * form control with name='slug' is not focusable" to a console no operator has open. The
-   * button did nothing, said nothing, and the bot was never created.
+   * Every required field lives on step one, and only one step is on screen. So an operator
+   * who reached the last step with the internal key empty and pressed the create button hit
+   * a wall the browser could not describe: native validation blocks the send, tries to focus
+   * the offending control, finds it where it cannot take focus, gives up, and logs "An
+   * invalid form control with name='slug' is not focusable" to a console no operator has
+   * open. The button did nothing, said nothing, and the bot was never created.
    *
    * That is D-162's shape from the other side: not a control that looks live and is dead, but
    * a control that IS live, is required, and cannot be reached to be complained about.
    *
-   * So before the native submit gets its turn: find the first invalid control, put its step on
+   * So before the native send gets its turn: find the first invalid control, put its step on
    * screen, and only then let the browser report. `reportValidity` can focus it now, so the
    * operator gets the browser's own message on the field itself.
    *
    * Returns true when the form may proceed.
    */
-  function revealAndReport(dialog, form, scope) {
-    var invalid = (scope || form).querySelector(
-      'input:invalid, select:invalid, textarea:invalid',
-    );
+  function revealAndReport(wizard, form, scope) {
+    var invalid = (scope || form).querySelector('input:invalid, select:invalid, textarea:invalid');
     if (!invalid) return true;
 
-    var step = stepIndexOf(dialog, invalid);
-    if (step >= 0 && String(step) !== dialog.dataset.setupCurrentStep) showStep(dialog, step);
+    var step = stepIndexOf(wizard, invalid);
+    if (step >= 0 && String(step) !== wizard.dataset.setupCurrentStep) showStep(wizard, step);
 
-    // After the step is visible, so the control can actually take focus. Without the reveal
+    // After the step is on screen, so the control can actually take focus. Without the reveal
     // this is the exact call that fails silently.
     if (typeof form.reportValidity === 'function') form.reportValidity();
-    if (typeof invalid.focus === 'function') invalid.focus();
+    if (typeof invalid.focus === 'function') invalid.focus({ preventScroll: true });
     return false;
   }
 
-  document.querySelectorAll('[data-setup-open]').forEach((trigger) => {
-    trigger.addEventListener('click', () => {
-      const id = trigger.getAttribute('data-setup-open');
-      const dialog = id ? dialogs.get(id) : null;
-      if (dialog) openDialog(dialog);
+  document.querySelectorAll('form[data-setup-form]').forEach((wizard) => {
+    const form = wizard;
+    const data = parts(wizard);
+    if (data.steps.length === 0) return;
+
+    showStep(wizard, 0);
+    // The first placing is not a movement. The slide is switched on a frame later, so the
+    // page does not open with a step travelling into place.
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => wizard.classList.add('wz-on'));
     });
-  });
 
-  dialogs.forEach((dialog) => {
-    dialog.querySelectorAll('[data-setup-close]').forEach((button) => {
-      button.addEventListener('click', () => dialog.close());
-    });
-
-    const form = dialog.querySelector('[data-setup-form]');
-
-    dialog.querySelector('[data-setup-next]')?.addEventListener('click', () => {
-      const current = Number.parseInt(dialog.dataset.setupCurrentStep ?? '0', 10);
+    wizard.querySelector('[data-setup-next]')?.addEventListener('click', () => {
+      const current = currentStep(wizard);
       // Checked on the way OUT of a step, so a problem is reported where it lives and on the
-      // screen it belongs to. Leaving it until Finish is what made it unreachable.
-      const steps = Array.from(dialog.querySelectorAll('[data-setup-step]'));
-      if (form && !revealAndReport(dialog, form, steps[current])) return;
-      showStep(dialog, current + 1);
+      // screen it belongs to. Leaving it until the end is what made it unreachable.
+      const steps = Array.from(wizard.querySelectorAll('[data-setup-step]'));
+      if (form && !revealAndReport(wizard, form, steps[current])) return;
+      showStep(wizard, current + 1, true);
     });
 
-    // The last line of defence, for every route to Finish that did not pass a Next: the
-    // operator jumping steps, a browser restoring values, a required field added later on a
-    // step nobody walks through.
-    dialog.querySelector('[data-setup-finish]')?.addEventListener('click', (event) => {
-      if (form && !revealAndReport(dialog, form)) event.preventDefault();
+    // The last line of defence, for every route to the create button that did not pass a
+    // Continue: a browser restoring values, a required field added later on a step nobody
+    // walks through.
+    wizard.querySelector('[data-setup-finish]')?.addEventListener('click', (event) => {
+      if (form && !revealAndReport(wizard, form)) event.preventDefault();
     });
 
-    dialog.querySelector('[data-setup-back]')?.addEventListener('click', () => {
-      const current = Number.parseInt(dialog.dataset.setupCurrentStep ?? '0', 10);
-      showStep(dialog, current - 1);
+    wizard.querySelector('[data-setup-back]')?.addEventListener('click', () => {
+      showStep(wizard, currentStep(wizard) - 1, true);
     });
 
-    dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) dialog.close();
+    // Enter in a field means "go on", not "create the bot now from step one": a browser sends
+    // a form on Enter through its first send button, which here is the create button of the
+    // last step.
+    wizard.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      const target = event.target;
+      if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+      if (currentStep(wizard) >= data.steps.length - 1) return;
+      event.preventDefault();
+      if (data.next instanceof HTMLButtonElement) data.next.click();
     });
 
-    dialog.querySelector('[data-setup-form]')?.addEventListener('input', () => {
-      updateReview(dialog);
-    });
+    wizard.addEventListener('input', () => updateReview(wizard));
+    wizard.addEventListener('change', () => updateReview(wizard));
+
+    // A step changes height when a text field is dragged larger or the window is resized.
+    if (typeof window.ResizeObserver === 'function') {
+      const watch = new window.ResizeObserver(() => fit(wizard, true));
+      data.steps.forEach((step) => watch.observe(step));
+    } else {
+      window.addEventListener('resize', () => fit(wizard, true));
+    }
   });
 
   /**
@@ -176,7 +223,7 @@
    * The wake word used to be derived on the server, invisibly, and an operator finished the
    * wizard without knowing what the bot answered to. The internal key was never derived at
    * all: it has been a required field somebody had to type since the day it was added, and
-   * leaving step one without it is what produced a Finish button that did nothing.
+   * leaving step one without it is what produced a create button that did nothing.
    *
    * Both are pre-filled here, from one listener, because two listeners on one input is how
    * they drift. `dirty` is set by the operator EDITING a field, never by this code writing to
@@ -185,6 +232,7 @@
    * convenience, and it is also what stops the empty case from ever being reached.
    */
   var DERIVE = {
+    // The whole name, with its spaces tidied: a wake word may be several words.
     wake: function (name) {
       return name.trim().replace(/\s+/g, ' ').slice(0, 40);
     },
@@ -227,24 +275,4 @@
       });
     });
   });
-
-  const search = document.querySelector('[data-setup-search]');
-  const items = Array.from(document.querySelectorAll('[data-setup-list-item]'));
-  const empty = document.querySelector('[data-setup-list-empty]');
-
-  if (search instanceof HTMLInputElement && items.length > 0) {
-    search.addEventListener('input', () => {
-      const query = search.value.trim().toLowerCase();
-      let visible = 0;
-
-      items.forEach((item) => {
-        const haystack = item.getAttribute('data-search-value')?.toLowerCase() ?? '';
-        const match = query === '' || haystack.includes(query);
-        item.hidden = !match;
-        if (match) visible += 1;
-      });
-
-      if (empty instanceof HTMLElement) empty.hidden = visible !== 0;
-    });
-  }
 })();

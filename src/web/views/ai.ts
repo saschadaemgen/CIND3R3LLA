@@ -1,9 +1,23 @@
 /**
- * Modular AI control center for Cinderella.
+ * Engine: the language model behind her, one page per address (CCB-S6-035).
  *
- * The admin surface is split into dedicated pages so runtime control, models, routing,
- * telemetry, personality, privacy, providers, knowledge, testing, and audit information
- * can grow independently without turning one page into an unreadable wall.
+ *   /engine/models      what is installed on the model server, and what each is used for
+ *   /engine/runtime     language model or fixed rules, the time limit, how much she can read,
+ *                       thinking, variation; then what other code offers this page (a slot)
+ *   /engine/routing     which model sorts a message and which one writes the reply
+ *   /engine/providers   the model server, and that there is no outside provider
+ *   /engine/hardware    what the model server reports, and what was measured by hand
+ *   /engine/telemetry   why she answers slowly: timing, waiting, failures, per bot
+ *   /engine/testing     the check that the chosen models are installed
+ *   /engine/privacy     where the model runs and what it can never do
+ *   /engine/audit       every change made to the engine from this panel
+ *
+ * Everything here holds for ALL BOTS: one model server serves every bot, and no bot has a
+ * model of its own. The forms post where they always posted (`/ai/...`), with the field
+ * names they always had.
+ *
+ * Read-only pages are sections of rows, fact lists and tables. A number is never coloured;
+ * amber appears only where something needs the operator.
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -19,32 +33,96 @@ import {
   type AiModelRoutingSnapshot,
   type AiRuntimeSnapshot,
 } from '../../interaction/ai-runtime.js';
-import { html, page, raw, type BotSwitcher, type SafeHtml } from '../html.js';
+import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
-import { badge, card, pageHeader, stat } from './ui.js';
+import { renderSlots } from '../panel/slots.js';
+import {
+  actionForm,
+  factList,
+  field,
+  notice,
+  pageHead,
+  row,
+  section,
+  table,
+  tag,
+  textLink,
+  type RowOptions,
+} from './ui.js';
 import { isPrivateAiHost } from '../../config.js';
 import { replyTokenCap } from '../../interaction/ollama-reply.js';
 import { replyCharBudget } from '../../interaction/personality.js';
-import { meanMs, modelQueue, type BotModelStats } from '../../interaction/model-queue.js';
+import { modelQueue, type BotModelStats, type ModelQueueSnapshot } from '../../interaction/model-queue.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
+import {
+  CONTEXT_MEASUREMENTS,
+  REASONING_WIRE_FIELD,
+  REASONING_MEASUREMENTS,
+  REASONING_SOURCE,
+  SERVED_CONTEXT_TOKENS,
+} from '../../interaction/reasoning.js';
 
 /**
- * Exported with {@link renderAiPage} so the Personality page (CCB-S4-029) can be its
- * own module and still wear the same chrome. It grew past a `definitionList` of
- * "Not configured" rows into a real editor, and a 2000 line `ai.ts` was not the place
- * for it; sharing the header rather than copying it keeps the AI section one section.
+ * What the two requests carry besides the reasoning field, stated on the Runtime page.
+ *
+ * Typed here because the transports hold them as literals and export no constant.
+ * `verify:reasoning` reads these three lines and holds each against the transport it
+ * describes, so the page cannot go on saying a value the code no longer sends.
  */
-export interface AiPageQuery {
-  saved?: string;
-  tested?: string;
-  refreshed?: string;
-  routed?: string;
-  reset?: string;
-  error?: string;
-}
+const REPLY_TEMPERATURE = '0.7';
+const SORT_TEMPERATURE = '0';
+const SORT_REASONING_FIELD = "reasoning_effort: 'none'";
+
+/**
+ * When the first lines of Telemetry say that something is slowing her down.
+ *
+ * These decide wording only, never behaviour. A reply counts as waiting for others when a
+ * quarter of its time was spent waiting, and as close to the limit when it uses four fifths
+ * of the time a call is allowed.
+ */
+const WAITING_SHARE_WORTH_SAYING = 0.25;
+const NEAR_LIMIT_SHARE = 0.8;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Why the engine refused, in the words these pages use.
+ *
+ * The engine service words its refusals in its own vocabulary ("route", "role model",
+ * "Local AI"). The ones it is known to give are said plainly here; anything else is shown as
+ * it came, because a refusal nobody foresaw must not be replaced by a guess at what it means.
+ */
+function refusalText(error: unknown): string {
+  const message = errorMessage(error);
+  const notInstalled = /^Cannot route to an uninstalled model: (.+)\.$/.exec(message);
+  if (notInstalled) {
+    return `Not saved: ${notInstalled[1] ?? ''} is not installed on the model server. The choice before it stays.`;
+  }
+  if (message === 'Intent and reply model selections are required.') {
+    return 'Not saved: choose a model for both jobs.';
+  }
+  const chosenMissing = /^Selected role model not installed: (.+)\.$/.exec(message);
+  if (chosenMissing) {
+    return `The model server answered, but ${chosenMissing[1] ?? ''} is chosen and is not installed on it. Choose an installed model on Routing, or install it on the model server.`;
+  }
+  if (message.includes('LOCAL_AI_ENABLED')) {
+    return 'The language model is switched off for this service. Set LOCAL_AI_ENABLED=true in the environment file on the host and restart the service.';
+  }
+  const timedOut = /timed out after (\d+) ms/.exec(message);
+  if (timedOut) {
+    return `The model server did not answer within ${took(Number(timedOut[1]))}. Nothing was changed.`;
+  }
+  const http = /^Ollama HTTP (\d+)\.$/.exec(message);
+  if (http) return `The model server answered with an error (HTTP ${http[1] ?? ''}). Nothing was changed.`;
+  if (message === 'Ollama returned an invalid model list.') {
+    return 'The model server answered with something that is not a list of models. Nothing was changed.';
+  }
+  if (message === 'Local AI runtime is not initialized.') {
+    return 'The engine was not started in this service, so there is nothing to change here.';
+  }
+  return message;
 }
 
 function displayTime(value: string | null): string {
@@ -54,8 +132,11 @@ function displayTime(value: string | null): string {
   return `${date.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
 }
 
-function displayLatency(value: number | null): string {
-  return value === null ? 'Not recorded' : `${value.toFixed(1)} ms`;
+/** A length of time in the unit a person reads: milliseconds under a second, else seconds. */
+function took(ms: number | null): string {
+  if (ms === null) return 'Not recorded';
+  if (ms < 1000) return `${String(Math.round(ms))} ms`;
+  return `${(ms / 1000).toFixed(1)} s`;
 }
 
 function displayRate(value: number | null): string {
@@ -64,7 +145,7 @@ function displayRate(value: number | null): string {
 
 function displayBytes(value: number | null): string {
   if (value === null) return 'Unknown';
-  if (value < 1024) return `${value} B`;
+  if (value < 1024) return `${String(value)} B`;
 
   const units = ['KiB', 'MiB', 'GiB', 'TiB'];
   let scaled = value;
@@ -79,129 +160,116 @@ function displayBytes(value: number | null): string {
   return `${scaled >= 100 ? scaled.toFixed(0) : scaled.toFixed(1)} ${unit}`;
 }
 
-function endpointScope(baseUrl: string): string {
-  if (!baseUrl) return 'Not configured';
-
+/**
+ * Where the model server is, in the start-up check's OWN terms.
+ *
+ * The check's predicate and not a local copy (CCB-S5-063): a copy was once narrower than the
+ * check, so an address the service had accepted wore the wrong words here. A deployment that
+ * started can only show the first answer; the second stays for an address that somehow never
+ * went through the check.
+ */
+function serverPlace(baseUrl: string): 'none' | 'private' | 'outside' | 'invalid' {
+  if (!baseUrl) return 'none';
   try {
-    // The boot guard's OWN predicate, not a local copy (CCB-S5-063): this badge used to
-    // reimplement it narrower, so `*.localhost` and fc00::/7 addresses the guard accepts
-    // wore "External endpoint". A configured deployment can therefore only ever show the
-    // private badge; the external branch stays as the honest fallback for a URL that
-    // somehow never went through the guard.
-    return isPrivateAiHost(new URL(baseUrl).hostname)
-      ? 'Private or loopback endpoint'
-      : 'External endpoint';
+    return isPrivateAiHost(new URL(baseUrl).hostname) ? 'private' : 'outside';
   } catch {
-    return 'Invalid endpoint';
+    return 'invalid';
   }
 }
 
-function definitionList(rows: Array<[string, string | SafeHtml]>): SafeHtml {
-  return html`<dl class="grid gap-3 text-sm sm:grid-cols-2">
-    ${rows.map(
-      ([label, value]) =>
-        html`<div class="rounded-lg border border-slate-200 p-3">
-          <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">${label}</dt>
-          <dd class="mt-1 break-words font-medium text-slate-900">${value}</dd>
-        </div>`,
-    )}
-  </dl>`;
-}
-
-function notice(query: AiPageQuery): SafeHtml | null {
-  const success = query.reset
-    ? 'In-memory AI telemetry and the recent operations buffer were cleared.'
-    : query.routed
-      ? 'Model routing updated. New intent and reply requests use the selected local lanes.'
-      : query.refreshed
-        ? 'Model catalog refreshed from the configured Ollama endpoint.'
-        : query.tested
-          ? 'Role probe passed. Every selected local model is online and available.'
-          : query.saved
-            ? 'Runtime mode updated. The new route is active without a service restart.'
-            : null;
-
-  if (success) {
-    return html`<div
-      class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
-    >
-      ${success}
-    </div>`;
+function serverPlaceText(baseUrl: string): string {
+  switch (serverPlace(baseUrl)) {
+    case 'none':
+      return 'No address is set';
+    case 'private':
+      return 'On this machine or a private network';
+    case 'outside':
+      return 'Outside this machine and its private network';
+    default:
+      return 'The address cannot be read';
   }
+}
 
-  if (query.error) {
-    return html`<div
-      class="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-    >
-      ${query.error}
-    </div>`;
+/* ── Small parts ───────────────────────────────────────────────────────── */
+
+function mono(text: string): SafeHtml {
+  return html`<code>${text}</code>`;
+}
+
+/** A read-only value in a row's control column. */
+function val(value: string | SafeHtml): SafeHtml {
+  return html`<span class="ev">${value}</span>`;
+}
+
+/** One fact as a ruled row: its name, one line, its value. Findable like a setting. */
+function fact(
+  label: string,
+  hint: string | SafeHtml,
+  value: string | SafeHtml,
+  extra: Partial<RowOptions> = {},
+): SafeHtml {
+  return row({ label, hint, control: val(value), ...extra });
+}
+
+/**
+ * Why nothing that needs the model server can be used, and what has to be done first.
+ * Null when it can.
+ */
+function serverBlocked(snapshot: AiRuntimeSnapshot, link = true): SafeHtml | null {
+  if (snapshot.available) return null;
+  return html`Cannot be used: the language model is switched off for this service. Set
+    ${mono('LOCAL_AI_ENABLED=true')} in the environment file on the host and restart the service; then this
+    works.${link ? html` What the service was started with is on <a href="/engine/providers">Providers</a>.` : ''}`;
+}
+
+interface AiPageQuery {
+  saved?: string;
+  tested?: string;
+  refreshed?: string;
+  routed?: string;
+  reset?: string;
+  error?: string;
+}
+
+/** The line a page shows after one of its forms was posted the plain way. */
+function engineFlash(query: AiPageQuery | undefined): SafeHtml {
+  if (!query) return html``;
+  if (query.error) return notice('warn', 'Not done', query.error);
+  if (query.routed) {
+    return notice('ok', 'Saved', 'The next message is sorted and answered by the models you chose.');
   }
-
-  return null;
+  if (query.saved) return notice('ok', 'Switched', 'It holds from the next message, without a restart.');
+  if (query.tested) {
+    return notice('ok', 'Checked', 'The model server answered, and both chosen models are installed.');
+  }
+  if (query.refreshed) return notice('ok', 'Read again', 'The list is what the model server reports now.');
+  if (query.reset) {
+    return notice('ok', 'Cleared', 'The counts since start and the list of last calls start again from zero.');
+  }
+  return html``;
 }
 
-function statusBadges(snapshot: AiRuntimeSnapshot): SafeHtml {
-  const runtimeTone = snapshot.enabled ? 'green' : 'slate';
-  const runtimeLabel = snapshot.enabled ? 'Local AI active' : 'Deterministic rules active';
-  const probeTone =
-    snapshot.probe.ok === true ? 'green' : snapshot.probe.ok === false ? 'red' : 'slate';
-  const probeLabel =
-    snapshot.probe.ok === true
-      ? 'Role probe passed'
-      : snapshot.probe.ok === false
-        ? 'Role probe failed'
-        : 'Not tested';
-  const catalogTone =
-    snapshot.catalog.ok === true ? 'green' : snapshot.catalog.ok === false ? 'red' : 'slate';
-  const catalogLabel =
-    snapshot.catalog.ok === true
-      ? `${snapshot.catalog.models.length} models discovered`
-      : snapshot.catalog.ok === false
-        ? 'Catalog refresh failed'
-        : 'Catalog not loaded';
-  const scope = endpointScope(snapshot.baseUrl);
-
-  return html`<div class="mb-4 flex flex-wrap gap-2">
-    ${badge(runtimeLabel, runtimeTone)}
-    ${badge(
-      snapshot.available ? 'Environment gate open' : 'Environment gate closed',
-      snapshot.available ? 'blue' : 'amber',
-    )}
-    ${badge(probeLabel, probeTone)} ${badge(catalogLabel, catalogTone)}
-    ${badge(scope, scope === 'External endpoint' ? 'amber' : 'slate')}
-    ${badge('Content-free telemetry', 'green')} ${badge('Cloud fallback disabled', 'slate')}
-  </div>`;
-}
-
-export function renderAiPage(
-  title: string,
-  description: string,
-  active: string,
-  csrf: string,
-  query: AiPageQuery,
-  snapshot: AiRuntimeSnapshot,
-  body: SafeHtml,
-  head?: SafeHtml,
-  /**
-   * The bot this page edits, when it edits one (CCB-S5-011).
-   *
-   * Optional and last, because most AI pages are deployment-wide. A page that passes
-   * nothing renders no switcher, which is the honest statement that it does not belong to
-   * one bot rather than an omission.
-   */
-  botSwitcher?: BotSwitcher,
-): string {
+function enginePage(opts: {
+  id: string;
+  title: string;
+  csrf: string;
+  query: AiPageQuery | undefined;
+  purpose?: string;
+  head?: SafeHtml;
+  body: (SafeHtml | null | false | '')[];
+}): string {
   return page({
-    title,
-    active,
-    csrfToken: csrf,
-    ...(head ? { head } : {}),
-    ...(botSwitcher ? { botSwitcher } : {}),
-    body: html`
-      ${pageHeader(title, description)} ${notice(query)} ${statusBadges(snapshot)} ${body}
-    `,
+    title: opts.title,
+    active: opts.id,
+    csrfToken: opts.csrf,
+    ...(opts.head ? { head: opts.head } : {}),
+    body: html`${pageHead(opts.id, opts.purpose ? { purpose: opts.purpose } : {})}${engineFlash(opts.query)}${opts.body.filter(
+      (part): part is SafeHtml => typeof part === 'object' && part !== null,
+    )}`,
   });
 }
+
+/* ── Models: names, uses ───────────────────────────────────────────────── */
 
 function modelNames(models: AiModelInfo[], routing: AiModelRoutingSnapshot): string[] {
   return [
@@ -216,20 +284,7 @@ function modelNames(models: AiModelInfo[], routing: AiModelRoutingSnapshot): str
     .sort((left, right) => left.localeCompare(right));
 }
 
-function modelSelect(name: string, current: string, models: string[]): SafeHtml {
-  return html`<select
-    name="${name}"
-    class="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
-  >
-    ${models.map(
-      (model) =>
-        html`<option value="${model}" ${model === current ? raw('selected') : ''}>
-          ${model}
-        </option>`,
-    )}
-  </select>`;
-}
-
+/** The script's own words for what a model is used for: `intent`, `reply`, `default`. */
 function modelRoleNames(model: AiModelInfo, routing: AiModelRoutingSnapshot): string[] {
   const roles: string[] = [];
 
@@ -240,1984 +295,1561 @@ function modelRoleNames(model: AiModelInfo, routing: AiModelRoutingSnapshot): st
   return roles;
 }
 
-function modelRoleBadges(model: AiModelInfo, routing: AiModelRoutingSnapshot): SafeHtml {
+const ROLE_WORDS: Record<string, string> = {
+  intent: 'sorts messages',
+  reply: 'writes replies',
+  default: 'named at start',
+};
+
+function modelUseTags(model: AiModelInfo, routing: AiModelRoutingSnapshot): SafeHtml {
   const roles = modelRoleNames(model, routing);
-
-  if (roles.length === 0) return badge('unassigned', 'slate');
-
-  return html`${roles.map((role) =>
-    badge(role, role === 'intent' ? 'blue' : role === 'reply' ? 'green' : 'slate'),
-  )}`;
+  if (roles.length === 0) return tag('not in use', 'off');
+  return html`<span class="en-tags"
+    >${roles.map((role) => tag(ROLE_WORDS[role] ?? role, role === 'default' ? 'plain' : 'on'))}</span
+  >`;
 }
 
-function modelCatalogItem(
-  model: AiModelInfo,
-  routing: AiModelRoutingSnapshot,
-  index: number,
-): SafeHtml {
-  const roles = modelRoleNames(model, routing);
-  const roleSearch = roles.length > 0 ? roles.join(' ') : 'unassigned';
-
-  return html`<button
-    type="button"
-    class="model-catalog-item"
-    data-model-item
-    data-model-target="model-detail-${index}"
-    data-search-value="${model.name} ${model.family ?? ''} ${model.parameterSize ?? ''} ${model.quantizationLevel ?? ''}"
-    data-role-value="${roleSearch}"
-    ${index === 0 ? raw('aria-current="true"') : raw('aria-current="false"')}
-  >
-    <span class="model-catalog-item-icon">M</span>
-    <span class="model-catalog-item-copy">
-      <strong>${model.name}</strong>
-      <small
-        >${model.parameterSize ?? 'Unknown size'} ·
-        ${model.quantizationLevel ?? 'Unknown quantization'}</small
-      >
-    </span>
-    <span class="model-catalog-item-roles">${modelRoleBadges(model, routing)}</span>
-  </button>`;
+function listState(snapshot: AiRuntimeSnapshot): string {
+  if (snapshot.catalog.ok === true) {
+    const n = snapshot.catalog.models.length;
+    return `Read: ${String(n)} model${n === 1 ? '' : 's'}`;
+  }
+  if (snapshot.catalog.ok === false) return 'Could not be read';
+  return 'Not read yet';
 }
 
-function modelDetailPanel(
-  model: AiModelInfo,
-  routing: AiModelRoutingSnapshot,
-  index: number,
-): SafeHtml {
-  const roles = modelRoleNames(model, routing);
+/* ── /engine/models ────────────────────────────────────────────────────── */
 
-  return html`<article
-    id="model-detail-${index}"
-    class="model-catalog-detail"
-    data-model-detail
-    ${index === 0 ? '' : raw('hidden')}
-  >
-    <header class="model-catalog-detail-header">
-      <div>
-        <span class="setup-eyebrow">Selected model</span>
-        <h2>${model.name}</h2>
-        <p>Read only metadata discovered from the configured Ollama endpoint.</p>
-      </div>
-      <div class="model-catalog-detail-badges">${modelRoleBadges(model, routing)}</div>
-    </header>
+function modelsSections(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml[] {
+  const models = snapshot.catalog.models;
+  const routing = snapshot.routing;
+  const blocked = serverBlocked(snapshot);
+  const change = textLink('/engine/routing', 'Change on Routing');
 
-    <div class="model-catalog-detail-stats">
-      ${stat('File size', displayBytes(model.sizeBytes))}
-      ${stat('Family', model.family ?? 'Unknown')}
-      ${stat('Parameters', model.parameterSize ?? 'Unknown')}
-      ${stat('Quantization', model.quantizationLevel ?? 'Unknown')}
-    </div>
+  const inUse = section({
+    title: 'In use',
+    id: 'in-use',
+    purpose:
+      'Two models work on every message spoken to her: one sorts it, one writes the reply. Both can be the same model.',
+    scope: 'all',
+    rows: [
+      row({
+        label: 'Writes her replies',
+        hint: 'The model that words every answer she gives.',
+        control: html`${val(routing.replyModel || 'None chosen')}${change}`,
+        free: true,
+      }),
+      row({
+        label: 'Sorts each message',
+        hint: 'The model that decides what a message is before anything is done with it.',
+        control: html`${val(routing.intentModel || 'None chosen')}${change}`,
+        free: true,
+      }),
+      fact(
+        'Named at start',
+        html`The model the service was started with (${mono('LOCAL_AI_MODEL')}). It does both jobs until
+          you choose others, and it is the default the Routing page compares against.`,
+        routing.defaultModel || 'None',
+      ),
+    ],
+  });
 
-    <section class="model-catalog-detail-section">
-      <header>
-        <div>
-          <span class="setup-eyebrow">Routing state</span>
-          <h3>Current role assignments</h3>
-        </div>
-        <a href="/ai/routing" class="setup-button setup-button-secondary">Open routing</a>
-      </header>
+  const tableBody =
+    models.length > 0
+      ? html`<div class="cb mc-tools">
+            <span class="fw"
+              ><input
+                class="fd"
+                type="search"
+                placeholder="Find a model by name"
+                aria-label="Find a model by name"
+                data-model-search
+            /></span>
+            <span class="fw"
+              ><select class="fd" aria-label="Show models by what they are used for" data-model-role-filter>
+                <option value="all">All models</option>
+                <option value="routed">In use for anything</option>
+                <option value="intent">Sorts messages</option>
+                <option value="reply">Writes replies</option>
+                <option value="default">Named at start</option>
+                <option value="unassigned">Not in use</option>
+              </select></span
+            >
+            <span class="mut"><strong data-model-visible-count>${String(models.length)}</strong> shown</span>
+          </div>
+          ${table(
+            ['Model', 'Used for', 'Family', 'Size (parameters)', 'Compression (quantization)', 'File size', 'Last changed'],
+            models.map((model) => {
+              const roles = modelRoleNames(model, routing);
+              return html`<tr
+                data-model-item
+                data-search-value="${model.name} ${model.family ?? ''} ${model.parameterSize ?? ''} ${model.quantizationLevel ?? ''}"
+                data-role-value="${roles.length > 0 ? roles.join(' ') : 'unassigned'}"
+              >
+                <th scope="row">${model.name}</th>
+                <td>${modelUseTags(model, routing)}</td>
+                <td>${model.family ?? 'Unknown'}</td>
+                <td>${model.parameterSize ?? 'Unknown'}</td>
+                <td>${model.quantizationLevel ?? 'Unknown'}</td>
+                <td class="nw">${displayBytes(model.sizeBytes)}</td>
+                <td class="nw">${displayTime(model.modifiedAt)}</td>
+              </tr>`;
+            }),
+            860,
+          )}
+          <div class="cb mut" data-model-empty hidden><p>No model fits what you typed and chose.</p></div>`
+      : html`<div class="cb mut" data-model-none>
+          <p>
+            ${snapshot.catalog.ok === false
+              ? 'The list could not be read, so no model is shown.'
+              : 'The list has not been read since the service started. Read it with the button above.'}
+          </p>
+        </div>`;
 
-      <dl class="model-catalog-routing-grid">
-        <div>
-          <dt>Intent classification</dt>
-          <dd>${model.name === routing.intentModel ? 'assigned' : 'not assigned'}</dd>
-        </div>
-        <div>
-          <dt>Reply wording</dt>
-          <dd>${model.name === routing.replyModel ? 'assigned' : 'not assigned'}</dd>
-        </div>
-        <div>
-          <dt>Environment default</dt>
-          <dd>${model.name === routing.defaultModel ? 'assigned' : 'not assigned'}</dd>
-        </div>
-        <div>
-          <dt>Active role count</dt>
-          <dd>${roles.length}</dd>
-        </div>
-      </dl>
-    </section>
+  const installed = section({
+    title: 'Installed on the model server',
+    id: 'installed',
+    purpose:
+      'What the model server (Ollama) says it has. The list is read on request and kept in memory until the service restarts. It is read only: models are installed and removed on the model server itself, never from this panel.',
+    scope: 'all',
+    rows: [
+      row({
+        label: 'Read the list again',
+        hint: html`Asks the model server which models it has (${mono('/api/tags')}). Installs, loads and
+          removes nothing.`,
+        control: actionForm({
+          action: '/ai/models/refresh',
+          csrf,
+          label: 'Read the list again',
+          tone: 'primary',
+          disabled: blocked !== null,
+        }),
+        ...(blocked ? { blocked } : {}),
+      }),
+      fact(
+        'State of the list',
+        'Whether the last reading worked, and when it was.',
+        html`${listState(snapshot)}${snapshot.catalog.at ? html`<span class="mut">, ${displayTime(snapshot.catalog.at)}</span>` : ''}`,
+        snapshot.catalog.ok === false && snapshot.catalog.error
+          ? { warn: `The last reading failed. ${refusalText(snapshot.catalog.error)}` }
+          : {},
+      ),
+    ],
+    body: tableBody,
+  });
 
-    <section class="model-catalog-detail-section">
-      <header>
-        <div>
-          <span class="setup-eyebrow">Catalog metadata</span>
-          <h3>Discovery record</h3>
-        </div>
-      </header>
+  return [inUse, installed];
+}
 
-      <dl class="model-catalog-definition-list">
-        <div>
-          <dt>Model name</dt>
-          <dd>${model.name}</dd>
-        </div>
-        <div>
-          <dt>Family</dt>
-          <dd>${model.family ?? 'Unknown'}</dd>
-        </div>
-        <div>
-          <dt>Parameter size</dt>
-          <dd>${model.parameterSize ?? 'Unknown'}</dd>
-        </div>
-        <div>
-          <dt>Quantization</dt>
-          <dd>${model.quantizationLevel ?? 'Unknown'}</dd>
-        </div>
-        <div>
-          <dt>Modified</dt>
-          <dd>${displayTime(model.modifiedAt)}</dd>
-        </div>
-        <div>
-          <dt>Catalog source</dt>
-          <dd>Ollama /api/tags</dd>
-        </div>
-      </dl>
-    </section>
-  </article>`;
+/* ── /engine/runtime ───────────────────────────────────────────────────── */
+
+function modeSection(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml {
+  const blocked = serverBlocked(snapshot);
+  const chosen = snapshot.requestedEnabled ? 'Language model' : 'Fixed rules';
+  const inUse = snapshot.enabled ? 'Language model' : 'Fixed rules';
+  const differs = snapshot.requestedEnabled !== snapshot.enabled;
+
+  return section({
+    title: 'Language model or fixed rules',
+    id: 'mode',
+    purpose:
+      'What sorts the messages spoken to her and words her replies. The switch holds from the next message, needs no restart, and is recorded with your name.',
+    scope: 'all',
+    rows: [
+      row({
+        label: 'In use now',
+        id: 'mode-in-use',
+        hint: 'What is answering at this moment.',
+        control: html`<span data-runtime-effective>${tag(inUse, 'on')}</span>`,
+        ...(differs
+          ? {
+              warn: 'Your choice is the language model, but the fixed rules are answering, because the language model is switched off for this service.',
+            }
+          : {}),
+      }),
+      row({
+        label: 'Your choice',
+        id: 'mode-chosen',
+        hint: 'What was last chosen here. It is saved and kept over a restart.',
+        control: html`<span data-runtime-stored>${val(chosen)}</span>`,
+      }),
+      row({
+        label: 'Language model',
+        id: 'mode-local',
+        hint: 'A model on your own server sorts each message and words her replies. Switching it on first checks that the model server answers and that both chosen models are installed. If the check fails, nothing changes and the fixed rules keep answering.',
+        control: snapshot.enabled
+          ? html`<span data-mode-current="local">${tag('In use', 'on')}</span>`
+          : actionForm({
+              action: '/ai/runtime',
+              csrf,
+              label: 'Switch on',
+              fields: { mode: 'local' },
+              tone: 'primary',
+              disabled: blocked !== null,
+            }),
+        ...(blocked && !snapshot.enabled ? { blocked } : {}),
+      }),
+      row({
+        label: 'Fixed rules only',
+        id: 'mode-rules',
+        hint: 'No model is asked. Messages are sorted by fixed rules and she answers with her fixed lines. Always available, and needs no model server.',
+        // Three states. The model is in use: this is the switch. The fixed rules answer and are
+        // the choice: nothing to switch, so it is a statement. The fixed rules answer although
+        // the choice is the model (the service was started without it): pressing this makes
+        // the fixed rules the choice, so that a later start with the model does not bring it back.
+        control: snapshot.enabled
+          ? actionForm({
+              action: '/ai/runtime',
+              csrf,
+              label: 'Switch to fixed rules',
+              fields: { mode: 'rules' },
+              confirm: 'Switch every bot to fixed rules only? No model is asked until you switch it on again.',
+            })
+          : snapshot.requestedEnabled
+            ? actionForm({
+                action: '/ai/runtime',
+                csrf,
+                label: 'Make fixed rules your choice',
+                fields: { mode: 'rules' },
+              })
+            : html`<span data-mode-current="rules">${tag('In use', 'on')}</span>`,
+      }),
+    ],
+  });
+}
+
+function limitsSection(snapshot: AiRuntimeSnapshot): SafeHtml {
+  return section({
+    title: 'Time limit',
+    id: 'time-limit',
+    purpose: 'How long one answer from the model may take, and what happens when it takes longer.',
+    scope: 'all',
+    rows: [
+      fact(
+        'Longest wait for one answer from the model',
+        html`Every call to the model server, for sorting and for writing, is given up after this long. It
+          is read once at start from ${mono('LOCAL_AI_TIMEOUT_MS')} (in milliseconds) and cannot be
+          changed here: edit the environment file on the host and restart the service.`,
+        snapshot.timeoutMs > 0 ? `${String(snapshot.timeoutMs / 1000)} seconds` : 'Not set',
+        { id: 'time-limit-value' },
+      ),
+      row({
+        label: 'When the model is too slow or fails',
+        id: 'when-slow',
+        hint: html`For that one message the fixed rules step in: they sort it, or she sends her fixed line
+          for the situation in place of the model's wording. The next message asks the model again. Every
+          such case is counted, with its reason, on <a href="/engine/telemetry">Telemetry</a>.`,
+        wideText: true,
+      }),
+    ],
+  });
+}
+
+function contextSection(): SafeHtml {
+  return section({
+    title: 'How much she can read at once',
+    id: 'context',
+    purpose:
+      'One request to the model holds her laws, the recent chat, documents and the question. This is the room for all of it.',
+    scope: 'all',
+    rows: [
+      fact(
+        'Room in one request',
+        html`The context window. It is set on the machine that runs the model server, by
+          ${mono('OLLAMA_CONTEXT_LENGTH')}, and not by this panel. The application sends no
+          ${mono('num_ctx')} of its own, so this one figure holds for every request. It is the figure
+          recorded for this deployment; the panel does not read it from the model server.`,
+        `${String(SERVED_CONTEXT_TOKENS)} tokens`,
+        { id: 'context-size' },
+      ),
+      row({
+        label: 'What that room costs',
+        id: 'context-cost',
+        hint: 'A larger window needs more graphics memory, and how much depends on the model. The measured figures, per model, are on Hardware.',
+        control: textLink('/engine/hardware#memory', 'Hardware'),
+      }),
+    ],
+  });
 }
 
 /**
  * How hard she thinks before she speaks (CCB-S4-052, D-154).
  *
- * SHIPS WHETHER OR NOT THERE IS A CONTROL, which was the operator's point and it stands. The
+ * SHOWN WHETHER OR NOT THERE IS A CONTROL, which was the operator's point and it stands. The
  * reasoning setting was invisible: nothing said whether she thinks before answering, at what
  * depth, or where the value comes from. That is a hidden state in a product whose whole
  * argument is that hidden states are what you cannot trust.
  *
  * It is knowable precisely because it is not a property of the model: it is a parameter this
- * application sends with every request, from the same machine the console runs on.
+ * application sends with every request, from the same machine the panel runs on. The value
+ * shown is the transport's own constant, and `verify:reasoning` reads it back out of the
+ * transport.
  */
-import {
-  CONTEXT_MEASUREMENTS,
-  REASONING_WIRE_FIELD,
-  REASONING_MEASUREMENTS,
-  REASONING_SOURCE,
-  SERVED_CONTEXT_TOKENS,
-} from '../../interaction/reasoning.js';
-
-function reasoningCard(): SafeHtml {
-  return html`<section class="setup-card">
-    <h2>Thinking before she answers</h2>
-
-    <p class="setup-card-note">
-      She is running with reasoning <strong>off</strong>
-      (<code>${REASONING_WIRE_FIELD}</code>). That is an explicit choice in
-      the code, not the runtime's default: Ollama runs a reasoning pass by default for models
-      that support it, and this application turns it off on every request.
-    </p>
-    <p class="setup-card-note">
-      <strong>Where it comes from.</strong> It is ${REASONING_SOURCE}, so it is knowable from
-      here and would be changeable from here. It is not currently changeable, and the reason is
-      measured rather than assumed.
-    </p>
-
-    <table class="setup-table">
-      <thead>
-        <tr>
-          <th>Setting</th>
-          <th>Latency</th>
-          <th>Reasoning</th>
-          <th>Unusable replies</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${REASONING_MEASUREMENTS.map(
+function reasoningSection(): SafeHtml {
+  return section({
+    title: 'Thinking before she answers',
+    id: 'thinking',
+    purpose:
+      'Some models can think a question through before they write. She runs with that switched off, and this section says why.',
+    scope: 'all',
+    rows: [
+      row({
+        label: 'Thinking',
+        id: 'thinking-state',
+        hint: html`The application sends ${mono(REASONING_WIRE_FIELD)} with every request for a reply, and
+          ${mono(SORT_REASONING_FIELD)} with every request that sorts a message. That is a choice made in
+          the code and not the model server's default: left alone, the model server lets a model that can
+          think do so. It is ${REASONING_SOURCE}, so this page states it for certain.`,
+        control: html`<span data-reasoning-state>${tag('Off', 'on')}</span>`,
+      }),
+      row({
+        label: 'Why it cannot be switched on here',
+        id: 'thinking-why',
+        hint: html`A reply may only be so long: between ${String(replyTokenCap(replyCharBudget(1)))} and
+          ${String(replyTokenCap(replyCharBudget(10)))} tokens, depending on how talkative the bot is set
+          to be. Thinking spends the same allowance. Measured with real requests, switching it on made
+          three replies in five come back empty, and an empty reply is replaced by her fixed line. A
+          switch that silently swapped three in five of her answers for a fixed one is not worth having,
+          and the answers that did come back were not visibly better.`,
+        wideText: true,
+      }),
+    ],
+    body: html`${table(
+        ['Thinking set to', 'Time for one reply', 'Thinking text produced', 'Replies that came back unusable'],
+        REASONING_MEASUREMENTS.map(
           (m) => html`<tr>
-            <td>${m.label}</td>
-            <td>${(m.latencyMs / 1000).toFixed(1)}s</td>
-            <td>${m.reasoningChars === 0 ? 'none' : `${String(m.reasoningChars)} chars`}</td>
-            <td>${String(m.unusableOfFive)} of 5</td>
+            <th scope="row">${m.label}</th>
+            <td class="nw">${(m.latencyMs / 1000).toFixed(1)} s</td>
+            <td class="nw">${m.reasoningChars === 0 ? 'none' : `${String(m.reasoningChars)} characters`}</td>
+            <td class="nw">${String(m.unusableOfFive)} of 5</td>
           </tr>`,
-        )}
-      </tbody>
-    </table>
-
-    <p class="setup-card-note">
-      <strong>Why there is no dial.</strong> A reply's token cap is derived from the verbosity
-      dial's character budget (D-232), floored at
-      ${String(replyTokenCap(replyCharBudget(1)))} tokens and reaching
-      ${String(replyTokenCap(replyCharBudget(10)))} at verbosity 10, and the reasoning pass
-      spends the same budget. Measured in the real request shape, turning thinking on made
-      three replies in five come back empty and fail their schema, which in production throws
-      and falls back to the deterministic line. A control that silently replaced three in five
-      of her answers with a canned one is not a control worth having, and the quality at each
-      level was not visibly better in the first place.
-    </p>
-    <p class="setup-card-note">
-      Raising the token budget would make room, and that is a different change with its own
-      costs that nobody has measured. If it is ever wanted, this is the page it belongs on.
-    </p>
-
-    <h3>What the context costs, per model</h3>
-    <p class="setup-card-note">
-      Measured on the 24 GB card. The host serves
-      <strong>${String(SERVED_CONTEXT_TOKENS)}</strong> tokens, set by
-      <code>OLLAMA_CONTEXT_LENGTH</code> on the machine that runs Ollama and not by this
-      application. The application deliberately sends no per-request <code>num_ctx</code>: the
-      native endpoint the reply path has used since D-252 would honour one, so this is
-      restraint rather than impossibility, and it keeps the host's figure the one answer
-      instead of every caller carrying its own.
-    </p>
-    <table class="setup-table">
-      <thead>
-        <tr>
-          <th>Model</th>
-          <th>Context</th>
-          <th>Total</th>
-          <th>In VRAM</th>
-          <th>On CPU</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${CONTEXT_MEASUREMENTS.map(
-          (c) => html`<tr>
-            <td>${c.model}</td>
-            <td>${String(c.numCtx)}</td>
-            <td>${c.totalGb === null ? 'not measured' : `${c.totalGb.toFixed(2)} GB`}</td>
-            <td>${c.vramGb === null ? '' : `${c.vramGb.toFixed(2)} GB`}</td>
-            <td>${c.cpuGb === null ? '' : `${c.cpuGb.toFixed(2)} GB`}</td>
-          </tr>`,
-        )}
-      </tbody>
-    </table>
-    <p class="setup-card-note">
-      The 6.21 GB spill that held this deployment at 8192 for a season is a fact about
-      <strong>qwen3:32b</strong>, not about the window: that model costs 0.25 MiB of KV cache
-      per token, so 32768 needs 8 GB of it on a card with about 2 GB spare. On
-      <strong>qwen3:14b</strong> there is no spill at any window the model supports, right up
-      to its 40960 maximum. The 16384 row that failed to load twice is left as it was
-      recorded, unmeasured rather than estimated.
-    </p>
-  </section>`;
-}
-
-function modelsBody(snapshot: AiRuntimeSnapshot, csrf: string, query: AiPageQuery): SafeHtml {
-  const models = snapshot.catalog.models;
-  const routedModels = new Set([
-    snapshot.routing.intentModel,
-    snapshot.routing.replyModel,
-    snapshot.routing.defaultModel,
-  ]).size;
-  const catalogState =
-    snapshot.catalog.ok === true
-      ? 'healthy'
-      : snapshot.catalog.ok === false
-        ? 'failed'
-        : 'not loaded';
-
-  return html`<section class="model-catalog-page">
-    <header class="setup-page-header">
-      <div>
-        <span class="setup-eyebrow">AI Control</span>
-        <h1>AI Models</h1>
+        ),
+        560,
+      )}
+      <div class="cb mut">
         <p>
-          Inspect installed Ollama models, catalog health, routing assignments, and management
-          boundaries. Deployment-wide: there is one model catalog, and every bot draws from it.
+          Measured once, with five questions for each setting. A larger allowance would make room for
+          thinking; that is a different change with costs of its own that nobody has measured.
         </p>
-      </div>
-
-      <form method="post" action="/ai/models/refresh">
-        <input type="hidden" name="_csrf" value="${csrf}" />
-        <button type="submit" class="setup-button setup-button-primary setup-create-button">
-          Refresh catalog
-        </button>
-      </form>
-    </header>
-
-    ${reasoningCard()}
-
-    ${notice(query)}
-
-    <!--
-      CCB-S4-042 defect 6. An honest sentence beats a missing one, and both beat a control that
-      does not do what its label says. The operator watched the same spell-check produce three
-      different answers and had no way to learn why from this console.
-    -->
-    <div class="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700">
-      <p class="font-semibold">Why the same question can get a different answer twice</p>
-      <p class="mt-1">
-        Every model call uses <strong>temperature 0.7</strong> and asks for
-        <strong>no reasoning effort</strong>, in every mode. Temperature is what makes her sound
-        alive rather than canned: a nickname retort that came back word for word identical every
-        time would be a worse product. For a <em>task</em>, though, the same setting is a defect,
-        and it shows: the identical spell-check text sent three times produced three materially
-        different replies.
-      </p>
-      <p class="mt-2">
-        <strong>There is deliberately no setting here yet, because there is nothing to attach one
-        to.</strong> She has five reply modes and none of them is "a task": a spell-check request
-        is not a command, so it arrives as UNKNOWN and is answered in the same conversation mode,
-        with the same sampling, as small talk. Adding a temperature slider today would apply it to
-        her whole voice at once, which is not what anybody wants. Telling a task apart from a
-        conversation is a resolver change, not a settings change, and it is queued rather than
-        guessed at here.
-      </p>
-    </div>
-
-    <div class="model-catalog-status-grid">
-      <article class="model-catalog-status">
-        <span>Catalog state</span>
-        <strong>${catalogState}</strong>
-        <small>${snapshot.catalog.error ?? 'No discovery error recorded'}</small>
-      </article>
-      <article class="model-catalog-status">
-        <span>Installed models</span>
-        <strong>${models.length}</strong>
-        <small>Read only inventory from Ollama</small>
-      </article>
-      <article class="model-catalog-status">
-        <span>Routed model names</span>
-        <strong>${routedModels}</strong>
-        <small>Intent, reply, and environment default</small>
-      </article>
-      <article class="model-catalog-status">
-        <span>Last refresh</span>
-        <strong>${snapshot.catalog.at ? 'recorded' : 'not recorded'}</strong>
-        <small>${displayTime(snapshot.catalog.at)}</small>
-      </article>
-    </div>
-
-    <div class="model-catalog-toolbar">
-      <label class="setup-search">
-        <span class="setup-search-icon" aria-hidden="true">⌕</span>
-        <input
-          type="search"
-          placeholder="Search installed models"
-          aria-label="Search installed models"
-          data-model-search
-        />
-      </label>
-
-      <label class="model-catalog-filter">
-        <span>Role filter</span>
-        <select data-model-role-filter>
-          <option value="all">All models</option>
-          <option value="routed">Any routed role</option>
-          <option value="intent">Intent</option>
-          <option value="reply">Reply</option>
-          <option value="default">Environment default</option>
-          <option value="unassigned">Unassigned</option>
-        </select>
-      </label>
-
-      <div class="setup-toolbar-summary">
-        <strong data-model-visible-count>${models.length}</strong>
-        <span>visible</span>
-      </div>
-    </div>
-
-    ${
-      models.length > 0
-        ? html`<div class="model-catalog-master-detail">
-            <aside class="model-catalog-list-panel">
-              <div class="setup-list-heading">
-                <span>Installed Ollama models</span>
-                <strong>${models.length}</strong>
-              </div>
-              <div class="model-catalog-list">
-                ${models.map((model, index) => modelCatalogItem(model, snapshot.routing, index))}
-                <p class="setup-list-empty" data-model-empty hidden>
-                  No models match the current filters.
-                </p>
-              </div>
-            </aside>
-
-            <section class="model-catalog-detail-panel">
-              ${models.map((model, index) => modelDetailPanel(model, snapshot.routing, index))}
-            </section>
-          </div>`
-        : html`<section class="setup-empty">
-            <span class="setup-eyebrow">Catalog empty</span>
-            <h2>No installed models discovered</h2>
-            <p>
-              Refresh the catalog to read the current model inventory from the private Ollama
-              endpoint.
-            </p>
-            <form method="post" action="/ai/models/refresh">
-              <input type="hidden" name="_csrf" value="${csrf}" />
-              <button type="submit" class="setup-button setup-button-primary">
-                Refresh catalog
-              </button>
-            </form>
-          </section>`
-    }
-
-    <details class="setup-reference model-catalog-boundary">
-      <summary>Model management boundary</summary>
-      <div class="setup-reference-body">
-        <div class="setup-reference-intro">
-          <div>
-            <span class="setup-eyebrow">Current capability</span>
-            <h2>Discovery is read only</h2>
-            <p>
-              Catalog refresh updates the process snapshot and operations telemetry. It does not
-              install, remove, load, or unload models.
-            </p>
-          </div>
-        </div>
-
-        <div class="model-catalog-boundary-grid">
-          <div><span>Discovery</span><strong>available</strong></div>
-          <div><span>Catalog persistence</span><strong>process memory</strong></div>
-          <div><span>Pull model</span><strong>not implemented</strong></div>
-          <div><span>Remove model</span><strong>not implemented</strong></div>
-          <div><span>Load or unload</span><strong>not implemented</strong></div>
-          <div><span>Role assignment</span><strong>available in Routing</strong></div>
-          <div><span>Cloud catalog</span><strong>disabled</strong></div>
-          <div><span>Secret material shown</span><strong>no</strong></div>
-        </div>
-      </div>
-    </details>
-  </section>`;
+      </div>`,
+  });
 }
 
-function activityTone(outcome: AiActivityEvent['outcome']): 'green' | 'red' | 'amber' | 'blue' {
-  if (outcome === 'success') return 'green';
-  if (outcome === 'failure') return 'red';
-  if (outcome === 'fallback') return 'amber';
-  return 'blue';
+function variationSection(): SafeHtml {
+  return section({
+    title: 'Why the same question can get two different answers',
+    id: 'variation',
+    purpose:
+      'The model does not pick the same words every time. How freely it picks is fixed in the code; there is no setting for it.',
+    scope: 'all',
+    rows: [
+      fact(
+        'Variation when she writes a reply',
+        html`How freely the model picks its words (${mono('temperature')}). At 0 the same question gets the
+          same answer every time. At this value she sounds alive and not canned, and the same question can
+          be answered differently twice, which shows most with a task such as a spelling check.`,
+        REPLY_TEMPERATURE,
+        { id: 'variation-reply' },
+      ),
+      fact(
+        'Variation when a message is sorted',
+        'None: the same message is sorted the same way every time.',
+        SORT_TEMPERATURE,
+        { id: 'variation-sort' },
+      ),
+      row({
+        label: 'Why there is no setting',
+        id: 'variation-why',
+        hint: 'She does not tell a task apart from conversation: a request to check spelling is answered the same way as small talk. A setting here would change her whole voice at once, which nobody wants.',
+        wideText: true,
+      }),
+    ],
+  });
 }
 
-function activityTable(events: AiActivityEvent[]): SafeHtml {
-  if (events.length === 0) {
-    return html`<p class="text-sm text-slate-500">
-      No AI operations have been recorded in this process yet.
-    </p>`;
+/* ── /engine/routing ───────────────────────────────────────────────────── */
+
+function routingSections(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml[] {
+  const routing = snapshot.routing;
+  const names = modelNames(snapshot.catalog.models, routing);
+  const info = (name: string): AiModelInfo | undefined => snapshot.catalog.models.find((model) => model.name === name);
+  const options = names.map((name): [string, string] => {
+    const size = info(name)?.parameterSize;
+    return [name, size ? `${name}, ${size}` : name];
+  });
+  const blocked = serverBlocked(snapshot);
+  const unusable = blocked !== null || names.length === 0;
+  const listMissing =
+    !unusable && snapshot.catalog.ok !== true
+      ? html`The list of installed models has not been read, so only the models already chosen are offered.
+          Read it on <a href="/engine/models#installed">Models</a>.`
+      : null;
+  const def = routing.defaultModel ? { def: routing.defaultModel } : {};
+
+  const choose = section({
+    title: 'Which model does what',
+    id: 'which-model',
+    purpose:
+      'Both choices are saved together and hold from the next message. A model that is not installed on the model server is refused, and the choice before it stays. The change is recorded with your name.',
+    scope: 'all',
+    form: { action: '/ai/routing', csrf, save: 'Save both' },
+    rows: [
+      row({
+        label: 'Writes her replies',
+        hint: html`Words the answer from facts the application has already worked out. It cannot send a
+          message, read data or do anything by itself (${mono('replyModel')}).`,
+        control: field.select('replyModel', routing.replyModel, options, { ...def, disabled: unusable }),
+        ...(blocked ? { blocked } : listMissing ? { warn: listMissing } : {}),
+      }),
+      row({
+        label: 'Sorts each message',
+        hint: html`Decides what a message spoken to her is: a command, a question to look up, or
+          conversation. It only names the kind; the application decides what happens
+          (${mono('intentModel')}).`,
+        control: field.select('intentModel', routing.intentModel, options, { ...def, disabled: unusable }),
+        ...(blocked ? { blocked } : {}),
+      }),
+    ],
+  });
+
+  const sorter = snapshot.enabled ? 'The language model' : 'Fixed rules';
+  const now = section({
+    title: 'In use now',
+    id: 'in-use',
+    purpose: 'What is sorting messages at this moment.',
+    scope: 'all',
+    rows: [
+      fact(
+        'Sorting messages right now',
+        html`The fixed rules sort when the language model is not in use. The part of the code doing it
+          right now is named ${mono(snapshot.activeResolver)}. Language model or fixed rules is chosen on
+          <a href="/engine/runtime#mode">Runtime</a>.`,
+        html`<span data-routing-effective>${sorter}</span>`,
+        { id: 'sorting-now' },
+      ),
+      fact(
+        'Models chosen',
+        !routing.intentModel && !routing.replyModel
+          ? 'No model is known to this service.'
+          : routing.intentModel === routing.replyModel
+            ? 'One model does both jobs.'
+            : 'A different model for each job.',
+        html`<span data-routing-stored
+          >${!routing.intentModel && !routing.replyModel
+            ? 'None chosen'
+            : `${routing.intentModel || 'none'} sorts, ${routing.replyModel || 'none'} writes`}</span
+        >`,
+        { id: 'models-chosen' },
+      ),
+    ],
+  });
+
+  const path = section({
+    title: 'How a message is sorted',
+    id: 'how',
+    purpose:
+      'The models help the application understand and phrase. They never replace its fixed checks, and neither of them can act.',
+    scope: 'all',
+    body: html`<div class="cb">
+      <ol class="en-steps">
+        <li><strong>A message arrives for one bot.</strong> Only what that bot can do is on the list of kinds.
+          An ability that is switched off for the bot is not on it.</li>
+        <li><strong>The first model names the kind.</strong> A command, a question to look up, conversation,
+          and so on. It returns the kind and nothing else.</li>
+        <li><strong>The application checks the answer.</strong> A kind that is not on the list counts as not
+          understood. A request to publish or to withdraw counts only when the fixed rules read the message
+          the same way, so a model's mistake cannot start one.</li>
+        <li><strong>The application does the work.</strong> It looks things up, reads the archive, or asks the
+          member to confirm. No model takes part in this step.</li>
+        <li><strong>The second model words the reply.</strong> It gets the finished facts. What it writes is
+          checked before it is sent.</li>
+      </ol>
+    </div>`,
+  });
+
+  return [choose, now, path];
+}
+
+/* ── /engine/providers ─────────────────────────────────────────────────── */
+
+function providersSections(snapshot: AiRuntimeSnapshot): SafeHtml[] {
+  const place = serverPlace(snapshot.baseUrl);
+  const server = section({
+    title: 'The model server',
+    id: 'model-server',
+    purpose:
+      'One model server (Ollama) does all the work, for every bot. Everything in this section is read once at start from the environment of the service and cannot be changed in the browser.',
+    scope: 'all',
+    rows: [
+      fact(
+        'Allowed at start',
+        html`Whether the service was started with the language model allowed (${mono('LOCAL_AI_ENABLED')}).
+          When it is not, she can only answer from fixed rules, whatever is chosen on Runtime.`,
+        snapshot.available ? tag('Allowed', 'on') : tag('Switched off', 'warn'),
+        {
+          id: 'allowed',
+          ...(snapshot.available
+            ? {}
+            : {
+                warn: html`To use the language model, set ${mono('LOCAL_AI_ENABLED=true')} in the
+                  environment file on the host and restart the service.`,
+              }),
+        },
+      ),
+      fact(
+        'Address',
+        html`Where the model server is reached (${mono('LOCAL_AI_BASE_URL')}). To change it, edit the
+          environment file on the host and restart.`,
+        snapshot.baseUrl ? mono(snapshot.baseUrl) : 'Not set',
+        { id: 'address' },
+      ),
+      fact(
+        'Where that is',
+        'The service refuses to start with an address that is not on this machine or on a private network.',
+        place === 'outside' || place === 'invalid' ? tag(serverPlaceText(snapshot.baseUrl), 'warn') : serverPlaceText(snapshot.baseUrl),
+        { id: 'place' },
+      ),
+      fact(
+        'Model named at start',
+        html`Does both jobs until others are chosen on <a href="/engine/routing">Routing</a>
+          (${mono('LOCAL_AI_MODEL')}).`,
+        snapshot.routing.defaultModel || 'None',
+        { id: 'named-model' },
+      ),
+      fact(
+        'Needs a key or a password',
+        'The model server is reached without one, which is why it has to be on a private address.',
+        'No',
+        { id: 'key' },
+      ),
+    ],
+  });
+
+  const outside = section({
+    title: 'Outside providers',
+    id: 'outside',
+    purpose: 'Language models run by somebody else.',
+    scope: 'all',
+    rows: [
+      row({
+        label: 'None, and none can be added',
+        id: 'no-outside-provider',
+        hint: 'There is no setting for an outside model and no key for one is stored. When the model server fails, the fixed rules answer; nothing is ever passed on to a model somewhere else.',
+        wideText: true,
+      }),
+    ],
+  });
+
+  return [server, outside];
+}
+
+/* ── /engine/hardware ──────────────────────────────────────────────────── */
+
+function hardwareSections(snapshot: AiRuntimeSnapshot): SafeHtml[] {
+  const routing = snapshot.routing;
+  const info = (name: string): AiModelInfo | undefined => snapshot.catalog.models.find((model) => model.name === name);
+  const used: [string, string][] = [
+    ['Sorts each message', routing.intentModel],
+    ['Writes her replies', routing.replyModel],
+  ];
+
+  const reports = section({
+    title: 'What the model server reports',
+    id: 'reports',
+    purpose:
+      'The model server (Ollama) reports which models it has, and their size. That is all this page can read from it.',
+    scope: 'all',
+    rows: [
+      fact(
+        'List of installed models',
+        html`Read on request, on <a href="/engine/models#installed">Models</a>, and kept in memory until the
+          service restarts.`,
+        html`<span data-hardware-list>${listState(snapshot)}</span>`,
+        {
+          id: 'list-state',
+          ...(snapshot.catalog.ok === false && snapshot.catalog.error
+            ? { warn: `The last reading failed. ${refusalText(snapshot.catalog.error)}` }
+            : {}),
+        },
+      ),
+      fact('Last read', 'When the list was last asked for.', displayTime(snapshot.catalog.at), { id: 'last-read' }),
+      fact(
+        'The model server took',
+        'How long it needed to answer that request. A slow answer here means the server or the way to it is slow, before any model has written a word.',
+        took(snapshot.catalog.latencyMs),
+        { id: 'list-took' },
+      ),
+      fact('Where it runs', 'From the address the service was started with.', serverPlaceText(snapshot.baseUrl), {
+        id: 'where',
+      }),
+    ],
+  });
+
+  const inUse = section({
+    title: 'The models in use',
+    id: 'in-use',
+    purpose: 'What the model server says about the two models that work on every message.',
+    scope: 'all',
+    body: table(
+      ['Job', 'Model', 'Size (parameters)', 'Compression (quantization)', 'File size'],
+      used.map(([job, name]) => {
+        const model = info(name);
+        return html`<tr data-hardware-job>
+          <th scope="row">${job}</th>
+          <td>${name || 'None chosen'}</td>
+          <td>${model?.parameterSize ?? 'Not read'}</td>
+          <td>${model?.quantizationLevel ?? 'Not read'}</td>
+          <td class="nw">${model ? displayBytes(model.sizeBytes) : 'Not read'}</td>
+        </tr>`;
+      }),
+      620,
+    ),
+  });
+
+  const memory = section({
+    title: 'Graphics memory by context size',
+    id: 'memory',
+    purpose: html`Measured by hand on a graphics card with 24 GB, once, and written down. These are not live
+      figures. The room in one request is ${String(SERVED_CONTEXT_TOKENS)} tokens, set on the model server's
+      machine by ${mono('OLLAMA_CONTEXT_LENGTH')}; see <a href="/engine/runtime#context">Runtime</a>.`,
+    scope: 'all',
+    body: html`${table(
+        ['Model', 'Room in one request', 'Memory needed', 'On the graphics card (VRAM)', 'In main memory, on the processor'],
+        CONTEXT_MEASUREMENTS.map(
+          (c) => html`<tr>
+            <th scope="row">${c.model}</th>
+            <td class="nw">
+              ${String(c.numCtx)} tokens${c.numCtx === SERVED_CONTEXT_TOKENS && c.model === routing.replyModel
+                ? html` ${tag('in use', 'on')}`
+                : ''}
+            </td>
+            <td class="nw">${c.totalGb === null ? 'not measured' : `${c.totalGb.toFixed(2)} GB`}</td>
+            <td class="nw">${c.vramGb === null ? '' : `${c.vramGb.toFixed(2)} GB`}</td>
+            <td class="nw">${c.cpuGb === null ? '' : `${c.cpuGb.toFixed(2)} GB`}</td>
+          </tr>`,
+        ),
+        720,
+      )}
+      <div class="cb mut">
+        <p>
+          A model that does not fit on the graphics card is run partly on the processor, and everything gets
+          much slower. That happened with qwen3:32b at 32768 tokens: 6.21 GB did not fit. It is a fact about
+          that model, which needs a quarter of a megabyte for every token of room, and not about the size of
+          the window: qwen3:14b fits entirely on the card at every size it supports, up to its largest,
+          40960.
+        </p>
+        <p>The row that says "not measured" failed to load twice. It is left as it was recorded and not estimated.</p>
+      </div>`,
+  });
+
+  const unseen = section({
+    title: 'What is not reported',
+    id: 'not-reported',
+    purpose: 'So that an empty space on this page is not read as "all is well".',
+    scope: 'all',
+    rows: [
+      row({
+        label: 'Load, temperature and graphics memory in use',
+        id: 'not-reported-live',
+        hint: html`The panel reads none of them, so it shows none. To see them, look on the machine that runs
+          the model server. Whether replies are slow shows on <a href="/engine/telemetry">Telemetry</a>, which
+          measures the replies themselves.`,
+        wideText: true,
+      }),
+    ],
+  });
+
+  return [reports, inUse, memory, unseen];
+}
+
+/* ── /engine/telemetry ─────────────────────────────────────────────────── */
+
+const FAILURE_REASONS: Record<string, string> = {
+  timeout: 'the model took longer than the time limit',
+  'http-error': 'the model server answered with an error',
+  'invalid-output': "the model's answer was empty or not in the agreed form",
+  'guard-rejection': 'a check refused what the model wrote',
+  unavailable: 'the model is not installed or could not be reached',
+  'runtime-error': 'another error',
+};
+
+function reasonText(category: string | null): SafeHtml | string {
+  if (!category) return 'None';
+  const plain = FAILURE_REASONS[category];
+  return plain ? html`${plain} ${mono(category)}` : mono(category);
+}
+
+const PART_WORDS: Record<AiActivityEvent['role'], string> = {
+  intent: 'Sorting',
+  reply: 'Writing',
+  runtime: 'Model or rules',
+  routing: 'Choice of models',
+  catalog: 'List of models',
+  probe: 'Check of the models',
+};
+
+const OUTCOME_WORDS: Record<AiActivityEvent['outcome'], string> = {
+  success: 'worked',
+  failure: 'failed',
+  fallback: 'fixed rules answered',
+  change: 'changed',
+};
+
+const OPERATION_WORDS: Record<string, string> = {
+  classify: 'sort a message',
+  refresh: 'read the list',
+  'role-models': 'check the chosen models',
+  'role-assignment': 'choose the models',
+  enable: 'switch the language model on',
+  disable: 'switch to fixed rules',
+};
+
+const DETAIL_WORDS: Record<string, string> = {
+  'classification accepted': 'accepted as sorted',
+  'deterministic guard override': 'set aside by a fixed check',
+  'all selected models present': 'both chosen models are installed',
+  'local role routing updated': 'saved',
+  'local AI enabled': 'language model in use',
+  'deterministic rules enabled': 'fixed rules in use',
+};
+
+function operationText(event: AiActivityEvent): SafeHtml | string {
+  const known = OPERATION_WORDS[event.operation];
+  if (known) return known;
+  // A reply's operation is the kind of reply the application asked for, in the code's word.
+  return event.role === 'reply' ? html`write a reply ${mono(event.operation)}` : mono(event.operation);
+}
+
+function detailText(event: AiActivityEvent): SafeHtml | string {
+  const known = DETAIL_WORDS[event.detail];
+  if (known) return known;
+  const found = /^(\d+) models discovered$/.exec(event.detail);
+  if (found) return `${found[1] ?? '0'} models found`;
+  if (FAILURE_REASONS[event.detail]) return reasonText(event.detail);
+  return mono(event.detail);
+}
+
+function mean(total: number, calls: number): number {
+  return calls === 0 ? 0 : total / calls;
+}
+
+function share(part: number, whole: number): string {
+  return whole === 0 ? '0%' : `${String(Math.round((part / whole) * 100))}%`;
+}
+
+/**
+ * The first lines of the page: what is slowing her down right now, if the figures show it.
+ *
+ * Read from what is measured, in this order: the model is not in use at all; nothing was
+ * written lately; replies failed; replies run into the time limit; replies wait for each
+ * other. When none of those holds, the time is the model writing, and the line says so
+ * rather than calling it fast or slow, which no threshold here could decide for a group.
+ */
+function speedStatement(snapshot: AiRuntimeSnapshot, q: ModelQueueSnapshot): SafeHtml {
+  if (!snapshot.enabled) {
+    return notice(
+      'plain',
+      'The language model is not in use',
+      html`She answers from fixed rules, which take no time worth measuring, so there is nothing here to make
+        her slow. ${snapshot.available ? '' : 'The language model is switched off for this service. '}Which of
+        the two answers is chosen on <a href="/engine/runtime#mode">Runtime</a>.`,
+    );
   }
 
-  return html`<div class="overflow-x-auto">
-    <table class="min-w-full text-left text-sm">
-      <thead class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-        <tr>
-          <th class="px-3 py-2 font-medium">Time</th>
-          <th class="px-3 py-2 font-medium">Lane</th>
-          <th class="px-3 py-2 font-medium">Outcome</th>
-          <th class="px-3 py-2 font-medium">Operation</th>
-          <th class="px-3 py-2 font-medium">Model</th>
-          <th class="px-3 py-2 font-medium">Latency</th>
-          <th class="px-3 py-2 font-medium">Detail</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y divide-slate-100">
-        ${[...events].reverse().map(
-          (event) =>
-            html`<tr>
-              <td class="whitespace-nowrap px-3 py-3 text-slate-600">${displayTime(event.at)}</td>
-              <td class="px-3 py-3 font-medium text-slate-900">${event.role}</td>
-              <td class="px-3 py-3">${badge(event.outcome, activityTone(event.outcome))}</td>
-              <td class="px-3 py-3 text-slate-600">${event.operation}</td>
-              <td class="px-3 py-3 text-slate-600">${event.model ?? 'System'}</td>
-              <td class="px-3 py-3 text-slate-600">${displayLatency(event.latencyMs)}</td>
-              <td class="px-3 py-3 text-slate-600">${event.detail}</td>
-            </tr>`,
-        )}
-      </tbody>
-    </table>
-  </div>`;
-}
+  const o = q.overall;
+  if (o.calls === 0) {
+    return notice(
+      'plain',
+      q.inFlight > 0
+        ? `${String(q.inFlight)} ${q.inFlight === 1 ? 'reply is' : 'replies are'} being written right now, and none was finished in the last ${String(q.windowMinutes)} minutes`
+        : `No reply was written in the last ${String(q.windowMinutes)} minutes`,
+      'So there is nothing to judge yet. The figures fill in as she answers. They are kept in memory and start empty after a restart.',
+    );
+  }
 
-function capabilityRow(
-  capability: string,
-  status: string,
-  tone: 'green' | 'slate' | 'amber' | 'blue',
-  proof: string,
-): SafeHtml {
-  return html`<tr>
-    <td class="px-3 py-3 font-medium text-slate-900">${capability}</td>
-    <td class="px-3 py-3">${badge(status, tone)}</td>
-    <td class="px-3 py-3 text-slate-600">${proof}</td>
-  </tr>`;
-}
+  const total = mean(o.totalMs, o.calls);
+  const waited = mean(o.waitedMs, o.calls);
+  const limit = snapshot.timeoutMs;
+  const lead = `A reply took ${took(total)} on average over the last ${String(q.windowMinutes)} minutes (${String(o.calls)} ${o.calls === 1 ? 'reply' : 'replies'}).`;
+  const runtimeLink = html`The limit, and what happens when it is passed, are on
+    <a href="/engine/runtime#time-limit">Runtime</a>.`;
 
-function capabilityMatrix(snapshot: AiRuntimeSnapshot): SafeHtml {
-  return card(
-    'Capability and trust matrix',
-    html`<div class="overflow-x-auto">
-      <table class="min-w-full text-left text-sm">
-        <thead class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-          <tr>
-            <th class="px-3 py-2 font-medium">Capability</th>
-            <th class="px-3 py-2 font-medium">Status</th>
-            <th class="px-3 py-2 font-medium">Technical proof</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-slate-100">
-          ${capabilityRow(
-            'Private local inference',
-            snapshot.available ? 'Available' : 'Disabled',
-            snapshot.available ? 'green' : 'amber',
-            endpointScope(snapshot.baseUrl),
-          )}
-          ${capabilityRow(
-            'Independent role routing',
-            'Enabled',
-            'green',
-            `${snapshot.routing.intentModel} for intent, ${snapshot.routing.replyModel} for replies`,
-          )}
-          ${capabilityRow(
-            'Deterministic action execution',
-            'Enforced',
-            'green',
-            'Models classify or phrase but cannot execute actions',
-          )}
-          ${capabilityRow(
-            'Consent safety gate',
-            'Enforced',
-            'green',
-            'Publish and unpublish require deterministic agreement',
-          )}
-          ${capabilityRow(
-            'Automatic rule fallback',
-            'Enabled',
-            'green',
-            'Model failures return to deterministic rules',
-          )}
-          ${capabilityRow(
-            'Content-free operations telemetry',
-            'Enabled',
-            'green',
-            'Only model, lane, outcome, latency, and fixed metadata are buffered',
-          )}
-          ${capabilityRow(
-            'Audited operator changes',
-            'Enabled',
-            'green',
-            'Runtime, routing, and telemetry reset actions write audit records',
-          )}
-          ${capabilityRow(
-            'Cloud providers',
-            'Disabled',
-            'slate',
-            'No cloud provider configuration exists',
-          )}
-          ${capabilityRow(
-            'Automatic cloud fallback',
-            'Disabled',
-            'slate',
-            'No route can silently leave the private lane',
-          )}
-          ${
-            // "Not configured / reserved for a later phase" survived the knowledge base
-            // shipping (CCB-S5-022/023); corrected under CCB-S5-063.
-            capabilityRow(
-              'Private RAG (knowledge base)',
-              'Built, switched per bot',
-              'green',
-              'Local retrieval over documents the operator uploads, fenced as quoted material',
-            )
-          }
-          ${capabilityRow(
-            'Model comparison',
-            'Disabled',
-            'slate',
-            'Parallel comparison requests are not active',
-          )}
-        </tbody>
-      </table>
-    </div>`,
+  if (o.failed > 0) {
+    const reason = snapshot.operations.reply.lastErrorCategory;
+    return notice(
+      'warn',
+      `${String(o.failed)} of ${String(o.calls)} replies did not come back from the model`,
+      html`${lead} For each one that failed she sent her fixed line instead.
+        ${reason ? html`The last reason recorded: ${reasonText(reason)}. ` : ''}${runtimeLink}`,
+    );
+  }
+  if (limit > 0 && total >= limit * NEAR_LIMIT_SHARE) {
+    return notice(
+      'warn',
+      'Replies are close to the time limit',
+      html`${lead} A reply is given up after ${took(limit)}, so some of them will be cut off and replaced by
+        her fixed line. ${runtimeLink}`,
+    );
+  }
+  if (o.totalMs > 0 && o.waitedMs / o.totalMs >= WAITING_SHARE_WORTH_SAYING) {
+    return notice(
+      'warn',
+      'Replies are waiting for each other',
+      html`${lead} Of that, ${took(waited)} was waiting for another reply to be finished: the model server
+        writes ${q.assumedParallelism === 1 ? 'one reply' : `${String(q.assumedParallelism)} replies`} at a
+        time. The table per bot below shows who waits.`,
+    );
+  }
+  return notice(
+    'plain',
+    `A reply takes about ${took(total)}`,
+    html`${lead} Nothing failed, and replies hardly waited for each other, so nearly all of that time is the
+      model writing. A shorter reply or a smaller model is what makes it faster; the model is chosen on
+      <a href="/engine/routing">Routing</a>.`,
   );
 }
 
-function privateDataPath(): SafeHtml {
-  return card(
-    'Private data path',
-    html`<div class="grid gap-3 text-sm md:grid-cols-5">
-      <div class="rounded-lg border border-slate-200 p-3">
-        <strong class="block text-slate-900">1. SimpleX input</strong>
-        <span class="text-slate-600"
-          >Message enters CIND3R3LLA through the existing private bot path.</span
-        >
-      </div>
-      <div class="rounded-lg border border-slate-200 p-3">
-        <strong class="block text-slate-900">2. Deterministic guard</strong>
-        <span class="text-slate-600"
-          >Rules establish safety boundaries and the allowed intent catalog.</span
-        >
-      </div>
-      <div class="rounded-lg border border-slate-200 p-3">
-        <strong class="block text-slate-900">3. Private model lane</strong>
-        <span class="text-slate-600"
-          >Ollama is reached over a private route only; the boot guard refuses any endpoint
-          outside loopback or private address space.</span
-        >
-      </div>
-      <div class="rounded-lg border border-slate-200 p-3">
-        <strong class="block text-slate-900">4. Guarded result</strong>
-        <span class="text-slate-600"
-          >Structured output is checked before CIND3R3LLA accepts it.</span
-        >
-      </div>
-      <div class="rounded-lg border border-slate-200 p-3">
-        <strong class="block text-slate-900">5. Deterministic execution</strong>
-        <span class="text-slate-600"
-          >Only application code can read data, confirm consent, or perform an action.</span
-        >
-      </div>
-    </div>`,
-  );
-}
+function speedSection(snapshot: AiRuntimeSnapshot, q: ModelQueueSnapshot): SafeHtml {
+  const o = q.overall;
+  const sort = snapshot.operations.intent;
+  const rate = modelQueue.observedCharsPerSecond();
+  const none = `No reply in the last ${String(q.windowMinutes)} minutes`;
 
-function overviewBody(snapshot: AiRuntimeSnapshot): SafeHtml {
-  const operations = snapshot.operations;
-
-  return html`
-    ${card(
-      'Operations overview',
-      html`<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        ${stat('Total AI requests', operations.summary.totalRequests)}
-        ${stat('Successful calls', operations.summary.successes, 'green')}
-        ${stat(
-          'Failures',
-          operations.summary.failures,
-          operations.summary.failures > 0 ? 'red' : 'slate',
-        )}
-        ${stat(
-          'Fallbacks',
-          operations.summary.fallbacks,
-          operations.summary.fallbacks > 0 ? 'amber' : 'slate',
-        )}
-        ${stat('Success rate', displayRate(operations.summary.successRate), 'green')}
-        ${stat(
-          'Fallback rate',
-          displayRate(operations.summary.fallbackRate),
-          operations.summary.fallbacks > 0 ? 'amber' : 'slate',
-        )}
-        ${stat('Installed models', snapshot.catalog.models.length)}
-        ${stat('Stored member content', '0', 'green')}
-      </div>`,
-    )}
-    <div class="mt-4">${capabilityMatrix(snapshot)}</div>
-    <div class="mt-4">${privateDataPath()}</div>
-  `;
-}
-
-function runtimeBody(snapshot: AiRuntimeSnapshot, csrf: string, query: AiPageQuery): SafeHtml {
-  const requestedMode = snapshot.requestedEnabled ? 'Local AI' : 'Deterministic rules';
-  const effectiveMode = snapshot.enabled ? 'Local AI' : 'Deterministic rules';
-  const aligned = snapshot.requestedEnabled === snapshot.enabled;
-  const probeState =
-    snapshot.probe.ok === true ? 'passed' : snapshot.probe.ok === false ? 'failed' : 'not tested';
-  const catalogState =
-    snapshot.catalog.ok === true
-      ? `${snapshot.catalog.models.length} models discovered`
-      : snapshot.catalog.ok === false
-        ? 'refresh failed'
-        : 'not loaded';
-
-  return html`<section class="runtime-control-page">
-    <header class="setup-page-header runtime-control-header">
-      <div>
-        <span class="setup-eyebrow">AI Control</span>
-        <h1>Runtime Control</h1>
-        <p>
-          Control the active inference lane, compare the stored request with the effective mode, and
-          verify the private runtime boundary. Deployment-wide: switching the lane switches it for
-          every bot at once.
-        </p>
-      </div>
-
-      <form method="post" action="/ai/test">
-        <input type="hidden" name="_csrf" value="${csrf}" />
-        <button type="submit" class="setup-button setup-button-primary setup-create-button">
-          Test active models
-        </button>
-      </form>
-    </header>
-
-    ${notice(query)}
-
-    <div class="runtime-control-status-grid">
-      <article class="runtime-control-status" data-runtime-stored-state>
-        <span>Stored setting</span>
-        <strong>${requestedMode}</strong>
-        <small>Persistent requested runtime mode</small>
-      </article>
-      <article class="runtime-control-status" data-runtime-effective-state>
-        <span>Effective mode</span>
-        <strong>${effectiveMode}</strong>
-        <small>Mode currently serving requests</small>
-      </article>
-      <article class="runtime-control-status">
-        <span>Environment gate</span>
-        <strong>${snapshot.available ? 'open' : 'closed'}</strong>
-        <small
-          >${snapshot.available ? 'Private provider available' : 'Local AI disabled by environment'}</small
-        >
-      </article>
-      <article class="runtime-control-status">
-        <span>Active resolver</span>
-        <strong>${snapshot.activeResolver}</strong>
-        <small
-          >${aligned ? 'Stored and active state aligned' : 'Stored and active state differ'}</small
-        >
-      </article>
-    </div>
-
-    <div class="runtime-control-badges">
-      ${badge(aligned ? 'stored and active aligned' : 'stored and active differ', aligned ? 'green' : 'amber')}
-      ${badge(`role probe ${probeState}`, snapshot.probe.ok === true ? 'green' : snapshot.probe.ok === false ? 'red' : 'slate')}
-      ${badge(`catalog ${catalogState}`, snapshot.catalog.ok === true ? 'green' : snapshot.catalog.ok === false ? 'red' : 'slate')}
-      ${badge(endpointScope(snapshot.baseUrl), endpointScope(snapshot.baseUrl) === 'External endpoint' ? 'amber' : 'blue')}
-      ${badge('cloud fallback disabled', 'slate')}
-    </div>
-
-    <section class="runtime-control-mode-panel">
-      <header class="runtime-control-section-header">
-        <div>
-          <span class="setup-eyebrow">Runtime mode</span>
-          <h2>Select the active processing lane</h2>
-          <p>
-            Every change is persisted, audited, and applied immediately when its safety checks pass.
-          </p>
-        </div>
-      </header>
-
-      <div class="runtime-control-mode-grid">
-        <article
-          class="runtime-control-mode-card"
-          data-runtime-mode="local"
-          data-state="${snapshot.enabled ? 'active' : snapshot.requestedEnabled ? 'stored' : 'inactive'}"
-        >
-          <div class="runtime-control-mode-icon">AI</div>
-          <div class="runtime-control-mode-copy">
-            <div class="runtime-control-mode-title">
-              <h3>Local AI</h3>
-              ${badge(snapshot.enabled ? 'active' : snapshot.requestedEnabled ? 'stored' : 'inactive', snapshot.enabled ? 'green' : snapshot.requestedEnabled ? 'amber' : 'slate')}
-            </div>
-            <p>
-              Use the configured private Ollama lane for intent classification and guarded replies.
-            </p>
-
-            <dl class="runtime-control-mode-facts">
-              <div>
-                <dt>Availability</dt>
-                <dd>${snapshot.available ? 'available' : 'blocked'}</dd>
-              </div>
-              <div>
-                <dt>Provider</dt>
-                <dd>Ollama</dd>
-              </div>
-              <div>
-                <dt>Probe</dt>
-                <dd>${probeState}</dd>
-              </div>
-              <div>
-                <dt>Fallback</dt>
-                <dd>deterministic rules</dd>
-              </div>
-            </dl>
-
-            <form method="post" action="/ai/runtime">
-              <input type="hidden" name="_csrf" value="${csrf}" />
-              <input type="hidden" name="mode" value="local" />
-              <button
-                type="submit"
-                class="setup-button setup-button-primary"
-                ${!snapshot.available || snapshot.enabled ? raw('disabled') : ''}
-              >
-                ${snapshot.enabled ? 'Local AI active' : 'Enable Local AI'}
-              </button>
-            </form>
-          </div>
-        </article>
-
-        <article
-          class="runtime-control-mode-card"
-          data-runtime-mode="rules"
-          data-state="${snapshot.enabled ? 'inactive' : 'active'}"
-        >
-          <div class="runtime-control-mode-icon">R</div>
-          <div class="runtime-control-mode-copy">
-            <div class="runtime-control-mode-title">
-              <h3>Deterministic rules</h3>
-              ${badge(snapshot.enabled ? 'available' : 'active', snapshot.enabled ? 'blue' : 'green')}
-            </div>
-            <p>
-              Keep all request handling inside deterministic application rules without model
-              inference.
-            </p>
-
-            <dl class="runtime-control-mode-facts">
-              <div>
-                <dt>Availability</dt>
-                <dd>always available</dd>
-              </div>
-              <div>
-                <dt>Provider</dt>
-                <dd>application rules</dd>
-              </div>
-              <div>
-                <dt>Network</dt>
-                <dd>not required</dd>
-              </div>
-              <div>
-                <dt>Safety</dt>
-                <dd>baseline mode</dd>
-              </div>
-            </dl>
-
-            <form method="post" action="/ai/runtime">
-              <input type="hidden" name="_csrf" value="${csrf}" />
-              <input type="hidden" name="mode" value="rules" />
-              <button
-                type="submit"
-                class="setup-button setup-button-secondary"
-                ${snapshot.enabled ? '' : raw('disabled')}
-              >
-                ${snapshot.enabled ? 'Use deterministic rules' : 'Rules active'}
-              </button>
-            </form>
-          </div>
-        </article>
-      </div>
-
-      <div class="runtime-control-safety-note">
-        <strong>Fail closed activation</strong>
-        <span>
-          Local AI becomes effective only after the selected role models are confirmed. Any failure
-          keeps or returns the runtime to deterministic rules.
-        </span>
-      </div>
-    </section>
-
-    <div class="runtime-control-secondary-grid">
-      <section class="runtime-control-panel">
-        <header class="runtime-control-panel-header">
-          <div>
-            <span class="setup-eyebrow">Health</span>
-            <h2>Runtime health</h2>
-          </div>
-          <a href="/ai/testing" class="setup-button setup-button-quiet">Open testing</a>
-        </header>
-
-        <dl class="runtime-control-list">
-          <div>
-            <dt>Last role probe</dt>
-            <dd>${displayTime(snapshot.probe.at)}</dd>
-          </div>
-          <div>
-            <dt>Probe result</dt>
-            <dd>${probeState}</dd>
-          </div>
-          <div>
-            <dt>Probe latency</dt>
-            <dd>${displayLatency(snapshot.probe.latencyMs)}</dd>
-          </div>
-          <div>
-            <dt>Model catalog</dt>
-            <dd>${catalogState}</dd>
-          </div>
-          <div>
-            <dt>Intent model</dt>
-            <dd>${snapshot.routing.intentModel}</dd>
-          </div>
-          <div>
-            <dt>Reply model</dt>
-            <dd>${snapshot.routing.replyModel}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <section class="runtime-control-panel">
-        <header class="runtime-control-panel-header">
-          <div>
-            <span class="setup-eyebrow">Boundary</span>
-            <h2>Configuration boundary</h2>
-          </div>
-          <a href="/ai/routing" class="setup-button setup-button-quiet">Open routing</a>
-        </header>
-
-        <dl class="runtime-control-list">
-          <div>
-            <dt>Provider</dt>
-            <dd>Ollama</dd>
-          </div>
-          <div>
-            <dt>Endpoint scope</dt>
-            <dd>${endpointScope(snapshot.baseUrl)}</dd>
-          </div>
-          <div>
-            <dt>Browser endpoint editing</dt>
-            <dd>blocked by design</dd>
-          </div>
-          <div>
-            <dt>Automatic cloud fallback</dt>
-            <dd>disabled</dd>
-          </div>
-          <div>
-            <dt>Configuration source</dt>
-            <dd>environment and persisted mode</dd>
-          </div>
-          <div>
-            <dt>Audit action</dt>
-            <dd>local-ai.toggle</dd>
-          </div>
-        </dl>
-      </section>
-    </div>
-
-    <section class="runtime-control-activation">
-      <header class="runtime-control-section-header">
-        <div>
-          <span class="setup-eyebrow">Activation path</span>
-          <h2>What happens when Local AI is enabled</h2>
-          <p>
-            The stored request and effective runtime state are deliberately shown as separate facts.
-          </p>
-        </div>
-      </header>
-
-      <ol class="runtime-control-activation-steps">
-        <li>
-          <span>1</span><strong>Store request</strong
-          ><small>Persist the desired runtime mode.</small>
-        </li>
-        <li>
-          <span>2</span><strong>Verify models</strong
-          ><small>Confirm every selected local role model.</small>
-        </li>
-        <li>
-          <span>3</span><strong>Activate lane</strong
-          ><small>Switch only after the private probe passes.</small>
-        </li>
-        <li>
-          <span>4</span><strong>Audit result</strong
-          ><small>Record the operator and runtime change.</small>
-        </li>
-      </ol>
-    </section>
-
-    <details class="setup-technical runtime-control-technical">
-      <summary>Technical details</summary>
-      <div class="setup-technical-content">
-        <dl class="setup-technical-grid">
-          <div>
-            <dt>Endpoint</dt>
-            <dd>${snapshot.baseUrl || 'not configured'}</dd>
-          </div>
-          <div>
-            <dt>Timeout</dt>
-            <dd>${snapshot.timeoutMs > 0 ? `${snapshot.timeoutMs} ms` : 'not configured'}</dd>
-          </div>
-          <div>
-            <dt>Default model</dt>
-            <dd>${snapshot.routing.defaultModel || 'not configured'}</dd>
-          </div>
-          <div>
-            <dt>Requested enabled</dt>
-            <dd>${snapshot.requestedEnabled ? 'true' : 'false'}</dd>
-          </div>
-          <div>
-            <dt>Effective enabled</dt>
-            <dd>${snapshot.enabled ? 'true' : 'false'}</dd>
-          </div>
-          <div>
-            <dt>Active resolver</dt>
-            <dd>${snapshot.activeResolver}</dd>
-          </div>
-        </dl>
-      </div>
-    </details>
-  </section>`;
-}
-
-function routingBody(snapshot: AiRuntimeSnapshot, csrf: string, query: AiPageQuery): SafeHtml {
-  const availableModels = modelNames(snapshot.catalog.models, snapshot.routing);
-  const intentInfo = snapshot.catalog.models.find(
-    (model) => model.name === snapshot.routing.intentModel,
-  );
-  const replyInfo = snapshot.catalog.models.find(
-    (model) => model.name === snapshot.routing.replyModel,
-  );
-  const routesAligned = snapshot.routing.intentModel === snapshot.routing.replyModel;
-  const catalogState =
-    snapshot.catalog.ok === true
-      ? `${snapshot.catalog.models.length} models available`
-      : snapshot.catalog.ok === false
-        ? 'catalog failed'
-        : 'catalog not loaded';
-
-  return html`<section class="ai-routing-page">
-    <header class="setup-page-header">
-      <div>
-        <span class="setup-eyebrow">AI Control</span>
-        <h1>AI Routing</h1>
-        <p>
-          Assign independent local models to intent classification and guarded reply wording while
-          keeping execution inside deterministic application code. Deployment-wide: the routing
-          applies to every bot, and no bot has a model of its own.
-        </p>
-      </div>
-
-      <form method="post" action="/ai/test">
-        <input type="hidden" name="_csrf" value="${csrf}" />
-        <button type="submit" class="setup-button setup-button-primary setup-create-button">
-          Test active models
-        </button>
-      </form>
-    </header>
-
-    ${notice(query)}
-
-    <div class="ai-routing-status-grid">
-      <article class="ai-routing-status" data-routing-stored-state>
-        <span>Stored intent route</span>
-        <strong>${snapshot.routing.intentModel}</strong>
-        <small>${intentInfo?.parameterSize ?? 'Model metadata not loaded'}</small>
-      </article>
-      <article class="ai-routing-status">
-        <span>Stored reply route</span>
-        <strong>${snapshot.routing.replyModel}</strong>
-        <small>${replyInfo?.parameterSize ?? 'Model metadata not loaded'}</small>
-      </article>
-      <article class="ai-routing-status" data-routing-effective-state>
-        <span>Effective resolver</span>
-        <strong>${snapshot.activeResolver}</strong>
-        <small>${snapshot.enabled ? 'Local AI active' : 'Deterministic rules active'}</small>
-      </article>
-      <article class="ai-routing-status">
-        <span>Catalog state</span>
-        <strong>${catalogState}</strong>
-        <small
-          >${routesAligned ? 'Both lanes share one model' : 'Independent role models active'}</small
-        >
-      </article>
-    </div>
-
-    <form method="post" action="/ai/routing" class="ai-routing-form">
-      <input type="hidden" name="_csrf" value="${csrf}" />
-
-      <div class="ai-routing-lane-grid">
-        <article class="ai-routing-lane" data-routing-lane="intent">
-          <header>
-            <div class="ai-routing-lane-icon">I</div>
-            <div>
-              <span class="setup-eyebrow">Lane one</span>
-              <h2>Intent classification</h2>
-              <p>
-                Classifies member text into the allowed intent catalog without executing actions.
-              </p>
-            </div>
-          </header>
-
-          <label class="ai-routing-select">
-            <span>Intent model</span>
-            ${modelSelect('intentModel', snapshot.routing.intentModel, availableModels)}
-          </label>
-
-          <dl class="ai-routing-facts">
-            <div>
-              <dt>Current model</dt>
-              <dd>${snapshot.routing.intentModel}</dd>
-            </div>
-            <div>
-              <dt>Family</dt>
-              <dd>${intentInfo?.family ?? 'not loaded'}</dd>
-            </div>
-            <div>
-              <dt>Parameters</dt>
-              <dd>${intentInfo?.parameterSize ?? 'not loaded'}</dd>
-            </div>
-            <div>
-              <dt>Quantization</dt>
-              <dd>${intentInfo?.quantizationLevel ?? 'not loaded'}</dd>
-            </div>
-          </dl>
-
-          <div class="ai-routing-boundary-note">
-            <strong>Deterministic guard remains authoritative</strong>
-            <span>Consent decisions and application actions are never delegated to this lane.</span>
-          </div>
-        </article>
-
-        <article class="ai-routing-lane" data-routing-lane="reply">
-          <header>
-            <div class="ai-routing-lane-icon">R</div>
-            <div>
-              <span class="setup-eyebrow">Lane two</span>
-              <h2>Reply wording</h2>
-              <p>
-                Rephrases completed read only answers while preserving required facts and literals.
-              </p>
-            </div>
-          </header>
-
-          <label class="ai-routing-select">
-            <span>Reply model</span>
-            ${modelSelect('replyModel', snapshot.routing.replyModel, availableModels)}
-          </label>
-
-          <dl class="ai-routing-facts">
-            <div>
-              <dt>Current model</dt>
-              <dd>${snapshot.routing.replyModel}</dd>
-            </div>
-            <div>
-              <dt>Family</dt>
-              <dd>${replyInfo?.family ?? 'not loaded'}</dd>
-            </div>
-            <div>
-              <dt>Parameters</dt>
-              <dd>${replyInfo?.parameterSize ?? 'not loaded'}</dd>
-            </div>
-            <div>
-              <dt>Quantization</dt>
-              <dd>${replyInfo?.quantizationLevel ?? 'not loaded'}</dd>
-            </div>
-          </dl>
-
-          <div class="ai-routing-boundary-note">
-            <strong>No transport or execution access</strong>
-            <span
-              >This lane receives a finished draft and cannot send messages or perform
-              actions.</span
-            >
-          </div>
-        </article>
-      </div>
-
-      <footer class="ai-routing-actions">
-        <div>
-          <strong>Apply both lanes together</strong>
-          <span>Every selected model must exist in the current Ollama catalog.</span>
-        </div>
-        <button type="submit" class="setup-button setup-button-primary">Apply model routing</button>
-      </footer>
-    </form>
-
-    <section class="ai-routing-path">
-      <header class="runtime-control-section-header">
-        <div>
-          <span class="setup-eyebrow">Processing path</span>
-          <h2>How the two lanes cooperate</h2>
-          <p>
-            The selected models support the application but never replace its deterministic safety
-            layer.
-          </p>
-        </div>
-      </header>
-
-      <ol class="ai-routing-path-steps">
-        <li>
-          <span>1</span><strong>Receive input</strong
-          ><small>SimpleX event enters the assigned bot context.</small>
-        </li>
-        <li>
-          <span>2</span><strong>Apply guard</strong
-          ><small>Application rules define the allowed intent space.</small>
-        </li>
-        <li>
-          <span>3</span><strong>Classify intent</strong
-          ><small>The intent model returns structured classification only.</small>
-        </li>
-        <li>
-          <span>4</span><strong>Build answer</strong
-          ><small>Deterministic code prepares facts and the safe draft.</small>
-        </li>
-        <li>
-          <span>5</span><strong>Phrase reply</strong
-          ><small>The reply model may improve wording without action access.</small>
-        </li>
-      </ol>
-    </section>
-
-    <details class="setup-technical ai-routing-technical">
-      <summary>Technical details</summary>
-      <div class="setup-technical-content">
-        <dl class="setup-technical-grid">
-          <div>
-            <dt>Environment default</dt>
-            <dd>${snapshot.routing.defaultModel}</dd>
-          </div>
-          <div>
-            <dt>Persistence</dt>
-            <dd>settings table</dd>
-          </div>
-          <div>
-            <dt>Validation source</dt>
-            <dd>installed Ollama catalog</dd>
-          </div>
-          <div>
-            <dt>Apply behavior</dt>
-            <dd>immediate after persistence</dd>
-          </div>
-          <div>
-            <dt>Missing model policy</dt>
-            <dd>refuse and keep previous route</dd>
-          </div>
-          <div>
-            <dt>Audit action</dt>
-            <dd>local-ai.routing.update</dd>
-          </div>
-          <div>
-            <dt>Cloud route</dt>
-            <dd>disabled</dd>
-          </div>
-          <div>
-            <dt>Execution access</dt>
-            <dd>none</dd>
-          </div>
-        </dl>
-      </div>
-    </details>
-  </section>`;
-}
-
-function hardwareBody(snapshot: AiRuntimeSnapshot, csrf: string, query: AiPageQuery): SafeHtml {
-  const intentModel = snapshot.catalog.models.find(
-    (model) => model.name === snapshot.routing.intentModel,
-  );
-  const replyModel = snapshot.catalog.models.find(
-    (model) => model.name === snapshot.routing.replyModel,
-  );
-  const catalogState =
-    snapshot.catalog.ok === true
-      ? 'healthy'
-      : snapshot.catalog.ok === false
-        ? 'failed'
-        : 'not loaded';
-
-  return html`<section class="ai-hardware-page">
-    <header class="setup-page-header">
-      <div>
-        <span class="setup-eyebrow">AI Control</span>
-        <h1>AI Hardware</h1>
-        <p>
-          Inspect the hardware facts currently available through Ollama and keep every missing
-          telemetry source clearly marked as not integrated.
-        </p>
-      </div>
-
-      <form method="post" action="/ai/models/refresh">
-        <input type="hidden" name="_csrf" value="${csrf}" />
-        <button type="submit" class="setup-button setup-button-primary setup-create-button">
-          Refresh hardware facts
-        </button>
-      </form>
-    </header>
-
-    ${notice(query)}
-
-    <div class="ai-hardware-status-grid">
-      <article class="ai-hardware-status" data-hardware-catalog-state>
-        <span>Catalog state</span>
-        <strong>${catalogState}</strong>
-        <small>${snapshot.catalog.models.length} installed models visible</small>
-      </article>
-      <article class="ai-hardware-status">
-        <span>Runtime mode</span>
-        <strong>${snapshot.enabled ? 'Local AI' : 'Deterministic rules'}</strong>
-        <small>${snapshot.activeResolver}</small>
-      </article>
-      <article class="ai-hardware-status">
-        <span>Provider boundary</span>
-        <strong>Ollama</strong>
-        <small>${endpointScope(snapshot.baseUrl)}</small>
-      </article>
-      <article class="ai-hardware-status" data-hardware-telemetry-state>
-        <span>GPU telemetry</span>
-        <strong>not integrated</strong>
-        <small>No utilization, temperature, or VRAM values are claimed</small>
-      </article>
-    </div>
-
-    <div class="ai-hardware-main-grid">
-      <section class="ai-hardware-panel">
-        <header class="ai-hardware-panel-header">
-          <div>
-            <span class="setup-eyebrow">Active lanes</span>
-            <h2>Selected model footprint</h2>
-          </div>
-          <a href="/ai/routing" class="setup-button setup-button-secondary">Open routing</a>
-        </header>
-
-        <div class="ai-hardware-lane-list">
-          <article data-hardware-lane="intent">
-            <div class="ai-hardware-lane-icon">I</div>
-            <div>
-              <span>Intent classification</span>
-              <strong>${snapshot.routing.intentModel}</strong>
-              <small>
-                ${intentModel?.parameterSize ?? 'Unknown parameters'} ·
-                ${intentModel?.quantizationLevel ?? 'Unknown quantization'} ·
-                ${displayBytes(intentModel?.sizeBytes ?? null)}
-              </small>
-            </div>
-          </article>
-
-          <article data-hardware-lane="reply">
-            <div class="ai-hardware-lane-icon">R</div>
-            <div>
-              <span>Reply wording</span>
-              <strong>${snapshot.routing.replyModel}</strong>
-              <small>
-                ${replyModel?.parameterSize ?? 'Unknown parameters'} ·
-                ${replyModel?.quantizationLevel ?? 'Unknown quantization'} ·
-                ${displayBytes(replyModel?.sizeBytes ?? null)}
-              </small>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <section class="ai-hardware-panel">
-        <header class="ai-hardware-panel-header">
-          <div>
-            <span class="setup-eyebrow">Visibility boundary</span>
-            <h2>What the runtime can actually report</h2>
-          </div>
-        </header>
-
-        <dl class="ai-hardware-visibility-list">
-          <div>
-            <dt>Installed model inventory</dt>
-            <dd>available</dd>
-          </div>
-          <div>
-            <dt>Model family and parameters</dt>
-            <dd>available when Ollama reports them</dd>
-          </div>
-          <div>
-            <dt>Model file size</dt>
-            <dd>available when Ollama reports it</dd>
-          </div>
-          <div>
-            <dt>Runtime residency</dt>
-            <dd>not integrated</dd>
-          </div>
-          <div>
-            <dt>GPU utilization</dt>
-            <dd>not integrated</dd>
-          </div>
-          <div>
-            <dt>VRAM allocation</dt>
-            <dd>not integrated</dd>
-          </div>
-          <div>
-            <dt>GPU temperature</dt>
-            <dd>not integrated</dd>
-          </div>
-          <div>
-            <dt>Inference queue depth</dt>
-            <dd>not integrated</dd>
-          </div>
-        </dl>
-      </section>
-    </div>
-
-    <section class="ai-hardware-inventory">
-      <header class="runtime-control-section-header">
-        <div>
-          <span class="setup-eyebrow">Installed inventory</span>
-          <h2>Model hardware metadata</h2>
-          <p>
-            Every row comes from the current Ollama catalog snapshot. No synthetic GPU values are
-            added.
-          </p>
-        </div>
-        <a href="/ai/models" class="setup-button setup-button-quiet">Open AI Models</a>
-      </header>
-
-      ${
-        snapshot.catalog.models.length > 0
-          ? html`<div class="ai-hardware-table-wrap">
-              <table class="ai-hardware-table">
-                <thead>
-                  <tr>
-                    <th>Model</th>
-                    <th>Role</th>
-                    <th>Family</th>
-                    <th>Parameters</th>
-                    <th>Quantization</th>
-                    <th>File size</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${snapshot.catalog.models.map((model) => {
-                    const roles = modelRoleNames(model, snapshot.routing);
-                    return html`<tr>
-                      <td><strong>${model.name}</strong></td>
-                      <td>${roles.length > 0 ? roles.join(', ') : 'unassigned'}</td>
-                      <td>${model.family ?? 'unknown'}</td>
-                      <td>${model.parameterSize ?? 'unknown'}</td>
-                      <td>${model.quantizationLevel ?? 'unknown'}</td>
-                      <td>${displayBytes(model.sizeBytes)}</td>
-                    </tr>`;
-                  })}
-                </tbody>
-              </table>
-            </div>`
-          : html`<div class="setup-empty">
-              <span class="setup-eyebrow">Inventory unavailable</span>
-              <h2>No model hardware metadata loaded</h2>
-              <p>Refresh the private Ollama catalog to populate the installed model inventory.</p>
-              <form method="post" action="/ai/models/refresh">
-                <input type="hidden" name="_csrf" value="${csrf}" />
-                <button type="submit" class="setup-button setup-button-primary">
-                  Refresh hardware facts
-                </button>
-              </form>
-            </div>`
-      }
-    </section>
-
-    <section class="ai-hardware-integration">
-      <header class="runtime-control-section-header">
-        <div>
-          <span class="setup-eyebrow">Integration plan</span>
-          <h2>Hardware observability without invented values</h2>
-          <p>
-            Each future source must be implemented, status checked, and tested before its metrics
-            appear as active.
-          </p>
-        </div>
-      </header>
-
-      <ol class="ai-hardware-integration-steps">
-        <li>
-          <span>1</span><strong>Read source</strong
-          ><small>Connect a local GPU or runtime telemetry source.</small>
-        </li>
-        <li>
-          <span>2</span><strong>Validate schema</strong
-          ><small>Reject missing, malformed, or stale measurements.</small>
-        </li>
-        <li>
-          <span>3</span><strong>Expose status</strong
-          ><small>Show source health separately from reported values.</small>
-        </li>
-        <li>
-          <span>4</span><strong>Audit controls</strong
-          ><small>Any future lifecycle action requires explicit audit coverage.</small>
-        </li>
-      </ol>
-    </section>
-
-    <details class="setup-technical ai-hardware-technical">
-      <summary>Technical details</summary>
-      <div class="setup-technical-content">
-        <dl class="setup-technical-grid">
-          <div>
-            <dt>Provider</dt>
-            <dd>Ollama</dd>
-          </div>
-          <div>
-            <dt>Catalog source</dt>
-            <dd>/api/tags</dd>
-          </div>
-          <div>
-            <dt>Catalog persistence</dt>
-            <dd>process memory</dd>
-          </div>
-          <div>
-            <dt>Endpoint scope</dt>
-            <dd>${endpointScope(snapshot.baseUrl)}</dd>
-          </div>
-          <div>
-            <dt>Browser hardware control</dt>
-            <dd>not implemented</dd>
-          </div>
-          <div>
-            <dt>Model lifecycle control</dt>
-            <dd>not implemented</dd>
-          </div>
-          <div>
-            <dt>Cloud telemetry</dt>
-            <dd>disabled</dd>
-          </div>
-          <div>
-            <dt>Member content collected</dt>
-            <dd>none</dd>
-          </div>
-        </dl>
-      </div>
-    </details>
-  </section>`;
+  return section({
+    title: 'Why she answers slowly',
+    id: 'speed',
+    purpose: `An answer is two calls to the model, one after the other: the message is sorted, then the reply is written. These lines say how long each takes. Where nothing else is said, they cover the last ${String(q.windowMinutes)} minutes.`,
+    scope: 'all',
+    rows: [
+      fact(
+        'Sorting the message',
+        'The first call. Average since the service started or the counts were last cleared, and the last call beside it.',
+        sort.averageLatencyMs === null
+          ? 'Not recorded'
+          : `${took(sort.averageLatencyMs)} on average, last ${took(sort.lastLatencyMs)}`,
+        { id: 'speed-sorting' },
+      ),
+      fact(
+        'Writing the reply',
+        'The second call, without the time spent waiting for another reply. This is usually the largest part.',
+        o.calls === 0 ? none : `${took(mean(o.totalMs - o.waitedMs, o.calls))} on average`,
+        { id: 'speed-writing' },
+      ),
+      fact(
+        'Waiting for another reply',
+        `The model server writes ${q.assumedParallelism === 1 ? 'one reply' : `${String(q.assumedParallelism)} replies`} at a time. A reply that starts while another is being written waits for it.`,
+        o.calls === 0
+          ? none
+          : `${took(mean(o.waitedMs, o.calls))} on average, longest ${took(o.worstWaitMs)}, ${share(o.waitedMs, o.totalMs)} of the time`,
+        { id: 'speed-waiting' },
+      ),
+      fact(
+        'Replies that failed',
+        'A reply that did not come back from the model in time, or came back unusable. She sent her fixed line instead.',
+        o.calls === 0 ? none : `${String(o.failed)} of ${String(o.calls)}`,
+        { id: 'speed-failed', ...(o.failed > 0 ? { warn: 'The reason of the last failure is under "Writing replies" below.' } : {}) },
+      ),
+      fact(
+        'How fast she writes',
+        'Measured on her own replies: the middle value of the last 15 minutes, waiting included. It needs three replies before it says anything.',
+        rate === null ? 'Not enough replies yet' : `${String(Math.round(rate))} characters a second`,
+        { id: 'speed-rate' },
+      ),
+      fact(
+        'Being written right now',
+        'Replies the model has been asked for and has not finished.',
+        String(q.inFlight),
+        { id: 'speed-now' },
+      ),
+      fact(
+        'Replies a minute',
+        'Finished replies, over the part of the 15 minutes that has passed since the first of them.',
+        q.repliesPerMinute.toFixed(2),
+        { id: 'speed-per-minute' },
+      ),
+      row({
+        label: 'Time limit for one call',
+        id: 'speed-limit',
+        hint: 'A call that takes longer is given up and the fixed rules answer. Where the limit comes from, and what happens then, is on Runtime.',
+        control: html`${val(snapshot.timeoutMs > 0 ? `${String(snapshot.timeoutMs / 1000)} seconds` : 'Not set')}${textLink('/engine/runtime#time-limit', 'Runtime')}`,
+        free: true,
+      }),
+    ],
+  });
 }
 
 /**
  * What several bots cost each other at one model (CCB-S5-001).
  *
- * ── WHY THIS IS ON THE TELEMETRY PAGE AND NOT THE BOT PAGE ──────────────────
+ * It is a fact about the MODEL, not about any one bot: the model is loaded once and shared,
+ * so a second bot costs no graphics memory. What it costs is waiting, and the number that
+ * matters is how often one bot waited behind another.
  *
- * It is a fact about the MODEL, not about any one bot. The model is shared and loaded
- * once, so bots cost no VRAM; what they cost is queue time, and the number that matters is
- * how often one waited behind another. Putting it beside the other model telemetry is what
- * makes it read as a property of the shared resource.
- *
- * The wait/generate split is INFERRED and is labelled as such here, not only in the source.
- * Ollama reports neither figure and exposes no endpoint for its parallelism, so the split
- * rests on the assumption printed beside it. An operator who raises the parallelism and is
- * not told the numbers assume otherwise would read them as measurements.
+ * The split between waiting and writing is WORKED OUT and is said to be, here and not only
+ * in the source. The model server reports neither figure and exposes nothing about how many
+ * requests it runs at once, so the split rests on the assumption printed beside it.
  */
-function modelQueueCard(botNames: Map<number, string>): SafeHtml {
-  const q = modelQueue.snapshot();
-  const pct = (part: number, whole: number): string =>
-    whole === 0 ? '0%' : `${String(Math.round((part / whole) * 100))}%`;
-
-  const row = (label: string, s: BotModelStats): SafeHtml => html`<tr class="border-t border-slate-200">
-    <td class="py-1 pr-3 font-medium text-slate-800">${label}</td>
-    <td class="py-1 pr-3 text-right">${String(s.calls)}</td>
-    <td class="py-1 pr-3 text-right">${String(s.queued)}</td>
-    <td class="py-1 pr-3 text-right">${meanMs(s.waitedMs, s.calls)} ms</td>
-    <td class="py-1 pr-3 text-right">${meanMs(s.totalMs - s.waitedMs, s.calls)} ms</td>
-    <td class="py-1 pr-3 text-right">${String(s.worstWaitMs)} ms</td>
-    <td class="py-1 text-right">${pct(s.waitedMs, s.totalMs)}</td>
+function perBotSection(q: ModelQueueSnapshot, botNames: Map<number, string>): SafeHtml {
+  const line = (label: string, s: BotModelStats): SafeHtml => html`<tr data-bot-row>
+    <th scope="row">${label}</th>
+    <td class="nw">${String(s.calls)}</td>
+    <td class="nw">${String(s.failed)}</td>
+    <td class="nw">${String(s.queued)}</td>
+    <td class="nw">${took(mean(s.waitedMs, s.calls))}</td>
+    <td class="nw">${took(mean(s.totalMs - s.waitedMs, s.calls))}</td>
+    <td class="nw">${took(s.worstWaitMs)}</td>
+    <td class="nw">${share(s.waitedMs, s.totalMs)}</td>
   </tr>`;
 
-  return card(
-    'Model queue, per bot',
-    html`
-      <p class="text-sm text-slate-600">
-        Bots do not cost VRAM: the model is loaded once and shared. What a second bot costs
-        is <strong>queue time</strong>. These are the last ${String(q.windowMinutes)} minutes.
-      </p>
-      <table class="mt-3 w-full text-sm">
-        <thead>
-          <tr class="text-xs uppercase tracking-wide text-slate-500">
-            <th class="py-1 pr-3 text-left">Bot</th>
-            <th class="py-1 pr-3 text-right">Calls</th>
-            <th class="py-1 pr-3 text-right">Queued</th>
-            <th class="py-1 pr-3 text-right">Avg wait</th>
-            <th class="py-1 pr-3 text-right">Avg generate</th>
-            <th class="py-1 pr-3 text-right">Worst wait</th>
-            <th class="py-1 text-right">Waiting</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${q.perBot.map((s) =>
-            row(
-              s.botProfileId === null
-                ? 'unattributed'
-                : (botNames.get(s.botProfileId) ?? `bot ${String(s.botProfileId)}`),
-              s,
-            ),
-          )}
-          ${q.perBot.length > 1 ? row('All bots', q.overall) : null}
-          ${q.perBot.length === 0
-            ? html`<tr class="border-t border-slate-200">
-                <td colspan="7" class="py-2 text-slate-500">
-                  No model calls in the window. This fills in as she answers; it is empty
-                  after a restart and on a deployment where nothing has spoken yet.
-                </td>
-              </tr>`
-            : null}
-        </tbody>
-      </table>
-      <dl class="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-        <div><dt class="text-xs text-slate-500">Replies per minute</dt>
-          <dd class="font-medium">${q.repliesPerMinute.toFixed(2)}</dd></div>
-        <div><dt class="text-xs text-slate-500">In flight now</dt>
-          <dd class="font-medium">${String(q.inFlight)}</dd></div>
-        <div><dt class="text-xs text-slate-500">Failed calls</dt>
-          <dd class="font-medium">${String(q.overall.failed)}</dd></div>
-        <div><dt class="text-xs text-slate-500">Parallelism</dt>
-          <dd class="font-medium">${String(q.assumedParallelism)}</dd></div>
-      </dl>
-      <div class="mt-3 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-        <p>
-          <strong>Parallelism is the lever, and it trades VRAM for concurrency.</strong>
-          At ${String(q.assumedParallelism)}, the model server runs
-          ${q.assumedParallelism === 1 ? 'one request at a time' : `${String(q.assumedParallelism)} requests at once`},
-          so a bot answering while another is mid-reply
-          ${q.assumedParallelism === 1 ? 'waits for it to finish' : 'may still wait once every slot is busy'}.
-          Raising it lets more replies overlap and costs GPU memory per extra slot; if that
-          memory is not there, the model falls back to the CPU and everything gets slower.
-        </p>
-        <p class="mt-2">
-          <strong>Wait and generate are inferred, not reported.</strong> The model server
-          reports neither, and exposes no endpoint for its own parallelism. The split is
-          computed from how our requests overlapped, assuming
-          ${String(q.assumedParallelism)} slot(s). Calls and latency are measured exactly;
-          if the server's real parallelism differs from that number, the split is wrong and
-          the totals are not.
-        </p>
-      </div>
-    `,
+  const lines = q.perBot.map((s) =>
+    line(
+      s.botProfileId === null
+        ? 'Not tied to a bot'
+        : (botNames.get(s.botProfileId) ?? `Bot ${String(s.botProfileId)}`),
+      s,
+    ),
   );
-}
+  if (q.perBot.length > 1) lines.push(line('All bots', q.overall));
 
-function telemetryBody(
-  snapshot: AiRuntimeSnapshot,
-  csrf: string,
-  botNames: Map<number, string>,
-): SafeHtml {
-  const operations = snapshot.operations;
-
-  return html`
-    <div class="mb-4">${modelQueueCard(botNames)}</div>
-    <div class="grid gap-4 lg:grid-cols-2">
-      ${card(
-        'Intent lane telemetry',
-        definitionList([
-          ['Model', operations.intent.model],
-          ['Requests', String(operations.intent.requests)],
-          ['Successes', String(operations.intent.successes)],
-          ['Failures', String(operations.intent.failures)],
-          ['Fallbacks', String(operations.intent.fallbacks)],
-          ['Guard overrides', String(operations.intent.guardOverrides)],
-          ['Average latency', displayLatency(operations.intent.averageLatencyMs)],
-          ['Last latency', displayLatency(operations.intent.lastLatencyMs)],
-          ['Last success', displayTime(operations.intent.lastSuccessAt)],
-          ['Last failure', displayTime(operations.intent.lastFailureAt)],
-          ['Last model intent', operations.intent.lastModelIntent ?? 'Not recorded'],
-          ['Last final intent', operations.intent.lastFinalIntent ?? 'Not recorded'],
-        ]),
-      )}
-      ${card(
-        'Reply lane telemetry',
-        definitionList([
-          ['Model', operations.reply.model],
-          ['Requests', String(operations.reply.requests)],
-          ['Successes', String(operations.reply.successes)],
-          ['Failures', String(operations.reply.failures)],
-          ['Fallbacks', String(operations.reply.fallbacks)],
-          ['Average latency', displayLatency(operations.reply.averageLatencyMs)],
-          ['Last latency', displayLatency(operations.reply.lastLatencyMs)],
-          ['Last success', displayTime(operations.reply.lastSuccessAt)],
-          ['Last failure', displayTime(operations.reply.lastFailureAt)],
-          ['Last reply kind', operations.reply.lastReplyKind ?? 'Not recorded'],
-          ['Last reply mode', operations.reply.lastReplyMode ?? 'Not recorded'],
-          ['Last error category', operations.reply.lastErrorCategory ?? 'None'],
-        ]),
-      )}
-    </div>
-    <div class="mt-4">
-      ${card(
-        'Recent AI operations',
-        html`
-          ${activityTable(operations.recent)}
-          <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p class="text-xs text-slate-500">
-              The buffer keeps at most ${operations.summary.activityCapacity} metadata-only events.
-              Member text, prompts, names, and generated replies are never stored here.
+  return section({
+    title: 'Per bot',
+    id: 'per-bot',
+    purpose: `Replies written in the last ${String(q.windowMinutes)} minutes, by bot. A second bot costs no graphics memory, because the model is loaded once and shared. What it costs is waiting.`,
+    scope: 'all',
+    body: html`${lines.length > 0
+        ? table(
+            [
+              'Bot',
+              'Replies',
+              'Failed',
+              'Started while another was being written',
+              'Average wait',
+              'Average writing',
+              'Longest wait',
+              'Share of the time spent waiting',
+            ],
+            lines,
+            860,
+          )
+        : html`<div class="cb mut" data-bot-none>
+            <p>
+              No reply was written in the last ${String(q.windowMinutes)} minutes. The table fills in as she
+              answers; it is empty after a restart.
             </p>
-            <form method="post" action="/ai/telemetry/reset">
-              <input type="hidden" name="_csrf" value="${csrf}" />
-              <button
-                type="submit"
-                class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Reset operations telemetry
-              </button>
-            </form>
-          </div>
-        `,
-      )}
-    </div>
-  `;
+          </div>`}
+      <div class="cb mut">
+        <p>
+          Waiting and writing are worked out, not reported. The model server reports neither. They are worked
+          out from how this service's own requests overlapped, on the assumption that the model server writes
+          ${String(q.assumedParallelism)} at a time (${mono('OLLAMA_NUM_PARALLEL')} on its machine; the panel
+          cannot read it). The counts and the total times are measured exactly. If the server really writes
+          more at a time, the split is wrong and the totals are not.
+        </p>
+        <p>
+          Letting the model server write more at a time makes replies overlap and costs graphics memory for
+          each one more. If that memory is not there, the model moves to the processor and everything gets
+          slower.
+        </p>
+      </div>`,
+  });
 }
 
-// The Personality page moved to `ai-personality.ts` under CCB-S4-029, where it became
-// an editor instead of a description of one. What stood here was a definition list
-// whose own rows said "Permanent personality profile: Not configured" next to a roadmap
-// of things nothing implemented.
+function countsSection(snapshot: AiRuntimeSnapshot): SafeHtml {
+  const ops = snapshot.operations;
+  const line = (
+    label: string,
+    calls: number,
+    worked: number,
+    failed: number,
+    average: number | null,
+    rate: number | null,
+  ): SafeHtml => html`<tr>
+    <th scope="row">${label}</th>
+    <td class="nw">${String(calls)}</td>
+    <td class="nw">${String(worked)}</td>
+    <td class="nw">${String(failed)}</td>
+    <td class="nw">${displayRate(rate)}</td>
+    <td class="nw">${took(average)}</td>
+  </tr>`;
+  const rateOf = (worked: number, calls: number): number | null =>
+    calls > 0 ? Math.round((worked / calls) * 1000) / 10 : null;
 
-function privacyBody(snapshot: AiRuntimeSnapshot): SafeHtml {
-  return html`
-    ${capabilityMatrix(snapshot)}
-    <div class="mt-4">${privateDataPath()}</div>
-    <div class="mt-4 grid gap-4 lg:grid-cols-2">
-      ${card(
-        'Privacy controls in force',
-        definitionList([
-          ['Inference endpoint', snapshot.baseUrl || 'Not configured'],
-          ['Endpoint scope', endpointScope(snapshot.baseUrl)],
-          ['Automatic cloud fallback', 'Disabled'],
-          ['Cloud providers', 'Disabled'],
-          ['Member content in telemetry', 'No'],
-          ['Prompt content in telemetry', 'No'],
-          ['Generated replies in telemetry', 'No'],
-          ['Consent execution', 'Deterministic'],
-        ]),
-      )}
-      ${card(
-        'Policy roadmap',
-        definitionList([
-          ['Per-room AI policy', 'Not configured'],
-          ['Content classification policy', 'Not configured'],
-          ['External provider consent', 'Not configured'],
-          ['Archive export policy', 'Local-only default planned'],
-          ['RAG source permissions', 'Not configured'],
-          ['Data retention windows', 'Not configured'],
-          ['Operator policy overrides', 'Audit required'],
-          ['Silent external routing', 'Forbidden'],
-        ]),
-      )}
-    </div>
-  `;
+  return section({
+    title: 'Calls to the model since start',
+    id: 'counts',
+    purpose:
+      'Counted since the service started or since the counts were last cleared. Kept in memory only. Every call that failed was answered by the fixed rules, so the two are one number.',
+    scope: 'all',
+    body: table(
+      ['Call', 'Calls', 'Worked', 'Failed, fixed rules answered', 'Share that worked', 'Average time'],
+      [
+        line(
+          'Sorting a message',
+          ops.intent.requests,
+          ops.intent.successes,
+          ops.intent.failures,
+          ops.intent.averageLatencyMs,
+          rateOf(ops.intent.successes, ops.intent.requests),
+        ),
+        line(
+          'Writing a reply',
+          ops.reply.requests,
+          ops.reply.successes,
+          ops.reply.failures,
+          ops.reply.averageLatencyMs,
+          rateOf(ops.reply.successes, ops.reply.requests),
+        ),
+        line('Both', ops.summary.totalRequests, ops.summary.successes, ops.summary.failures, null, ops.summary.successRate),
+      ],
+      620,
+    ),
+  });
 }
 
-function providersBody(snapshot: AiRuntimeSnapshot): SafeHtml {
-  return html`<div class="grid gap-4 lg:grid-cols-2">
-    ${card(
-      'Ollama provider',
-      definitionList([
-        ['Status', snapshot.available ? 'Available' : 'Disabled by environment'],
-        ['Endpoint', snapshot.baseUrl || 'Not configured'],
-        ['Endpoint scope', endpointScope(snapshot.baseUrl)],
-        ['Configured model', snapshot.routing.defaultModel || 'Not configured'],
-        ['Intent model', snapshot.routing.intentModel],
-        ['Reply model', snapshot.routing.replyModel],
-        ['Secret required', 'No'],
-        ['Browser endpoint editing', 'Blocked by design'],
-      ]),
-    )}
-    ${card(
-      'External providers',
-      definitionList([
-        ['OpenAI', 'Disabled'],
-        ['Anthropic', 'Disabled'],
-        ['Automatic cloud fallback', 'Disabled'],
-        ['Credentials stored', 'No'],
-        ['Room permission policy', 'Not configured'],
-        ['Content permission policy', 'Not configured'],
-        ['Provider cost telemetry', 'Not configured'],
-        ['Silent provider activation', 'Forbidden'],
-      ]),
-    )}
-  </div>`;
+function sortingSection(snapshot: AiRuntimeSnapshot): SafeHtml {
+  const m = snapshot.operations.intent;
+  return section({
+    title: 'Sorting messages',
+    id: 'sorting',
+    purpose: 'The last things recorded about the first call. No message text is kept, only the kind it was sorted as.',
+    scope: 'all',
+    body: factList([
+      ['Model', m.model || 'None chosen'],
+      ['Last call took', took(m.lastLatencyMs)],
+      ['Last call that worked', displayTime(m.lastSuccessAt)],
+      ['Last call that failed', displayTime(m.lastFailureAt)],
+      ['Sortings a fixed check set aside', String(m.guardOverrides)],
+      ['Last kind the model named', m.lastModelIntent ? mono(m.lastModelIntent) : 'Not recorded'],
+      ['What it counted as after the checks', m.lastFinalIntent ? mono(m.lastFinalIntent) : 'Not recorded'],
+    ]),
+  });
 }
 
-function testingBody(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml {
-  return html`<div class="grid gap-4 lg:grid-cols-2">
-    ${card(
-      'Active model probe',
-      html`
-        ${definitionList([
-          ['Last role probe', displayTime(snapshot.probe.at)],
-          ['Probe latency', displayLatency(snapshot.probe.latencyMs)],
-          [
-            'Selected models present',
-            snapshot.probe.modelPresent === null
-              ? 'Not tested'
-              : snapshot.probe.modelPresent
-                ? 'Yes'
-                : 'No',
-          ],
-          ['Last probe error', snapshot.probe.error ?? 'None'],
-        ])}
-        <form method="post" action="/ai/test" class="mt-4">
-          <input type="hidden" name="_csrf" value="${csrf}" />
-          <button
-            type="submit"
-            class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Test active role models
-          </button>
-        </form>
-      `,
-    )}
-    ${card(
-      'Testing roadmap',
-      definitionList([
-        ['Structured prompt tests', 'Not configured'],
-        ['Bilingual test suites', 'Offline verifier available'],
-        ['Model comparison', 'Disabled'],
-        ['Parallel provider requests', 'Disabled'],
-        ['Quality scoring', 'Not configured'],
-        ['Latency comparison', 'Not configured'],
-        ['SimpleX message sending', 'Never used by admin tests'],
-        ['Consent execution', 'Never used by admin tests'],
-      ]),
-    )}
-  </div>`;
+function writingSection(snapshot: AiRuntimeSnapshot): SafeHtml {
+  const m = snapshot.operations.reply;
+  return section({
+    title: 'Writing replies',
+    id: 'writing',
+    purpose: 'The last things recorded about the second call. No reply text is kept, only what kind of reply it was.',
+    scope: 'all',
+    body: factList([
+      ['Model', m.model || 'None chosen'],
+      ['Last call took', took(m.lastLatencyMs)],
+      ['Last call that worked', displayTime(m.lastSuccessAt)],
+      ['Last call that failed', displayTime(m.lastFailureAt)],
+      ['Reason of the last failure', reasonText(m.lastErrorCategory)],
+      ['Last kind of reply', m.lastReplyKind ? mono(m.lastReplyKind) : 'Not recorded'],
+      ['How it was written', m.lastReplyMode ? mono(m.lastReplyMode) : 'Not recorded'],
+    ]),
+  });
 }
 
-function auditBody(): SafeHtml {
-  return html`
-    ${card(
-      'AI audit coverage',
-      definitionList([
-        ['local-ai.toggle', 'Runtime mode changes'],
-        ['local-ai.routing.update', 'Intent and reply model changes'],
-        ['local-ai.telemetry.reset', 'Operations telemetry reset'],
-        ['Actor identity', 'Recorded'],
-        ['Mutation timestamp', 'Recorded by the audit store'],
-        ['Model prompts', 'Not recorded'],
-        ['Member content', 'Not recorded'],
-        ['Dedicated AI audit viewer', 'Planned'],
-      ]),
-    )}
-    <div class="mt-4">
-      ${card(
-        'Audit design boundary',
-        html`<p class="text-sm text-slate-700">
-          Operator changes are already written to the central CIND3R3LLA audit log. This page shows
-          the covered action types without duplicating sensitive data. A filtered AI audit table
-          with search, time range, actor, and action filters will be added as its own controlled
-          phase.
-        </p>`,
-      )}
-    </div>
-  `;
+function lastCallsSection(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml {
+  const ops = snapshot.operations;
+  const events = [...ops.recent].reverse();
+
+  return section({
+    title: 'The last calls',
+    id: 'last-calls',
+    purpose: `The newest ${String(ops.summary.activityCapacity)} at most, newest first. Each line holds the model, what was asked for, how it went and how long it took. Messages, names, what the model was told and what it wrote are never kept here.`,
+    scope: 'all',
+    rows: [
+      row({
+        label: 'Clear the counts',
+        id: 'clear-counts',
+        hint: 'Sets the counts since start and this list back to zero, and records that you did. The 15 minute figures at the top are not cleared; they age out by themselves.',
+        control: actionForm({
+          action: '/ai/telemetry/reset',
+          csrf,
+          label: 'Clear the counts',
+          confirm: 'Clear the counts since start and the list of last calls?',
+        }),
+      }),
+    ],
+    body:
+      events.length > 0
+        ? table(
+            ['When', 'Part', 'How it went', 'What', 'Model', 'Took', 'Note'],
+            events.map(
+              (event) => html`<tr data-call>
+                <td class="nw">${displayTime(event.at)}</td>
+                <td>${PART_WORDS[event.role]}</td>
+                <td>
+                  ${tag(
+                    OUTCOME_WORDS[event.outcome],
+                    event.outcome === 'failure' || event.outcome === 'fallback' ? 'warn' : 'plain',
+                  )}
+                </td>
+                <td>${operationText(event)}</td>
+                <td>${event.model ?? ''}</td>
+                <td class="nw">${event.latencyMs === null ? '' : took(event.latencyMs)}</td>
+                <td>${detailText(event)}</td>
+              </tr>`,
+            ),
+            860,
+          )
+        : html`<div class="cb mut" data-calls-none><p>Nothing has been recorded since the service started.</p></div>`,
+  });
 }
+
+/* ── /engine/testing ───────────────────────────────────────────────────── */
+
+function testingSections(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml[] {
+  const probe = snapshot.probe;
+  const blocked = serverBlocked(snapshot);
+  const result =
+    probe.ok === true ? tag('Passed', 'on') : probe.ok === false ? tag('Failed', 'warn') : tag('Never run', 'off');
+
+  return [
+    section({
+      title: 'Check the chosen models',
+      id: 'check',
+      purpose:
+        'Asks the model server for its list of models and checks that the model that sorts and the model that writes are both on it. It sends no message to any group, asks no model a question, and touches nobody\'s consent.',
+      scope: 'all',
+      rows: [
+        row({
+          label: 'Run the check',
+          id: 'run-check',
+          hint: 'The same check runs by itself every time the language model is switched on. The result stays below until the service restarts.',
+          control: actionForm({
+            action: '/ai/test',
+            csrf,
+            label: 'Check now',
+            tone: 'primary',
+            disabled: blocked !== null,
+          }),
+          ...(blocked ? { blocked } : {}),
+        }),
+        fact('Result of the last check', 'Since the service started.', html`<span data-probe-result>${result}</span>`, {
+          id: 'check-result',
+          ...(probe.ok === false && probe.error ? { warn: refusalText(probe.error) } : {}),
+        }),
+        fact('Last checked', 'When the check last ran.', displayTime(probe.at), { id: 'check-when' }),
+        fact('The model server took', 'How long the model server needed to answer.', took(probe.latencyMs), {
+          id: 'check-took',
+        }),
+        fact(
+          'Both chosen models installed',
+          html`Which models are chosen is on <a href="/engine/routing">Routing</a>.`,
+          probe.modelPresent === null ? 'Not checked' : probe.modelPresent ? 'Yes' : 'No',
+          { id: 'check-present' },
+        ),
+      ],
+    }),
+  ];
+}
+
+/* ── /engine/privacy ───────────────────────────────────────────────────── */
+
+function privacySections(snapshot: AiRuntimeSnapshot): SafeHtml[] {
+  const place = serverPlace(snapshot.baseUrl);
+
+  const where = section({
+    title: 'Where the model runs',
+    id: 'where',
+    purpose: 'What members write to her is read by a model. This is where that model is.',
+    scope: 'all',
+    rows: [
+      fact(
+        'The model server',
+        html`The service refuses to start with an address that is not on this machine or on a private
+          network. The address itself is on <a href="/engine/providers">Providers</a>.`,
+        place === 'outside' || place === 'invalid' ? tag(serverPlaceText(snapshot.baseUrl), 'warn') : serverPlaceText(snapshot.baseUrl),
+        { id: 'server-place' },
+      ),
+      fact(
+        'A model run by somebody else',
+        'There is no setting for one and no key for one is stored. When the model server fails, the fixed rules answer. Nothing is passed on to a model somewhere else, not even as a last resort.',
+        'None, and none can be added',
+        { id: 'no-cloud' },
+      ),
+    ],
+  });
+
+  const limits = section({
+    title: 'What the model can never do',
+    id: 'limits',
+    purpose: 'The model reads and phrases. Everything that changes anything is done by the application, by fixed rules.',
+    scope: 'all',
+    rows: [
+      fact(
+        'Do anything by itself',
+        'The first model names what a message is, the second words the reply. Only the application reads data, looks things up, sends messages or changes a setting.',
+        'Never',
+        { id: 'cannot-act' },
+      ),
+      fact(
+        'Start a publication or a withdrawal',
+        'A request to publish or to withdraw counts only when the fixed rules read the message the same way as the model, and the member is always asked to confirm.',
+        'Never',
+        { id: 'cannot-consent' },
+      ),
+      fact(
+        'Use an ability that is switched off',
+        'A kind of request that is not on the list for that bot counts as not understood, whatever the model says.',
+        'Never',
+        { id: 'cannot-invent' },
+      ),
+      fact(
+        'Leave a message unanswered because it failed',
+        'When a call to the model fails or takes too long, the fixed rules answer that message.',
+        'Fixed rules step in',
+        { id: 'fallback' },
+      ),
+    ],
+  });
+
+  const kept = section({
+    title: 'What is kept about the model',
+    id: 'kept',
+    purpose: 'The figures and lists on the Engine pages.',
+    scope: 'all',
+    rows: [
+      fact(
+        'Messages, names, what the model was told, what it wrote',
+        html`The counts and the list of last calls on <a href="/engine/telemetry">Telemetry</a> hold the
+          model, what was asked for, how it went and how long it took. Nothing else.`,
+        'Not kept',
+        { id: 'no-content' },
+      ),
+      fact(
+        'Where those figures are kept',
+        'In the memory of the running service. They are gone after a restart and are never written to the database.',
+        'In memory only',
+        { id: 'in-memory' },
+      ),
+      fact(
+        'Changes made on these pages',
+        html`Switching the language model on or off, choosing other models and clearing the counts are each
+          recorded with who did it and when. The record is on <a href="/engine/audit">Audit</a>.`,
+        'Recorded',
+        { id: 'recorded' },
+      ),
+    ],
+  });
+
+  const path = section({
+    title: 'The way of a message',
+    id: 'way',
+    purpose: 'From a member writing to her, to her answer.',
+    scope: 'all',
+    body: html`<div class="cb">
+      <ol class="en-steps">
+        <li><strong>It arrives over SimpleX,</strong> in the group, for the bot that is in that group.</li>
+        <li><strong>Fixed rules set the limits:</strong> what this bot may be asked for, and what counts as a
+          request to publish.</li>
+        <li><strong>The model on your own server reads it,</strong> over a private address only.</li>
+        <li><strong>What the model returns is checked</strong> before the application accepts it.</li>
+        <li><strong>The application acts.</strong> Only it can read data, ask for a confirmation or send the
+          answer.</li>
+      </ol>
+    </div>`,
+  });
+
+  const outside = section({
+    title: 'Abilities that ask an outside service',
+    id: 'outside',
+    purpose:
+      'This page is about the language model. Some abilities ask a service on the internet when they are switched on for a bot, and their own pages say what they send.',
+    scope: 'all',
+    rows: [
+      row({
+        label: 'Web Search',
+        id: 'outside-web-search',
+        hint: 'A question she looks up is sent to the search provider chosen there.',
+        control: textLink('/abilities/web-search', 'Web Search'),
+      }),
+      row({
+        label: 'Crypto Prices',
+        id: 'outside-crypto-prices',
+        hint: 'A price question asks the price provider chosen there about the coin.',
+        control: textLink('/abilities/crypto-prices', 'Crypto Prices'),
+      }),
+    ],
+  });
+
+  return [where, limits, kept, path, outside];
+}
+
+/* ── /engine/audit ─────────────────────────────────────────────────────── */
+
+interface EngineChange {
+  at: string;
+  actor: string;
+  action: string;
+  details: unknown;
+}
+
+const AUDIT_ACTIONS: [action: string, plain: string, hint: string][] = [
+  [
+    'local-ai.toggle',
+    'Language model switched on or off',
+    'With the two models that were chosen at that moment.',
+  ],
+  ['local-ai.routing.update', 'Other models chosen', 'With the model that sorts and the model that writes.'],
+  [
+    'local-ai.telemetry.reset',
+    'Counts cleared',
+    'With how many calls had been counted, so that clearing them hides nothing.',
+  ],
+];
+
+function changeWhat(change: EngineChange): string {
+  const d = (change.details && typeof change.details === 'object' ? change.details : {}) as Record<string, unknown>;
+  if (change.action === 'local-ai.toggle') {
+    return d['enabled'] === true ? 'Language model switched on' : 'Switched to fixed rules only';
+  }
+  if (change.action === 'local-ai.routing.update') return 'Other models chosen';
+  if (change.action === 'local-ai.telemetry.reset') return 'Counts cleared';
+  return change.action;
+}
+
+function changeNote(change: EngineChange): string {
+  const d = (change.details && typeof change.details === 'object' ? change.details : {}) as Record<string, unknown>;
+  const text = (key: string): string => (typeof d[key] === 'string' || typeof d[key] === 'number' ? String(d[key]) : '?');
+  if (change.action === 'local-ai.toggle' || change.action === 'local-ai.routing.update') {
+    return `${text('intentModel')} sorts, ${text('replyModel')} writes`;
+  }
+  if (change.action === 'local-ai.telemetry.reset') {
+    return `${text('previousIntentRequests')} sortings, ${text('previousReplyRequests')} replies and ${text('previousActivityEvents')} list entries had been counted`;
+  }
+  return '';
+}
+
+function auditSections(changes: EngineChange[]): SafeHtml[] {
+  const record = section({
+    title: 'Changes to the engine',
+    id: 'changes',
+    purpose:
+      'The newest 50 changes made on the Engine pages, newest first, from the record every change in this panel is written to.',
+    scope: 'all',
+    body:
+      changes.length > 0
+        ? table(
+            ['When', 'What', 'Who', 'With'],
+            changes.map(
+              (change) => html`<tr data-engine-change>
+                <td class="nw">${displayTime(change.at)}</td>
+                <th scope="row">${changeWhat(change)}</th>
+                <td>${change.actor}</td>
+                <td class="mut">${changeNote(change)}</td>
+              </tr>`,
+            ),
+            620,
+          )
+        : html`<div class="cb mut" data-engine-changes-none><p>Nothing on the Engine pages has been changed yet.</p></div>`,
+  });
+
+  const covered = section({
+    title: 'What is recorded',
+    id: 'covered',
+    purpose: 'Each of these writes one entry, with your user name and the time.',
+    scope: 'all',
+    rows: [
+      ...AUDIT_ACTIONS.map(([action, plain, hint]) =>
+        row({
+          label: plain,
+          id: `recorded-${action.replace(/[^a-z]+/g, '-')}`,
+          hint: html`${hint} Written as ${mono(action)}.`,
+          wideText: true,
+        }),
+      ),
+      row({
+        label: 'What is never recorded',
+        id: 'never-recorded',
+        hint: html`What members wrote, what the model was told, and what it answered. The single calls to the
+          model are not in this record either; the last of them are listed, without any text, on
+          <a href="/engine/telemetry#last-calls">Telemetry</a>.`,
+        wideText: true,
+      }),
+    ],
+  });
+
+  return [record, covered];
+}
+
+/* ── Routes ────────────────────────────────────────────────────────────── */
 
 export function registerAi(app: FastifyInstance, ctx: ViewContext): void {
-  app.get('/ai', async (_req, reply) => reply.redirect('/ai/overview'));
+  const csrfOf = (req: { session?: { csrfToken?: string } | null }): string => req.session?.csrfToken ?? '';
 
-  app.get<{ Querystring: AiPageQuery }>('/ai/overview', async (req, reply) => {
+  app.get<{ Querystring: AiPageQuery }>('/engine/models', async (req, reply) => {
     const snapshot = aiRuntimeSnapshot();
+    const csrf = csrfOf(req);
     reply.type('text/html');
-    return renderAiPage(
-      'AI Overview',
-      'Executive status, trust signals, active capabilities, and the private data path. ' +
-        'Everything on the AI Control pages is deployment-wide: one runtime serves every bot.',
-      'ai:overview',
-      req.session?.csrfToken ?? '',
-      req.query,
-      snapshot,
-      overviewBody(snapshot),
-    );
-  });
-
-  app.get<{ Querystring: AiPageQuery }>('/ai/runtime', async (req, reply) => {
-    const snapshot = aiRuntimeSnapshot();
-    const csrf = req.session?.csrfToken ?? '';
-    reply.type('text/html');
-
-    return page({
-      title: 'Runtime Control',
-      active: 'ai:runtime',
-      csrfToken: csrf,
-      body: runtimeBody(snapshot, csrf, req.query),
-    });
-  });
-
-  app.get<{ Querystring: AiPageQuery }>('/ai/models', async (req, reply) => {
-    const snapshot = aiRuntimeSnapshot();
-    const csrf = req.session?.csrfToken ?? '';
-    reply.type('text/html');
-
-    return page({
-      title: 'AI Models',
-      active: 'ai:models',
-      csrfToken: csrf,
+    return enginePage({
+      id: 'engine:models',
+      title: 'Models',
+      csrf,
+      query: req.query,
       head: html`<script src="/assets/admin-model-catalog.js" defer></script>`,
-      body: modelsBody(snapshot, csrf, req.query),
+      body: modelsSections(snapshot, csrf),
     });
   });
 
-  app.get<{ Querystring: AiPageQuery }>('/ai/routing', async (req, reply) => {
+  app.get<{ Querystring: AiPageQuery }>('/engine/runtime', async (req, reply) => {
     const snapshot = aiRuntimeSnapshot();
-    const csrf = req.session?.csrfToken ?? '';
+    const csrf = csrfOf(req);
+    // What other code offers this page: the conversation settings that belong beside these.
+    const offered = await renderSlots(ctx, 'engine:runtime', req);
     reply.type('text/html');
-
-    return page({
-      title: 'AI Routing',
-      active: 'ai:routing',
-      csrfToken: csrf,
-      body: routingBody(snapshot, csrf, req.query),
+    return enginePage({
+      id: 'engine:runtime',
+      title: 'Runtime',
+      csrf,
+      query: req.query,
+      // The structure's line names the limits only; the page's one switch is the first thing on it.
+      purpose:
+        'Language model or fixed rules, the time limit, the context size, and what happens when the model is slow.',
+      body: [
+        modeSection(snapshot, csrf),
+        limitsSection(snapshot),
+        contextSection(),
+        reasoningSection(),
+        variationSection(),
+        ...offered,
+      ],
     });
   });
 
-  app.get<{ Querystring: AiPageQuery }>('/ai/hardware', async (req, reply) => {
+  app.get<{ Querystring: AiPageQuery }>('/engine/routing', async (req, reply) => {
     const snapshot = aiRuntimeSnapshot();
-    const csrf = req.session?.csrfToken ?? '';
+    const csrf = csrfOf(req);
     reply.type('text/html');
-
-    return page({
-      title: 'AI Hardware',
-      active: 'ai:hardware',
-      csrfToken: csrf,
-      body: hardwareBody(snapshot, csrf, req.query),
+    return enginePage({
+      id: 'engine:routing',
+      title: 'Routing',
+      csrf,
+      query: req.query,
+      purpose:
+        'Which model sorts a message into command, lookup or conversation, and which one writes the reply.',
+      body: routingSections(snapshot, csrf),
     });
   });
 
-  app.get<{ Querystring: AiPageQuery }>('/ai/telemetry', async (req, reply) => {
+  app.get<{ Querystring: AiPageQuery }>('/engine/providers', async (req, reply) => {
     const snapshot = aiRuntimeSnapshot();
-    const csrf = req.session?.csrfToken ?? '';
+    reply.type('text/html');
+    return enginePage({
+      id: 'engine:providers',
+      title: 'Providers',
+      csrf: csrfOf(req),
+      query: req.query,
+      body: providersSections(snapshot),
+    });
+  });
+
+  app.get<{ Querystring: AiPageQuery }>('/engine/hardware', async (req, reply) => {
+    const snapshot = aiRuntimeSnapshot();
+    reply.type('text/html');
+    return enginePage({
+      id: 'engine:hardware',
+      title: 'Hardware',
+      csrf: csrfOf(req),
+      query: req.query,
+      purpose: 'What the model server reports about itself, and what was measured on it by hand.',
+      body: hardwareSections(snapshot),
+    });
+  });
+
+  app.get<{ Querystring: AiPageQuery }>('/engine/telemetry', async (req, reply) => {
+    const snapshot = aiRuntimeSnapshot();
+    const csrf = csrfOf(req);
+    const queue = modelQueue.snapshot();
     // Named rather than numbered: "bot 2 waited 900 ms" is a fact nobody can act on.
     const botNames = new Map(
       (await listBotOnboardingProfiles(ctx.db)).map((p) => [p.id, p.displayName]),
     );
     reply.type('text/html');
-    return renderAiPage(
-      'AI Telemetry',
-      'Content-free intent, reply, fallback, latency, and recent operations telemetry.',
-      'ai:telemetry',
+    return enginePage({
+      id: 'engine:telemetry',
+      title: 'Telemetry',
       csrf,
-      req.query,
-      snapshot,
-      telemetryBody(snapshot, csrf, botNames),
-    );
+      query: req.query,
+      purpose:
+        'Why she answers slowly, or not at all: how long a reply takes, how long replies wait for each other, and what failed, per bot.',
+      body: [
+        speedStatement(snapshot, queue),
+        speedSection(snapshot, queue),
+        perBotSection(queue, botNames),
+        countsSection(snapshot),
+        sortingSection(snapshot),
+        writingSection(snapshot),
+        lastCallsSection(snapshot, csrf),
+      ],
+    });
   });
 
-  app.get<{ Querystring: AiPageQuery }>('/ai/privacy', async (req, reply) => {
+  app.get<{ Querystring: AiPageQuery }>('/engine/testing', async (req, reply) => {
     const snapshot = aiRuntimeSnapshot();
+    const csrf = csrfOf(req);
     reply.type('text/html');
-    return renderAiPage(
-      'AI Privacy and Safety',
-      'Local data routes, deterministic consent, telemetry limits, and future room policies.',
-      'ai:privacy',
-      req.session?.csrfToken ?? '',
-      req.query,
-      snapshot,
-      privacyBody(snapshot),
-    );
-  });
-
-  app.get<{ Querystring: AiPageQuery }>('/ai/providers', async (req, reply) => {
-    const snapshot = aiRuntimeSnapshot();
-    reply.type('text/html');
-    return renderAiPage(
-      'AI Providers',
-      'Configured local provider, disabled external providers, and provider privacy boundaries.',
-      'ai:providers',
-      req.session?.csrfToken ?? '',
-      req.query,
-      snapshot,
-      providersBody(snapshot),
-    );
-  });
-
-  // `/ai/knowledge` IS THE KNOWLEDGE BASE NOW (CCB-S5-024). This was a placeholder page
-  // describing "future retrieval controls", laid out when the menu was; the real thing lands
-  // on it rather than beside it, and `src/web/views/knowledge.ts` registers the route.
-  // Removing the placeholder rather than leaving it behind a second URL is the point: two
-  // pages about knowledge is the duplication this move exists to end.
-
-  app.get<{ Querystring: AiPageQuery }>('/ai/testing', async (req, reply) => {
-    const snapshot = aiRuntimeSnapshot();
-    const csrf = req.session?.csrfToken ?? '';
-    reply.type('text/html');
-    return renderAiPage(
-      'AI Testing and Compare',
-      'Safe model probes, offline regression coverage, and future comparison workflows.',
-      'ai:testing',
+    return enginePage({
+      id: 'engine:testing',
+      title: 'Testing',
       csrf,
-      req.query,
-      snapshot,
-      testingBody(snapshot, csrf),
-    );
+      query: req.query,
+      purpose: 'Check that the model server answers and that the chosen models are installed, before members find out.',
+      body: testingSections(snapshot, csrf),
+    });
   });
 
-  app.get<{ Querystring: AiPageQuery }>('/ai/audit', async (req, reply) => {
+  app.get<{ Querystring: AiPageQuery }>('/engine/privacy', async (req, reply) => {
     const snapshot = aiRuntimeSnapshot();
     reply.type('text/html');
-    return renderAiPage(
-      'AI Audit',
-      'Existing audited operator actions and the boundary for a future filtered AI audit viewer.',
-      'ai:audit',
-      req.session?.csrfToken ?? '',
-      req.query,
-      snapshot,
-      auditBody(),
-    );
+    return enginePage({
+      id: 'engine:privacy',
+      title: 'Privacy and safety',
+      csrf: csrfOf(req),
+      query: req.query,
+      purpose: 'Where the language model runs, what it can never do, and what is kept about it.',
+      body: privacySections(snapshot),
+    });
   });
+
+  app.get<{ Querystring: AiPageQuery }>('/engine/audit', async (req, reply) => {
+    const { rows } = await ctx.db.query<{ at: string | Date; actor: string; action: string; details: unknown }>(
+      `SELECT at, actor, action, details
+         FROM audit_log
+        WHERE target = 'local-ai' OR action LIKE 'local-ai.%'
+        ORDER BY at DESC, id DESC
+        LIMIT 50`,
+    );
+    const changes = rows.map(
+      (r): EngineChange => ({
+        at: r.at instanceof Date ? r.at.toISOString() : String(r.at),
+        actor: r.actor,
+        action: r.action,
+        details: r.details,
+      }),
+    );
+    reply.type('text/html');
+    return enginePage({
+      id: 'engine:audit',
+      title: 'Audit',
+      csrf: csrfOf(req),
+      query: req.query,
+      purpose: 'Every change made to the engine from this panel: what, when, and who.',
+      body: auditSections(changes),
+    });
+  });
+
+  /* The forms post where they always posted. Only where they lead afterwards is new. */
 
   app.post<{ Body: Record<string, unknown> }>('/ai/runtime', async (req, reply) => {
     const mode = typeof req.body['mode'] === 'string' ? req.body['mode'] : '';
     const actor = req.session?.username ?? 'unknown';
 
     if (mode !== 'local' && mode !== 'rules') {
-      return reply.redirect('/ai/runtime?error=' + encodeURIComponent('Invalid runtime mode.'));
+      return reply.redirect('/engine/runtime?error=' + encodeURIComponent('That is not one of the two ways she can answer.'));
     }
 
     try {
       await setAiRuntimeEnabled(mode === 'local', actor);
-      return reply.redirect('/ai/runtime?saved=1');
+      return reply.redirect('/engine/runtime?saved=1');
     } catch (error) {
-      return reply.redirect('/ai/runtime?error=' + encodeURIComponent(errorMessage(error)));
+      return reply.redirect('/engine/runtime?error=' + encodeURIComponent(refusalText(error)));
     }
   });
 
@@ -2228,36 +1860,36 @@ export function registerAi(app: FastifyInstance, ctx: ViewContext): void {
 
     try {
       await setAiModelRouting(intentModel, replyModel, actor);
-      return reply.redirect('/ai/routing?routed=1');
+      return reply.redirect('/engine/routing?routed=1');
     } catch (error) {
-      return reply.redirect('/ai/routing?error=' + encodeURIComponent(errorMessage(error)));
+      return reply.redirect('/engine/routing?error=' + encodeURIComponent(refusalText(error)));
     }
   });
 
   app.post('/ai/telemetry/reset', async (req, reply) => {
     try {
       await resetAiOperationsTelemetry(req.session?.username ?? 'unknown');
-      return reply.redirect('/ai/telemetry?reset=1');
+      return reply.redirect('/engine/telemetry?reset=1');
     } catch (error) {
-      return reply.redirect('/ai/telemetry?error=' + encodeURIComponent(errorMessage(error)));
+      return reply.redirect('/engine/telemetry?error=' + encodeURIComponent(refusalText(error)));
     }
   });
 
   app.post('/ai/test', async (_req, reply) => {
     try {
       await testAiRuntimeConnection();
-      return reply.redirect('/ai/testing?tested=1');
+      return reply.redirect('/engine/testing?tested=1');
     } catch (error) {
-      return reply.redirect('/ai/testing?error=' + encodeURIComponent(errorMessage(error)));
+      return reply.redirect('/engine/testing?error=' + encodeURIComponent(refusalText(error)));
     }
   });
 
   app.post('/ai/models/refresh', async (_req, reply) => {
     try {
       await refreshAiModelCatalog();
-      return reply.redirect('/ai/models?refreshed=1');
+      return reply.redirect('/engine/models?refreshed=1');
     } catch (error) {
-      return reply.redirect('/ai/models?error=' + encodeURIComponent(errorMessage(error)));
+      return reply.redirect('/engine/models?error=' + encodeURIComponent(refusalText(error)));
     }
   });
 }

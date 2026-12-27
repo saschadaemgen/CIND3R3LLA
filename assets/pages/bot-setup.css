@@ -1,3 +1,182 @@
 /* Admin Panel, page styles: bot-setup (CCB-S6-035). Only what the shared parts in panel.css do not
    already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
-   for a warning. */
+   for a warning. Used by Engine, Bot setup and by System, Bots. */
+
+/* ── A line of numbered steps: the wizard's, and a bot's three steps of connecting ───────── */
+
+.stp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 0;
+  padding: 16px var(--px);
+  list-style: none;
+  border-bottom: 1px solid var(--rule);
+  color: var(--mute);
+}
+.stp li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+  transition: color var(--mv) var(--ez);
+}
+.stn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--rule-2);
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  transition:
+    background-color var(--mv) var(--ez),
+    color var(--mv) var(--ez);
+}
+/* Behind it: the number stays, on a filled grey box. */
+.stp li[data-state='done'] {
+  color: var(--fg-3);
+}
+.stp li[data-state='done'] .stn {
+  background: #2a2a2e;
+  box-shadow: none;
+  color: var(--fg);
+}
+/* The one that is next: white. */
+.stp li[data-state='now'] {
+  color: var(--fg);
+  font-weight: 600;
+}
+.stp li[data-state='now'] .stn {
+  background: var(--fg);
+  box-shadow: none;
+  color: var(--bg);
+}
+/* Said to a screen reader, where the eye has the box. */
+.stv {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── The wizard ─────────────────────────────────────────────────────────────────────────────
+   With no script every step stands under the one before it and the form is sent whole. With
+   the script (`.js` is on the page before its first paint) the steps stand side by side and
+   one motion slides them: 560 ms, and none for anybody who asked for none (panel.css). */
+
+html:not(.js) .wz-js {
+  display: none !important;
+}
+.js .wzv {
+  overflow: clip;
+}
+.js .wzt {
+  display: flex;
+  align-items: flex-start;
+}
+.js .wzs {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+.js .wz-on .wzv {
+  transition: height var(--mv) var(--ez);
+}
+.js .wz-on .wzt {
+  transition: transform var(--mv) var(--ez);
+}
+
+/* ── A bot's picture ────────────────────────────────────────────────────────────────────── */
+
+.bot-pic {
+  width: 72px;
+  height: 72px;
+}
+/* A bot with no picture of its own, in a list: its first letter. */
+.bot-ini {
+  display: grid;
+  place-items: center;
+  color: var(--fg-2);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--rule-2);
+}
+
+/* The chooser is a label shaped like a button; the file field lies over it, unseen, so a
+   click and the keyboard both reach the real control. */
+.bot-up {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin: 0;
+  min-width: 0;
+}
+.bot-file {
+  position: relative;
+  cursor: pointer;
+}
+.bot-file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.bot-file:focus-within {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.bot-up-s {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.js .bot-noscript {
+  display: none;
+}
+
+/* ── System, Bots: one bot per row ──────────────────────────────────────────────────────── */
+
+.bot-row {
+  align-items: flex-start;
+  column-gap: 16px;
+}
+/* The bot being edited: a white bar at the left and a lighter ground. Its own class, because
+   the panel's "found" mark on a row is taken off again when another row is found. */
+.bot-now {
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 2px 0 0 var(--fg);
+}
+.bot-row > .av {
+  margin-top: 2px;
+}
+/* Narrow enough a basis that the text stays beside the picture on a phone. */
+.bot-row > .rl {
+  flex: 1 1 200px;
+}
+.bot-row > .rc {
+  margin-left: auto;
+  flex: 0 1 auto;
+  justify-content: flex-end;
+}
+@media (max-width: 519px) {
+  .bot-row > .rc {
+    margin-left: 56px;
+    justify-content: flex-start;
+  }
+}
+
+/* ── Engine, Bot setup: a row that holds more than one thing keeps the control column ───── */
+
+[data-identity-panel] .rc-free,
+[data-avatar-panel] .rc-free,
+[data-request-panel] .rc-free,
+[data-invitation-panel] .rc-free {
+  max-width: 380px;
+}

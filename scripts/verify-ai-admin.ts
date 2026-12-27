@@ -1,8 +1,14 @@
 /**
- * Offline verification for the modular AI admin control center.
+ * Offline verification for the Engine pages of the Admin Panel (the AI control center before
+ * CCB-S6-035, when every address began with `/ai`).
  *
  * It boots the real admin server against PGlite, uses a fake Ollama endpoint,
  * and never sends a SimpleX message or touches production.
+ *
+ * The pages are read at their new addresses (`/engine/...`); every old address is asserted
+ * to lead to the new page of the same thing. The forms still post where they always posted
+ * (`/ai/...`), and that is asserted too, because a form that moved is a setting that can be
+ * lost.
  */
 
 import { existsSync } from 'node:fs';
@@ -24,6 +30,7 @@ import { SettingsService } from '../src/settings/service.js';
 import { SecurityService } from '../src/security/settings.js';
 import { buildServer, registerNav } from '../src/web/server.js';
 import { registerAdminViews } from '../src/web/views/index.js';
+import { legacyTarget } from '../src/web/panel/structure.js';
 
 let failures = 0;
 
@@ -91,6 +98,21 @@ const fakeFetch: FetchLike = async (input) => {
   return new Response('not found', { status: 404 });
 };
 
+/** Every address the AI pages had before the new structure, and the page each one became. */
+const OLD_ADDRESSES: [from: string, to: string][] = [
+  ['/ai', '/engine/telemetry'],
+  ['/ai/overview', '/engine/telemetry'],
+  ['/ai/telemetry', '/engine/telemetry'],
+  ['/ai/models', '/engine/models'],
+  ['/ai/runtime', '/engine/runtime'],
+  ['/ai/routing', '/engine/routing'],
+  ['/ai/providers', '/engine/providers'],
+  ['/ai/hardware', '/engine/hardware'],
+  ['/ai/testing', '/engine/testing'],
+  ['/ai/privacy', '/engine/privacy'],
+  ['/ai/audit', '/engine/audit'],
+];
+
 async function main(): Promise<void> {
   process.env['SESSION_SECRET'] ??= SESSION_SECRET;
 
@@ -99,8 +121,8 @@ async function main(): Promise<void> {
     join(projectRoot, 'assets', 'admin-model-catalog.js'),
     'utf8',
   );
-  const modelCatalogCss = await readFile(join(projectRoot, 'assets', 'app.css'), 'utf8');
-  const assetCopier = await readFile(join(projectRoot, 'scripts', 'copy-assets.mjs'), 'utf8');
+  const engineCss = await readFile(join(projectRoot, 'assets', 'pages', 'engine.css'), 'utf8');
+  const appCss = await readFile(join(projectRoot, 'assets', 'app.css'), 'utf8');
 
   const pg = new PGlite({ extensions: { vector } });
   const db: Queryable = {
@@ -170,69 +192,130 @@ async function main(): Promise<void> {
 
   const session = cookieOf(login.headers['set-cookie'], 'cinderella_session') ?? '';
   const authed = { cookie: session };
+  const get = (url: string) => app.inject({ method: 'GET', url, headers: authed });
 
   check('admin login succeeds', login.statusCode === 302 && session !== '');
 
-  const root = await app.inject({ method: 'GET', url: '/ai', headers: authed });
+  /* ── Every old address leads to the new page of the same thing ──────────── */
+
+  for (const [from, to] of OLD_ADDRESSES) {
+    const old = await get(from);
+    const landed = old.statusCode === 302 ? await get(String(old.headers.location)) : old;
+    check(
+      `old address ${from} leads to ${to}`,
+      old.statusCode === 302 && old.headers.location === to && landed.statusCode === 200,
+      `status ${String(old.statusCode)}, location ${String(old.headers.location ?? '')}, then ${String(landed.statusCode)}`,
+    );
+    check(`  and the table of old addresses says the same`, legacyTarget(from) === to, String(legacyTarget(from)));
+  }
+  const oldWithQuery = await get('/ai/models?refreshed=1');
   check(
-    'legacy AI route redirects to overview',
-    root.statusCode === 302 && root.headers.location === '/ai/overview',
+    'an old address carries its query over',
+    oldWithQuery.headers.location === '/engine/models?refreshed=1',
+    String(oldWithQuery.headers.location ?? ''),
+  );
+  const signedOut = await app.inject({ method: 'GET', url: '/engine/telemetry' });
+  check(
+    'an Engine page is not served without a session',
+    signedOut.statusCode === 302 && signedOut.headers.location === '/login',
+    `status ${String(signedOut.statusCode)}`,
   );
 
-  const overview = await app.inject({ method: 'GET', url: '/ai/overview', headers: authed });
-  check('AI overview renders', overview.statusCode === 200);
+  /* ── Telemetry: today's Telemetry and today's Overview, one page ────────── */
+
+  const telemetry = await get('/engine/telemetry');
+  check('Telemetry renders', telemetry.statusCode === 200);
   check(
-    'navigation exposes AI submenu',
-    overview.body.includes('href="/ai/runtime"') &&
-      overview.body.includes('href="/ai/personality"') &&
-      overview.body.includes('href="/ai/privacy"') &&
-      overview.body.includes('href="/ai/knowledge"'),
+    'the sidebar is the navigation: the Engine pages and the pages that left AI Control',
+    telemetry.body.includes('href="/engine/runtime"') &&
+      telemetry.body.includes('href="/character/personality"') &&
+      telemetry.body.includes('href="/engine/privacy"') &&
+      telemetry.body.includes('href="/abilities/knowledge"'),
   );
   check(
-    'overview keeps trust and operations sections',
-    overview.body.includes('Operations overview') &&
-      overview.body.includes('Capability and trust matrix') &&
-      overview.body.includes('Private data path'),
+    'the AI Control tab strip is gone: no page links to an old address',
+    !/href="\/ai(\/[a-z]+)?"/.test(telemetry.body),
+    /href="\/ai(\/[a-z]+)?"/.exec(telemetry.body)?.[0] ?? '',
   );
   check(
-    'secrets never appear',
-    !overview.body.includes(DB_SECRET) &&
-      !overview.body.includes(SESSION_SECRET) &&
-      !overview.body.includes(adminCfg.adminPasswordHash),
+    'Telemetry answers "why she answers slowly" in its name, its first lines and one section',
+    telemetry.body.includes('Why she answers slowly') &&
+      telemetry.body.includes('data-section="Why she answers slowly"') &&
+      telemetry.body.includes('data-find="Waiting for another reply"') &&
+      telemetry.body.includes('data-find="Writing the reply"') &&
+      telemetry.body.includes('data-find="Replies that failed"'),
+  );
+  check(
+    '  and leads to Runtime, where the limit is explained',
+    telemetry.body.includes('href="/engine/runtime#time-limit"'),
+  );
+  check(
+    'Telemetry holds the per-bot table, the counts and the last calls',
+    telemetry.body.includes('data-section="Per bot"') &&
+      telemetry.body.includes('data-section="Calls to the model since start"') &&
+      telemetry.body.includes('data-section="The last calls"') &&
+      telemetry.body.includes('action="/ai/telemetry/reset"'),
+  );
+  check(
+    'Telemetry says what it never keeps',
+    telemetry.body.includes('what the model was told and what it wrote are never kept here'),
   );
 
-  const runtimePage = await app.inject({ method: 'GET', url: '/ai/runtime', headers: authed });
+  /* ── Runtime ────────────────────────────────────────────────────────────── */
+
+  const runtimePage = await get('/engine/runtime');
   const csrf = /name="_csrf" value="([a-f0-9]{64})"/.exec(runtimePage.body)?.[1] ?? '';
   check('runtime page embeds CSRF token', csrf !== '');
   check(
-    'Runtime Control separates stored and effective state',
-    runtimePage.body.includes('Runtime Control') &&
-      runtimePage.body.includes('data-runtime-stored-state') &&
-      runtimePage.body.includes('data-runtime-effective-state') &&
-      runtimePage.body.includes('Stored setting') &&
-      runtimePage.body.includes('Effective mode'),
+    'Runtime separates what was chosen from what is in use',
+    runtimePage.body.includes('data-runtime-stored') &&
+      runtimePage.body.includes('data-runtime-effective') &&
+      runtimePage.body.includes('Your choice') &&
+      runtimePage.body.includes('In use now'),
+  );
+  // The mode that is in use is a statement ("In use"), not a button that cannot be pressed;
+  // the other one is the form. So each form is asserted in the state that offers it: this one
+  // here, the other after the switch below. Both post where they always posted.
+  const modeForms = (body: string): string[] =>
+    [...body.matchAll(/<form method="post" action="\/ai\/runtime"[^>]*>\s*<input type="hidden" name="_csrf" value="[a-f0-9]{64}"[^>]*>\s*<input type="hidden" name="mode" value="([a-z]+)"/g)].map(
+      (m) => m[1] ?? '',
+    );
+  const allModeForms = (body: string): number => (body.match(/action="\/ai\/runtime"/g) ?? []).length;
+  check(
+    'with the language model in use, the form offered is the switch to fixed rules, with its CSRF token',
+    aiRuntimeSnapshot().enabled === true &&
+      modeForms(runtimePage.body).join() === 'rules' &&
+      allModeForms(runtimePage.body) === 1 &&
+      runtimePage.body.includes('data-mode-current="local"'),
+    `in use: ${String(aiRuntimeSnapshot().enabled)}, forms: ${modeForms(runtimePage.body).join()} of ${String(allModeForms(runtimePage.body))}`,
   );
   check(
-    'runtime modes expose real persistent controls',
-    runtimePage.body.includes('data-runtime-mode="local"') &&
-      runtimePage.body.includes('data-runtime-mode="rules"') &&
-      runtimePage.body.includes('name="mode" value="local"') &&
-      runtimePage.body.includes('name="mode" value="rules"'),
+    'no control on the Runtime page is rendered switched off without its reason in the same row',
+    [...runtimePage.body.matchAll(/<div class="rw[^"]*"[^>]*>[\s\S]*?(?=<div class="rw|<\/section>)/g)].every(
+      (m) => !/<(button|select|input)[^>]*\sdisabled/.test(m[0]) || m[0].includes('data-blocked'),
+    ),
   );
   check(
-    'runtime status and safety boundary are visible',
-    runtimePage.body.includes('Environment gate') &&
-      runtimePage.body.includes('Active resolver') &&
-      runtimePage.body.includes('Fail closed activation') &&
-      runtimePage.body.includes('Automatic cloud fallback') &&
-      runtimePage.body.includes('disabled'),
+    'Runtime says that switching on is checked first and changes nothing when the check fails',
+    runtimePage.body.includes('If the check fails, nothing changes and the fixed rules keep answering'),
   );
   check(
-    'runtime test, routing, audit, and technical status are connected',
-    runtimePage.body.includes('action="/ai/test"') &&
-      runtimePage.body.includes('href="/ai/routing"') &&
-      runtimePage.body.includes('local-ai.toggle') &&
-      runtimePage.body.includes('Technical details'),
+    'Runtime states the time limit, its unit and where it is set',
+    runtimePage.body.includes('data-find="Longest wait for one answer from the model"') &&
+      runtimePage.body.includes('30 seconds') &&
+      runtimePage.body.includes('LOCAL_AI_TIMEOUT_MS'),
+  );
+  check(
+    'Runtime states thinking, the context size and the variation, each with its technical name',
+    runtimePage.body.includes('data-reasoning-state') &&
+      runtimePage.body.includes('think: false') &&
+      runtimePage.body.includes('OLLAMA_CONTEXT_LENGTH') &&
+      runtimePage.body.includes('num_ctx') &&
+      runtimePage.body.includes('<code>temperature</code>'),
+  );
+  check(
+    'Runtime leads to Telemetry and to Hardware for what it names and does not hold',
+    runtimePage.body.includes('href="/engine/telemetry"') && runtimePage.body.includes('href="/engine/hardware#memory"'),
   );
 
   const useRules = await app.inject({
@@ -243,10 +326,38 @@ async function main(): Promise<void> {
   });
 
   check(
-    'rules mode redirects to runtime page',
-    useRules.statusCode === 302 && useRules.headers.location === '/ai/runtime?saved=1',
+    'rules mode leads back to the Runtime page',
+    useRules.statusCode === 302 && useRules.headers.location === '/engine/runtime?saved=1',
+    String(useRules.headers.location ?? ''),
   );
   check('rules become active immediately', aiRuntimeSnapshot().enabled === false);
+  const afterRules = await get('/engine/runtime?saved=1');
+  check(
+    '  and the page reads it back: fixed rules in use, the other mode offered',
+    /data-runtime-effective><span class="tag tag-on">Fixed rules<\/span>/.test(afterRules.body) &&
+      afterRules.body.includes('Switch on') &&
+      afterRules.body.includes('Switched'),
+  );
+  check(
+    '  with fixed rules in use, the form offered is the switch to the language model, with its CSRF token',
+    modeForms(afterRules.body).join() === 'local' &&
+      allModeForms(afterRules.body) === 1 &&
+      afterRules.body.includes('data-mode-current="rules"'),
+    `forms: ${modeForms(afterRules.body).join()} of ${String(allModeForms(afterRules.body))}`,
+  );
+
+  const invalidMode = await app.inject({
+    method: 'POST',
+    url: '/ai/runtime',
+    payload: { _csrf: csrf, mode: 'cloud' },
+    headers: authed,
+  });
+  check(
+    'a mode that does not exist is refused and changes nothing',
+    invalidMode.statusCode === 302 &&
+      String(invalidMode.headers.location).startsWith('/engine/runtime?error=') &&
+      aiRuntimeSnapshot().enabled === false,
+  );
 
   const enableLocal = await app.inject({
     method: 'POST',
@@ -256,10 +367,19 @@ async function main(): Promise<void> {
   });
 
   check(
-    'healthy local mode redirects to runtime page',
-    enableLocal.statusCode === 302 && enableLocal.headers.location === '/ai/runtime?saved=1',
+    'healthy local mode leads back to the Runtime page',
+    enableLocal.statusCode === 302 && enableLocal.headers.location === '/engine/runtime?saved=1',
+    String(enableLocal.headers.location ?? ''),
   );
   check('local AI becomes active', aiRuntimeSnapshot().enabled === true);
+  const afterLocal = await get('/engine/runtime');
+  check(
+    '  and the page reads it back: the language model in use',
+    /data-runtime-effective><span class="tag tag-on">Language model<\/span>/.test(afterLocal.body) &&
+      afterLocal.body.includes('Switch to fixed rules'),
+  );
+
+  /* ── Models ─────────────────────────────────────────────────────────────── */
 
   const refresh = await app.inject({
     method: 'POST',
@@ -269,117 +389,88 @@ async function main(): Promise<void> {
   });
 
   check(
-    'catalog refresh redirects to models page',
-    refresh.statusCode === 302 && refresh.headers.location === '/ai/models?refreshed=1',
+    'reading the list again leads back to the Models page',
+    refresh.statusCode === 302 && refresh.headers.location === '/engine/models?refreshed=1',
+    String(refresh.headers.location ?? ''),
   );
 
-  const modelsPage = await app.inject({ method: 'GET', url: '/ai/models', headers: authed });
-  check('AI Models page renders', modelsPage.statusCode === 200);
+  const modelsPage = await get('/engine/models');
+  check('Models page renders', modelsPage.statusCode === 200);
   check(
-    'AI Models page exposes catalog master detail',
-    modelsPage.body.includes('model-catalog-master-detail') &&
-      modelsPage.body.includes('data-model-item') &&
-      modelsPage.body.includes('data-model-detail') &&
-      modelsPage.body.includes('Selected model'),
+    'Models lists every installed model as a row the script can filter',
+    (modelsPage.body.match(/<tr\s+data-model-item/g) ?? []).length === 2 &&
+      modelsPage.body.includes('qwen3.5:4b') &&
+      modelsPage.body.includes('data-role-value="intent reply default"') &&
+      modelsPage.body.includes('data-role-value="unassigned"'),
   );
   check(
-    'AI Models page exposes real catalog status and refresh control',
-    modelsPage.body.includes('Catalog state') &&
-      modelsPage.body.includes('Installed models') &&
-      modelsPage.body.includes('Last refresh') &&
+    'Models shows the state of the list and the control that reads it again',
+    modelsPage.body.includes('data-find="State of the list"') &&
+      modelsPage.body.includes('Read: 2 models') &&
       modelsPage.body.includes('action="/ai/models/refresh"'),
   );
   check(
-    'AI Models page exposes search, role filter, and routing link',
+    'Models has the search, the filter and the way to Routing',
     modelsPage.body.includes('data-model-search') &&
       modelsPage.body.includes('data-model-role-filter') &&
-      modelsPage.body.includes('href="/ai/routing"'),
+      modelsPage.body.includes('href="/engine/routing"'),
   );
   check(
-    'AI Models page is honest about management boundaries',
-    modelsPage.body.includes('Discovery is read only') &&
-      modelsPage.body.includes('Catalog persistence') &&
-      modelsPage.body.includes('process memory') &&
-      modelsPage.body.includes('Pull model') &&
-      modelsPage.body.includes('not implemented'),
+    'Models says that the list is read only and offers no control that does not exist',
+    modelsPage.body.includes('It is read only: models are installed and removed on the model server itself') &&
+      !modelsPage.body.includes('not implemented') &&
+      !modelsPage.body.includes('Pull model'),
   );
   check(
-    'AI Models client and styles are published',
-    modelCatalogClient.includes('data-model-target') &&
+    'the page script is loaded from a file, and nothing on the page is an inline script or handler',
+    /<script src="\/assets\/admin-model-catalog\.js(\?v=[0-9a-f]+)?" defer><\/script>/.test(modelsPage.body) &&
+      !/<script(?![^>]*\bsrc=)[^>]*>/.test(modelsPage.body) &&
+      !/\son[a-z]+="/.test(modelsPage.body),
+  );
+  check(
+    'the Models script and its styles are published',
+    modelCatalogClient.includes('data-model-item') &&
       modelCatalogClient.includes('applyFilters') &&
-      modelCatalogCss.includes('CIND3R3LLA Model Catalog') &&
+      engineCss.includes('.mc-tools') &&
+      appCss.includes("@import './pages/engine.css'") &&
 // Asserts the PUBLISHED FILE rather than a line in the copier (CCB-S5-024). The copier
 // globs `assets/*.js` now, and a check on its source would have gone red for a change
 // that made forgetting a script impossible.
       existsSync(new URL('../public/assets/admin-model-catalog.js', import.meta.url)),
   );
-
-  const routingPage = await app.inject({ method: 'GET', url: '/ai/routing', headers: authed });
-  check('AI Routing page renders', routingPage.statusCode === 200);
   check(
-    'AI Routing page separates stored and effective state',
-    routingPage.body.includes('data-routing-stored-state') &&
-      routingPage.body.includes('data-routing-effective-state') &&
-      routingPage.body.includes('Stored intent route') &&
-      routingPage.body.includes('Effective resolver'),
+    'without the script the list is still whole: no row is rendered hidden',
+    !/<tr[^>]*data-model-item[^>]*\shidden/.test(modelsPage.body),
+  );
+
+  /* ── Routing ────────────────────────────────────────────────────────────── */
+
+  const routingPage = await get('/engine/routing');
+  check('Routing page renders', routingPage.statusCode === 200);
+  check(
+    'Routing separates the models chosen from what is sorting right now',
+    routingPage.body.includes('data-routing-stored') &&
+      routingPage.body.includes('data-routing-effective') &&
+      routingPage.body.includes('Models chosen') &&
+      routingPage.body.includes('Sorting messages right now'),
   );
   check(
-    'AI Routing page exposes both real model lanes',
-    routingPage.body.includes('data-routing-lane="intent"') &&
-      routingPage.body.includes('data-routing-lane="reply"') &&
-      routingPage.body.includes('name="intentModel"') &&
+    'Routing has both model choices in one form that posts where it always posted',
+    routingPage.body.includes('name="intentModel"') &&
       routingPage.body.includes('name="replyModel"') &&
-      routingPage.body.includes('action="/ai/routing"'),
+      /<form\s+method="post"\s+action="\/ai\/routing"[^>]*data-save/.test(routingPage.body),
   );
   check(
-    'AI Routing page exposes safety and persistence boundaries',
-    routingPage.body.includes('Deterministic guard remains authoritative') &&
-      routingPage.body.includes('No transport or execution access') &&
-      routingPage.body.includes('Missing model policy') &&
-      routingPage.body.includes('local-ai.routing.update') &&
-      routingPage.body.includes('Cloud route'),
+    'Routing says what neither model can do, and that consent needs the fixed rules',
+    routingPage.body.includes('It cannot send a') &&
+      routingPage.body.includes('counts only when the fixed rules read the message') &&
+      routingPage.body.includes('No model takes part in this step'),
   );
   check(
-    'AI Routing page connects catalog, probe, and technical status',
-    routingPage.body.includes('Catalog state') &&
-      routingPage.body.includes('action="/ai/test"') &&
-      routingPage.body.includes('Technical details') &&
-      routingPage.body.includes('installed Ollama catalog'),
-  );
-
-  const hardwarePage = await app.inject({ method: 'GET', url: '/ai/hardware', headers: authed });
-  check('AI Hardware page renders', hardwarePage.statusCode === 200);
-  check(
-    'AI Hardware page exposes real catalog and runtime status',
-    hardwarePage.body.includes('data-hardware-catalog-state') &&
-      hardwarePage.body.includes('Catalog state') &&
-      hardwarePage.body.includes('Runtime mode') &&
-      hardwarePage.body.includes('Provider boundary'),
-  );
-  check(
-    'AI Hardware page exposes active model lanes and inventory',
-    hardwarePage.body.includes('data-hardware-lane="intent"') &&
-      hardwarePage.body.includes('data-hardware-lane="reply"') &&
-      hardwarePage.body.includes('Model hardware metadata') &&
-      hardwarePage.body.includes('href="/ai/routing"') &&
-      hardwarePage.body.includes('href="/ai/models"'),
-  );
-  check(
-    'AI Hardware page exposes honest telemetry boundaries',
-    hardwarePage.body.includes('data-hardware-telemetry-state') &&
-      hardwarePage.body.includes('GPU telemetry') &&
-      hardwarePage.body.includes('VRAM allocation') &&
-      hardwarePage.body.includes('Inference queue depth') &&
-      hardwarePage.body.includes('not integrated'),
-  );
-  check(
-    'AI Hardware page connects refresh and technical boundaries',
-    hardwarePage.body.includes('action="/ai/models/refresh"') &&
-      hardwarePage.body.includes('Hardware observability without invented values') &&
-      hardwarePage.body.includes('Catalog persistence') &&
-      hardwarePage.body.includes('process memory') &&
-      hardwarePage.body.includes('Cloud telemetry') &&
-      hardwarePage.body.includes('disabled'),
+    'Routing says what happens to a model that is not installed, and names both fields',
+    routingPage.body.includes('A model that is not installed on the model server is refused') &&
+      routingPage.body.includes('<code>intentModel</code>') &&
+      routingPage.body.includes('<code>replyModel</code>'),
   );
 
   const routeModels = await app.inject({
@@ -394,14 +485,67 @@ async function main(): Promise<void> {
   });
 
   check(
-    'routing update redirects to routing page',
-    routeModels.statusCode === 302 && routeModels.headers.location === '/ai/routing?routed=1',
+    'routing update leads back to the Routing page',
+    routeModels.statusCode === 302 && routeModels.headers.location === '/engine/routing?routed=1',
+    String(routeModels.headers.location ?? ''),
   );
   check(
     'routing takes effect',
     aiRuntimeSnapshot().routing.intentModel === 'qwen3.5:4b' &&
       aiRuntimeSnapshot().routing.replyModel === 'qwen3.5:9b',
   );
+  const routedPage = await get('/engine/routing?routed=1');
+  check(
+    '  and the page reads it back, and says the sorter differs from the default',
+    /name="intentModel"[\s\S]*?<option value="qwen3\.5:4b" selected>/.test(routedPage.body) &&
+      /name="replyModel"[\s\S]*?<option value="qwen3\.5:9b" selected>/.test(routedPage.body) &&
+      routedPage.body.includes('qwen3.5:4b sorts, qwen3.5:9b writes') &&
+      /id="s-intentmodel"[^>]*data-changed/.test(routedPage.body),
+  );
+
+  const routeMissing = await app.inject({
+    method: 'POST',
+    url: '/ai/routing',
+    payload: { _csrf: csrf, intentModel: 'not-installed:1b', replyModel: 'qwen3.5:9b' },
+    headers: authed,
+  });
+  check(
+    'a model that is not installed is refused, and the choice before it stays',
+    routeMissing.statusCode === 302 &&
+      String(routeMissing.headers.location).startsWith('/engine/routing?error=') &&
+      aiRuntimeSnapshot().routing.intentModel === 'qwen3.5:4b',
+    String(routeMissing.headers.location ?? ''),
+  );
+  const refusedPage = await get(String(routeMissing.headers.location));
+  check(
+    '  and the page says so in plain words, naming the model',
+    refusedPage.body.includes('Not saved: not-installed:1b is not installed on the model server. The choice before it stays.'),
+  );
+
+  /* ── Hardware ───────────────────────────────────────────────────────────── */
+
+  const hardwarePage = await get('/engine/hardware');
+  check('Hardware page renders', hardwarePage.statusCode === 200);
+  check(
+    'Hardware shows what the model server reports: the list and the two models in use',
+    hardwarePage.body.includes('data-hardware-list') &&
+      (hardwarePage.body.match(/data-hardware-job/g) ?? []).length === 2 &&
+      hardwarePage.body.includes('Read: 2 models') &&
+      hardwarePage.body.includes('href="/engine/models#installed"'),
+  );
+  check(
+    'Hardware says what was measured by hand and claims no live figure',
+    hardwarePage.body.includes('data-section="Graphics memory by context size"') &&
+      hardwarePage.body.includes('These are not live') &&
+      hardwarePage.body.includes('data-section="What is not reported"') &&
+      hardwarePage.body.includes('The panel reads none of them, so it shows none'),
+  );
+  check(
+    'Hardware holds no second copy of the control that reads the list',
+    !hardwarePage.body.includes('action="/ai/models/refresh"'),
+  );
+
+  /* ── Testing ────────────────────────────────────────────────────────────── */
 
   const probe = await app.inject({
     method: 'POST',
@@ -411,9 +555,24 @@ async function main(): Promise<void> {
   });
 
   check(
-    'role probe redirects to testing page',
-    probe.statusCode === 302 && probe.headers.location === '/ai/testing?tested=1',
+    'the check of the models leads back to the Testing page',
+    probe.statusCode === 302 && probe.headers.location === '/engine/testing?tested=1',
+    String(probe.headers.location ?? ''),
   );
+  const testingPage = await get('/engine/testing?tested=1');
+  check(
+    'Testing holds the one control that runs the check, and reads the result back',
+    testingPage.body.includes('action="/ai/test"') &&
+      /data-probe-result><span class="tag tag-on">Passed<\/span>/.test(testingPage.body) &&
+      !runtimePage.body.includes('action="/ai/test"') &&
+      !routingPage.body.includes('action="/ai/test"'),
+  );
+  check(
+    'Testing says that the check sends no message and touches no consent',
+    testingPage.body.includes('It sends no message to any group, asks no model a question'),
+  );
+
+  /* ── Clearing the counts ────────────────────────────────────────────────── */
 
   const reset = await app.inject({
     method: 'POST',
@@ -423,8 +582,14 @@ async function main(): Promise<void> {
   });
 
   check(
-    'telemetry reset redirects to telemetry page',
-    reset.statusCode === 302 && reset.headers.location === '/ai/telemetry?reset=1',
+    'clearing the counts leads back to the Telemetry page',
+    reset.statusCode === 302 && reset.headers.location === '/engine/telemetry?reset=1',
+    String(reset.headers.location ?? ''),
+  );
+  const clearedPage = await get('/engine/telemetry?reset=1');
+  check(
+    '  and the page reads it back: the list of last calls is empty',
+    clearedPage.body.includes('data-calls-none') && !clearedPage.body.includes('data-call>'),
   );
 
   const noCsrf = await app.inject({
@@ -435,30 +600,66 @@ async function main(): Promise<void> {
   });
 
   check('AI mutation without CSRF is refused', noCsrf.statusCode === 403);
+  for (const url of ['/ai/runtime', '/ai/routing', '/ai/test', '/ai/models/refresh']) {
+    const refused = await app.inject({ method: 'POST', url, payload: { mode: 'rules' }, headers: authed });
+    check(`  ${url} without CSRF is refused too`, refused.statusCode === 403, String(refused.statusCode));
+  }
+  check('  and none of them changed anything', aiRuntimeSnapshot().enabled === true);
 
-  const personality = await app.inject({
-    method: 'GET',
-    url: '/ai/personality',
-    headers: authed,
-  });
+  /* ── Pages of other workers that used to be AI Control pages ────────────── */
+
+  const personalityOld = await get('/ai/personality');
+  const personality =
+    personalityOld.statusCode === 302 ? await get(String(personalityOld.headers.location)) : personalityOld;
 
   // CCB-S4-029. The old assertion read "Permanent personality profile: Not configured",
   // which is a page describing a feature rather than offering it. With a real editor and
   // no bot profile seeded here, the truthful state is that there is nothing to dial, and
   // the page must say so rather than render four sliders bound to nothing.
+  // The page is another file's since CCB-S6-035 and lives at /character/personality. Its
+  // empty state reads "There is no bot yet" there ("No bot profile yet" before); what is
+  // asserted is the same: it says so, and it renders no dial bound to nothing.
   check(
     'personality page states the truthful empty state instead of inventing a personality',
-    personality.body.includes('No bot profile yet') &&
+    personality.statusCode === 200 &&
+      personality.body.includes('There is no bot yet') &&
       !personality.body.includes('type="range"'),
+    `status ${String(personality.statusCode)} at ${String(personalityOld.headers.location ?? '/ai/personality')}`,
   );
 
-  const privacy = await app.inject({ method: 'GET', url: '/ai/privacy', headers: authed });
+  /* ── Privacy and safety, Providers ──────────────────────────────────────── */
+
+  const privacy = await get('/engine/privacy');
   check(
     'privacy page exposes hard boundaries',
-    privacy.body.includes('Automatic cloud fallback') &&
-      privacy.body.includes('Disabled') &&
-      privacy.body.includes('Member content in telemetry'),
+    privacy.body.includes('data-find="A model run by somebody else"') &&
+      privacy.body.includes('None, and none can be added') &&
+      privacy.body.includes('data-find="Messages, names, what the model was told, what it wrote"') &&
+      privacy.body.includes('Not kept') &&
+      privacy.body.includes('data-find="Start a publication or a withdrawal"'),
   );
+  check(
+    'privacy page holds the way of a message and the statements that stood on the Overview',
+    privacy.body.includes('data-section="The way of a message"') &&
+      privacy.body.includes('data-section="What the model can never do"'),
+  );
+
+  const providers = await get('/engine/providers');
+  check(
+    'Providers shows the model server, where it is, and that there is no outside provider',
+    providers.body.includes('http://10.8.0.4:11434') &&
+      providers.body.includes('On this machine or a private network') &&
+      providers.body.includes('None, and none can be added') &&
+      providers.body.includes('LOCAL_AI_BASE_URL'),
+  );
+  check(
+    'no placeholder for a provider or a policy that does not exist is shown',
+    !/OpenAI|Anthropic|Not configured|roadmap|coming later|not integrated/i.test(
+      providers.body + privacy.body + testingPage.body + hardwarePage.body,
+    ),
+  );
+
+  /* ── Audit ──────────────────────────────────────────────────────────────── */
 
   const audit = await pg.query<{ n: number }>(
     `SELECT count(*)::int AS n
@@ -467,6 +668,123 @@ async function main(): Promise<void> {
   );
 
   check('AI mutations remain audited', (audit.rows[0]?.n ?? 0) >= 4);
+
+  const auditPage = await get('/engine/audit');
+  check(
+    'the Audit page shows those entries: what, and who',
+    (auditPage.body.match(/data-engine-change/g) ?? []).length === (audit.rows[0]?.n ?? 0) &&
+      auditPage.body.includes('Other models chosen') &&
+      auditPage.body.includes('Switched to fixed rules only') &&
+      auditPage.body.includes('Counts cleared') &&
+      auditPage.body.includes('<td>operator</td>'),
+    `${String((auditPage.body.match(/data-engine-change/g) ?? []).length)} shown, ${String(audit.rows[0]?.n ?? 0)} recorded`,
+  );
+  check(
+    'and names the three recorded actions by their technical names too',
+    auditPage.body.includes('<code>local-ai.toggle</code>') &&
+      auditPage.body.includes('<code>local-ai.routing.update</code>') &&
+      auditPage.body.includes('<code>local-ai.telemetry.reset</code>'),
+  );
+
+  /* ── Secrets, on every Engine page ──────────────────────────────────────── */
+
+  const everyPage = [
+    telemetry,
+    runtimePage,
+    modelsPage,
+    routingPage,
+    hardwarePage,
+    testingPage,
+    privacy,
+    providers,
+    auditPage,
+  ];
+  check(
+    'secrets never appear',
+    everyPage.every(
+      (p) =>
+        !p.body.includes(DB_SECRET) &&
+        !p.body.includes(SESSION_SECRET) &&
+        !p.body.includes(adminCfg.adminPasswordHash),
+    ),
+  );
+  check(
+    'every section of every Engine page says that it holds for all bots',
+    everyPage.every((p) => {
+      const sections = (p.body.match(/<section class="sec"/g) ?? []).length;
+      const scoped = (p.body.match(/data-scope="/g) ?? []).length;
+      const all = (p.body.match(/data-scope="all"/g) ?? []).length;
+      // The Runtime page also shows sections another file offers, which may hold for one bot.
+      return sections > 0 && sections === scoped && (p === runtimePage || sections === all);
+    }),
+  );
+  check(
+    'no em-dash, en-dash or horizontal bar on any Engine page',
+    everyPage.every((p) => !/[\u2012-\u2015]/.test(p.body.slice(p.body.indexOf('data-page-layer')))),
+  );
+
+  /* ── The service started without the language model, the choice still the model ── */
+
+  // The third state of the mode rows, and the only one where both forms stand side by side:
+  // the stored choice is the language model, the service was started with it switched off,
+  // so the fixed rules answer. The switch to the model cannot be used and says why; the other
+  // form is how the operator makes the fixed rules the choice.
+  resetAiRuntimeForTests();
+  await AiRuntimeService.load(db, { ...localAi, enabled: false }, { fetchImpl: fakeFetch });
+  check(
+    'started without the language model: the choice is still the model, the fixed rules answer',
+    aiRuntimeSnapshot().requestedEnabled === true && aiRuntimeSnapshot().enabled === false,
+  );
+  const closedPage = await get('/engine/runtime');
+  check(
+    '  the page says so, in amber, in the row that shows what is in use',
+    closedPage.body.includes('Your choice is the language model, but the fixed rules are answering'),
+  );
+  check(
+    '  the switch to the model cannot be pressed and says why and what to do first',
+    /<button[^>]*\sdisabled[^>]*>\s*Switch on\s*<\/button>/.test(closedPage.body) &&
+      closedPage.body.includes('data-blocked') &&
+      closedPage.body.includes('LOCAL_AI_ENABLED=true') &&
+      closedPage.body.includes('href="/engine/providers"'),
+  );
+  check(
+    '  and both forms stand: the fixed rules can be made the choice',
+    modeForms(closedPage.body).join() === 'local,rules' && closedPage.body.includes('Make fixed rules your choice'),
+    modeForms(closedPage.body).join(),
+  );
+  const refusedOn = await app.inject({
+    method: 'POST',
+    url: '/ai/runtime',
+    payload: { _csrf: csrf, mode: 'local' },
+    headers: authed,
+  });
+  check(
+    '  posting the switch anyway is refused by the server, not only by the button',
+    String(refusedOn.headers.location).startsWith('/engine/runtime?error=') && aiRuntimeSnapshot().enabled === false,
+    String(refusedOn.headers.location ?? ''),
+  );
+  const chooseRules = await app.inject({
+    method: 'POST',
+    url: '/ai/runtime',
+    payload: { _csrf: csrf, mode: 'rules' },
+    headers: authed,
+  });
+  const chosenPage = await get('/engine/runtime');
+  check(
+    '  making the fixed rules the choice is stored, and the row becomes a statement',
+    chooseRules.headers.location === '/engine/runtime?saved=1' &&
+      aiRuntimeSnapshot().requestedEnabled === false &&
+      chosenPage.body.includes('data-mode-current="rules"') &&
+      modeForms(chosenPage.body).join() === 'local',
+    modeForms(chosenPage.body).join(),
+  );
+  const closedRouting = await get('/engine/routing');
+  check(
+    '  Routing: both choices cannot be changed, and each says why and what to do first',
+    (closedRouting.body.match(/<select[^>]*\sdisabled/g) ?? []).length === 2 &&
+      (closedRouting.body.match(/data-blocked/g) ?? []).length === 2 &&
+      closedRouting.body.includes('LOCAL_AI_ENABLED=true'),
+  );
 
   await app.close();
   resetAiRuntimeForTests();

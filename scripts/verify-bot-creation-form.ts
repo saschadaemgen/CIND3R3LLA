@@ -9,7 +9,8 @@
  * Two faults, both invisible without a browser console open:
  *
  *   1. THE INTERNAL KEY WAS REQUIRED AND UNREACHABLE. Every required field lives on step one,
- *      and the wizard sets `hidden` on the steps it is not showing. An operator who left step
+ *      and the wizard set `hidden` on the steps it was not showing (since CCB-S6-035 they
+ *      slide off screen and are `inert`, which is the same wall). An operator who left step
  *      one without typing a key and then pressed Finish hit a wall the browser could not
  *      describe: native validation blocks the submit, tries to focus the offending control,
  *      finds it inside a hidden subtree, gives up, and logs "An invalid form control with
@@ -26,7 +27,7 @@
  *
  * ── WHAT THIS CHECK CAN AND CANNOT DO ───────────────────────────────────────
  *
- * It cannot see a wall. Nothing in Node can: `hidden` is set at runtime by the wizard, the
+ * It cannot see a wall. Nothing in Node can: `inert` is set at runtime by the wizard, the
  * shipped markup does not carry it, and a static sweep of the served HTML reports the form as
  * perfectly reachable, which it did. The browser is the only place that defect is visible and
  * the browser is where it was found and fixed.
@@ -36,6 +37,14 @@
  * derivation hooks so the empty case is not reached in the first place, and the wizard script
  * must still wire its reveal-and-report to both Next and Finish. Section 1 is the one that
  * would have caught fault 2 the day it was written.
+ *
+ * ── CCB-S6-035: THE WIZARD IS A PAGE NOW, NOT A DIALOG ──────────────────────
+ *
+ * The form is served at `/engine/bot-setup?new=1` and is complete with no script: section 3
+ * also pins that the served markup hides no step and no send button, because a form that only
+ * a script can reveal is the wall again, one layer down. The sweep in section 4 follows the
+ * pages to their new addresses and requires each to be SERVED, since a sweep over a redirect
+ * or a 404 finds no pattern and passes for the wrong reason.
  */
 
 import { PGlite } from '@electric-sql/pglite';
@@ -112,7 +121,7 @@ async function main(): Promise<void> {
   check('the reveal-and-report helper is present', wizard.includes('function revealAndReport'));
   check(
     '  it reveals the step before reporting, which is the whole fix',
-    /showStep\(dialog, step\)[\s\S]{0,400}reportValidity/.test(wizard),
+    /showStep\(wizard, step\)[\s\S]{0,400}reportValidity/.test(wizard),
   );
   check('  wired to Next, so a problem surfaces on the step it lives on', /data-setup-next[\s\S]{0,400}revealAndReport/.test(wizard));
   check(
@@ -228,12 +237,58 @@ async function main(): Promise<void> {
     .map((c) => c.split(';')[0])
     .join('; ');
 
-  const page = (await app.inject({ method: 'GET', url: '/ai/onboarding', headers: { cookie } })).body;
+  const page = (await app.inject({ method: 'GET', url: '/engine/bot-setup?new=1', headers: { cookie } })).body;
+  const form = /<form[^>]*data-setup-form[\s\S]*?<\/form>/.exec(page)?.[0] ?? '';
+
+  check('the create form is served', form !== '');
+  check(
+    '  as a plain form that posts where it always did',
+    /<form method="post" action="\/ai\/onboarding"[^>]*data-setup-form/.test(form) &&
+      form.includes('name="_csrf"') &&
+      form.includes('name="action" value="create-profile"'),
+  );
+  // The no-script path. The markup is what a browser with no script gets, so anything hidden
+  // or inert HERE can never be revealed by anybody.
+  const servedShut = (markup: string): boolean => /data-setup-step="[0-9]+"[^>]*\b(hidden|inert)\b/.test(markup);
+  const sendHidden = (markup: string): boolean =>
+    !/<button type="submit"[^>]*data-setup-finish/.test(markup) ||
+    /<button type="submit"[^>]*data-setup-finish[^>]*\bhidden\b/.test(markup);
+  check(
+    '  no step is served hidden or inert, so with no script every field is reachable',
+    !servedShut(form) && !/<dialog/.test(page),
+  );
+  check('  and its send button is served visible', !sendHidden(form));
+  // The two absences above pass against a page with no wizard at all, so each detector is
+  // driven against markup that must trip it: the served form with one attribute added.
+  check(
+    '  MUTATION: a step served hidden is caught, and so is one served inert',
+    form.includes('data-setup-step="1"') &&
+      servedShut(form.replace('data-setup-step="1"', 'data-setup-step="1" hidden')) &&
+      servedShut(form.replace('data-setup-step="2"', 'data-setup-step="2" inert')),
+  );
+  check(
+    '  MUTATION: a send button served hidden is caught',
+    form.includes('data-setup-finish') && sendHidden(form.replace('data-setup-finish', 'data-setup-finish hidden')),
+  );
+  check(
+    '  every required field is on the first step, where the reveal brings the operator back to',
+    (() => {
+      const first = /data-setup-step="0"[\s\S]*?data-setup-step="1"/.exec(form)?.[0] ?? '';
+      const requiredAll = (form.match(/<(?:input|select|textarea)[^>]*\brequired\b/g) ?? []).length;
+      const requiredFirst = (first.match(/<(?:input|select|textarea)[^>]*\brequired\b/g) ?? []).length;
+      return requiredAll === 3 && requiredFirst === 3;
+    })(),
+  );
 
   check('the slug field is served with the escaped pattern', page.includes(`pattern="${SLUG_PATTERN}"`));
   check(
     '  and NOT with the one that never compiled',
     !page.includes('pattern="[a-z0-9][a-z0-9-]{1,62}"'),
+  );
+  const editPage = (await app.inject({ method: 'GET', url: '/engine/bot-setup', headers: { cookie } })).body;
+  check(
+    '  nor does the form that edits an existing bot',
+    editPage.includes(`pattern="${SLUG_PATTERN}"`) && !editPage.includes('pattern="[a-z0-9][a-z0-9-]{1,62}"'),
   );
   check('the slug is derived from the bot name', page.includes('data-derive="slug"'));
   check('  from the same field the wake word follows', page.includes('data-wake-source'));
@@ -244,22 +299,28 @@ async function main(): Promise<void> {
 
   // The general form of fault 2. One field had it; the check that matters is the one that
   // catches the next field, on a page nobody is thinking about today.
+  // The addresses of CCB-S6-035. Each old one redirects to its new one (LEGACY_ADDRESSES).
   const PAGES = [
-    '/ai/onboarding',
-    '/interaction/addressing',
-    '/interaction/nicknames',
+    '/engine/bot-setup',
+    '/engine/bot-setup?new=1',
+    '/system/bots',
+    '/conversation/addressing',
+    '/conversation/nicknames',
     '/moderation/rules',
-    '/settings',
-    '/security',
-    '/book',
-    '/ai/personality',
-    '/ai/models',
-    '/plugins',
+    '/system/settings',
+    '/system/security',
+    '/character/book',
+    '/character/personality',
+    '/engine/models',
+    '/abilities',
   ];
   const broken: string[] = [];
+  const unserved: string[] = [];
   let seen = 0;
   for (const url of PAGES) {
-    const body = (await app.inject({ method: 'GET', url, headers: { cookie } })).body;
+    const res = await app.inject({ method: 'GET', url, headers: { cookie } });
+    if (res.statusCode !== 200) unserved.push(`${url}: ${String(res.statusCode)}`);
+    const body = res.body;
     for (const m of body.matchAll(/pattern="([^"]+)"/g)) {
       const source = (m[1] ?? '').replace(/&amp;/g, '&').replace(/&quot;/g, '"');
       seen++;
@@ -272,6 +333,11 @@ async function main(): Promise<void> {
     broken.length === 0 ? `${seen} checked` : broken.join(' | '),
   );
   check('  and there was at least one to check, so the sweep means something', seen > 0, `${seen}`);
+  check(
+    '  and every swept page was served, so none passed by being a redirect or a 404',
+    unserved.length === 0,
+    unserved.join(' | '),
+  );
 
   await app.close();
   await pg.close();

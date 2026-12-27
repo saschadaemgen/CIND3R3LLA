@@ -415,12 +415,13 @@ async function main(): Promise<void> {
     .join('; ');
 
   const pageFor = async (id: number): Promise<string> =>
-    (await app.inject({ method: 'GET', url: `/ai/onboarding?profile=${String(id)}`, headers: { cookie } }))
+    // CCB-S6-035: the page is Engine, Bot setup. Its forms and the picture keep their addresses.
+    (await app.inject({ method: 'GET', url: `/engine/bot-setup?profile=${String(id)}`, headers: { cookie } }))
       .body;
 
   const page = await pageFor(second);
   const csrf = /name="_csrf" value="([^"]+)"/.exec(page)?.[1] ?? '';
-  check('the AI bot page renders the avatar panel', page.includes('data-avatar-panel'));
+  check('the bot setup page renders the avatar panel', page.includes('data-avatar-panel'));
   check(
     'and says plainly that a bot with no upload wears the deployment default',
     page.includes('wears the deployment default'),
@@ -458,7 +459,7 @@ async function main(): Promise<void> {
    * shaped like a control, and a stylesheet in which a dead button looks dead. */
   check(
     'the chooser is a control and not a caption: it is a button-shaped label',
-    page.includes('setup-file-button') && page.includes('Choose an image'),
+    /<label class="bt b1 bot-file">\s*<span>Choose an image<\/span>\s*<input type="file"/.test(page),
   );
   check(
     '  and the panel says what the state is rather than leaving the line empty',
@@ -467,14 +468,29 @@ async function main(): Promise<void> {
   {
     // Read from the SOURCE stylesheet rather than the built one, so the check does not
     // silently pass on a stale `public/assets/app.css` from an earlier build.
-    const css = readFileSync(join(process.cwd(), 'assets', 'app.css'), 'utf8');
+    //
+    // CCB-S6-035: the rule was `.setup-button:disabled` in app.css. The panel now styles EVERY
+    // disabled button in one place (panel.css), which is the stronger form of the same
+    // guarantee, so the pin moved there. Three halves, each of which alone brings the defect
+    // back: the rule exists, the stylesheet that holds it is part of the build, and the Upload
+    // control is a real `<button>` that no later rule gives its pointer back to.
+    const css = readFileSync(join(process.cwd(), 'assets', 'panel.css'), 'utf8');
+    const appCss = readFileSync(join(process.cwd(), 'assets', 'app.css'), 'utf8');
+    const pageCss = readFileSync(join(process.cwd(), 'assets', 'pages', 'bot-setup.css'), 'utf8');
+    const disabledRule = /(?:^|\})\s*button:disabled[^{]*\{([^}]*)\}/.exec(css)?.[1] ?? '';
     check(
-      'a disabled .setup-button is visibly disabled, because JavaScript disables this one',
-      /\.setup-button:disabled[^{]*\{[^}]*opacity/.test(css),
+      'a disabled button is visibly disabled, because JavaScript disables this one',
+      /opacity:\s*0?\.[0-9]+/.test(disabledRule) && appCss.includes('panel.css'),
     );
     check(
       '  and does not keep the pointer cursor, which is the other half of looking dead',
-      /\.setup-button:disabled[^{]*\{[^}]*cursor:\s*not-allowed/.test(css),
+      /cursor:\s*not-allowed/.test(disabledRule),
+    );
+    check(
+      '  and the Upload control is a plain button of the panel, which that rule reaches',
+      /<button type="submit" class="bt b2">Upload<\/button>/.test(page) &&
+        !/\.bt[^{,]*\{[^}]*cursor:\s*pointer/.test(css) &&
+        !/button[^{]*\{[^}]*cursor:\s*pointer/.test(pageCss),
     );
   }
 

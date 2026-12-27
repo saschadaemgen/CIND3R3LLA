@@ -147,24 +147,84 @@ function main(): void {
 
   console.log('\n4. It reaches the console');
 
+  // RE-PINNED UNDER CCB-S6-035, WITH EVERY ASSERTION KEPT. The card on the AI Models page
+  // became a section of Engine, Runtime (thinking is a parameter of how the model is run),
+  // and the per-model table moved to Engine, Hardware. What is asserted did not change: the
+  // page states the value from the transport's constant, says it is off, says it is not the
+  // server's default, says why there is no switch, names the served window and where it is
+  // set, and tells the models apart.
   const view = readFileSync(join(ROOT, 'src', 'web', 'views', 'ai.ts'), 'utf8');
-  check('the card exists', view.includes('function reasoningCard()'));
-  check('and is rendered on the Models page', view.includes('${reasoningCard()}'));
-  check('it says reasoning is off', view.includes('reasoning <strong>off</strong>'));
-  check('it says the value is not the runtime default', view.includes("not the runtime's default"));
-  check('it explains why there is no dial', view.includes('Why there is no dial'));
+  check('the section exists', view.includes('function reasoningSection()'));
+  check(
+    'and is rendered on the Runtime page',
+    /app\.get<[^>]*>\('\/engine\/runtime'[\s\S]*?reasoningSection\(\)[\s\S]*?app\.get</.test(view),
+  );
+  check(
+    'it states the field from the constant the transport is pinned against, never as a typed copy',
+    view.includes('${mono(REASONING_WIRE_FIELD)}') && !view.includes(REASONING_WIRE_FIELD),
+  );
+  check(
+    'it says reasoning is off',
+    /label: 'Thinking',[\s\S]{0,900}?data-reasoning-state>\$\{tag\('Off', 'on'\)\}/.test(view),
+  );
+  check('it says where the value comes from', view.includes('It is ${REASONING_SOURCE}'));
+  check(
+    'it says the value is not the runtime default',
+    view.includes("not the model server's default"),
+  );
+  check('it explains why there is no dial', view.includes("label: 'Why it cannot be switched on here'"));
+  check(
+    'and shows the measured figures from the record, not typed ones',
+    view.includes('REASONING_MEASUREMENTS.map(') && view.includes('m.unusableOfFive'),
+  );
   // CHANGED DELIBERATELY (CCB-S5-045, D-231). It asserted the page said "deliberately not
   // applied", which was true while the context was a number nobody had moved. The window IS
   // applied now, so keeping that assertion would have forced the page to keep a false
   // sentence in order to stay green - a check holding copy in place after the copy stopped
   // being true. What the page must now say is where the setting actually lives, since it is
   // not this application.
-  check('and it names the served window', view.includes('SERVED_CONTEXT_TOKENS'));
+  check('and it names the served window', view.includes('${String(SERVED_CONTEXT_TOKENS)} tokens'));
   check(
     'and says where that setting lives, because it is not this application',
-    view.includes('OLLAMA_CONTEXT_LENGTH'),
+    view.includes("mono('OLLAMA_CONTEXT_LENGTH')"),
   );
-  check('and it tells the two models apart in the table', view.includes('<th>Model</th>'));
+  check(
+    'and it tells the two models apart in the table',
+    /\['Model', 'Room in one request'[\s\S]{0,400}?CONTEXT_MEASUREMENTS\.map\([\s\S]{0,200}?\$\{c\.model\}/.test(view),
+  );
+
+  /* ── 5. What else the page says the two requests carry ──────────────────── */
+
+  console.log('\n5. The other values the Runtime page states are the ones the requests carry');
+
+  // The page also states the variation (temperature) of both requests and the spelling the
+  // sorting request uses for "no thinking". The transports hold these as literals and export
+  // no constant, so the page types them, and this is what keeps the typed copy honest.
+  const resolver = readFileSync(join(ROOT, 'src', 'interaction', 'ollama-resolver.ts'), 'utf8');
+  const stated = (name: string): string | undefined =>
+    new RegExp(`const ${name} = (?:'([^']*)'|"([^"]*)");`).exec(view)?.slice(1).find((g) => g !== undefined);
+  const replyTemperature = /\btemperature:\s*([0-9.]+)/.exec(transport)?.[1];
+  const sortTemperature = /\btemperature:\s*([0-9.]+)/.exec(resolver)?.[1];
+  const sortReasoning = /\breasoning_effort:\s*'[a-z]+'/.exec(resolver)?.[0];
+  check(
+    'the variation the page states for a reply is the one the reply request sends',
+    replyTemperature !== undefined && stated('REPLY_TEMPERATURE') === replyTemperature,
+    `transport=${replyTemperature ?? '(none)'} page=${stated('REPLY_TEMPERATURE') ?? '(none)'}`,
+  );
+  check(
+    'the variation the page states for sorting is the one the sorting request sends',
+    sortTemperature !== undefined && stated('SORT_TEMPERATURE') === sortTemperature,
+    `resolver=${sortTemperature ?? '(none)'} page=${stated('SORT_TEMPERATURE') ?? '(none)'}`,
+  );
+  check(
+    'the field the page states for sorting is the one the sorting request sends',
+    sortReasoning !== undefined && stated('SORT_REASONING_FIELD') === sortReasoning,
+    `resolver=${sortReasoning ?? '(none)'} page=${stated('SORT_REASONING_FIELD') ?? '(none)'}`,
+  );
+  check(
+    'MUTATION: a page stating another variation would be caught',
+    ('0.9' as string) !== replyTemperature && ('1' as string) !== sortTemperature,
+  );
 
   console.log(
     failures === 0 ? '\nAll reasoning checks passed.' : `\n${failures} check(s) FAILED.`,

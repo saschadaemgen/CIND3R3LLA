@@ -2,6 +2,15 @@
  * Offline verification for persistent SimpleX bot onboarding settings.
  *
  * No SimpleX core is started and no production database is used.
+ *
+ * ── CCB-S6-035: THE PAGE MOVED AND WAS REBUILT ───────────────────────────────
+ *
+ * The page is `/engine/bot-setup` now; its forms still post to `/ai/onboarding`. Section 5
+ * was re-pinned to the new markup, assertion for assertion. Three things it used to pin are
+ * GONE and are asserted absent instead, because each was untrue: the table of SDK
+ * capabilities, the badge "1 of 4 SDK actions wired" (three are wired, and have been since
+ * CCB-S4-025), and the list of bots, which lives on `/system/bots`. Every assertion about
+ * what a step does and what the page may claim about it is unchanged in meaning.
  */
 
 import { readFileSync } from 'node:fs';
@@ -36,6 +45,7 @@ import {
 } from '../src/profiles/bot-onboarding.js';
 import { DEFAULT_PERSONALITY } from '../src/interaction/personality.js';
 import { SettingsService } from '../src/settings/service.js';
+import { fieldsOf } from './lib/admin-form.js';
 import { SecurityService } from '../src/security/settings.js';
 import { buildServer, registerNav } from '../src/web/server.js';
 import { registerAdminViews } from '../src/web/views/index.js';
@@ -284,70 +294,284 @@ async function main(): Promise<void> {
   const session = cookieOf(login.headers['set-cookie'], 'cinderella_session') ?? '';
   const page = await app.inject({
     method: 'GET',
-    url: '/ai/onboarding',
+    url: '/engine/bot-setup',
     headers: { cookie: session },
   });
 
   check('setup page renders', page.statusCode === 200);
-  check('navigation exposes AI Bot Setup', page.body.includes('AI Bot Setup'));
-  check('primary action is visible', page.body.includes('Create AI Bot'));
-  check('compact list is visible', page.body.includes('setup-list-item'));
-  check('selected detail is visible', page.body.includes('Selected AI Bot'));
-  // Since D-228 the page renders TWO kinds of dialog: the five-step CREATE wizard and the
-  // flat EDIT form, which deliberately has no steps at all - a wizard is the wrong shape
-  // for changing a description. The old assertion assumed every dialog was an assistant.
-  const createWizards = (page.body.match(/value="create-profile"/g) ?? []).length;
+  check('the page is called Bot setup', /<h1[^>]*>\s*Bot setup\s*<\/h1>/.test(page.body));
+  check('the way to a new bot is visible', /<a class="bt b1" href="\/engine\/bot-setup\?new=1">New bot<\/a>/.test(page.body));
+  check(
+    'the page says which bot it is setting up',
+    page.body.includes('This bot: ') && page.body.includes('You are setting up'),
+  );
+
+  // The list of bots left this page (CCB-S6-035): it is System, Bots, and the top bar.
+  const botsPage = await app.inject({ method: 'GET', url: '/system/bots', headers: { cookie: session } });
+  // One bot here, and it is the one being edited, so there is no "Edit this bot" button to
+  // find: that button is pinned where there are two bots, in verify-new-bot-identity.
+  check(
+    'every bot is listed on System, Bots, and the one being edited is marked',
+    botsPage.statusCode === 200 &&
+      (botsPage.body.match(/data-bot-row="/g) ?? []).length === (await listBotOnboardingProfiles(db)).length &&
+      /class="rw bot-row bot-now"(?:(?!data-bot-row)[\s\S])*data-bot-row="[0-9]+"(?:(?!<\/div>\s*<\/div>)[\s\S])*editing now/.test(
+        botsPage.body,
+      ),
+  );
+  check('and this page links there', page.body.includes('href="/system/bots"'));
+
+  // Two forms write the record: the wizard that creates a bot, in steps, and the flat
+  // section that edits one (D-228: a wizard is the wrong shape for changing a setting).
+  // They are two views of one address now, so each is fetched.
+  const wizardPage = await app.inject({
+    method: 'GET',
+    url: '/engine/bot-setup?new=1',
+    headers: { cookie: session },
+  });
+  const createWizards = (wizardPage.body.match(/value="create-profile"/g) ?? []).length;
+  const renderedSteps = (wizardPage.body.match(/data-setup-step="/g) ?? []).length;
+  check(
+    'the create wizard has four steps and is the only stepped form (D-228)',
+    wizardPage.statusCode === 200 &&
+      createWizards === 1 &&
+      renderedSteps === 4 &&
+      !page.body.includes('data-setup-step="') &&
+      !page.body.includes('value="create-profile"'),
+  );
   const editForms = (page.body.match(/value="update-profile"/g) ?? []).length;
-  const renderedSteps = (page.body.match(/data-setup-step="/g) ?? []).length;
   check(
-    'the create assistant has five steps and is the only stepped dialog (D-228)',
-    createWizards === 1 && renderedSteps === createWizards * 5,
+    'the selected bot gets one flat form for its record, saved whole, not stepped',
+    editForms === 1 &&
+      /<form\s+method="post"\s+action="\/ai\/onboarding"[^>]*data-save[^>]*>(?:(?!<\/form>)[\s\S])*value="update-profile"/.test(
+        page.body,
+      ) &&
+      !wizardPage.body.includes('value="update-profile"'),
+  );
+  // ── THE SEVEN ANSWERS NOTHING READS ARE NO LONGER OFFERED (CCB-S6-035, point 16) ──────────
+  //
+  // Whether contacts are accepted without asking, whether files are taken, how an invitation
+  // is joined, whether the role is checked first, how abilities are switched on, and the two
+  // chat switches. Seven columns the form always wrote and no part of the service reads. They
+  // were controls here; a control with no working function behind it is not shown, so they
+  // are carried along hidden instead. What is pinned: neither form offers one, both carry
+  // every one, a save leaves all seven stored values exactly as they were, and a new bot is
+  // stored with the defaults it always got.
+  const SEVEN = [
+    'autoAcceptContacts',
+    'allowFiles',
+    'groupInvitationMode',
+    'roleVerificationRequired',
+    'policyActivationMode',
+    'remoteCommandsEnabled',
+    'persistentChangesEnabled',
+  ] as const;
+  /** The one form on a page that sends this `action`, opening tag to closing tag. */
+  const formSending = (body: string, action: string): string => {
+    const at = body.indexOf(`value="${action}"`);
+    const start = at < 0 ? -1 : body.lastIndexOf('<form', at);
+    return start < 0 ? '' : body.slice(start, body.indexOf('</form>', at) + '</form>'.length);
+  };
+  /** A control an operator can see and change: anything named so that is not a hidden input. */
+  const offered = (form: string, name: string): boolean =>
+    new RegExp(`<(?:input(?![^>]*type="hidden")|select|textarea)\\b[^>]*\\sname="${name}"`).test(form);
+  const sent = (form: string): Map<string, string[]> => {
+    const out = new Map<string, string[]>();
+    for (const [k, v] of fieldsOf(form, '/ai/onboarding')) out.set(k, [...(out.get(k) ?? []), v]);
+    return out;
+  };
+  const wizardForm = formSending(wizardPage.body, 'create-profile');
+  const editForm = formSending(page.body, 'update-profile');
+  for (const [label, form] of [
+    ['the wizard', wizardForm],
+    ['the edit form', editForm],
+  ] as const) {
+    check(`${label} was found, and it posts to the record's address`, form.includes('action="/ai/onboarding"'));
+    check(
+      `${label} offers none of the seven answers that nothing reads`,
+      SEVEN.every((name) => !offered(form, name)),
+      SEVEN.filter((name) => offered(form, name)).join(', '),
+    );
+    check(
+      `  and carries every one of them hidden, exactly once`,
+      SEVEN.every((name) => (sent(form).get(name) ?? []).length === 1) &&
+        SEVEN.every((name) => new RegExp(`<input\\b[^>]*type="hidden"[^>]*\\sname="${name}"`).test(form)),
+      SEVEN.map((name) => `${name}=${JSON.stringify(sent(form).get(name) ?? [])}`).join(' '),
+    );
+    check(
+      `  and ${label} no longer has an Advanced part, since nothing else stood in it`,
+      !form.includes('class="adv"') && !form.includes('not acted on yet') && !form.includes('read by nothing yet'),
+    );
+    check(
+      `all SDK roles remain available on ${label}`,
+      ['relay', 'observer', 'author', 'member', 'moderator', 'admin', 'owner'].every((v) =>
+        new RegExp(`<select[^>]*name="expectedGroupRole"[^>]*>(?:(?!</select>)[\\s\\S])*<option value="${v}"`).test(form),
+      ),
+    );
+  }
+  check(
+    '  CONTROL: the detector sees a switch and a select when one is offered',
+    offered(editForm, 'enabled') &&
+      offered(editForm, 'expectedGroupRole') &&
+      offered(editForm.replace('</form>', '<input type="checkbox" name="allowFiles" value="true" /></form>'), 'allowFiles') &&
+      !offered('<input type="hidden" name="allowFiles" value="true" />', 'allowFiles'),
   );
   check(
-    'the selected bot gets a flat edit form with its sections stacked, not stepped',
-    editForms === 1 && (page.body.match(/setup-edit-section/g) ?? []).length === 4,
+    'the wizard carries the defaults a new bot always got',
+    JSON.stringify(SEVEN.map((name) => sent(wizardForm).get(name)?.[0])) ===
+      JSON.stringify(['true', 'true', 'manual', 'true', 'manual', 'false', 'false']),
+    JSON.stringify(SEVEN.map((name) => sent(wizardForm).get(name)?.[0])),
   );
   check(
-    'automatic contact setting is visible inside assistant',
-    page.body.includes('Accept contact requests automatically'),
+    'what happens instead is said once, where the requests and the invitations stand',
+    (page.body.match(/A request waits here until you accept or reject it; this panel accepts none by itself\./g) ?? [])
+      .length === 1 &&
+      (page.body.match(/An invitation waits here until you press Join; this panel joins none by itself\./g) ?? [])
+        .length === 1,
   );
+
+  {
+    // SAVING "NAME AND START" LEAVES ALL SEVEN AS THEY WERE. Driven with every one of them at
+    // a value that is NOT the default, because with the defaults stored a form that sent the
+    // defaults and a form that sent the stored values are the same form.
+    type SevenRow = {
+      auto_accept_contacts: boolean;
+      allow_files: boolean;
+      group_invitation_mode: string;
+      role_verification_required: boolean;
+      policy_activation_mode: string;
+      remote_commands_enabled: boolean;
+      persistent_changes_enabled: boolean;
+      expected_group_role: string;
+      welcome_message: string | null;
+    };
+    const subject = (await listBotOnboardingProfiles(db))[0];
+    const subjectId = subject?.id ?? 0;
+    const readSeven = async (): Promise<SevenRow | undefined> =>
+      (
+        await db.query<SevenRow>(
+          `SELECT auto_accept_contacts, allow_files, group_invitation_mode, role_verification_required,
+                  policy_activation_mode, remote_commands_enabled, persistent_changes_enabled,
+                  expected_group_role, welcome_message
+             FROM cinderella_bot_profiles WHERE id = $1`,
+          [subjectId],
+        )
+      ).rows[0];
+    const before = await readSeven();
+    const NON_DEFAULT = {
+      auto_accept_contacts: false,
+      allow_files: false,
+      group_invitation_mode: 'approved_groups',
+      role_verification_required: false,
+      policy_activation_mode: 'automatic_after_verification',
+      remote_commands_enabled: true,
+      persistent_changes_enabled: true,
+    };
+    await db.query(
+      `UPDATE cinderella_bot_profiles
+          SET auto_accept_contacts = $2, allow_files = $3, group_invitation_mode = $4,
+              role_verification_required = $5, policy_activation_mode = $6,
+              remote_commands_enabled = $7, persistent_changes_enabled = $8,
+              welcome_message = 'An auto-reply stored long ago.'
+        WHERE id = $1`,
+      [subjectId, ...Object.values(NON_DEFAULT)],
+    );
+    const sevenOf = (row: SevenRow | undefined): string =>
+      JSON.stringify(row === undefined ? null : Object.keys(NON_DEFAULT).map((k) => row[k as keyof SevenRow]));
+    const stored = await readSeven();
+    check(
+      'CONTROL: all seven are stored at values that are not the defaults',
+      sevenOf(stored) === JSON.stringify(Object.values(NON_DEFAULT)) &&
+        before !== undefined &&
+        Object.keys(NON_DEFAULT).every((k) => before[k as keyof SevenRow] !== stored?.[k as keyof SevenRow]),
+      `${sevenOf(before)} -> ${sevenOf(stored)}`,
+    );
+
+    const fresh = await app.inject({
+      method: 'GET',
+      url: `/engine/bot-setup?profile=${String(subjectId)}`,
+      headers: { cookie: session },
+    });
+    const asServed = fieldsOf(formSending(fresh.body, 'update-profile'), '/ai/onboarding');
+    const newRole = stored?.expected_group_role === 'observer' ? 'member' : 'observer';
+    const sendBack = async (fields: [string, string][]): Promise<string> => {
+      const body = new URLSearchParams();
+      for (const [k, v] of fields) body.append(k, k === 'expectedGroupRole' ? newRole : v);
+      const r = await app.inject({
+        method: 'POST',
+        url: '/ai/onboarding',
+        headers: { cookie: session, 'content-type': 'application/x-www-form-urlencoded' },
+        payload: body.toString(),
+      });
+      return `${String(r.statusCode)} ${String(r.headers['location'] ?? '')}`;
+    };
+    const savedTo = await sendBack(asServed);
+    const after = await readSeven();
+    check(
+      'the form as the page serves it, with the role changed, is saved',
+      savedTo.startsWith('302 /engine/bot-setup?saved=update-profile') && after?.expected_group_role === newRole,
+      `${savedTo} ${JSON.stringify(after)}`,
+    );
+    check(
+      'and all seven stored values are exactly what they were before the save',
+      sevenOf(after) === sevenOf(stored) && sevenOf(after) === JSON.stringify(Object.values(NON_DEFAULT)),
+      `${sevenOf(stored)} -> ${sevenOf(after)}`,
+    );
+    check(
+      'and so is the stored auto-reply, which no form offers either',
+      after?.welcome_message === 'An auto-reply stored long ago.',
+      JSON.stringify(after?.welcome_message),
+    );
+
+    // The same form with the two chat switches NOT carried is what the page would send if the
+    // hidden fields were dropped. It must change what is stored, or the proof above proves
+    // nothing about the carrying.
+    const dropped = await sendBack(
+      asServed.filter(([k]) => k !== 'remoteCommandsEnabled' && k !== 'persistentChangesEnabled'),
+    );
+    const afterDropped = await readSeven();
+    check(
+      '  MUTATION: the same save without two of the hidden fields does change the stored values',
+      dropped.startsWith('302 ') &&
+        afterDropped?.remote_commands_enabled === false &&
+        afterDropped.persistent_changes_enabled === false,
+      `${dropped} ${sevenOf(afterDropped)}`,
+    );
+
+    // Back to what the later sections expect: this bot, as it was.
+    if (before !== undefined) {
+      await db.query(
+        `UPDATE cinderella_bot_profiles
+            SET auto_accept_contacts = $2, allow_files = $3, group_invitation_mode = $4,
+                role_verification_required = $5, policy_activation_mode = $6,
+                remote_commands_enabled = $7, persistent_changes_enabled = $8,
+                expected_group_role = $9, welcome_message = $10
+          WHERE id = $1`,
+        [
+          subjectId,
+          before.auto_accept_contacts,
+          before.allow_files,
+          before.group_invitation_mode,
+          before.role_verification_required,
+          before.policy_activation_mode,
+          before.remote_commands_enabled,
+          before.persistent_changes_enabled,
+          before.expected_group_role,
+          before.welcome_message,
+        ],
+      );
+    }
+    check('the bot is back as it was for the sections that follow', JSON.stringify(await readSeven()) === JSON.stringify(before));
+  }
+  // CCB-S4-022 pinned the badge "1 of 4 SDK actions wired: create address" so the copy and
+  // the capability could not drift apart. They drifted anyway: accepting a contact and
+  // joining a group were wired two and three briefings later and the badge went on saying
+  // one. The badge and its table are gone; what is pinned now is that the page makes no
+  // such count at all, and sections 6 to 8 below pin each wired action by its control.
   check(
-    'manual and automatic invitation modes are available',
-    Boolean(
-      page.body.includes('Automatic for approved contacts') &&
-      page.body.includes('Automatic for approved groups'),
-    ),
-  );
-  check(
-    'all SDK roles remain available',
-    Boolean(
-      page.body.includes('Relay') &&
-      page.body.includes('Observer') &&
-      page.body.includes('Author') &&
-      page.body.includes('Member') &&
-      page.body.includes('Moderator') &&
-      page.body.includes('Admin') &&
-      page.body.includes('Owner'),
-    ),
-  );
-  check(
-    'capability reference remains available',
-    Boolean(
-      page.body.includes('apiAcceptContactRequest') &&
-      page.body.includes('receivedGroupInvitation') &&
-      page.body.includes('apiListMembers'),
-    ),
-  );
-  // CCB-S4-022: the boundary moved, so the claim moved with it. One of the four SDK
-  // actions is wired; the badge says which, and the old "no SDK actions" copy would now
-  // be false. Checked here so the copy and the capability cannot drift apart again.
-  check(
-    'the runtime boundary states how many SDK actions are wired',
-    page.body.includes('1 of 4 SDK actions wired: create address'),
-  );
-  check(
-    'the address SDK calls are named in the capability inventory',
-    page.body.includes('apiCreateUserAddress') && page.body.includes('apiGetUserAddress'),
+    'the page no longer counts wired SDK actions, which it had been getting wrong',
+    !page.body.includes('SDK actions wired') &&
+      !page.body.includes('apiListMembers') &&
+      !wizardPage.body.includes('SDK actions wired'),
   );
   check('wizard client is loaded', page.body.includes('/assets/admin-setup-wizard.js'));
 
@@ -368,14 +592,23 @@ async function main(): Promise<void> {
     'the create-address control is rendered for a configured runtime bot',
     page.body.includes('name="action" value="create-address"'),
   );
+  const createAddressForm =
+    /<form method="post" action="\/ai\/onboarding"[^>]*>(?:(?!<\/form>)[\s\S])*value="create-address"(?:(?!<\/form>)[\s\S])*<\/form>/.exec(
+      page.body,
+    )?.[0] ?? '';
   check(
-    'and it is a real button, in the project own button classes',
-    page.body.includes('Create the contact address') &&
-      page.body.includes('setup-button setup-button-primary'),
+    'and it is a real button, in the panel own button classes',
+    /<button\s+type="submit"\s+class="bt b1"/.test(createAddressForm) &&
+      createAddressForm.includes('Create the contact address'),
   );
   check(
     'the page says the runtime is not running rather than offering a dead button',
-    page.body.includes('The SimpleX runtime is not running in this process'),
+    // The button is switched off (and the panel styles a switched-off button, D-162), and the
+    // row says why and what to do first.
+    /<button[^>]*\bdisabled\b/.test(createAddressForm) &&
+      /data-blocked>SimpleX is not running in this service right now, so no address can be created\./.test(
+        page.body,
+      ),
   );
   check(
     'no address panel is rendered while there is no address',
@@ -451,7 +684,7 @@ async function main(): Promise<void> {
 
   const withAddress = await app.inject({
     method: 'GET',
-    url: '/ai/onboarding',
+    url: '/engine/bot-setup',
     headers: { cookie: session },
   });
   check('the page now renders the address panel', withAddress.body.includes('data-address-panel'));
@@ -522,7 +755,7 @@ async function main(): Promise<void> {
 
   const pendingPage = await app.inject({
     method: 'GET',
-    url: '/ai/onboarding',
+    url: '/engine/bot-setup',
     headers: { cookie: session },
   });
   check('the page shows the pending request', pendingPage.body.includes('data-request-panel'));
@@ -609,7 +842,7 @@ async function main(): Promise<void> {
 
   const connectedPage = await app.inject({
     method: 'GET',
-    url: '/ai/onboarding',
+    url: '/engine/bot-setup',
     headers: { cookie: session },
   });
   check(
@@ -617,8 +850,8 @@ async function main(): Promise<void> {
     !connectedPage.body.includes('name="action" value="accept-contact"'),
   );
   check(
-    'and says the group step is not built yet rather than promising it',
-    connectedPage.body.includes('is not built yet'),
+    'and says the panel cannot send the group invitation rather than promising it',
+    connectedPage.body.includes('The panel cannot send that invitation for you'),
   );
 
   // Rejection: a second request, refused, puts the workflow back to waiting.
@@ -690,7 +923,7 @@ async function main(): Promise<void> {
 
   const invitationPage = await app.inject({
     method: 'GET',
-    url: '/ai/onboarding',
+    url: '/engine/bot-setup',
     headers: { cookie: session },
   });
   check('the page shows the pending invitation', invitationPage.body.includes('data-invitation-panel'));
@@ -702,10 +935,8 @@ async function main(): Promise<void> {
   );
   check(
     'and it says joining grants no role beyond the invitation',
-    // The apostrophe is NOT escaped by the template helper: it escapes &, < and >, and
-    // leaves ' alone. Asserted as it actually renders (D-111).
     flat(invitationPage.body).includes(
-      "It does not change anyone's role and it does not switch any capture or policy on.",
+      'It does not change the role of anybody, and it switches no recording and no ability on.',
     ),
   );
 
@@ -761,7 +992,7 @@ async function main(): Promise<void> {
 
   const joinedPage = await app.inject({
     method: 'GET',
-    url: '/ai/onboarding',
+    url: '/engine/bot-setup',
     headers: { cookie: session },
   });
   check(
