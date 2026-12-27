@@ -99,6 +99,7 @@ write_status() {
       "$(kind_json cinderella-db)" "$(kind_json cinderella-media)" \
       "$(kind_json cinderella-quarantine)" "$(kind_json cinderella-core)" \
       "$(kind_json cinderella-env)"
+    printf '  "arrivedDuringRun": %s,\n' "$([ "${ARRIVED:-0}" -eq 1 ] && echo true || echo false)"
     printf '  "warnings": [%s]\n' "$WARNINGS_JSON"
     printf '}\n'
   } >"$tmp" 2>/dev/null || return 0
@@ -375,6 +376,78 @@ finalize() {
 }
 
 
+# ONE TAR WARNING IS NOT A FAILURE, AND ONLY ONE (operator's word, 2026-12-27).
+#
+# tar ends with status 1 and "file changed as we read it" when a file arrives in a folder
+# while it reads that folder. She stores media at any hour, so one picture at the wrong
+# moment used to throw the whole backup away. The archive is good all the same: what was
+# there is in it, and what arrived is not in the database dump either, which was taken first.
+#
+# So this is what is accepted, and nothing beside it: status 1, and EVERY line tar wrote is
+# that one sentence, and each thing it names is a folder, or a file that did not exist when
+# this run began. A file that was already there and changed under the reading is a torn copy
+# of something the dump points at, and fails. So does a file that vanished, shrank, could not
+# be read, and every status above 1.
+#
+# Read with LC_ALL=C, or the sentence is in the host's language and nothing would match.
+ARRIVED=0
+RUN_BEGAN="$(date +%s)"
+
+# True for a folder, and for a file born after this run began. A file system that does not
+# say when a file was born answers 0 or "-", which is not after anything: that fails.
+arrived_since() {
+  local path="$1" born
+  if [ -d "$path" ]; then return 0; fi
+  [ -f "$path" ] || return 1
+  born="$(stat -c %W "$path" 2>/dev/null)" || return 1
+  case "$born" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$born" -ge "$RUN_BEGAN" ]
+}
+
+# only_arrivals <root> <what tar wrote>
+only_arrivals() {
+  local root="$1" said="$2" line name seen=0
+  while IFS= read -r line; do
+    case "$line" in
+      "tar: "*": file changed as we read it") ;;
+      *) return 1 ;;
+    esac
+    name="${line#tar: }"
+    name="${name%: file changed as we read it}"
+    arrived_since "$root/$name" || return 1
+    seen=$((seen + 1))
+  done <"$said"
+  [ "$seen" -gt 0 ]
+}
+
+# pack <part> <root> [arrivals]: writes the archive and reads it back.
+#
+# With `arrivals` the one warning above is accepted; without it, nothing is. Either way the
+# finished archive is read from its first byte to its last before it may become a generation:
+# gzip checks its sum and tar every entry, so a cut or damaged file fails here and not on the
+# day somebody needs it.
+pack() {
+  local part="$1" root="$2" may="${3:-}" said="$1.said.part" status=0
+  # A file on its way in is written as `<name>.tmp` and renamed. Half of one is no use in a
+  # backup, and one that is renamed under the reading would count as vanished.
+  LC_ALL=C tar -czf "$part" --quoting-style=literal ${may:+--exclude='*.tmp'} -C "$root" . \
+    2>"$said" || status=$?
+  if [ -s "$said" ]; then cat "$said" >&2; fi
+  if [ "$status" -ne 0 ]; then
+    if [ "$status" -eq 1 ] && [ "$may" = arrivals ] && only_arrivals "$root" "$said"; then
+      ARRIVED=1
+    else
+      echo "tar failed with status $status for $root; no archive kept." >&2
+      return 1
+    fi
+  fi
+  rm -f "$said"
+  if ! LC_ALL=C tar -tzf "$part" >/dev/null; then
+    echo "The archive of $root cannot be read back; no archive kept." >&2
+    return 1
+  fi
+}
+
 # 1) Archive database (custom format — restore with pg_restore).
 #
 # `--file` rather than a shell redirect ON PURPOSE. A redirect creates the target
@@ -395,8 +468,11 @@ finalize "$BACKUP_DIR/.cinderella-db-$STAMP.dump.part" \
 set_stage media database
 if [ -d "$MEDIA_ROOT" ]; then
   start_sampler "$BACKUP_DIR/.cinderella-media-$STAMP.tar.gz.part" "$(dir_bytes "$MEDIA_ROOT")" media
-  tar -czf "$BACKUP_DIR/.cinderella-media-$STAMP.tar.gz.part" -C "$MEDIA_ROOT" .
+  pack "$BACKUP_DIR/.cinderella-media-$STAMP.tar.gz.part" "$MEDIA_ROOT" arrivals
   stop_sampler
+  if [ "$ARRIVED" -eq 1 ]; then
+    warn "A media file arrived while the media archive was being written. The archive is complete for everything that was there before and was read back; the new file is in the next backup."
+  fi
   finalize "$BACKUP_DIR/.cinderella-media-$STAMP.tar.gz.part" \
     "$BACKUP_DIR/cinderella-media-$STAMP.tar.gz.enc"
 else
@@ -411,7 +487,7 @@ fi
 set_stage quarantine media
 if [ -d "$QUARANTINE_ROOT" ]; then
   start_sampler "$BACKUP_DIR/.cinderella-quarantine-$STAMP.tar.gz.part" "$(dir_bytes "$QUARANTINE_ROOT")" quarantine
-  tar -czf "$BACKUP_DIR/.cinderella-quarantine-$STAMP.tar.gz.part" -C "$QUARANTINE_ROOT" .
+  pack "$BACKUP_DIR/.cinderella-quarantine-$STAMP.tar.gz.part" "$QUARANTINE_ROOT"
   stop_sampler
   finalize "$BACKUP_DIR/.cinderella-quarantine-$STAMP.tar.gz.part" \
     "$BACKUP_DIR/cinderella-quarantine-$STAMP.tar.gz.enc"
@@ -448,7 +524,7 @@ if [ ${#core_files[@]} -gt 0 ]; then
     fi
   done
   start_sampler "$BACKUP_DIR/.cinderella-core-$STAMP.tar.gz.part" "$(dir_bytes "$core_stage")" messaging-core
-  tar -czf "$BACKUP_DIR/.cinderella-core-$STAMP.tar.gz.part" -C "$core_stage" .
+  pack "$BACKUP_DIR/.cinderella-core-$STAMP.tar.gz.part" "$core_stage"
   stop_sampler
   rm -rf "$core_stage"
   finalize "$BACKUP_DIR/.cinderella-core-$STAMP.tar.gz.part" \

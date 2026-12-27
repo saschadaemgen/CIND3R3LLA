@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 299 decisions</strong> — newest first. Highest allocated: <strong>D-300</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 300 decisions</strong> — newest first. Highest allocated: <strong>D-301</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-301 | A backup lives with a file that arrives, and with nothing else | IMPLEMENTED |
 | D-300 | The Admin Panel is seven groups by what the operator wants to do, and one table declares it | IMPLEMENTED |
 | D-299 | A stream ticks its channels, and shows a channel's post once, not its announcements | IMPLEMENTED |
 | D-298 | A voice message or a document is published as a cleaned copy, or not at all | IMPLEMENTED |
@@ -329,6 +330,24 @@ This has gone wrong twice.
 ---
 ---
 
+### D-301 - A backup lives with a file that arrives, and with nothing else
+
+**Status: IMPLEMENTED** (operator's word, 2026-12-27; after CCB-S6-035). A picture arrived while the
+media archive was being written, tar ended with status 1, and the whole run was thrown away.
+
+- **Accepted is one case**: status 1, every line tar wrote is "file changed as we read it", and each
+  thing named is a folder or a file born after the run began. What arrived is not in the database dump
+  either, which is taken first, so the backup is whole without it.
+- **A file that was there and changed still fails**: its copy may be torn, and the dump points at it.
+  So does one that vanished, any second line, a status above 1, and the same line anywhere but in the
+  media archive.
+- **Files on their way in are left out by name** (`*.tmp`, media archive only): half of one is of no
+  use, and one renamed under the reading would count as vanished.
+- **Every tar archive is read back whole** before it is encrypted and may become a generation. So a cut
+  archive fails on the day it is made.
+- **The record says it** (`arrivedDuringRun`, and a line the Backups page shows). It is no warning on
+  Home: nothing has to be done.
+
 ### D-300 - The Admin Panel is seven groups by what the operator wants to do, and one table declares it
 
 **Status: IMPLEMENTED** (CCB-S6-035, migration 097). The panel had grown by feature: one job was
@@ -347,6 +366,9 @@ names it.
   `verify:panel-inventory` compares. A difference needs a written reason.
 - **A section says whom it holds for**, this bot or all bots, and a page may hold both. The page
   that asked "this bot or shared?" for all of its settings at once is gone.
+- **Two things moved after the operator had seen it** (2026-12-27): "Restore what she ships with" to
+  System, Settings, and the default language to Character, Language. An address with the old #name
+  leads on; the page says where to, because a server is never told what follows the #.
 - **"Advanced" belongs to a section**, is closed, and says how many settings it holds and whether one
   differs from its default. A changed setting says what the default is.
 - **Changes gather in one bar.** Each form is still its own request; the bar sends the changed ones.

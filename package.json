@@ -30,6 +30,7 @@
     "verify:visitor-live": "tsx scripts/verify-visitor-live.ts",
     "verify:admin": "tsx scripts/verify-admin.ts",
     "verify:admin-views": "tsx scripts/verify-admin-views.ts",
+    "verify:backup": "tsx scripts/verify-backup.ts",
     "verify:panel": "tsx scripts/verify-panel.ts",
     "verify:panel-inventory": "tsx scripts/verify-panel-inventory.ts",
     "verify:panel-save": "tsx scripts/verify-panel-save.ts",

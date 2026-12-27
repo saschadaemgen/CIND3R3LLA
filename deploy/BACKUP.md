@@ -146,6 +146,11 @@ would have been unacceptable while it was plaintext with `MEDIA_SECRET` inside i
 **If the group does not exist the backup fails rather than running.** Writing archives the
 console cannot read would silently undo this, so the script refuses and says what to run.
 
+**A media file that arrives during the run does not stop it** (D-301). The record then says
+`"arrivedDuringRun": true` and the Backups page shows the line; the new file is in the next backup.
+Every other complaint of tar fails the run, and every tar archive is read back before it counts.
+`npm run verify:backup` runs the real script and adds a file while it reads.
+
 ## 3. Installing and enabling the timer (operator step)
 
 This repository ships the units. Installing them on the VPS is an operator action.
