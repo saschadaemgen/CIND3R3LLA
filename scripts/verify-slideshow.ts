@@ -375,7 +375,7 @@ async function server(): Promise<void> {
   check('in German it is Diashow starten', /class="show-start"[^>]*>.*?Diashow starten/s.test(await page(stage.limited, '?view=frame&lang=de')));
   check('with one picture left by the filters it is there but not offered', button.exec(await page(stage.limited, '?view=frame&q=wide'))?.[1] === '0');
   check('the teaser has none', !button.test(await page(stage.limited, '?view=teaser')));
-  await set(stage.limited, (s) => ({ ...s, filters: { byType: false, byTime: false, search: false } }));
+  await set(stage.limited, (s) => ({ ...s, filters: { byType: false, byTime: false, search: false, byRating: false } }));
   check('with every filter switched off the button stands by itself', /class="show-row"><button type="button" class="show-start" data-on="1"/.test(await page(stage.limited)));
   await set(stage.limited, (s) => ({ ...s, filters: { byType: true, byTime: true, search: true }, slideshow: { ...s.slideshow, enabled: false } }));
   check('switched off: no button, no control, nowhere to begin', !button.test(await page(stage.limited)) && (await offered(stage.limited, 'portrait')) === false && (await first(stage.limited)) === null);

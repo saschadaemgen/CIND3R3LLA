@@ -68,9 +68,32 @@ export interface PublicFilters {
    * and cannot lift it.
    */
   groups?: readonly number[];
+  /** Best rated first, over the posts of this period (CCB-S6-031). Absent: newest first. */
+  rated?: RatedPeriod;
   page: number;
   pageSize: number;
 }
+
+/** Whose posts "Top rated" looks at: the last 24 hours, the last 7 days, or all of them. */
+export type RatedPeriod = 'today' | 'week' | 'all';
+
+/** What decides which posts a view holds and in which order, without a page. */
+export type ViewFilters = Omit<PublicFilters, 'page' | 'pageSize'>;
+
+/**
+ * The rating of a post (CCB-S6-031): its counted reactions, thumbs down and the tear as minus
+ * one, the others as plus one. Read from the same totals the stream shows, whenever it is
+ * asked. Nothing of it is stored, so a reaction taken back or a consent withdrawn is out of
+ * it at once.
+ */
+export const RATING_SQL = `(SELECT COALESCE(sum(CASE WHEN r.reaction IN ('👎', '😢') THEN -r.total ELSE r.total END), 0)::int
+               FROM message_reaction_totals r WHERE r.message_id = m.id)`;
+
+const RATED_SINCE: Record<RatedPeriod, string | null> = {
+  today: "m.sent_at >= now() - interval '24 hours'",
+  week: "m.sent_at >= now() - interval '7 days'",
+  all: null,
+};
 
 export interface PublicLink {
   url: string;
@@ -116,6 +139,8 @@ export interface PublicItem {
   /** Opaque pagination cursor for this row — its exact `(sent_at, id)` sort key
    * (CCB-S2-007). SSR emits it as `data-cursor`; the client pages from it. */
   cursor: string;
+  /** What the order "Top rated" sorts by (CCB-S6-031). Never shown as a number. */
+  rating: number;
   type: ArchiveType;
   textBody: string | null;
   /** Parsed formatting runs for the body (CCB-S3-025), or null when the message
@@ -192,6 +217,7 @@ interface ItemRow {
   marker: string;
   sender_display_name: string;
   sent_at: string;
+  rating: number;
   /** `sent_at::text` — full microsecond precision for the cursor (never the ms ISO). */
   sort_ts: string;
   type: string;
@@ -225,6 +251,8 @@ export interface Cursor {
   /** Full-precision `sent_at::text`, e.g. `2026-07-18 09:00:00.123456+00`. */
   sentAt: string;
   id: number;
+  /** In a list in rated order (CCB-S6-031), the place's rating. */
+  rating?: number;
 }
 
 export type CursorDir = 'older' | 'newer';
@@ -233,8 +261,9 @@ export type CursorDir = 'older' | 'newer';
 const CURSOR_TS_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?[+-]\d{2}(:?\d{2})?$/;
 
 /** Encodes a row's sort key as an opaque base64url cursor (public data only). */
-export function encodeCursor(sentAt: string, id: number): string {
-  return Buffer.from(`${sentAt}|${id}`, 'utf8').toString('base64url');
+export function encodeCursor(sentAt: string, id: number, rating?: number): string {
+  const rank = rating === undefined ? '' : `${String(rating)}~`;
+  return Buffer.from(`${rank}${sentAt}|${id}`, 'utf8').toString('base64url');
 }
 
 /**
@@ -252,13 +281,14 @@ export function decodeCursor(s: string): Cursor | null {
   }
   const i = decoded.lastIndexOf('|');
   if (i <= 0) return null;
-  const sentAt = decoded.slice(0, i);
+  const rank = /^(-?\d{1,9})~/.exec(decoded);
+  const sentAt = decoded.slice(rank ? rank[0].length : 0, i);
   const idStr = decoded.slice(i + 1);
   if (!/^\d{1,19}$/.test(idStr)) return null;
   const id = Number.parseInt(idStr, 10);
   if (!Number.isInteger(id) || id < 1) return null;
   if (!CURSOR_TS_RE.test(sentAt)) return null;
-  return { sentAt, id };
+  return rank ? { sentAt, id, rating: Number(rank[1]) } : { sentAt, id };
 }
 
 /* ── ONE INSTANCE, SOME GROUPS (CCB-S6-001) ─────────────────────────────────
@@ -297,6 +327,7 @@ const ITEM_COLUMNS = `md5(concat_ws(':', m.text_body, m.media_path, m.media_deri
             (SELECT json_agg(json_build_object('reaction', r.reaction, 'total', r.total))
                FROM message_reaction_totals r WHERE r.message_id = m.id) AS reactions,
             m.id, m.sender_display_name, m.sent_at, m.sent_at::text AS sort_ts,
+            ${RATING_SQL} AS rating,
             md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reaction_totals r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker,
             m.type::text AS type, m.text_body, m.formatted_text,
             (SELECT x.foot_lines FROM messages x WHERE x.id = m.id) AS foot_lines,
@@ -315,6 +346,15 @@ const ITEM_COLUMNS = `md5(concat_ws(':', m.text_body, m.media_path, m.media_deri
 
 /** Maps a DB row to a PublicItem (TIMESTAMPTZ → ISO for display; sort_ts → cursor). */
 function mapItem(r: ItemRow): PublicItem {
+  return mapRow(r, false);
+}
+
+/** The same for a list in rated order: its cursors say the rating too. */
+function mapRated(r: ItemRow): PublicItem {
+  return mapRow(r, true);
+}
+
+function mapRow(r: ItemRow, rated: boolean): PublicItem {
   return {
     id: Number(r.id),
     marker: r.marker,
@@ -324,7 +364,8 @@ function mapItem(r: ItemRow): PublicItem {
     // TIMESTAMPTZ comes back as a Date (pg/PGlite) — normalize to an ISO string
     // so it renders and serializes (JSON-LD) deterministically.
     sentAt: new Date(r.sent_at).toISOString(),
-    cursor: encodeCursor(r.sort_ts, Number(r.id)),
+    cursor: encodeCursor(r.sort_ts, Number(r.id), rated ? Number(r.rating) : undefined),
+    rating: Number(r.rating),
     type: r.type as ArchiveType,
     textBody: r.text_body,
     formatted: toFormatted(r.formatted_text),
@@ -399,7 +440,7 @@ function toLinks(v: unknown): PublicLink[] {
  */
 function buildPublishedWhere(
   enabledTypes: readonly ArchiveType[],
-  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels' | 'groups'>,
+  f: ViewFilters,
   scope: PublicScope = 'stream',
 ): { whereSql: string; params: unknown[] } {
   const where: string[] = [];
@@ -455,6 +496,9 @@ function buildPublishedWhere(
       f.until,
     );
   }
+  // The period of "Top rated" (CCB-S6-031), beside whatever else the visitor chose.
+  const since = f.rated ? RATED_SINCE[f.rated] : null;
+  if (since) where.push(since);
   // Full-text search over the generated 'simple' tsvector (matches migration 001).
   if (f.q) {
     // Plain words also match as beginnings, so results come while a word is being typed
@@ -517,6 +561,10 @@ export async function listPublishedItems(
   const offset = Math.min((f.page - 1) * f.pageSize, Number.MAX_SAFE_INTEGER);
   const limitParam = `$${params.length + 1}`;
   const offsetParam = `$${params.length + 2}`;
+  if (f.rated) {
+    const ranked = await ratedItems(db, whereSql, params, { limit: f.pageSize, offset });
+    return { total: Number(countRes.rows[0]?.n ?? 0), items: ranked };
+  }
   const rows = await db.query<ItemRow>(
     `SELECT ${ITEM_COLUMNS}
      FROM published_messages m
@@ -597,7 +645,7 @@ export interface CursorPage {
 export async function listPublishedItemsByCursor(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
-  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels' | 'groups'>,
+  f: ViewFilters,
   cursor: Cursor | null,
   dir: CursorDir,
   step: number,
@@ -606,6 +654,15 @@ export async function listPublishedItemsByCursor(
   if (enabledTypes.length === 0) return { items: [], hasMore: false, nextCursor: null };
 
   const { whereSql, params } = buildPublishedWhere(enabledTypes, f, scope);
+  if (f.rated) {
+    // Page two continues page one: strictly behind the last post's rating, time and id.
+    const ranked = await ratedItems(db, whereSql, params, { limit: step + 1, from: cursor, dir });
+    const more = ranked.length > step;
+    const kept = more ? ranked.slice(0, step) : ranked;
+    if (dir === 'newer') kept.reverse();
+    const edge = dir === 'older' ? kept[kept.length - 1] : kept[0];
+    return { items: kept, hasMore: more, nextCursor: more && edge ? edge.cursor : null };
+  }
   let cursorClause = '';
   if (cursor) {
     const tsP = `$${params.length + 1}`;
@@ -636,6 +693,59 @@ export async function listPublishedItemsByCursor(
   if (dir === 'newer') items.reverse();
   const boundary = dir === 'older' ? items[items.length - 1] : items[0];
   return { items, hasMore, nextCursor: hasMore && boundary ? boundary.cursor : null };
+}
+
+/**
+ * Published posts by rating, best first, ties by time, newest first (CCB-S6-031). The order is
+ * decided over the light view alone; only the posts asked for are read in full. `where` is
+ * `buildPublishedWhere`'s, so this orders a set the publication gate already decided.
+ */
+async function ratedItems(
+  db: Queryable,
+  where: string,
+  params: readonly unknown[],
+  page: {
+    limit: number;
+    offset?: number;
+    from?: Cursor | null;
+    dir?: CursorDir;
+    /** A narrower set, over columns only the full view has. */
+    only?: string;
+  },
+): Promise<PublicItem[]> {
+  const bind = [...params];
+  const p = (value: unknown): string => {
+    bind.push(value);
+    return `$${String(bind.length)}`;
+  };
+  const down = page.dir !== 'newer';
+  const cmp = down ? '<' : '>';
+  const order = down ? 'DESC' : 'ASC';
+  let after = '';
+  if (page.from) {
+    const r = `${p(page.from.rating ?? 0)}::int`;
+    const ts = `${p(page.from.sentAt)}::timestamptz`;
+    const id = `${p(page.from.id)}::bigint`;
+    after = `WHERE q.rating ${cmp} ${r}
+        OR (q.rating = ${r} AND (q.sent_at ${cmp} ${ts} OR (q.sent_at = ${ts} AND q.id ${cmp} ${id})))`;
+  }
+  const limit = p(page.limit);
+  const offset = p(page.offset ?? 0);
+  const { rows } = await db.query<ItemRow>(
+    `WITH pick AS (
+       SELECT q.id, q.rating FROM (
+         SELECT m.id, m.sent_at, ${RATING_SQL} AS rating
+           FROM ${page.only ? 'published_messages' : 'published_message_index'} m
+           ${where}${page.only ? ` AND ${page.only}` : ''}) q
+       ${after}
+       ORDER BY q.rating ${order}, q.sent_at ${order}, q.id ${order}
+       LIMIT ${limit} OFFSET ${offset})
+     SELECT ${ITEM_COLUMNS}
+       FROM published_messages m JOIN pick ON pick.id = m.id
+      ORDER BY pick.rating ${order}, m.sent_at ${order}, m.id ${order}`,
+    bind,
+  );
+  return rows.map(mapRated);
 }
 
 /** Cheap consent-gated fingerprint of a view (CCB-S2-006 live poll). */
@@ -716,7 +826,7 @@ export async function listPublishedIds(
             md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reaction_totals r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker
      FROM published_messages m
      ${whereSql}
-     ORDER BY m.sent_at DESC, m.id DESC
+     ORDER BY ${f.rated ? `${RATING_SQL} DESC, ` : ''}m.sent_at DESC, m.id DESC
      LIMIT ${limitParam} OFFSET ${offsetParam}`,
     [...params, f.pageSize, offset],
   );
@@ -728,6 +838,57 @@ export async function listPublishedIds(
     hash: streamHash(res.rows),
     total,
   };
+}
+
+/**
+ * The live check of a list in rated order (CCB-S6-031). It names the posts the page holds, in
+ * the order it shows them, because a rating can move a post out of any span between two of them.
+ *
+ * `ids` are those still public under the visitor's filters; the period is left out, so a post
+ * does not vanish from under the mouse for having grown a day old. `hasNewer` says the list
+ * made afresh would be another one: a post the page does not hold now stands among its own, or
+ * its own stand in another order. The page then offers to sort again and moves nothing itself.
+ * `more`: the page has not loaded to the end, so what is missing below its last post is not news.
+ */
+export async function listRatedState(
+  db: Queryable,
+  enabledTypes: readonly ArchiveType[],
+  f: ViewFilters,
+  shown: readonly number[],
+  more: boolean,
+): Promise<SpanState> {
+  if (enabledTypes.length === 0) return { ids: [], markers: [], hash: streamHash([]), hasNewer: false };
+  const { rated: _period, ...unbounded } = f;
+  const held = buildPublishedWhere(enabledTypes, unbounded);
+  held.params.push([...shown]);
+  const { rows } = await db.query<StateRow & { rating: number; sort_ts: string }>(
+    `SELECT m.id, ${RATING_SQL} AS rating, m.sent_at::text AS sort_ts,
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reaction_totals r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker
+       FROM published_messages m
+       ${held.whereSql} AND m.id = ANY($${String(held.params.length)}::bigint[])
+      ORDER BY rating DESC, m.sent_at DESC, m.id DESC`,
+    held.params,
+  );
+  const ids = rows.map((r) => Number(r.id));
+  const was = shown.filter((id) => ids.includes(id));
+  let moved = was.some((id, i) => ids[i] !== id);
+  if (!moved) {
+    const all = buildPublishedWhere(enabledTypes, f);
+    all.params.push([...shown]);
+    const last = more ? rows[rows.length - 1] : undefined;
+    const p = all.params.length;
+    if (last) all.params.push(Number(last.rating), last.sort_ts, Number(last.id));
+    const { rows: found } = await db.query<{ yes: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM (
+          SELECT m.id, m.sent_at, ${RATING_SQL} AS rating
+            FROM published_message_index m ${all.whereSql} AND NOT (m.id = ANY($${String(p)}::bigint[]))) q
+        ${last ? `WHERE q.rating > $${String(p + 1)}::int OR (q.rating = $${String(p + 1)}::int AND (q.sent_at > $${String(p + 2)}::timestamptz OR (q.sent_at = $${String(p + 2)}::timestamptz AND q.id > $${String(p + 3)}::bigint)))` : ''}
+        ) AS yes`,
+      all.params,
+    );
+    moved = found[0]?.yes === true;
+  }
+  return { ids, markers: rows.map((r) => r.marker), hash: streamHash(rows), hasNewer: moved };
 }
 
 /** Consent-gated fingerprint of the loaded SPAN (CCB-S2-007 live reconcile). */
@@ -755,7 +916,7 @@ export interface SpanState {
 export async function listPublishedSpanState(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
-  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels' | 'groups'>,
+  f: ViewFilters,
   bottom: Cursor,
   top: Cursor | null,
   cap: number,
@@ -1113,15 +1274,18 @@ const WORDS_SQL = `(m.type = 'text' AND m.media_path IS NULL AND m.video_id IS N
  * slideshow, or those and the posts of words. */
 export type Walk = 'openable' | 'pictures' | 'words';
 
-/** The newest pictures of a stream, for where its slideshow begins (CCB-S6-027). */
+/** The first pictures of a stream in its order (the newest, or the best rated), for where its slideshow begins (CCB-S6-027). */
 export async function listNewestPictures(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
-  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels' | 'groups'>,
+  f: ViewFilters,
   limit: number,
 ): Promise<PublicItem[]> {
   if (enabledTypes.length === 0) return [];
   const { whereSql, params } = buildPublishedWhere(enabledTypes, f, 'stream');
+  if (f.rated) {
+    return ratedItems(db, whereSql, params, { limit: Math.max(1, Math.min(limit, 12)), only: PICTURE_SQL });
+  }
   const { rows } = await db.query<ItemRow>(
     `SELECT ${ITEM_COLUMNS}
        FROM published_messages m
@@ -1160,7 +1324,7 @@ export async function getStreamItem(
 export async function listOpenableNear(
   db: Queryable,
   enabledTypes: readonly ArchiveType[],
-  f: Pick<PublicFilters, 'type' | 'since' | 'until' | 'q' | 'channels' | 'groups'>,
+  f: ViewFilters,
   from: Cursor,
   dir: CursorDir,
   limit: number,
@@ -1170,6 +1334,14 @@ export async function listOpenableNear(
   const { whereSql, params } = buildPublishedWhere(enabledTypes, f, 'stream');
   const wanted =
     walk === 'openable' ? OPENABLE_SQL : walk === 'pictures' ? PICTURE_SQL : `(${PICTURE_SQL} OR ${WORDS_SQL})`;
+  if (f.rated) {
+    return ratedItems(db, whereSql, params, {
+      limit: Math.max(1, Math.min(limit, 12)),
+      from,
+      dir,
+      only: wanted,
+    });
+  }
   const tsP = `$${params.length + 1}`;
   const idP = `$${params.length + 2}`;
   const limitP = `$${params.length + 3}`;

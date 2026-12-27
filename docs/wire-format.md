@@ -988,6 +988,15 @@ that only one sound plays at a time. The stream also hands Escape, the arrows, s
 to the view directly while the keyboard is still in the stream frame. A host carries none of
 this.
 
+## The order in a stream's address (CCB-S6-031, D-296)
+
+`sort=top-today`, `sort=top-week` or `sort=top-all` on `/embed/:id`, `/page`, `/state`, `/slideshow` and
+`/view/:token`: best rated first, over the last 24 hours, the last 7 days or everything. Anything
+else is the ordinary order. A cursor of such a list is `base64url("<rating>~<sent_at>|<id>")`; it is
+answered 400 in the ordinary order, and the ordinary one is in this. `/state` takes `ids=` (what the
+page shows, in its order) and `more=1` (older posts exist below) in place of the two cursors. No
+message between the website and the frames is new or changed.
+
 ## The full view and a post of words (CCB-S6-030, D-294)
 
 No message is new and none has changed. A slideshow may now stand on a post that has no picture. Its

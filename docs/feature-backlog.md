@@ -2198,9 +2198,6 @@ has the same problem in the other direction (it suggests video channels).
 
 ## The foot of a reply (CCB-S6-029, D-292): what it leaves
 
-- **The caveat about a number from a preview is missed when a comma or a full stop follows the
-  price** ("$799, darling"): the pattern takes the punctuation along and then does not find the
-  number in the preview. Seen while writing the check, not changed.
 - **A source opened inside the website's frame** inherits the frame's sandbox, like a video (above).
 - **Search results and link previews** still carry the whole text with its addresses.
 
@@ -2213,3 +2210,8 @@ has the same problem in the other direction (it suggests video channels).
 - **On a phone the words over a picture are not shown**: they are shown while the controls are away,
   and on a phone the controls stay. The post's text stands with the information there.
 - **Phones have not been measured**, nor any graphics card but the one named in the register.
+
+## The order Top rated (CCB-S6-031, D-296): what it leaves
+
+- **On the website a sorted view cannot be linked**: its frame always opens the plain stream, as it
+  does for the filters since D-275. Passing the visitor's address on is the website's to decide.

@@ -69,6 +69,7 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
       byType: s('f_byType') === 'on',
       byTime: s('f_byTime') === 'on',
       search: s('f_search') === 'on',
+      byRating: s('f_byRating') === 'on',
     },
     media: {
       text: s('m_text') === 'on',
@@ -164,7 +165,7 @@ function slideshowFields(show: EmbedSettings['slideshow'], songs: readonly Track
       : null}
     <p class="text-sm text-slate-500">
       Visitors start it above the stream or from an open picture. Videos do not take part. The
-      song plays to every visitor of this stream, at 40 percent of full volume. The list holds the
+      song plays to every visitor of this stream, starting at 60 percent; the visitor can change it. The list holds the
       tracks marked "May be the song of a public slideshow" and the music in a playlist of a bot.
       Upload, rename or mark a track on the <a class="underline" href="/music">Music page</a>.
     </p>
@@ -415,7 +416,12 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
               ${checkbox('f_byType', 'Filter by media type', s.filters.byType)}
               ${checkbox('f_byTime', 'Filter by time', s.filters.byTime)}
               ${checkbox('f_search', 'Full-text search', s.filters.search)}
-            </div>`,
+              ${checkbox('f_byRating', 'Sort by rating', s.filters.byRating)}
+            </div>
+            <p class="mt-2 text-sm text-slate-500">
+              Sort by rating lets a visitor choose between Newest and Top rated. The rating is counted from the
+              reactions under a post, so it is offered only while "Show reactions" is on.
+            </p>`,
           )}
           ${card(
             'Visible media types',

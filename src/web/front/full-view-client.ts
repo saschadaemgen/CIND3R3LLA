@@ -452,7 +452,7 @@ function colours(){var p=S.peer;if(!p)return;try{
 
 /* open */
 function query(){var q='lang='+CFG.lang;try{var u=new URLSearchParams(S.peer.location.search);
-  ['type','since','until','q'].forEach(function(k){var v=u.get(k);if(v)q+='&'+k+'='+encodeURIComponent(v);});}catch(e){}return q;}
+  ['type','since','until','q','sort'].forEach(function(k){var v=u.get(k);if(v)q+='&'+k+'='+encodeURIComponent(v);});}catch(e){}return q;}
 function load(item){if(cache[item])return cache[item];
   var p=fetch(BASE+'/view/'+item+'?'+query(),{credentials:'omit',headers:{accept:'application/json'}}).then(function(r){if(!r.ok)throw new Error('gone');return r.json();});
   cache[item]=p;p.catch(function(){if(cache[item]===p)delete cache[item];});return p;}
@@ -832,7 +832,7 @@ function openAt(t,el,r){
    opening is a show the view asks here directly; no message says it. */
 var SHOW=null,starting=false;
 function starter(t){return t&&t.closest?t.closest('.show-start'):null;}
-function firstPicture(){var q='lang='+(DE?'de':'en');try{var u=new URLSearchParams(location.search);['type','since','until','q'].forEach(function(k){var v=u.get(k);if(v)q+='&'+k+'='+encodeURIComponent(v);});}catch(e){}
+function firstPicture(){var q='lang='+(DE?'de':'en');try{var u=new URLSearchParams(location.search);['type','since','until','q','sort'].forEach(function(k){var v=u.get(k);if(v)q+='&'+k+'='+encodeURIComponent(v);});}catch(e){}
   return fetch(base()+'/slideshow?'+q,{credentials:'omit',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('gone');return r.json();}).then(function(d){return isTok(d.first)?d.first:null;});}
 function offer(){var b=D.querySelector('.show-start');if(b)firstPicture().then(function(t){b.setAttribute('data-on',t?'1':'0');},function(){});}
 function startFrom(b){

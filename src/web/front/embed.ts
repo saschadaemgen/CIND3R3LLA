@@ -47,9 +47,11 @@ import {
   listPublishedItems,
   listPublishedItemsByCursor,
   listPublishedSpanState,
+  listRatedState,
   publishedLastmod,
   type ArchiveType,
   type CursorDir,
+  type RatedPeriod,
   type PublicFilters,
 } from '../../db/public-archive.js';
 import {
@@ -168,6 +170,12 @@ interface EmbedQuery {
   show?: string;
   /** With `view=lightbox`: the item the view opens by itself. */
   item?: string;
+  /** 'top-today', 'top-week' or 'top-all': best rated first, over that period (CCB-S6-031). */
+  sort?: string;
+  /** `/state` of such a list: the posts the page holds, in the order it shows them. */
+  ids?: string;
+  /** With `ids`: '1' while the page has not loaded to the end. */
+  more?: string;
   /** Set to '1' after a report is filed (renders the confirmation banner). */
   reported?: string;
 }
@@ -350,6 +358,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       scope: 'stream',
       lang: (req.query as { lang?: string }).lang === 'de' ? 'de' : 'en',
       kinds: filterKinds(s.media),
+      sort: sortOffered(s),
       listenAlong: s.listenAlong && view !== 'teaser',
       ...(s.slideshow.enabled && view !== 'teaser'
         ? { slideshow: (await buildShowStart(viewRequest(s, basePath, req.query))) !== null }
@@ -381,7 +390,8 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
 
       const s = instance.settings;
       const basePath = `${origin}/embed/${instance.id}/channels`;
-      const { enabledTypes, filters } = resolveView(s, req.query);
+      // Announcements carry no reactions of their own page, so this block is never sorted.
+      const { enabledTypes, filters } = resolveView(s, { ...req.query, sort: '' });
       const page = filters.page;
 
       const { items, total } = await listPublishedItems(ctx.db, enabledTypes, filters, 'channels');
@@ -590,6 +600,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       reply.header('x-content-type-options', 'nosniff');
       reply.type('application/json; charset=utf-8');
 
+      if (filters.rated && typeof req.query.ids === 'string') {
+        return listRatedState(ctx.db, enabledTypes, filters, shownIds(req.query.ids), req.query.more === '1');
+      }
       const bottom = typeof req.query.cursor === 'string' ? decodeCursor(req.query.cursor) : null;
       if (bottom) {
         const top = typeof req.query.top === 'string' ? decodeCursor(req.query.top) : null;
@@ -623,7 +636,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       let cursor = null;
       if (typeof req.query.cursor === 'string' && req.query.cursor.length > 0) {
         cursor = decodeCursor(req.query.cursor);
-        if (!cursor) return reply.code(400).type('application/json').send({ error: 'bad_cursor' });
+        // A place in one order is no place in the other.
+        if (!cursor || (cursor.rating !== undefined) !== (filters.rated !== undefined))
+          return reply.code(400).type('application/json').send({ error: 'bad_cursor' });
       }
       const dir: CursorDir = req.query.dir === 'newer' ? 'newer' : 'older';
       const chunk = await listPublishedItemsByCursor(
@@ -1304,6 +1319,19 @@ async function mp3AudioSpan(path: string, size: number): Promise<{ start: number
  * Shared by the page, state, and fragment routes so all three read the IDENTICAL
  * consent-gated view — the poll's ids/hash always match what the page renders.
  */
+/** The values of `sort=`. Anything else is the ordinary order. */
+const RATED_SORTS: Partial<Record<string, RatedPeriod>> = { 'top-today': 'today', 'top-week': 'week', 'top-all': 'all' };
+
+/** Whether a visitor may sort by rating: the instance's switch, and there is a rating at all. */
+function sortOffered(s: EmbedSettings): boolean {
+  return s.filters.byRating && s.showReactions;
+}
+
+/** The ids a page names, in its order: up to one page window, whole numbers only. */
+function shownIds(raw: string): number[] {
+  return [...new Set(raw.split(',').slice(0, SPAN_CAP).filter((v) => /^\d{1,15}$/.test(v)).map(Number))];
+}
+
 function resolveView(
   s: EmbedSettings,
   qs: EmbedQuery,
@@ -1330,6 +1358,7 @@ function resolveView(
       : undefined;
   const page = Math.min(MAX_PAGE, Math.max(1, Number.parseInt(qs.page ?? '1', 10) || 1));
   const channels = resolveChannelSelection(qs.c);
+  const rated = sortOffered(s) && typeof qs.sort === 'string' ? RATED_SORTS[qs.sort] : undefined;
   const filters: PublicFilters = {
     page,
     pageSize: PAGE_SIZE,
@@ -1339,6 +1368,7 @@ function resolveView(
     ...(since ? { since } : {}),
     ...(until ? { until } : {}),
     ...(q ? { q } : {}),
+    ...(rated ? { rated } : {}),
     ...(channels.length > 0 ? { channels } : {}),
   };
   return { enabledTypes, filters };
@@ -1446,6 +1476,7 @@ function canonicalQuery(f: PublicFilters): string {
   // A channel-filtered view is a different set of content, so it is its own canonical URL
   // (CCB-S5-043). Dropping it here would point every channel's block at the unfiltered one.
   for (const c of f.channels ?? []) parts.push(`c=${encodeURIComponent(c)}`);
-  if (f.page > 1) parts.push(`page=${f.page}`);
+  // A sorted view holds the same posts in another order, so it points at the unsorted one.
+  if (f.page > 1 && !f.rated) parts.push(`page=${f.page}`);
   return parts.length > 0 ? `?${parts.join('&')}` : '';
 }

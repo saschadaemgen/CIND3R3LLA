@@ -1980,3 +1980,12 @@ rules, the recorded answers of production's model, and the worst that model coul
 - `/slideshow/levels` is public exactly while the song is. It holds loudness, sixty bytes a second
   for two bands, from which the song cannot be heard. A file that cannot be measured is tried once
   and not again by every visitor.
+
+## The order Top rated (CCB-S6-031, D-296)
+
+- It uses nothing that does not stand under the post: the same totals, of members whose consent names
+  reactions. Nothing new is recorded, about a member or about a post. The rating of a post is part
+  of its cursor in such a list, and can be added up from the counts beside it.
+- `/state` takes the ids a page holds, at most one page window of whole numbers, bound as a
+  parameter. It confirms only posts of this instance's own stream, so an id of another group or of
+  an unpublished post is answered like one that does not exist.

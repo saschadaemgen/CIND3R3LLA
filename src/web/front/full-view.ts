@@ -134,6 +134,8 @@ async function neighbour(
 ): Promise<string | null> {
   const from = decodeCursor(anchor.cursor);
   if (!from) return null;
+  // Its place in either order: a list by rating goes on from its rating (CCB-S6-031).
+  from.rating = anchor.rating;
   const near = await listOpenableNear(
     req.db,
     req.enabledTypes,

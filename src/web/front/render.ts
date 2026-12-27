@@ -18,7 +18,7 @@
  */
 
 import { FOOT_CSS, messageBlocks, type Piece } from './message-text.js';
-import { filterUi, FILTER_CSS, FILTER_HEAD, FILTER_SCRIPT } from './filters.js';
+import { filterUi, sortSelect, SORT_AGAIN, FILTER_CSS, FILTER_HEAD, FILTER_SCRIPT } from './filters.js';
 import { ARRIVE_CSS, ARRIVE_SCRIPT } from './arrive.js';
 import { animatedPicture } from './gifs.js';
 import { viewAttr } from './full-view-kind.js';
@@ -98,6 +98,8 @@ export interface RenderContext {
   lang?: string | undefined;
   /** The kinds offered as filter tags. */
   kinds?: readonly string[] | undefined;
+  /** The visitor may choose the order (CCB-S6-031). */
+  sort?: boolean | undefined;
   presentation: PresentationConfig;
   /** Enabled visitor-facing filters (from the instance). */
   enabledFilters: EmbedSettings['filters'];
@@ -188,6 +190,7 @@ export function queryString(f: PublicFilters, overrides: Partial<PublicFilters> 
   if (m.since) parts.push(`since=${encodeURIComponent(m.since)}`);
   if (m.until) parts.push(`until=${encodeURIComponent(m.until)}`);
   if (m.q) parts.push(`q=${encodeURIComponent(m.q)}`);
+  if (m.rated) parts.push(`sort=top-${m.rated}`);
   // Repeated rather than comma-joined (CCB-S5-043): the standalone block takes several
   // channels, and `?c=a&c=b` is what a plain HTML form and Fastify's own parser both
   // produce, so the paging links a visitor follows are the same shape the embed snippet is.
@@ -650,6 +653,7 @@ export function streamFilters(ctx: RenderContext): SafeHtml {
     search: ctx.enabledFilters.search,
     byType: ctx.enabledFilters.byType,
     byTime: ctx.enabledFilters.byTime,
+    sort: ctx.sort === true,
     kinds: ctx.kinds ?? [],
     ...(ctx.slideshow === undefined ? {} : { slideshow: ctx.slideshow }),
   });
@@ -664,7 +668,7 @@ export function filterBar(ctx: RenderContext, view?: 'frame'): SafeHtml {
   // more than one thing to choose between, and on the standalone block it is the only
   // control that means anything.
   const showChannels = channels.length > 1;
-  if (!ef.byType && !ef.byTime && !ef.search && !showChannels) return html``;
+  if (!ef.byType && !ef.byTime && !ef.search && !showChannels && !ctx.sort) return html``;
   const typeOptions: [string, string][] = [
     ['', 'All types'],
     ...ARCHIVE_TYPE_ENTRIES,
@@ -726,9 +730,10 @@ export function filterBar(ctx: RenderContext, view?: 'frame'): SafeHtml {
             <input type="date" name="until" value="${f.until ?? ''}" aria-label="Until date" />`
         : null
     }
+    ${ctx.sort ? sortSelect(ctx.lang ?? 'en', f.rated) : null}
     <button type="submit">Filter</button>
     ${
-      f.type || f.since || f.until || f.q || selected.length > 0
+      f.type || f.since || f.until || f.q || f.rated || selected.length > 0
         ? html`<a class="reset" href="${reset}">Reset</a>`
         : null
     }
@@ -1529,6 +1534,7 @@ export const STREAM_SCRIPT = `(function(){
     for(var j=loaded.length-1;j>=0;j--){var it=loaded[j];if(!live[it.id]){if(it.el.parentNode)it.el.parentNode.removeChild(it.el);loaded.splice(j,1);delete idset[it.id];changed=true;}}
     if(changed){capNewest();postHeight();}
     for(var k=0;k<loaded.length;k++){var c=loaded[k];var m=mark[c.id];if(m!=null&&c.marker!=null&&m!==c.marker)refreshCard(c,m);}
+    if(rated())return;
     if(atTop()&&s.hasNewer&&loaded.length)doPrepend(loaded[0].cursor,false);
   }
   function refreshCard(it,marker){
@@ -1540,7 +1546,7 @@ export const STREAM_SCRIPT = `(function(){
       if(li.getAttribute('data-content')===it.el.getAttribute('data-content')){swapReactions(it.el,li);it.el.setAttribute('data-marker',marker);postHeight();return;}
       if(window.cinderellaMedia&&window.cinderellaMedia(it.el,li)){it.el.setAttribute('data-marker',marker);return;}
       li.setAttribute('data-marker',marker);
-      it.el.parentNode.replaceChild(li,it.el);it.el=li;it.cursor=li.getAttribute('data-cursor')||it.cursor;
+      it.el.parentNode.replaceChild(li,it.el);it.el=li;if(!rated())it.cursor=li.getAttribute('data-cursor')||it.cursor;
       watchMedia(li);postHeight();
     }).catch(function(){it.marker=was;});
   }
@@ -1552,12 +1558,12 @@ export const STREAM_SCRIPT = `(function(){
     if(a&&b)a.parentNode.replaceChild(b,a);else if(a)a.parentNode.removeChild(a);else if(b)(old.querySelector('.main')||old).appendChild(b);
   }
   var wanted=null;
-  window.cinderellaFilter=function(query){
+  window.cinderellaFilter=function(query,then){
     wanted=query;
-    if(busy){setTimeout(function(){if(wanted===query)window.cinderellaFilter(query);},200);return;}
+    if(busy){setTimeout(function(){if(wanted===query)window.cinderellaFilter(query,then);},200);return;}
     busy=true;qs=query;
     get(fwd('/page','dir=older')).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){
-      busy=false;if(wanted!==query)return;
+      busy=false;if(wanted!==query)return;resort(false);
       Array.prototype.forEach.call(ul.querySelectorAll('li.item'),function(li){ul.removeChild(li);});
       loaded=[];idset={};spacer.style.height='0';hasWindowedNewer=false;atStreamTop=true;lastHash='';
       document.dispatchEvent(new CustomEvent('cinderella:filtered',{detail:{total:d.total||0}}));
@@ -1566,20 +1572,45 @@ export const STREAM_SCRIPT = `(function(){
       if(hasMoreOlder&&!manual)io.observe(botSent);
       Array.prototype.forEach.call(root.querySelectorAll('nav.pager'),function(n){n.style.display='none';});
       document.dispatchEvent(new CustomEvent('cinderella:page'));
-      postHeight();
-    }).catch(function(){busy=false;onError(function(){window.cinderellaFilter(query);});});
+      postHeight();if(then)then();
+    }).catch(function(){busy=false;onError(function(){window.cinderellaFilter(query,then);});});
   };
+  // ── Best rated first (CCB-S6-031) ─────────────────────────────────────────
+  // The list stays as it was sorted. A post that arrives, or a rating that changes, moves
+  // nothing: the counts under a post follow, what is withdrawn goes, and a button offers to
+  // sort again. A card keeps the place it was given, so page two continues page one.
+  function rated(){return /[?&]sort=top-/.test(qs);}
+  var again=null;
+  function resort(on){
+    if(!on){if(again&&!again.hidden){again.hidden=true;document.dispatchEvent(new CustomEvent('cinderella:unsorted',{detail:null}));}return;}
+    if(!again){
+      again=document.createElement('button');again.type='button';again.className='resort';again.hidden=true;
+      again.textContent=/[?&]lang=de(&|$)/.test(location.search)?'${SORT_AGAIN.de}':'${SORT_AGAIN.en}';
+      again.addEventListener('click',function(){window.cinderellaFilter(qs,function(){var first=document.querySelector('.filterui')||root;first.scrollIntoView({block:'start'});});});
+      root.appendChild(again);
+    }
+    if(again.hidden){again.hidden=false;document.dispatchEvent(new CustomEvent('cinderella:unsorted',{detail:again}));}
+  }
+  function stateUrl(){
+    if(rated())return fwd('/state','ids='+loaded.map(function(it){return it.id;}).join(',')+'&more='+(hasMoreOlder?1:0));
+    return fwd('/state','cursor='+encodeURIComponent(loaded[loaded.length-1].cursor)+'&top='+encodeURIComponent(loaded[0].cursor));
+  }
+  // "Listen along" goes by when a song came, whatever the order on the page.
+  function newest(){
+    if(!window.cinderellaListening)return;
+    get(base+'/page'+qs.replace(/([?&])sort=[^&]*&?/,'$1')).then(function(r){return r.ok?r.json():null;}).then(function(d){if(d)document.dispatchEvent(new CustomEvent('cinderella:arrived',{detail:Array.prototype.slice.call(parseCards(d.html))}));}).catch(function(){});
+  }
   function tick(){
     if(busy||document.hidden)return;
     // Nothing to compare against: ask for the newest again.
     if(!loaded.length){window.cinderellaFilter(qs);return;}
-    var top=loaded[0].cursor,bottom=loaded[loaded.length-1].cursor;
     // Hold the single-flight lock across the poll so no load mutates loaded[] while
     // the span is in flight (else reconcile would sweep cards outside the stale band).
     busy=true;
-    get(fwd('/state','cursor='+encodeURIComponent(bottom)+'&top='+encodeURIComponent(top))).then(function(r){return r.ok?r.json():null;}).then(function(s){
+    get(stateUrl()).then(function(r){return r.ok?r.json():null;}).then(function(s){
       busy=false;
       if(!s||typeof s.hash!=='string')return;
+      if(rated()){resort(!!s.hasNewer);newest();}
       // The band hash misses a publish NEWER than top — so also proceed on hasNewer.
       if(s.hash===lastHash&&!s.hasNewer)return;
       lastHash=s.hash;reconcile(s);

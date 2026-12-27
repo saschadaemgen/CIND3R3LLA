@@ -4782,3 +4782,18 @@ play request to the music lane when the model did not, and to choose the track.
   answer at all (`kind: "text"`).
 - `GET /embed/:id/slideshow/levels`: `{fps, bass, high}`, under the song's own condition.
 - `npm run measure:full-view` times the frames on the machine it runs on.
+
+## 88. The order Top rated (CCB-S6-031, D-296)
+
+- `db/public-archive.ts`: `RATING_SQL` over `message_reaction_totals`; `PublicFilters.rated` is the
+  period and at the same time the choice of the order. `ratedItems` decides order and page over
+  `published_message_index` alone and reads only the chosen posts in full. Every read of the stream
+  that takes `ViewFilters` obeys it: pages, cursors, the first pictures, the neighbours.
+- `listRatedState` answers the live check of such a list: `GET /state?sort=...&ids=<shown, in
+  order>&more=0|1`. `ids` are what is still public, whatever the period; `hasNewer` says a list made
+  afresh would differ from the one shown.
+- `web/front/filters.ts`: the two choices (`.seg` with its sliding mark) and how the period and the
+  time tags change places (`swap`). `STREAM_SCRIPT`: `rated()`, `resort()`, and `newest()`, which
+  keeps "Listen along" going by when a song came.
+- Offered only where the instance has "Sort by rating" on (`filters.byRating`, on by default) and
+  shows reactions.

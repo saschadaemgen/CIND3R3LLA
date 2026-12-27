@@ -134,25 +134,30 @@ if(root&&list&&api&&bottom&&window.IntersectionObserver){
 
 // The line must be where the reader is, and a frame of another origin cannot read the host's
 // scroll position. The entries on screen say where that is.
-var spy=null;
-function follow(){
-  if(spy||!list)return;
+var spy=null,lead=null;
+function unfollow(){if(spy){spy.disconnect();spy=null;}lead=null;}
+function follow(button){
+  lead=button;if(spy||!list)return;
   var on=new Set();
   spy=new IntersectionObserver(function(es){
     es.forEach(function(e){if(e.intersectionRatio>=0.99)on.add(e.target);else on.delete(e.target);});
     var first=null;on.forEach(function(li){if(li.isConnected&&(!first||li.offsetTop<first.offsetTop))first=li;});
-    if(first)freshButton.style.top=(first.offsetTop+8)+'px';
+    if(first&&lead)lead.style.top=(first.offsetTop+(lead===freshButton?8:-22))+'px';
   },{threshold:[0,0.99]});
   Array.prototype.forEach.call(list.querySelectorAll('li.item'),function(li){spy.observe(li);});
 }
 
+// A list in rated order has another button, "sort again", and entries added later can lead too.
+document.addEventListener('cinderella:unsorted',function(e){if(e.detail)follow(e.detail);else unfollow();});
+document.addEventListener('cinderella:page',function(){if(spy)Array.prototype.forEach.call(list.querySelectorAll('li.item'),function(li){spy.observe(li);});});
+
 // Posts that arrive while the reader is further down wait, so nothing above them moves.
 var topMark=document.getElementById('stream-top-mark'),freshButton=root&&root.querySelector('.fresh'),atStart=true,waiting=false;
-function release(){if(!waiting)return;waiting=false;freshButton.hidden=true;if(spy){spy.disconnect();spy=null;}if(window.cinderellaRelease)window.cinderellaRelease();}
+function release(){if(!waiting)return;waiting=false;freshButton.hidden=true;unfollow();if(window.cinderellaRelease)window.cinderellaRelease();}
 if(topMark&&freshButton&&window.IntersectionObserver){
   freshButton.textContent=T.fresh;
   new IntersectionObserver(function(es){atStart=es[es.length-1].isIntersecting;if(!atStart)return;if(window.cinderellaToStart)window.cinderellaToStart();release();}).observe(topMark);
-  window.cinderellaHold=function(){if(atStart)return false;waiting=true;freshButton.hidden=false;follow();return true;};
+  window.cinderellaHold=function(){if(atStart)return false;waiting=true;freshButton.hidden=false;follow(freshButton);return true;};
   freshButton.addEventListener('click',release);
 }
 

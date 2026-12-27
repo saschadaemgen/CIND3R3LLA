@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 294 decisions</strong> — newest first. Highest allocated: <strong>D-295</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 295 decisions</strong> — newest first. Highest allocated: <strong>D-296</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-296 | Top rated is another order of the same stream, and an open page is never reshuffled | IMPLEMENTED |
 | D-295 | Whose consent is meant is read from the member's own words, last of all | IMPLEMENTED |
 | D-294 | One cut for every change of picture, a living light behind it, and one instrument | IMPLEMENTED |
 | D-293 | What she sends goes out through one of her own SimpleX servers | IMPLEMENTED |
@@ -322,6 +323,32 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-296 - Top rated is another order of the same stream, and an open page is never reshuffled
+
+**Status: IMPLEMENTED** (CCB-S6-031).
+
+- **The rating is counted when it is asked for, and stored nowhere.** Thumbs down and the tear are
+  minus one, the other six plus one, over the totals the stream shows (D-278). A reaction taken back
+  or a consent withdrawn is out of the order at once, because there is nothing that could lag.
+- **The server sorts, by rating, then time, then id,** and a cursor of that order carries the
+  rating of its place. A cursor of one order is refused in the other.
+- **An open page keeps the order it was given.** The live check names the posts the page holds and
+  hears which are still public and what their counts are; it is told only THAT a list made afresh
+  would be another one. The page then offers "The order has changed. Sort again" and moves nothing
+  itself. This holds for a post that arrives and for a rating that changes, and it is also what
+  catches the post that climbs over the reader's place between two pages.
+- **A post does not leave an open page for having grown a day old.** Only withdrawal removes one.
+- **One choice of time at a time.** With Top rated the period takes the place of the time tags.
+  Picked dates are the exception: they stay visible and in force, over all time, so nothing narrows
+  the list unseen. Going back to Newest brings back what was chosen before.
+- **Previous, Next and the slideshow** walk by the same order, because they carry the stream's
+  address. The teaser and the announcement block are never sorted.
+- **The choice stands in the stream's own address** (`sort=top-week`), as the filters do. The
+  website does not pass its visitors' addresses on to the frame, so on the website a sorted view
+  cannot be linked; the contract was left as it is.
+
 ---
 
 ### D-295 - Whose consent is meant is read from the member's own words, last of all

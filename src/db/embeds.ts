@@ -52,6 +52,8 @@ export interface EmbedSettings {
     byType: boolean;
     byTime: boolean;
     search: boolean;
+    /** The visitor may sort by rating (CCB-S6-031). Offered only while reactions are shown. */
+    byRating: boolean;
   };
   /** Which media types the widget shows. */
   media: {
@@ -172,7 +174,7 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
   memberPictures: true,
   showReactions: true,
   groupIds: [],
-  filters: { byType: true, byTime: true, search: true },
+  filters: { byType: true, byTime: true, search: true, byRating: true },
   media: { text: true, image: true, video: true, voice: true, file: true, link: true },
   player: { showDownload: true },
   video: { embed: true, providers: ['youtube'], showNotice: true },
@@ -449,6 +451,7 @@ export function normalizeEmbedSettings(input: unknown): EmbedSettings {
       byType: bool(filters['byType'], d.filters.byType),
       byTime: bool(filters['byTime'], d.filters.byTime),
       search: bool(filters['search'], d.filters.search),
+      byRating: bool(filters['byRating'], d.filters.byRating),
     },
     media: {
       text: bool(media['text'], d.media.text),
