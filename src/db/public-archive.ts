@@ -731,21 +731,25 @@ async function ratedItems(
   }
   const limit = p(page.limit);
   const offset = p(page.offset ?? 0);
-  const { rows } = await db.query<ItemRow>(
-    `WITH pick AS (
-       SELECT q.id, q.rating FROM (
-         SELECT m.id, m.sent_at, ${RATING_SQL} AS rating
-           FROM ${page.only ? 'published_messages' : 'published_message_index'} m
-           ${where}${page.only ? ` AND ${page.only}` : ''}) q
-       ${after}
-       ORDER BY q.rating ${order}, q.sent_at ${order}, q.id ${order}
-       LIMIT ${limit} OFFSET ${offset})
-     SELECT ${ITEM_COLUMNS}
-       FROM published_messages m JOIN pick ON pick.id = m.id
-      ORDER BY pick.rating ${order}, m.sent_at ${order}, m.id ${order}`,
+  const picked = await db.query<{ id: string }>(
+    `SELECT q.id FROM (
+       SELECT m.id, m.sent_at, ${RATING_SQL} AS rating
+         FROM ${page.only ? 'published_messages' : 'published_message_index'} m
+         ${where}${page.only ? ` AND ${page.only}` : ''}) q
+      ${after}
+      ORDER BY q.rating ${order}, q.sent_at ${order}, q.id ${order}
+      LIMIT ${limit} OFFSET ${offset}`,
     bind,
   );
-  return rows.map(mapRated);
+  if (picked.rows.length === 0) return [];
+  // A second query and not a join: joined, the archive decided publication anew for every
+  // single post, four seconds a page on the operator's data against a quarter of one.
+  const ids = picked.rows.map((r) => Number(r.id));
+  const { rows } = await db.query<ItemRow>(
+    `SELECT ${ITEM_COLUMNS} FROM published_messages m WHERE m.id = ANY($1::bigint[])`,
+    [ids],
+  );
+  return rows.map(mapRated).sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
 }
 
 /** Cheap consent-gated fingerprint of a view (CCB-S2-006 live poll). */

@@ -4787,7 +4787,8 @@ play request to the music lane when the model did not, and to choose the track.
 
 - `db/public-archive.ts`: `RATING_SQL` over `message_reaction_totals`; `PublicFilters.rated` is the
   period and at the same time the choice of the order. `ratedItems` decides order and page over
-  `published_message_index` alone and reads only the chosen posts in full. Every read of the stream
+  `published_message_index` alone and reads only the chosen posts in full, in a second query: joined,
+  production decided publication anew for every post and took four seconds a page. Every read of the stream
   that takes `ViewFilters` obeys it: pages, cursors, the first pictures, the neighbours.
 - `listRatedState` answers the live check of such a list: `GET /state?sort=...&ids=<shown, in
   order>&more=0|1`. `ids` are what is still public, whatever the period; `hasNewer` says a list made
