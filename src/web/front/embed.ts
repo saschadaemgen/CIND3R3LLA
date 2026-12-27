@@ -24,6 +24,7 @@ import { resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { songLevels } from '../../plugins/music/levels.js';
 import { getPlayableTrack, getTrack } from '../../plugins/music/store.js';
 import type { Track } from '../../plugins/music/store.js';
 import { getEmbedInstance, listEmbedInstances, type EmbedSettings } from '../../db/embeds.js';
@@ -162,7 +163,8 @@ interface EmbedQuery {
   /** The seamless look's two forms, 'frame' or 'teaser' (CCB-S6-004), or 'lightbox': the
    * full view's own document (CCB-S6-025). */
   view?: string;
-  /** '1' from a running slideshow: the item's neighbours are pictures only (CCB-S6-027). */
+  /** From the view itself: what the item's neighbours are. '1' the pictures of a running
+   * slideshow, '2' those and the posts of words, '0' what opens by hand (CCB-S6-027, S6-030). */
   show?: string;
   /** With `view=lightbox`: the item the view opens by itself. */
   item?: string;
@@ -734,7 +736,11 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       if (!instance || !VIEW_TOKEN.test(req.params.token)) return gone();
       const basePath = `${origin}/embed/${instance.id}`;
       const item = await buildViewItem(
-        { ...viewRequest(instance.settings, basePath, req.query), picturesOnly: req.query.show === '1' },
+        {
+          ...viewRequest(instance.settings, basePath, req.query),
+          walk: req.query.show === '2' ? 'words' : req.query.show === '1' ? 'pictures' : 'openable',
+          words: req.query.show !== undefined,
+        },
         req.params.token,
       );
       return item ?? gone();
@@ -763,6 +769,18 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const track = instance ? await slideshowTrack(instance.settings) : null;
     if (!track) return reply.code(404).type('text/plain').send('Not found');
     return await sendTrackFile(req, reply, track, 'audio', `slideshow of ${req.params.id}`);
+  });
+
+  // How loud that song's bass and treble are, sixty times a second, for the light behind the
+  // picture (CCB-S6-030). Under the song's own condition, and nothing of the song is in it.
+  app.get<{ Params: { id: string } }>('/embed/:id/slideshow/levels', async (req, reply) => {
+    const instance = await getEmbedInstance(ctx.db, req.params.id);
+    const track = instance ? await slideshowTrack(instance.settings) : null;
+    const levels = track ? await songLevels(ctx.db, ctx.cfg.musicRoot, track) : null;
+    reply.header('cache-control', 'no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.type('application/json; charset=utf-8');
+    return levels ?? reply.code(404).send({ error: 'not_found' });
   });
 
   // --- Public content report (CCB-S2-009): flag a published item for operator review ---

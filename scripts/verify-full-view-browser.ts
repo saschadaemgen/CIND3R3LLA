@@ -214,6 +214,8 @@ async function main(): Promise<void> {
   const away = await s.row(tok('portrait'));
   check('the row picture gives way and keeps its space', away.hidden && away.w === size0.w && away.h === size0.h);
   check('CONTROL: it was there before', !size0.hidden);
+  // The size is known once the picture itself is decoded, which the flight does not wait for.
+  for (let i = 0; i < 40 && !(await s.vrun<boolean>(`(function(){var d=document.getElementById('lbDims');return !!d&&!d.hidden})()`)); i++) await sleep(100);
   const dialog = JSON.parse(await s.vrun<string>(`(function(){var l=document.getElementById('lb');return JSON.stringify({role:l.getAttribute('role'),label:l.getAttribute('aria-label'),modal:l.getAttribute('aria-modal'),chips:[].map.call(document.querySelectorAll('#lbChips .lb-chip'),function(c){return c.textContent}),tip:(document.querySelector('#lbChips .lb-tip')||{}).textContent,fits:(function(){var r=document.getElementById('lbFrame').getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()})})()`)) as { role: string; label: string; modal: string; chips: string[]; tip: string; fits: boolean };
   check('it is a dialog named by the picture', dialog.role === 'dialog' && dialog.modal === 'true' && dialog.label.length > 0);
   check('the picture is whole on the screen', dialog.fits);

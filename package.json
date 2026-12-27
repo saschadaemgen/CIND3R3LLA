@@ -189,6 +189,7 @@
     "verify:small-print-browser": "tsx scripts/verify-small-print-browser.ts",
     "verify:video-cards": "tsx scripts/verify-video-cards.ts",
     "verify:stream-browser": "tsx scripts/verify-stream-browser.ts",
+    "measure:full-view": "tsx scripts/measure-full-view.ts",
     "verify:slideshow": "tsx scripts/verify-slideshow.ts",
     "verify:slideshow-browser": "tsx scripts/verify-slideshow-browser.ts",
     "verify:stream-groups": "tsx scripts/verify-stream-groups.ts"

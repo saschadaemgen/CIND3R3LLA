@@ -15,7 +15,7 @@ export const FILTER_STRINGS = {
     video: 'Video', voice: 'Voice', link: 'Links', file: 'Files', today: 'Today', week: '7 days',
     ever: 'All time', pick: 'Pick dates', from: 'From', to: 'To', apply: 'Apply',
     format: 'YYYY-MM-DD', bad: 'Write a date as YYYY-MM-DD.', clear: 'Clear',
-    slideshow: 'Slideshow', one: 'post', many: 'posts', none: 'Nothing matches these filters.',
+    slideshow: 'Start slideshow', one: 'post', many: 'posts', none: 'Nothing matches these filters.',
   },
   de: {
     search: 'Im Stream suchen', hint: 'Im Stream suchen, Treffer erscheinen beim Tippen',
@@ -23,7 +23,7 @@ export const FILTER_STRINGS = {
     video: 'Video', voice: 'Sprache', link: 'Links', file: 'Dateien', today: 'Heute', week: '7 Tage',
     ever: 'Immer', pick: 'Daten wählen', from: 'Von', to: 'Bis', apply: 'Anwenden',
     format: 'JJJJ-MM-TT', bad: 'Ein Datum als JJJJ-MM-TT schreiben.', clear: 'Zurücksetzen',
-    slideshow: 'Diashow', one: 'Beitrag', many: 'Beiträge', none: 'Nichts passt zu diesen Filtern.',
+    slideshow: 'Diashow starten', one: 'Beitrag', many: 'Beiträge', none: 'Nichts passt zu diesen Filtern.',
   },
 } as const;
 
@@ -42,7 +42,7 @@ export interface FilterUi {
 /** The stream's way into the slideshow (CCB-S6-027). Shown only while scripts run and there
  * are two pictures; `full-view-client.ts` presses it and keeps `data-on` true. */
 function showButton(on: boolean, label: string): SafeHtml {
-  return html`<button type="button" class="show-start" data-on="${on ? '1' : '0'}"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M7 4.5l12 7.5-12 7.5z"></path></svg>${label}</button>`;
+  return html`<button type="button" class="show-start" data-on="${on ? '1' : '0'}"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5l11 7-11 7z"></path></svg>${label}</button>`;
 }
 
 export function filterKinds(media: Record<string, boolean>): string[] {
@@ -94,11 +94,14 @@ export const FILTER_CSS = `.filterui{display:none}
 .find-row{display:flex;flex-wrap:wrap;gap:10px}
 .find-row .find{flex:1 1 300px;min-width:0}
 .show-row{padding-bottom:26px}
-.show-start{display:none;align-items:center;gap:10px;min-height:54px;margin:0;padding:0 20px;border:1px solid var(--border);border-radius:3px;background:transparent;color:var(--fg);font:700 16px 'Source Sans 3','Segoe UI',system-ui,sans-serif;cursor:pointer;white-space:nowrap}
-.show-start svg{color:var(--accent)}
+/* The most visible control of its row (CCB-S6-030): filled in the text's own colour, which is
+   white on a dark stream and dark on a light one. */
+.show-start{display:none;align-items:center;align-self:center;gap:10px;height:46px;margin:0;padding:0 22px 0 16px;border:1px solid var(--fg);border-radius:999px;background:var(--fg);color:var(--bg);font:700 16px/1 'Source Sans 3','Segoe UI',system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,transform .15s}
 .js .show-start[data-on="1"]{display:inline-flex}
-.show-start:hover,.show-start:focus-visible{border-color:var(--accent);outline:none}
-@media (max-width:520px){.show-start{min-height:44px;padding:0 16px}}
+@media (hover:hover){.show-start:hover{background:transparent;color:var(--fg)}}
+.show-start:active{transform:scale(.96)}
+.show-start:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--fg) 55%,transparent)}
+@media (max-width:519px){.show-start{height:42px;padding:0 17px 0 12px}}
 .find:focus-within{border-color:var(--accent)}
 .filterui .find-q{flex:1;min-width:0;border:0;outline:0;margin:0;padding:12px 0;background:transparent;color:var(--fg);font:inherit;font-size:18px}
 .find-count{margin-left:auto;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:14px;white-space:nowrap}

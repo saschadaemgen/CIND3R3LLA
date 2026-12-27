@@ -1105,6 +1105,14 @@ const OPENABLE_SQL = `((m.media_path IS NOT NULL AND m.type IN ('image', 'video'
 
 const PICTURE_SQL = `(m.media_path IS NOT NULL AND m.type = 'image')`;
 
+/** A post that is only words (CCB-S6-030): no file, no linked video, no song. */
+const WORDS_SQL = `(m.type = 'text' AND m.media_path IS NULL AND m.video_id IS NULL AND m.text_body ~ '\\S'
+  AND NOT EXISTS (SELECT 1 FROM messages x WHERE x.id = m.id AND x.music_track_id IS NOT NULL))`;
+
+/** What a walk through the stream stops at: everything that opens, the pictures of the
+ * slideshow, or those and the posts of words. */
+export type Walk = 'openable' | 'pictures' | 'words';
+
 /** The newest pictures of a stream, for where its slideshow begins (CCB-S6-027). */
 export async function listNewestPictures(
   db: Queryable,
@@ -1156,12 +1164,12 @@ export async function listOpenableNear(
   from: Cursor,
   dir: CursorDir,
   limit: number,
-  /** Only posts that carry a picture of their own: what the slideshow walks (CCB-S6-027). */
-  picturesOnly = false,
+  walk: Walk = 'openable',
 ): Promise<PublicItem[]> {
   if (enabledTypes.length === 0) return [];
   const { whereSql, params } = buildPublishedWhere(enabledTypes, f, 'stream');
-  const wanted = picturesOnly ? PICTURE_SQL : OPENABLE_SQL;
+  const wanted =
+    walk === 'openable' ? OPENABLE_SQL : walk === 'pictures' ? PICTURE_SQL : `(${PICTURE_SQL} OR ${WORDS_SQL})`;
   const tsP = `$${params.length + 1}`;
   const idP = `$${params.length + 2}`;
   const limitP = `$${params.length + 3}`;

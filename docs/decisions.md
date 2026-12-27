@@ -18,11 +18,12 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 293 decisions</strong> — newest first. Highest allocated: <strong>D-295</strong>. Not allocated: D-108, D-294. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 294 decisions</strong> — newest first. Highest allocated: <strong>D-295</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
 | D-295 | Whose consent is meant is read from the member's own words, last of all | IMPLEMENTED |
+| D-294 | One cut for every change of picture, a living light behind it, and one instrument | IMPLEMENTED |
 | D-293 | What she sends goes out through one of her own SimpleX servers | IMPLEMENTED |
 | D-292 | What the application puts under her words is the foot, and it is written down | IMPLEMENTED |
 | D-291 | A linked video plays on one press or says why it does not | IMPLEMENTED |
@@ -322,12 +323,11 @@ This has gone wrong twice.
 ---
 ---
 ---
----
 
 ### D-295 - Whose consent is meant is read from the member's own words, last of all
 
-**Status: IMPLEMENTED** (CCB-S6-033; D-294 belongs to CCB-S6-030, which was open at the time). A
-member wrote "please publish me too" and was refused as if they had asked for somebody else.
+**Status: IMPLEMENTED** (CCB-S6-033). A member wrote "please publish me too" and
+was refused as if they had asked for somebody else.
 
 **The cause:** the model puts "me" into the slot for another person's name, for this very sentence in
 every other try. The rules read it rightly and named nobody, but naming nobody did not take away
@@ -343,6 +343,45 @@ what the model had named. In thirty days of production it was the only refusal o
 - **Nothing became easier.** A request that is the asker's own leads to the same question as always,
   about their own messages, and one message still publishes nothing.
 - **The refusal names a person or "that member"**, never "me" and no longer "him".
+
+---
+
+### D-294 - One cut for every change of picture, a living light behind it, and one instrument
+
+**Status: IMPLEMENTED** (CCB-S6-030, migration 094). It extends D-286 and D-289 and replaces three
+things in them: the still glow, the short slide between pictures, and the sound control.
+
+- **The cut belongs to the view and not to the show.** One timeline (`SHOW_CORE`) drives Previous,
+  Next, the arrow keys, a swipe and the slideshow. Presses are counted; one that comes while the
+  next picture is arriving turns it round where it stands. While a cut runs no press of the mouse
+  or a finger can close the view; the keyboard and the instrument always answer.
+- **The light is 24 by 24 points of the picture**, stirred by a small WebGL program drawn at most
+  960 points wide. Nothing is read back from the graphics card. A video's points are taken four
+  times a second, made small by the browser beside the frame. The drifting dots are thirty points
+  with a program of their own; worked out per pixel, as in the approved sketch, they were most of
+  the cost.
+- **No program is ever waited for.** The first measurement on a real card found pauses of up to 3.5
+  seconds in a browser that had never been here. Those that were this page's own questions to a
+  card still compiling are gone: the still glow stands in until the light is ready, canvases have
+  their size before anything is drawn, and a card of words is drawn without the graphics card.
+  What Chrome compiles for itself at the first opening is left, and was there before.
+- **On a machine that cannot keep up the light is drawn smaller, in steps, and at the end not at
+  all.** Then it is the still glow of D-286.
+- **How loud the song is, is measured on the server** (`plugins/music/levels.ts`): bass below 130 Hz
+  and treble above 2.5 kHz, sixty values a second, once for each file, when the operator picks it.
+  The page reads the list by the song's position. The sound is never routed through the page, so it
+  plays wherever it played before, and the view's policy has not changed by a word.
+- **The string: to the right is louder, everywhere on it.** Position 60 at first, and its square,
+  0.36, is what is heard. Without a song only Pause is shown, in the middle.
+- **Posts of words are slides of the show and of nothing else.** They have no opener, so the stream
+  finds their row by the number in the token, and the contract with the website is unchanged. The
+  small print under her answers (D-292) is not among the words.
+
+Built differently from the sketch, each on purpose: the words stand inside the picture's frame, so
+they glide and tilt with it instead of jumping; a card of words is upright on an upright screen and
+its text is set smaller only when it would not fit; the string glows by wide faint lines instead of
+a shadow, which is a blur worked out in every frame; swipes count during a cut as presses do; at
+either end of the stream a press by hand does nothing, as D-286 has it, where the sketch went round.
 
 ---
 

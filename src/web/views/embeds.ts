@@ -19,7 +19,8 @@ import {
 } from '../../db/embeds.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
 import { SHARE_LABELS, SHARE_NETWORKS } from '../share.js';
-import { listPlayableTracks, type Track } from '../../plugins/music/store.js';
+import { songLevels } from '../../plugins/music/levels.js';
+import { getPlayableTrack, listPlayableTracks, type Track } from '../../plugins/music/store.js';
 import type { ViewContext } from '../server.js';
 import { badge, card, fmtDate, pageHeader } from './ui.js';
 import { captureRoomState } from '../../capture/room-service.js';
@@ -637,6 +638,9 @@ ${snippet}</textarea>`,
         settings,
       },
     );
+    // Measured when it is chosen, so the first visitor does not wait for it (CCB-S6-030).
+    const song = settings.slideshow.trackId === null ? null : await getPlayableTrack(ctx.db, settings.slideshow.trackId);
+    if (song) void songLevels(ctx.db, ctx.cfg.musicRoot, song);
     return reply.redirect(`/embeds/${instance.id}?saved=1`);
   });
 

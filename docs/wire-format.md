@@ -987,3 +987,10 @@ so that Previous and Next walk what the visitor sees, and which of the two is so
 that only one sound plays at a time. The stream also hands Escape, the arrows, space and Tab
 to the view directly while the keyboard is still in the stream frame. A host carries none of
 this.
+
+## The full view and a post of words (CCB-S6-030, D-294)
+
+No message is new and none has changed. A slideshow may now stand on a post that has no picture. Its
+token is made like every other (`m` and the post's number); the stream answers `Where` with the
+rectangle of that post's text and hides the text while the slide stands for it. A host that passes
+the messages on as the contract says needs no change.

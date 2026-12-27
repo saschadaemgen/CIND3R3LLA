@@ -28,6 +28,7 @@ import {
   type ArchiveType,
   type PublicFilters,
   type PublicItem,
+  type Walk,
 } from '../../db/public-archive.js';
 import type { Queryable } from '../../db/pool.js';
 import { FONT_FACE_CSS } from './fonts.js';
@@ -43,7 +44,8 @@ export { VIEW_TOKEN, openableKind, viewMessageId, viewToken, type ViewKind } fro
 /** One item as the view document shows it. Read from this origin only, never from a message. */
 export interface ViewItem {
   item: string;
-  kind: ViewKind;
+  /** 'text': a post of words, a slide of the slideshow and nothing that opens by itself. */
+  kind: ViewKind | 'text';
   /** What plays or shows. */
   src: string;
   /** The picture shown before a video has a frame of its own. */
@@ -105,21 +107,30 @@ export interface ViewRequest {
   lang: 'en' | 'de';
   /** "Strip metadata from published media", as it stands now. */
   stripOn: boolean;
-  /** Asked by a running slideshow: `prev` and `next` walk pictures only (CCB-S6-027). */
-  picturesOnly?: boolean;
+  /** What `prev` and `next` walk; a running slideshow asks for its own (CCB-S6-027, S6-030). */
+  walk?: Walk;
+  /** Asked by the view itself, which may stand on a post of words. */
+  words?: boolean;
 }
 
 /** What takes part in the slideshow: pictures and animated pictures. A video's own sound
  * would fight the song, and a song's cover is not a picture of the stream. */
-export function takesPart(kind: ViewKind | null): boolean {
+export function takesPart(kind: ViewKind | 'text' | null): boolean {
   return kind === 'picture' || kind === 'animated';
+}
+
+/** A post that is only words: a slide of the slideshow. Her small print alone is none. */
+function isWords(it: PublicItem): boolean {
+  return (
+    it.type === 'text' && !it.hasMedia && !it.song && !it.video && shortText(messageBlocks(it), 1).say.length > 0
+  );
 }
 
 async function neighbour(
   req: ViewRequest,
   anchor: PublicItem,
   dir: 'older' | 'newer',
-  picturesOnly = false,
+  walk: Walk = 'openable',
 ): Promise<string | null> {
   const from = decodeCursor(anchor.cursor);
   if (!from) return null;
@@ -129,8 +140,8 @@ async function neighbour(
     req.filters,
     from,
     dir,
-    picturesOnly ? 8 : 4,
-    picturesOnly,
+    walk === 'openable' ? 4 : 8,
+    walk,
   );
   if (near.length === 0) return null;
   // Decorated in their own order; `decorateItems` may drop one whose file never came.
@@ -140,7 +151,9 @@ async function neighbour(
   for (const candidate of near) {
     if (!decorated.includes(candidate)) continue;
     const kind = openableKind(candidate);
-    if (picturesOnly ? takesPart(kind) : kind) return viewToken(candidate.id);
+    if (walk === 'openable' ? kind : takesPart(kind) || (walk === 'words' && isWords(candidate))) {
+      return viewToken(candidate.id);
+    }
   }
   return null;
 }
@@ -174,39 +187,43 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
   if (!it) return null;
   const kept = await decorateItems(req.db, req.mediaRoot, [it], s, s.seamless, { lang: req.lang });
   if (!kept.includes(it)) return null;
-  const kind = openableKind(it);
+  const kind = openableKind(it) ?? (req.words === true && s.slideshow.enabled && isWords(it) ? 'text' : null);
   if (!kind) return null;
 
   const mediaUrl = `${req.basePath}/media/${String(it.id)}`;
   // The file the public route would serve. A picture or a video with none is not openable.
-  const media = kind === 'cover' ? null : await getPublishedMedia(req.db, it.id, s.groupIds);
-  if (kind !== 'cover' && !media) return null;
+  const media = kind === 'cover' || kind === 'text' ? null : await getPublishedMedia(req.db, it.id, s.groupIds);
+  if (kind !== 'cover' && kind !== 'text' && !media) return null;
 
   const by = it.song?.artist ? ` by ${it.song.artist}` : '';
   const mode = it.animation?.mode;
   const size = it.mediaSize ?? (it.frame ? { width: it.frame.width, height: it.frame.height } : null);
-  const format = kind === 'cover' ? null : FORMATS[it.mediaMime ?? ''];
+  const format = kind === 'cover' || kind === 'text' ? null : FORMATS[it.mediaMime ?? ''];
   const words = it.song
     ? { say: [{ t: `${it.song.title}${by}` }], foot: [] }
-    : shortText(messageBlocks(it), 400);
-  const walking = req.picturesOnly === true && s.slideshow.enabled;
+    : // A slide of words shows up to sixty of them.
+      shortText(messageBlocks(it), kind === 'text' ? 1200 : 400);
+  const walk: Walk = s.slideshow.enabled ? (req.walk ?? 'openable') : 'openable';
+  const walking = walk !== 'openable';
   const [prev, next] = await Promise.all([
-    neighbour(req, it, 'newer', walking),
-    neighbour(req, it, 'older', walking),
+    neighbour(req, it, 'newer', walk),
+    neighbour(req, it, 'older', walk),
   ]);
   const show =
     s.slideshow.enabled &&
-    takesPart(kind) &&
+    (kind === 'text' || takesPart(kind)) &&
     (walking
       ? (prev ?? next) !== null
-      : (await neighbour(req, it, 'older', true)) !== null ||
-        (await neighbour(req, it, 'newer', true)) !== null);
+      : (await neighbour(req, it, 'older', 'pictures')) !== null ||
+        (await neighbour(req, it, 'newer', 'pictures')) !== null);
 
   return {
     item: token,
     kind,
     src:
-      kind === 'cover'
+      kind === 'text'
+        ? ''
+        : kind === 'cover'
         ? `${mediaUrl}?part=cover`
         : mode === 'video'
           ? `${mediaUrl}?part=video`
@@ -222,7 +239,9 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
     w: size?.width ?? (kind === 'video' ? 1600 : 1200),
     h: size?.height ?? (kind === 'video' ? 900 : kind === 'cover' ? 1200 : 900),
     alt:
-      kind === 'cover'
+      kind === 'text'
+        ? `Words from ${it.senderDisplayName}`
+        : kind === 'cover'
         ? `Cover of ${it.song?.title ?? ''}${by}`
         : `${kind === 'video' ? 'Video' : 'Image'} from ${it.senderDisplayName}`,
     ...words,
@@ -243,7 +262,7 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
     cleaned: req.stripOn && media !== null && media.stripped && kind !== 'cover',
     format: format?.[0] ?? '',
     download:
-      s.player.showDownload && kind !== 'cover'
+      s.player.showDownload && kind !== 'cover' && kind !== 'text'
         ? {
             href: mediaUrl,
             name: `cinderella-${it.type}-${String(it.id)}.${format?.[1] ?? 'bin'}`,
@@ -324,6 +343,11 @@ const ICONS = {
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   prev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+  go: '<svg class="i-go" viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M8 5l11 7-11 7z"/></svg>',
+  stop: '<svg class="i-stop" viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M7 7h10v10H7z"/></svg>',
+  texts: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg>',
+  hold: '<svg class="i-hold" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg><svg class="i-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>',
+  speaker: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3l5-4v13l-5-4H4z"/><path class="w1" d="M15.5 9.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M18 7a7 7 0 0 1 0 10"/><path class="x" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>',
   play: '<svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M8 5l11 7-11 7z"/></svg><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>',
   sound:
     '<svg class="i-on" viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><svg class="i-off" viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9.5l5 5M22 9.5l-5 5"/></svg>',
@@ -333,10 +357,12 @@ const ICONS = {
 function VIEW_MARKUP(w: (typeof VIEW_WORDS)[keyof typeof VIEW_WORDS]): string {
   return `<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="${w.title}" tabindex="-1" hidden>
 <div class="lb-dim" id="lbDim"></div>
+<canvas class="lb-light" id="lbLight" aria-hidden="true"></canvas>
 <div class="lb-aura" id="lbAura" aria-hidden="true"><canvas width="40" height="40"></canvas></div>
 <div class="lb-aura lb-flare" id="lbFlare" aria-hidden="true"><canvas width="40" height="40"></canvas></div>
 <figure class="lb-frame" id="lbFrame">
 <div class="lb-tilt" id="lbTilt">
+<div class="lb-shade" id="lbShade" aria-hidden="true"></div>
 <div class="lb-slide" id="lbSlide">
 <div class="lb-media" id="lbMedia"></div>
 <div class="lb-glare" id="lbGlare" aria-hidden="true"><i></i></div>
@@ -344,8 +370,8 @@ function VIEW_MARKUP(w: (typeof VIEW_WORDS)[keyof typeof VIEW_WORDS]): string {
 <div class="lb-edge" id="lbEdge" aria-hidden="true"><i></i></div>
 <div class="lb-ui" id="lbUi">
 <div class="lb-top"><span class="lb-tools">
-<button class="lb-btn" type="button" id="lbShow" aria-label="${w.show}" title="${w.show}" hidden>${ICONS.play}</button>
-<button class="lb-btn lb-sound" type="button" id="lbSong" aria-label="${w.sound}" aria-pressed="false" hidden>${ICONS.sound}</button>
+<button class="lb-btn" type="button" id="lbShow" aria-label="${w.showStart}" title="${w.showStart}" hidden>${ICONS.go}${ICONS.stop}<span id="lbShowWord">${w.show}</span></button>
+<button class="lb-btn" type="button" id="lbTexts" aria-label="${w.texts}" title="${w.textsOn}" aria-pressed="true" hidden>${ICONS.texts}</button>
 <button class="lb-btn" type="button" id="lbFull" aria-label="${w.full}" title="${w.full}" aria-pressed="false" hidden>${ICONS.full}</button>
 <button class="lb-btn" type="button" id="lbShare" aria-label="${w.share}" title="${w.share}" aria-expanded="false" hidden>${ICONS.share}</button>
 <a class="lb-btn" id="lbDown" aria-label="${w.download}" title="${w.download}" hidden>${ICONS.download}</a>
@@ -366,10 +392,16 @@ function VIEW_MARKUP(w: (typeof VIEW_WORDS)[keyof typeof VIEW_WORDS]): string {
 </div>
 </div>
 </div>
+<div class="cap" id="lbCap" aria-hidden="true"></div>
 <div class="lb-under" id="lbUnder"></div>
 </div>
 </figure>
 <canvas class="lb-blur" id="lbBlur" aria-hidden="true"></canvas>
+<div class="sb off" id="lbBarShow" role="group" aria-label="${w.instrument}" aria-hidden="true">
+<button class="sb-btn" type="button" id="lbHold" aria-label="${w.pause}" title="${w.pause}">${ICONS.hold}</button>
+<div class="sb-str"><canvas id="lbStr" role="slider" tabindex="0" aria-label="${w.volume}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60"></canvas><span class="sb-num" id="lbNum" aria-hidden="true">60</span></div>
+<button class="sb-btn" type="button" id="lbSpk" aria-label="${w.sound}" aria-pressed="false">${ICONS.speaker}</button>
+</div>
 <div class="lb-pop" id="lbPop" hidden></div>
 </div>`;
 }

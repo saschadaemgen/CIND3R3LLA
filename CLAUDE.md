@@ -785,6 +785,8 @@ in one database and broken in the one beside it is not a promise.
   path unrepresentable, and the sweepable partial index that SHRINKS as the sweep works.
   The migration's header records the published-file exception the simplified rule made
   empty, for the day bridge media publishes)
+  · 094 how loud a song is (CCB-S6-030, D-294: two rows of loudness for each track, measured once on
+  the server, for the light behind the slideshow)
   · 093 the foot of a reply (CCB-S6-029, D-292: `foot_lines` on the messages, which lines the
   application appended, refused by a CHECK for a member's message, and read off the shipped wording
   once for the messages that were already there)
@@ -808,7 +810,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **093**, the foot of a reply, so the next is 094;
+  (the highest on disk is currently **094**, how loud a song is, so the next is 095;
   this line said "currently 088" in a way that could be read either way). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
@@ -1091,13 +1093,15 @@ engine with a model that tells the wrong story every time, whatever the router c
 documents first, no web, an empty web; where the note stands and where not; and what is no
 question about a named thing, each beside one that is. Fifteen guards removed one at a time, each
 turning it red),
-`verify:slideshow` (CCB-S6-027, D-289: the timeline a visitor runs, at a thousandth of a second
+`verify:slideshow` (CCB-S6-027 and CCB-S6-030, D-289 and D-294: the timeline a visitor runs, at a thousandth of a second
 and at uneven frame rates; what takes part and that what left the stream leaves the show; the
 song only while it is released; the settings through the real form (`scripts/lib/admin-form.ts`
 sends a page's form back as a browser would). Sixteen guards were removed one at a time, each
 turning it red. `npm run verify:slideshow-browser` drives it in a REAL Chrome with the page's
 clock held; it needs Chrome, Node 22 and ffmpeg and is not in the offline set. How the motion
-looks is seen by looking: `SHOW_SHOTS=<folder>` keeps the stills),
+looks is seen by looking: `SHOW_SHOTS=<folder>` keeps the stills. `npm run measure:full-view` times
+the frames on this machine's own graphics card; **smoothness is measured there and never
+concluded**, because a software renderer hid pauses of seconds),
 `verify:music-requests` (CCB-S6-017: the three production sentences play the right track through
 the real engine with a model that calls one of them conversation, plus slips, playlist
 positions, asking when several fit and offers when none does),

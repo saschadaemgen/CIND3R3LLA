@@ -2203,3 +2203,13 @@ has the same problem in the other direction (it suggests video channels).
   number in the preview. Seen while writing the check, not changed.
 - **A source opened inside the website's frame** inherits the frame's sandbox, like a video (above).
 - **Search results and link previews** still carry the whole text with its addresses.
+
+## The full view's light and cut (CCB-S6-030, D-294): what it leaves
+
+- **The very first opening in a browser that has never been here** still has short pauses while
+  Chrome compiles what it draws. The contract makes the view ready at the first press; made ready a
+  moment earlier, when the mouse comes near a picture, most of them would fall into a time when
+  nothing moves. That is a change to the contract with the website.
+- **On a phone the words over a picture are not shown**: they are shown while the controls are away,
+  and on a phone the controls stay. The post's text stands with the information there.
+- **Phones have not been measured**, nor any graphics card but the one named in the register.

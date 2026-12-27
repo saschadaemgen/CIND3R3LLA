@@ -1,5 +1,6 @@
 /**
- * The slideshow in a real Chrome (CCB-S6-027, D-289). The companion of `verify:slideshow`, for
+ * The cut, the light and the slideshow in a real Chrome (CCB-S6-027 and CCB-S6-030, D-289 and
+ * D-294). The companion of `verify:slideshow`, for
  * what only a browser can decide: the real server with real pictures, the stream framed in a
  * host page of another origin.
  *
@@ -9,6 +10,10 @@
  *   - a picture that is still loading delays the cut; one that was taken back never comes;
  *   - pause, continue, Previous, Next, the wrap, every way of closing;
  *   - the song: where Chrome lets it sound and where not, one sound at a time, its end;
+ *   - by hand: the same cut, every press counted, no press that closes by accident, a video that
+ *     stands still on its way;
+ *   - the light: dark under the picture, a rim only at rest; the string, the wheel and the keys;
+ *     the band the instrument stands in, and the glide; the words of a post, and posts of words;
  *   - reduced motion, a phone, the setting off, and nothing stored. Full screen only against a
  *     stand-in: a headless Chrome grants it to no page.
  *
@@ -17,7 +22,8 @@
  *
  * `SHOW_SONG=<file.mp3>` plays that song instead of a drawn-up note.
  *
- *   npx tsx scripts/verify-slideshow-browser.ts
+ *   npx tsx scripts/verify-slideshow-browser.ts            everything, about two minutes
+ *   npx tsx scripts/verify-slideshow-browser.ts cut texts   only these parts
  */
 
 import { execFile } from 'node:child_process';
@@ -26,6 +32,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import ffmpegPath from 'ffmpeg-static';
+import sharp from 'sharp';
 import { buildStage, releaseTrack } from './lib/full-view-stage.js';
 import { serveHost } from './lib/full-view-host.js';
 import { findChrome, launch, sleep, type Browser } from './lib/chrome.js';
@@ -43,6 +50,8 @@ function checker(part: string) {
     lines.push(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? `: ${detail}` : ''}`);
   };
 }
+/** This machine's own graphics card where there is one: the light is judged by its pixels. */
+const GPU = process.platform === 'win32' ? ['--use-angle=d3d11', '--ignore-gpu-blocklist'] : [];
 const near = (a: number, b: number, by: number): boolean => Math.abs(a - b) <= by;
 
 /**
@@ -58,7 +67,9 @@ window.__step=function(ms){V+=ms;var r=q;q=[];r.forEach(function(f){f(V);});retu
 window.__pass=async function(stop,most){var before=window.__look(),moved=0,blurred=0,n=Math.round(most*60);
   for(var i=1;i<=n;i++){var l=window.__step(1000/60);if(l.z!==1)moved++;if(l.a!==0)blurred++;
     if(stop==='text'&&l.text!==before.text||stop==='peak'&&l.z>=2.3999)return {s:i/60,look:l,before:before,moved:moved,blurred:blurred};
-    before=l;if(i%4===0)await new Promise(function(r){setTimeout(r,6)});}
+    before=l;
+    /* Slower where the moment itself is measured: the server is asked in real time. */
+    if(stop==='peak'||i%4===0)await new Promise(function(r){setTimeout(r,stop==='peak'?9:6)});}
   return {s:most,look:before,before:before,moved:moved,blurred:blurred};};})()`;
 
 interface Passed {
@@ -85,7 +96,7 @@ async function main(): Promise<void> {
   const streamPort = (probe.address() as AddressInfo).port;
   await new Promise((r) => probe.close(r));
   const STREAM = `http://127.0.0.1:${String(streamPort)}`;
-  const stage = await buildStage({ origin: STREAM });
+  const stage = await buildStage({ origin: STREAM, realVideo: true });
   const { db, ids } = stage;
   await stage.app.listen({ port: streamPort, host: '127.0.0.1' });
   // A song a player can really play. Its loop is seen by jumping close to its end.
@@ -113,7 +124,8 @@ async function main(): Promise<void> {
   };
   // Three streams: silent, with a song, and one that the withdrawal is tried on.
   const silentHost = await hostFor(stage.limited);
-  await set(stage.open, (s) => ({ ...s, trackId: songId }));
+  // Fifteen seconds a picture there: its parts look at one picture and must not meet a cut.
+  await set(stage.open, (s) => ({ ...s, trackId: songId, seconds: 15 }));
   const songHost = await hostFor(stage.open);
   const tok = (n: keyof typeof ids): string => viewToken(ids[n]);
   const shots = process.env['SHOW_SHOTS'] ?? null;
@@ -124,7 +136,7 @@ async function main(): Promise<void> {
   async function visit(host: string, o: { width?: number; height?: number; mobile?: boolean; extra?: string[]; path?: string } = {}) {
     const width = o.width ?? 1280;
     const height = o.height ?? 800;
-    const b: Browser = await launch({ port: port++, width, height, ...(o.mobile ? { mobile: true } : {}), ...(o.extra ? { extra: o.extra } : {}) });
+    const b: Browser = await launch({ port: port++, width, height, ...(o.mobile ? { mobile: true } : {}), extra: [...GPU, ...(o.extra ?? [])] });
     await b.send('Page.navigate', { url: host + (o.path ?? '/dark') }, b.page);
     const stream = await b.frame((u) => u.includes('view=frame'));
     const until = async (what: () => Promise<boolean>, ms = 8000): Promise<boolean> => {
@@ -156,6 +168,8 @@ async function main(): Promise<void> {
     const v = async <T>(e: string): Promise<T> => b.run<T>(await view(), e);
     const cls = async (c: string): Promise<boolean> => v<boolean>(`document.getElementById('lb').classList.contains('${c}')`);
     const pressInView = async (sel: string): Promise<void> => {
+      // The show goes on by itself, and in a cut a press on the picture is held back.
+      await until(async () => !(await cls('cutting')), 4000);
       if (!o.mobile) await b.mouse('mouseMoved', width / 2 + 3, height / 2 + 3);
       await sleep(60);
       const p = await place(await view(), sel);
@@ -163,6 +177,8 @@ async function main(): Promise<void> {
       await press(p.x, p.y);
       await sleep(80);
     };
+    const held = (): Promise<boolean> => v<boolean>(`document.getElementById('lbBarShow').classList.contains('held')`);
+    const at = async (x: number, y: number): Promise<void> => b.mouse('mouseMoved', x, y);
     const running = (): Promise<boolean> => until(() => cls('show'));
     const hidden = (): Promise<boolean> => v<boolean>(`document.getElementById('lb').hidden`);
     const closed = (): Promise<boolean> => until(hidden);
@@ -181,7 +197,7 @@ async function main(): Promise<void> {
       errors.push(...b.errors);
       b.close();
     };
-    return { b, stream, width, height, until, place, press, pressInStream, pressInView, view, v, cls, running, hidden, closed, pass, seconds, shot, log, done };
+    return { b, stream, width, height, until, place, press, pressInStream, pressInView, view, v, cls, running, hidden, closed, pass, seconds, shot, log, done, held, at };
   }
 
   const TEXT: Record<string, string> = {
@@ -190,8 +206,9 @@ async function main(): Promise<void> {
     square: 'A small square picture',
     wide: 'A wide one.',
     portrait: 'A portrait picture',
+    text: 'Plain words',
   };
-  const ORDER = ['uncleaned', 'animated', 'square', 'wide', 'portrait'];
+  const ORDER = ['uncleaned', 'animated', 'square', 'wide', 'portrait', 'text'];
   const nameOf = (text: string): string => ORDER.find((k) => text.startsWith(TEXT[k] ?? '?')) ?? text;
 
   /* ══ 1. From above the stream, held by the clock ══════════════════════════ */
@@ -210,10 +227,11 @@ async function main(): Promise<void> {
         'stream>EmbedLightboxWarm stream>EmbedLightbox >streamEmbedLightboxOpened >viewLightboxShow view>LightboxShown >streamEmbedLightboxShown',
       order.join(' '),
     );
-    check('without a song there is no sound control', await s.v<boolean>(`document.getElementById('lbSong').hidden`));
-    check('the play control has become a pause', (await s.v<string>(`document.getElementById('lbShow').title`)) === 'Pause the slideshow');
+    const bar = await s.v<string>(`(function(){var b=document.getElementById('lbBarShow'),h=document.getElementById('lbHold').getBoundingClientRect(),d=function(i){return getComputedStyle(document.getElementById(i)).display};return [d('lbSpk'),getComputedStyle(document.querySelector('.sb-str')).display,Math.round(h.left+h.width/2-innerWidth/2)].join()})()`);
+    check('without a song neither string nor speaker, and Pause stands in the middle', bar === 'none,none,0', bar);
+    check('the control says Stop', (await s.v<string>(`document.getElementById('lbShow').innerText.trim()+'|'+document.getElementById('lbShow').title`)) === 'Stop|Stop slideshow');
     const seen = [nameOf(first.text)];
-    for (let c = 1; c <= 6; c++) {
+    for (let c = 1; c <= 7; c++) {
       const cut = await s.pass('text');
       const name = nameOf(cut.look.text);
       seen.push(name);
@@ -235,10 +253,13 @@ async function main(): Promise<void> {
       await sleep(500);
       const peak = await s.pass('peak');
       const due = 0.7 + (c === 1 ? 2 : 0) + peak.s;
-      check(`cut ${String(c)}: the next one is due five seconds after it`, due > 4.9 && due < 5.4, String(due));
+      // Five seconds, or as long as its words need: 1.5 and 0.27 for each, ten at most.
+      const count = cut.look.text.split(/\s+/).length;
+      const asked = 1 + Math.max(4, Math.min(10, 1.5 + 0.27 * count));
+      check(`cut ${String(c)}: the next one is due ${asked.toFixed(1)} seconds after it (${String(count)} words)`, due > asked - 0.1 && due < asked + 0.9, String(due));
       await s.shot(`cut${String(c)}-e-last`);
     }
-    check('the order is the stream\'s, without videos and covers, and it goes round', seen.join() === [...ORDER, 'uncleaned', 'animated'].join(), seen.join());
+    check('the order is the stream\'s, with its post of words, without videos and covers, and it goes round', seen.join() === [...ORDER, 'uncleaned', 'animated'].join(), seen.join());
 
     // The next picture is held back on its way: this one keeps drifting.
     await s.seconds(0.7);
@@ -247,8 +268,8 @@ async function main(): Promise<void> {
     // The one after the next has not been asked for yet, so take one cut first.
     await s.pass('text');
     const at = await s.seconds(0.7);
-    const wait = await s.seconds(6.5);
-    check('a picture that is not there yet: no cut, no blank, the drift goes on', wait.text === at.text && wait.z > 1.08 && wait.a === 0 && wait.f === 1, JSON.stringify(wait));
+    const wait = await s.seconds(11);
+    check('a picture that is not there yet: no cut, no blank, the drift goes on', wait.text === at.text && wait.z > 1.065 && wait.a === 0 && wait.f === 1, JSON.stringify(wait));
     await s.v('__let()');
     await sleep(500);
     const late = await s.pass('text', 5);
@@ -267,8 +288,8 @@ async function main(): Promise<void> {
       await sleep(150);
     };
     await open();
-    check('the view stands open as before, with one more control', !(await s.cls('show')) && !(await s.v<boolean>(`document.getElementById('lbShow').hidden`)) && (await s.v<string>(`document.getElementById('lbShow').title`)) === 'Slideshow');
-    check('and none of the show\'s own', await s.v<boolean>(`document.getElementById('lbFull').hidden&&document.getElementById('lbSong').hidden`));
+    check('the view stands open as before, with one more control', !(await s.cls('show')) && !(await s.v<boolean>(`document.getElementById('lbShow').hidden`)) && (await s.v<string>(`document.getElementById('lbShow').innerText.trim()`)) === 'Slideshow');
+    check('and none of the show\'s own', await s.v<boolean>(`document.getElementById('lbFull').hidden&&document.getElementById('lbTexts').hidden&&getComputedStyle(document.getElementById('lbBarShow')).visibility==='hidden'`));
     await s.shot('view-control');
     await s.pressInView('#lbShow');
     check('its press starts the show with the picture that is open', (await s.running()) && nameOf((await s.v<string>(`document.getElementById('lbText').textContent`))) === 'uncleaned');
@@ -281,23 +302,21 @@ async function main(): Promise<void> {
     await sleep(60);
     const still = await z();
     await sleep(700);
-    check('the space bar holds it where it is', (await z()) === still && !still.includes('scale(1)') && !(await s.cls('running')), still);
+    check('the space bar holds it where it is', (await z()) === still && !still.includes('scale(1)') && (await s.held()), still);
     await s.shot('paused');
-    await sleep(2200);
-    check('while it stands the controls stay', !(await s.cls('idle')));
     await s.b.key('ArrowRight', 'ArrowRight', 39);
-    check('Next while paused: the cut, and it stays paused', (await s.until(async () => nameOf(await s.v<string>(`document.getElementById('lbText').textContent`)) === 'animated', 4000)) && !(await s.cls('running')));
+    check('Next while paused: the cut, and it stays paused', (await s.until(async () => nameOf(await s.v<string>(`document.getElementById('lbText').textContent`)) === 'animated', 4000)) && (await s.held()));
     await sleep(900);
     await s.b.key(' ', 'Space', 32);
     await sleep(80);
-    check('and again: it goes on', await s.cls('running'));
+    check('and again: it goes on', !(await s.held()));
     await s.v(`window.__t=null;(function g(){var c=+document.getElementById('lbBlur').style.opacity||0;if(c>0&&window.__t===null)window.__t=performance.now();if(document.getElementById('lbText').textContent!==window.__was&&window.__was&&!window.__cut)window.__cut=performance.now();window.__was=window.__was||document.getElementById('lbText').textContent;requestAnimationFrame(g)})()`);
     await sleep(1300);
     await s.pressInView('#lbNext');
     await s.until(async () => (await s.v<number>('window.__cut||0')) > 0, 3000);
     const took = await s.v<number>('window.__cut-window.__t');
     check('Next during the drift: the cut within the shortened rush', took > 100 && took < 420, String(took));
-    check('and it carries on from there', nameOf(await s.v<string>(`document.getElementById('lbText').textContent`)) === 'square' && (await s.cls('running')));
+    check('and it carries on from there', nameOf(await s.v<string>(`document.getElementById('lbText').textContent`)) === 'square' && !(await s.held()));
     await sleep(900);
     await s.pressInView('#lbPrev');
     check('Previous goes back', await s.until(async () => nameOf(await s.v<string>(`document.getElementById('lbText').textContent`)) === 'animated', 3000));
@@ -357,7 +376,7 @@ async function main(): Promise<void> {
       const gone = await s.closed();
       await sleep(300);
       const these = (await s.log()).slice(from).filter((m) => !/Shown/.test(m));
-      const ended = await s.v<boolean>(`!document.getElementById('lb').classList.contains('show')&&(+document.getElementById('lbBlur').style.opacity||0)===0&&document.getElementById('lbUi').parentNode.id==='lbSlide'`);
+      const ended = await s.v<boolean>(`!document.getElementById('lb').classList.contains('show')&&(+document.getElementById('lbBlur').style.opacity||0)===0`);
       check(`${name}: closes the view and ends the show`, gone && ended && these.join(' ') === CLOSE, `${String(gone)} ${String(ended)} ${these.join(' ')}`);
       check(`${name}: every row picture is back`, (await s.b.run<number>(s.stream, `document.querySelectorAll('.lb-away').length`)) === 0);
     }
@@ -385,17 +404,17 @@ async function main(): Promise<void> {
     interface Heard { n: number; paused: boolean; volume: number; loop: boolean; at: number; src: string; off: boolean; title: string; hidden: boolean }
     const s = await visit(songHost);
     const heard = (): Promise<Heard> =>
-      s.v<Heard>(`(function(){var a=window.__audio[0],b=document.getElementById('lbSong');return {n:window.__audio.length,paused:a?a.paused:true,volume:a?a.volume:0,loop:a?a.loop:false,at:a?a.currentTime:0,src:a?a.src:'',off:b.classList.contains('off'),title:b.title,hidden:b.hidden};})()`);
+      s.v<Heard>(`(function(){var a=window.__audio[0],b=document.getElementById('lbSpk');return {n:window.__audio.length,paused:a?a.paused:true,volume:a?a.volume:0,loop:a?a.loop:false,at:a?a.currentTime:0,src:a?a.src:'',off:b.getAttribute('aria-pressed')!=='true',title:b.title,hidden:b.offsetParent===null};})()`);
     await s.pressInStream(`[data-view="${tok('uncleaned')}"]`);
     await s.until(() => s.cls('ready'));
     await s.v(SPY);
     await s.b.run(s.stream, `(function(){var q=window.cinderellaStream.quiet;window.__quiet=0;window.cinderellaStream.quiet=function(){window.__quiet++;q();}})()`);
     await s.pressInView('#lbShow');
     await s.running();
-    check('started inside the view, Chrome lets it sound', await s.until(async () => { const h = await heard(); return !h.paused && !h.off && near(h.volume, 0.4, 0.001); }, 3000), JSON.stringify(await heard()));
+    check('started inside the view, Chrome lets it sound', await s.until(async () => { const h = await heard(); return !h.paused && !h.off && near(h.volume, 0.36, 0.001); }, 3000), JSON.stringify(await heard()));
     let h = await heard();
     await sleep(400);
-    check('at 40 percent of full volume, and no louder', near((await heard()).volume, 0.4, 0.001), String((await heard()).volume));
+    check('the string stands at 60, and what is heard is its square, 0.36', near((await heard()).volume, 0.36, 0.001), String((await heard()).volume));
     await s.v('(function(){var a=window.__audio[0];a.currentTime=a.duration-0.6;})()');
     const wrapped = await s.until(async () => { const x = await heard(); return !x.paused && x.at > 0.1 && x.at < 2; }, 4000);
     check('from its end it goes back to its start and plays on', wrapped, JSON.stringify(await heard()));
@@ -405,19 +424,19 @@ async function main(): Promise<void> {
     await s.b.key(' ', 'Space', 32);
     await sleep(250);
     h = await heard();
-    check('a pause fades it: after 250 ms it is quieter and still there', !h.paused && h.volume < 0.34 && h.volume > 0.05, JSON.stringify(h));
+    check('a pause fades it: after 250 ms it is quieter and still there', !h.paused && h.volume < 0.32 && h.volume > 0.05, JSON.stringify(h));
     check('and then it is paused', await s.until(async () => (await heard()).paused, 1500));
     const stood = (await heard()).at;
     await s.b.key(' ', 'Space', 32);
-    check('continued, it goes on where it was', await s.until(async () => { const x = await heard(); return !x.paused && x.at > stood && near(x.volume, 0.4, 0.001); }, 3000));
-    await s.pressInView('#lbSong');
-    check('the control turns it off', (await s.until(async () => (await heard()).paused, 1500)) && (await heard()).title === 'Sound is off' && (await s.cls('running')));
-    await s.pressInView('#lbSong');
+    check('continued, it goes on where it was', await s.until(async () => { const x = await heard(); return !x.paused && x.at > stood && near(x.volume, 0.36, 0.001); }, 3000));
+    await s.pressInView('#lbSpk');
+    check('the control turns it off', (await s.until(async () => (await heard()).paused, 1500)) && (await heard()).title === 'Sound is off' && !(await s.held()));
+    await s.pressInView('#lbSpk');
     check('and on again', await s.until(async () => { const x = await heard(); return !x.paused && !x.off; }, 1500));
     await s.v('window.cinderellaQuiet()');
     check('a sound that starts in the stream silences the song', (await s.until(async () => (await heard()).paused, 1500)) && (await heard()).off);
-    await s.pressInView('#lbSong');
-    await s.until(async () => (await heard()).volume > 0.36, 2000);
+    await s.pressInView('#lbSpk');
+    await s.until(async () => (await heard()).volume > 0.33, 2000);
     await s.b.key('Escape', 'Escape', 27);
     await s.closed();
     check('closing the view ends it, after its fade', (await s.until(async () => (await heard()).paused, 1500)) && (await heard()).n === 1);
@@ -427,7 +446,7 @@ async function main(): Promise<void> {
     await t.pressInStream('.show-start');
     await t.running();
     await sleep(500);
-    const state = (): Promise<{ off: boolean; hidden: boolean; title: string }> => t.v(`(function(){var b=document.getElementById('lbSong');return {off:b.classList.contains('off'),hidden:b.hidden,title:b.title}})()`);
+    const state = (): Promise<{ off: boolean; hidden: boolean; title: string }> => t.v(`(function(){var b=document.getElementById('lbSpk');return {off:b.getAttribute('aria-pressed')!=='true',hidden:b.offsetParent===null,title:b.title}})()`);
     const st = await state();
     // The press was in the stream's document. Chrome counts it for the whole page, and the host
     // passes the right to play on (allow="autoplay"), so it sounds here as well.
@@ -442,7 +461,7 @@ async function main(): Promise<void> {
       var make=AudioContext.prototype.createGain;AudioContext.prototype.createGain=function(){var g=make.call(this);window.__gain=g;window.__ctx=this;return g;};})()`);
     await i.pressInView('#lbShow');
     const level = (): Promise<{ v: number; state: string }> => i.v(`({v:window.__gain?window.__gain.gain.value:-1,state:window.__ctx?window.__ctx.state:''})`);
-    check('a device that ignores the volume a page sets (an iPhone): the same 40 percent, another way', await i.until(async () => { const l = await level(); return l.state === 'running' && near(l.v, 0.4, 0.001); }, 3000), JSON.stringify(await level()));
+    check('a device that ignores the volume a page sets (an iPhone): the same 0.36, another way', await i.until(async () => { const l = await level(); return l.state === 'running' && near(l.v, 0.36, 0.001); }, 3000), JSON.stringify(await level()));
     await i.b.key('Escape', 'Escape', 27);
     check('and it fades out there too', await i.until(async () => (await level()).v < 0.001, 2000));
     i.done();
@@ -453,11 +472,11 @@ async function main(): Promise<void> {
     await u.until(() => u.b.run<boolean>(u.b.page, `document.getElementById('lb').classList.contains('ready')`));
     await u.b.run(u.b.page, `document.getElementById('lbShow').click()`);
     await sleep(700);
-    const mute = (): Promise<{ off: boolean; title: string; runs: boolean }> => u.b.run(u.b.page, `(function(){var b=document.getElementById('lbSong');return {off:b.classList.contains('off'),title:b.title,runs:document.getElementById('lb').classList.contains('running')}})()`);
+    const mute = (): Promise<{ off: boolean; title: string; runs: boolean }> => u.b.run(u.b.page, `(function(){var b=document.getElementById('lbSpk');return {off:b.getAttribute('aria-pressed')!=='true',title:b.title,runs:document.getElementById('lb').classList.contains('show')&&!document.getElementById('lbBarShow').classList.contains('held')}})()`);
     const no = await mute();
     check('where the browser refuses, the show runs silent and the control says that plainly', no.off && no.title === 'Sound is off' && no.runs, JSON.stringify(no));
     if (shots) await u.b.shot(join(shots, 'sound-off.png'));
-    const p = await u.place(u.b.page, '#lbSong');
+    const p = await u.place(u.b.page, '#lbSpk');
     await u.b.click(p?.x ?? 0, p?.y ?? 0);
     check('one press on the sound control, and it sounds', await u.until(async () => !(await mute()).off, 2000));
     check('no error in any document', [s, t, i, u].every((x) => x.b.errors.length === 0), [s, t, i, u].flatMap((x) => x.b.errors).join(' | '));
@@ -485,15 +504,14 @@ async function main(): Promise<void> {
     await sleep(500);
     await m.shot('phone-running');
     check('the picture is whole on the screen', await m.v<boolean>(`(function(){var r=document.getElementById('lbFrame').getBoundingClientRect();return r.left>=-6&&r.right<=innerWidth+6&&r.top>=0&&r.bottom<=innerHeight})()`));
-    check('the information leaves after two seconds', await m.until(() => m.cls('idle'), 3000));
-    await sleep(500);
-    const op = (sel: string): Promise<number> => m.v<number>(`+getComputedStyle(document.querySelector('${sel}')).opacity`);
-    check('the controls stay, faint: without a hover nothing else could bring them back', (await op('#lbDock')) === 0 && near(await op('.lb-tools'), 0.5, 0.01) && (await op('#lbUi')) === 1);
-    await m.shot('phone-idle');
-    const pause = await m.place(await m.view(), '#lbShow');
+    await sleep(2600);
+    check('nothing leaves by itself where no movement could bring it back', !(await m.cls('idle')) && (await m.v<string>(`getComputedStyle(document.getElementById('lbBarShow')).visibility`)) === 'visible');
+    const phone = JSON.parse(await m.v<string>(`(function(){var b=document.getElementById('lbBarShow').getBoundingClientRect(),h=document.getElementById('lbHold').getBoundingClientRect(),f=document.getElementById('lbFrame').getBoundingClientRect(),w=document.getElementById('lbShowWord');return JSON.stringify({h:b.height,hold:h.width,above:f.bottom<=b.top,word:getComputedStyle(w).display})})()`)) as { h: number; hold: number; above: boolean; word: string };
+    check('sixty pixels high, buttons of 52, the picture above it, and Stop without its word', phone.h === 60 && phone.hold === 52 && phone.above && phone.word === 'none', JSON.stringify(phone));
+    const pause = await m.place(await m.view(), '#lbHold');
     await m.press(pause?.x ?? 0, pause?.y ?? 0);
     await sleep(100);
-    check('so a tap on Pause pauses', !(await m.cls('running')) && !(await m.hidden()));
+    check('a tap on Pause pauses', (await m.held()) && !(await m.hidden()));
     await m.press(195, 420);
     check('and a tap on the picture closes', await m.closed());
     m.done();
@@ -502,9 +520,460 @@ async function main(): Promise<void> {
     await q.pressInStream('.show-start');
     // Here the view is a frame inside the stream's own document.
     const inside = (e: string): Promise<boolean> => q.b.run<boolean>(q.stream, `(function(){var f=document.querySelector('iframe.lb-view');var d=f&&f.contentDocument;return !!d&&${e}})()`);
-    check('a host that does not answer: the show runs inside the stream frame', await q.until(() => inside(`d.getElementById('lb').classList.contains('running')`)));
+    check('a host that does not answer: the show runs inside the stream frame', await q.until(() => inside(`d.getElementById('lb').classList.contains('show')`)));
     q.done();
     check('no error in any document', [r, m, q].every((x) => x.b.errors.length === 0), [r, m, q].flatMap((x) => x.b.errors).join(' | '));
+  }
+
+  /** Where the picture and the instrument stand, and what the view says of itself. */
+  interface Stand { l: number; t: number; w: number; h: number; mid: number; bar: number; up: boolean; tilt: number[]; cls: string; ui: number }
+  const STAND = `(function(){var c=document.getElementById('lbFrame').style.transform,m=/translate3d\\(([-\\d.]+)px, ?([-\\d.]+)px, ?0(?:px)?\\) scale\\(([\\d.]+)\\)/.exec(c),f=document.getElementById('lbFrame'),w=parseFloat(f.style.width)*m[3],h=parseFloat(f.style.height)*m[3];
+    var b=document.getElementById('lbBarShow').getBoundingClientRect(),r=/rotateX\\(([-\\d.]+)deg\\) rotateY\\(([-\\d.]+)deg\\)/.exec(document.getElementById('lbTilt').style.transform)||[0,0,0];
+    return {l:+m[1],t:+m[2],w:w,h:h,mid:+m[2]+h/2,bar:b.top,up:b.top<innerHeight,tilt:[+r[1],+r[2]],cls:document.getElementById('lb').className,ui:+getComputedStyle(document.getElementById('lbUi')).opacity};})()`;
+
+  /* ══ 6. By hand ═══════════════════════════════════════════════════════════ */
+  async function byHand(): Promise<void> {
+    const check = checker('6. By hand: the same cut, and every press counts (CCB-S6-030)');
+    const s = await visit(silentHost);
+    const text = (): Promise<string> => s.v<string>(`document.getElementById('lbText').textContent`);
+    const open = async (what: string): Promise<void> => {
+      await s.pressInStream(`[data-view="${what}"]`);
+      await s.until(() => s.cls('ready'));
+      await sleep(1300);
+    };
+    await open(tok('animated'));
+    await s.v(CLOCK);
+    await s.seconds(0.4);
+    const before = await s.v<Look>('__look()');
+    check('it rests at its own size, sharp', before.z === 1 && before.a === 0 && before.f === 1, JSON.stringify(before));
+    await s.b.key('ArrowRight', 'ArrowRight', 39);
+    const cut = await s.pass('text', 3);
+    check('Next: 0.35 s to scale 2.4, drawn by the blur alone, on both sides of the cut', near(cut.s, 0.37, 0.04) && near(cut.before.z, 2.4, 0.002) && near(cut.look.z, 2.4, 0.002) && cut.before.a === 1 && cut.look.a === 1 && cut.before.f === 0, JSON.stringify(cut));
+    await s.shot('hand-cut-peak');
+    const l = await s.seconds(0.7);
+    check('0.65 s later it stands, sharp, and stays', l.z === 1 && l.a === 0 && l.f === 1 && (await s.seconds(1)).z === 1, JSON.stringify(l));
+    check('the information has come back with it', (await s.v<Stand>(STAND)).cls === 'lb ready');
+    await sleep(400);
+    await s.b.key('ArrowRight', 'ArrowRight', 39);
+    const soft = await s.v<string>(`(function(){var seen=[];for(var i=0;i<22;i++){var l=__step(1000/60);seen.push([l.z,l.a])}return JSON.stringify(seen)})()`);
+    const steps = JSON.parse(soft) as [number, number][];
+    const first = steps.find((x) => x[1] > 0);
+    check('nothing turns soft before it moves: the blur layer comes in while the picture already grows', (first?.[0] ?? 0) > 1.004 && steps.some((x) => x[1] > 0 && x[1] < 1), soft);
+    await s.seconds(1);
+    s.done();
+
+    const q = await visit(silentHost);
+    const at = (): Promise<string> => q.v<string>(`document.getElementById('lbText').textContent`);
+    await q.pressInStream(`[data-view="${tok('uncleaned')}"]`);
+    await q.until(() => q.cls('ready'));
+    await sleep(900);
+    // Newest to oldest by hand: uncleaned, the song's cover, upright, video, animated, square, wide, portrait.
+    await q.v(`window.__film=[];(function g(){var v=document.querySelector('#lbMedia video');window.__film.push([document.getElementById('lb').classList.contains('cutting'),!v||v.paused,!!v]);requestAnimationFrame(g)})()`);
+    const next = await q.place(await q.view(), '#lbNext');
+    for (let i = 0; i < 3; i++) {
+      await q.b.click(next?.x ?? 0, next?.y ?? 0);
+      await sleep(70);
+    }
+    check('three quick presses on Next land three on', (await q.until(async () => (await at()) === 'A wide video.', 5000)) && !(await q.hidden()), await at());
+    const plays = await q.until(() => q.v<boolean>(`(function(){var v=document.querySelector('#lbMedia video');return !!v&&!v.paused&&v.currentTime>0})()`), 6000);
+    const film = await q.v<string>(`(function(){var f=window.__film;return JSON.stringify({carried:f.some(function(x){return x[0]&&x[2]}),ran:f.some(function(x){return x[0]&&!x[1]})})})()`);
+    const reel = JSON.parse(film) as { carried: boolean; ran: boolean };
+    check('a video stands still through every cut and plays once it has landed', !reel.ran && plays, `${film} ${String(plays)}`);
+    // The arrow stands where this picture ends, which is not where the last one did.
+    const here = await q.place(await q.view(), '#lbNext');
+    await q.b.click(here?.x ?? 0, here?.y ?? 0);
+    await sleep(110);
+    await q.b.click(here?.x ?? 0, here?.y ?? 0);
+    await sleep(100);
+    check('two quick presses on Next do not close the view, although the picture is no longer there', !(await q.hidden()) && (await q.cls('cutting')));
+    await q.until(async () => (await at()).startsWith('A small square'), 4000);
+    check('  and go two on', (await at()).startsWith('A small square'), await at());
+    check('  and the video that was running stood still from the first moment', !(await q.v<boolean>(`window.__film.some(function(x){return x[0]&&!x[1]})`)));
+    await sleep(1100);
+    await q.b.key('ArrowRight', 'ArrowRight', 39);
+    await sleep(120);
+    await q.press(12, 400);
+    await sleep(60);
+    await q.press(640, 400);
+    await sleep(700);
+    check('a press beside the picture or on it during a cut does not close it', !(await q.hidden()) && (await at()) === 'A wide one.', await at());
+    await sleep(700);
+    for (let i = 0; i < 10; i++) await q.b.key('ArrowLeft', 'ArrowLeft', 37);
+    check('ten presses back run to the first and stop there', (await q.until(async () => (await at()) === 'Served as it came.', 9000)) && !(await q.hidden()), await at());
+    await sleep(1000);
+    check('  and it rests', (await q.v<string>(`document.getElementById('lbFrame').style.transform`)).includes('scale(1)') && !(await q.cls('cutting')));
+    // The tilt answers the mouse only on the picture.
+    await q.at(520, 300);
+    await sleep(500);
+    const on = await q.v<Stand>(STAND);
+    await q.at(20, 300);
+    await sleep(700);
+    const off = await q.v<Stand>(STAND);
+    check('beside the picture the mouse tilts nothing, on it it does', Math.abs(on.tilt[0] ?? 0) + Math.abs(on.tilt[1] ?? 0) > 0.5 && off.tilt.every((x) => x === 0), JSON.stringify([on.tilt, off.tilt]));
+    await q.b.key('ArrowRight', 'ArrowRight', 39);
+    await sleep(150);
+    await q.b.key('Escape', 'Escape', 27);
+    check('the keyboard is never held back: Escape in a cut closes', await q.closed());
+    check('no error in any document', s.b.errors.concat(q.b.errors).length === 0, s.b.errors.concat(q.b.errors).join(' | '));
+    q.done();
+    void text;
+
+    const m = await visit(silentHost, { width: 390, height: 844, mobile: true });
+    await m.pressInStream(`[data-view="${tok('animated')}"]`);
+    await m.until(() => m.cls('ready'));
+    await sleep(900);
+    await m.b.swipe(300, 420, 90, 425);
+    await sleep(90);
+    await m.b.swipe(300, 420, 90, 425);
+    const mt = (): Promise<string> => m.v<string>(`document.getElementById('lbText').textContent`);
+    check('two quick swipes on a phone go two on', (await m.until(async () => (await mt()) === 'A wide one.', 5000)) && !(await m.hidden()), await mt());
+    m.done();
+  }
+
+  /* ══ 7. The light ═════════════════════════════════════════════════════════ */
+  async function light(): Promise<void> {
+    const check = checker('7. The light');
+    const s = await visit(silentHost);
+    await s.pressInStream(`[data-view="${tok('uncleaned')}"]`);
+    await s.until(() => s.cls('ready'));
+    await sleep(2500);
+    const bright = async (name: string, box: { x: number; y: number; w: number; h: number }): Promise<number> => {
+      const file = join(stage.mediaRoot, `${name}.png`);
+      await s.b.shot(file);
+      const { data } = await sharp(file).extract({ left: Math.round(box.x), top: Math.round(box.y), width: Math.max(1, Math.round(box.w)), height: Math.max(1, Math.round(box.h)) }).removeAlpha().greyscale().raw().toBuffer({ resolveWithObject: true });
+      return data.reduce((a, x) => a + x, 0) / data.length;
+    };
+    const f = await s.v<Stand>(STAND);
+    const short = Math.min(s.width, s.height);
+    const edge = { x: f.l - short * 0.03, y: f.t + f.h * 0.2, w: short * 0.02, h: f.h * 0.6 };
+    const rest = await bright('rest', edge);
+    await s.shot('light-rest');
+    // The picture taken away: what stood under it?
+    await s.v(`document.getElementById('lbFrame').style.visibility='hidden'`);
+    await sleep(120);
+    const inset = short * 0.06;
+    const under = await bright('under', { x: f.l + inset, y: f.t + inset, w: f.w - 2 * inset, h: f.h - 2 * inset });
+    const beside = await bright('beside', { x: f.l - short * 0.08, y: f.t, w: short * 0.06, h: f.h });
+    await s.shot('light-without-the-picture');
+    await s.v(`document.getElementById('lbFrame').style.visibility=''`);
+    check('it shines beside the picture', beside > 25, `${beside.toFixed(1)} of 255`);
+    check('and under the picture it is dark: hidden, no bright rectangle shows', under < 12 && under < beside / 4, `${under.toFixed(1)} under, ${beside.toFixed(1)} beside`);
+    const alive = await s.v<number[]>(`(function(){var c=document.getElementById('lbLight');return [c.width,c.height]})()`);
+    check('drawn small: at most 960 points along the long side', Math.max(...alive) <= 960 && Math.max(...alive) > 100, alive.join('x'));
+    // Held in a pull it is not at rest: the rim goes, the wide light stays.
+    await s.b.mouse('mouseMoved', 640, 400);
+    await s.b.mouse('mousePressed', 640, 400);
+    for (let i = 1; i <= 6; i++) await s.b.mouse('mouseMoved', 640, 400 + i * 3, true);
+    await sleep(500);
+    const g = await s.v<Stand>(STAND);
+    const pulled = await bright('pulled', { x: g.l - short * 0.03, y: g.t + g.h * 0.2, w: short * 0.02, h: g.h * 0.6 });
+    await s.b.mouse('mouseMoved', 640, 401, true);
+    await s.b.mouse('mouseReleased', 640, 401);
+    check('the bright rim is there only at rest', rest > pulled * 1.25, `${rest.toFixed(1)} at rest, ${pulled.toFixed(1)} in a pull`);
+    await sleep(400);
+    if (!(await s.hidden())) await s.b.key('Escape', 'Escape', 27);
+    await s.closed();
+    check('no error in any document', s.b.errors.length === 0, s.b.errors.join(' | '));
+    s.done();
+
+    // Begun above the stream no row lends the light its first colours. The picture is a slate blue.
+    const n = await visit(silentHost);
+    await n.pressInStream('.show-start');
+    await n.running();
+    await sleep(2500);
+    const file = join(stage.mediaRoot, 'tint.png');
+    await n.b.shot(file);
+    const at = await n.v<Stand>(STAND);
+    const { data } = await sharp(file).extract({ left: Math.round(at.l - 60), top: Math.round(at.t + 40), width: 50, height: Math.round(at.h - 80) }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const mean = [0, 1, 2].map((c) => data.reduce((a, x, i) => (i % 3 === c ? a + x : a), 0) / (data.length / 3));
+    check('it has the picture\'s own colours on every way in', (mean[2] ?? 0) > (mean[0] ?? 0) && (mean[0] ?? 0) < (mean[1] ?? 0) * 1.2, mean.map((x) => x.toFixed(0)).join());
+    n.done();
+
+    const o = await visit(silentHost, { extra: ['--disable-3d-apis'] });
+    await o.pressInStream(`[data-view="${tok('uncleaned')}"]`);
+    await o.until(() => o.cls('ready'));
+    check('where it cannot be drawn the still glow stands there, as before', await o.until(async () => (await o.v<number>(`+document.getElementById('lbAura').style.opacity`)) > 0.95, 3000), await o.v<string>(`document.getElementById('lbAura').style.opacity`));
+    await o.b.key('ArrowRight', 'ArrowRight', 39);
+    check('  and the cut is there all the same', await o.until(async () => (await o.v<string>(`document.getElementById('lbText').textContent`)) === 'Midnight Carriage by cannatoshi', 4000));
+    o.done();
+  }
+
+  /* ══ 8. The string ════════════════════════════════════════════════════════ */
+  async function string(): Promise<void> {
+    const check = checker('8. The instrument: one rule everywhere on the string');
+    const s = await visit(songHost);
+    await s.pressInStream(`[data-view="${tok('uncleaned')}"]`);
+    await s.until(() => s.cls('ready'));
+    await s.v(`(function(){window.__audio=[];var A=window.Audio;window.Audio=function(x){var a=new A(x);window.__audio.push(a);return a;};})()`);
+    await s.pressInView('#lbShow');
+    await s.running();
+    await s.at(640, 740);
+    await sleep(900);
+    interface Bar { n: number; volume: number; pressed: string; w: number; h: number; mid: number; hold: number; spk: number; num: string; said: string }
+    const read = (): Promise<Bar> =>
+      s.v<Bar>(`(function(){var c=document.getElementById('lbStr'),r=c.getBoundingClientRect(),b=document.getElementById('lbBarShow').getBoundingClientRect(),h=document.getElementById('lbHold').getBoundingClientRect(),k=document.getElementById('lbSpk').getBoundingClientRect();
+        return {n:+c.getAttribute('aria-valuenow'),volume:window.__audio[0]?window.__audio[0].volume:-1,pressed:document.getElementById('lbSpk').getAttribute('aria-pressed'),w:b.width,h:b.height,mid:r.left+r.width/2-innerWidth/2,hold:h.width+(h.right<r.left?0:1000),spk:k.width+(k.left>r.right?0:1000),num:document.getElementById('lbNum').textContent,said:c.getAttribute('aria-valuetext')};})()`);
+    let b = await read();
+    check('720 wide, 72 high, Pause on the left, the speaker on the right, both 64, the string in the middle', b.w === 720 && b.h === 72 && b.hold === 64 && b.spk === 64 && Math.abs(b.mid) < 1, JSON.stringify(b));
+    check('it begins at 60, and 0.36 is heard', b.n === 60 && b.num === '60' && (await s.until(async () => near((await read()).volume, 0.36, 0.001), 2500)), JSON.stringify(await read()));
+    await s.shot('instrument');
+    const c = await s.place(await s.view(), '#lbStr');
+    const cx = c?.x ?? 0;
+    const cy = c?.y ?? 0;
+    const half = (c?.w ?? 0) / 2 - 15 - 44;
+    const pull = async (from: number, by: number): Promise<number> => {
+      const a = (await read()).n;
+      await s.at(from, cy);
+      await s.b.mouse('mousePressed', from, cy);
+      for (let i = 1; i <= 6; i++) await s.b.mouse('mouseMoved', from + (by * i) / 6, cy, true);
+      await s.b.mouse('mouseReleased', from + by, cy);
+      await sleep(60);
+      return (await read()).n - a;
+    };
+    const step = half / 5;
+    const said: Record<string, number> = {
+      'right half pulled right': await pull(cx + 140, step),
+      'right half pulled left': await pull(cx + 140, -step),
+      'left half pulled left': await pull(cx - 140, -step),
+      'left half pulled right': await pull(cx - 140, step),
+    };
+    check('to the right louder, to the left quieter, on both halves, by the distance pulled', said['right half pulled right'] === 20 && said['right half pulled left'] === -20 && said['left half pulled left'] === -20 && said['left half pulled right'] === 20, JSON.stringify(said));
+    const press = async (x: number): Promise<number> => {
+      const a = (await read()).n;
+      await s.b.click(x, cy);
+      await sleep(60);
+      return (await read()).n - a;
+    };
+    check('a press alone: one step quieter on the left half, one louder on the right', (await press(cx - 120)) === -10 && (await press(cx + 120)) === 10);
+    const wheel = async (d: number): Promise<number> => {
+      const a = (await read()).n;
+      await s.b.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: d }, s.b.page);
+      await sleep(160);
+      return (await read()).n - a;
+    };
+    check('the wheel: up louder, down quieter', (await wheel(-100)) === 5 && (await wheel(100)) === -5);
+    const key = async (k: string, vk: number): Promise<number> => {
+      const a = (await read()).n;
+      await s.b.key(k, k, vk);
+      await sleep(60);
+      return (await read()).n - a;
+    };
+    await s.b.click(640, 300).catch(() => undefined);
+    s.done();
+
+    const t = await visit(songHost);
+    await t.pressInStream(`[data-view="${tok('uncleaned')}"]`);
+    await t.until(() => t.cls('ready'));
+    await t.pressInView('#lbShow');
+    await t.running();
+    await sleep(500);
+    const n = (): Promise<number> => t.v<number>(`+document.getElementById('lbStr').getAttribute('aria-valuenow')`);
+    await t.b.key('ArrowUp', 'ArrowUp', 38);
+    const up = await n();
+    await t.b.key('ArrowDown', 'ArrowDown', 40);
+    await t.b.key('ArrowDown', 'ArrowDown', 40);
+    check('the arrow keys up and down, wherever the keyboard is', up === 65 && (await n()) === 55, `${String(up)} ${String(await n())}`);
+    await t.v(`document.getElementById('lbStr').focus()`);
+    await t.b.key('ArrowRight', 'ArrowRight', 39);
+    const right = await n();
+    const same = await t.v<string>(`document.getElementById('lbText').textContent`);
+    await t.b.key('End', 'End', 35);
+    const end = await n();
+    await t.b.key('Home', 'Home', 36);
+    check('on the string itself it is a slider: the arrows, End and Home', right === 60 && end === 100 && (await n()) === 0 && same === 'Served as it came.', `${String(right)} ${String(end)} ${same}`);
+    check('  and is told as one', (await t.v<string>(`(function(){var c=document.getElementById('lbStr');return [c.getAttribute('role'),c.getAttribute('aria-label'),c.getAttribute('aria-valuetext')].join('|')})()`)) === 'slider|Volume|0 percent');
+    await t.pressInView('#lbSpk');
+    await sleep(80);
+    check('the speaker turns it off', (await t.v<string>(`document.getElementById('lbStr').getAttribute('aria-valuetext')`)) === '0 percent, Sound is off');
+    await t.b.key('ArrowUp', 'ArrowUp', 38);
+    await sleep(120);
+    check('changing the level while it is off turns it on', (await n()) === 5 && (await t.v<string>(`document.getElementById('lbSpk').getAttribute('aria-pressed')`)) === 'true');
+    check('no error in any document', s.b.errors.concat(t.b.errors).length === 0, s.b.errors.concat(t.b.errors).join(' | '));
+    t.done();
+    b = { ...b };
+    void key;
+  }
+
+  /* ══ 9. The band ══════════════════════════════════════════════════════════ */
+  async function band(): Promise<void> {
+    const check = checker('9. The instrument and the picture share the screen');
+    const s = await visit(songHost);
+    await s.pressInStream('.show-start');
+    await s.running();
+    await s.at(640, 380);
+    await sleep(900);
+    const look = (): Promise<Stand> => s.v<Stand>(STAND);
+    const shown = await look();
+    check('while it is shown the picture ends above it', shown.up && shown.t + shown.h <= shown.bar, JSON.stringify(shown));
+    await s.v(`(function(){window.__way=[];(function g(){var c=document.getElementById('lbFrame'),m=/translate3d\\([-\\d.]+px, ?([-\\d.]+)px, ?0(?:px)?\\) scale\\(([\\d.]+)\\)/.exec(c.style.transform);window.__way.push([Math.round((+m[1]+parseFloat(c.style.height)*m[2]/2)*10)/10,document.getElementById('lb').classList.contains('idle')]);requestAnimationFrame(g)})()})()`);
+    check('after two seconds without movement it leaves', await s.until(() => s.cls('idle'), 3000));
+    await sleep(800);
+    const gone = await look();
+    check('and the picture takes the middle of the screen', !gone.up && near(gone.mid, 400, 1) && shown.mid < 380, JSON.stringify([shown.mid, gone.mid]));
+    const way = [...new Set((JSON.parse(await s.v<string>('JSON.stringify(window.__way)')) as [number, boolean][]).filter((x) => x[1]).map((x) => x[0]))];
+    const jump = Math.max(...way.slice(1).map((x, i) => Math.abs(x - (way[i] ?? x))));
+    check('it glides there: many places on the way, no jump', way.length > 12 && jump < 16, `${String(way.length)} places, largest step ${jump.toFixed(1)} px`);
+    await s.shot('band-idle');
+    await s.at(660, 390);
+    await sleep(800);
+    const back = await look();
+    check('on movement it returns, and the picture makes room again', back.up && back.t + back.h <= back.bar, JSON.stringify(back));
+    await s.at(8, 300);
+    check('the mouse beside the picture: the controls leave after a third of a second', await s.until(() => s.cls('away'), 900));
+    await sleep(800);
+    const away = await look();
+    check('  the picture is in the middle and stands straight', !away.up && near(away.mid, 400, 1) && away.tilt.every((x) => x === 0) && away.ui === 0, JSON.stringify(away));
+    await s.at(640, 380);
+    await sleep(800);
+    const here = await look();
+    check('  back on it: the controls and the room', here.up && here.t + here.h <= here.bar && here.ui > 0.95, JSON.stringify(here));
+    // Straight down from the picture to the instrument.
+    for (let y = 400; y <= 750; y += 25) {
+      await s.at(640, y);
+      await sleep(40);
+    }
+    await sleep(2600);
+    check('the way down to it and the instrument itself count as on the picture', !(await s.cls('away')) && !(await s.cls('idle')) && (await look()).up);
+    await s.b.key('ArrowRight', 'ArrowRight', 39);
+    await sleep(1300);
+    check('after a cut the next picture stands above it too', await s.v<boolean>(`(function(){var a=${STAND};return a.t+a.h<=a.bar})()`));
+    await s.pressInView('#lbShow');
+    await sleep(900);
+    const ended = await look();
+    check('Stop ends the show, not the view: the instrument goes, the picture takes the middle', !(await s.hidden()) && !ended.cls.includes('show') && !ended.up && near(ended.mid, 400, 40), JSON.stringify(ended));
+    s.done();
+
+    const q = await visit(silentHost);
+    await q.at(30, 300);
+    await q.pressInStream('.show-start');
+    await q.v(`(function(){window.__on=0;window.__off=0;(function g(){var l=document.getElementById('lb').classList;if(l.contains('show')&&!window.__on)window.__on=performance.now();if(l.contains('away')&&!window.__off)window.__off=performance.now();requestAnimationFrame(g)})()})()`);
+    await q.running();
+    await q.at(8, 300);
+    await q.at(9, 301);
+    check('begun with the mouse beside the picture, the instrument leaves by itself', await q.until(() => q.cls('away'), 5000));
+    const seen = await q.v<number>('window.__off-window.__on');
+    check('  but not before it was seen for 2.6 seconds', seen > 2400 && seen < 4500, String(seen));
+    check('no error in any document', s.b.errors.concat(q.b.errors).length === 0, s.b.errors.concat(q.b.errors).join(' | '));
+    q.done();
+  }
+
+  /* ══ 10. Texts ════════════════════════════════════════════════════════════ */
+  async function words(): Promise<void> {
+    const check = checker('10. Texts');
+    const s = await visit(silentHost);
+    await s.pressInStream('.show-start');
+    await s.running();
+    interface Cap { cls: string; who: string; words: string[]; seen: number; delay: string[]; room: boolean; opacity: number }
+    const cap = (): Promise<Cap> =>
+      s.v<Cap>(`(function(){var c=document.getElementById('lbCap'),w=[].slice.call(c.querySelectorAll('.w')),r=c.getBoundingClientRect(),f=document.getElementById('lbFrame').getBoundingClientRect();return {cls:c.className,who:(c.querySelector('.cap-who')||{}).textContent||'',words:w.map(function(x){return x.textContent}),seen:w.filter(function(x){return +getComputedStyle(x).opacity>.95}).length,delay:w.slice(0,3).map(function(x){return getComputedStyle(x).transitionDelay.split(',')[0]}),room:r.top>=f.top-1&&r.bottom<=f.bottom+1,opacity:+getComputedStyle(c).opacity};})()`);
+    let c = await cap();
+    check('on: the words of the picture, in their order, under the sender\'s name', c.cls === 'cap in' && c.who === 'Bob' && c.words.join(' ') === 'Served as it came.', JSON.stringify(c));
+    check('one after another, 46 ms apart', c.delay.join() === '0s,0.046s,0.092s', c.delay.join());
+    await s.at(640, 380);
+    await sleep(300);
+    check('never over the information on the picture: while that is shown they are not', (await cap()).opacity < 0.05 || (await s.cls('idle')));
+    await s.until(() => s.cls('idle'), 3000);
+    await sleep(500);
+    c = await cap();
+    check('once the controls are gone they are there, on the picture', c.opacity === 1 && c.room && c.seen === 4, JSON.stringify(c));
+    await s.shot('caption');
+    const name = (): Promise<string> => s.v<string>(`document.getElementById('lbText').textContent`);
+    await s.v(`window.__caps=[];(function g(){var l=document.getElementById('lb');window.__caps.push([Math.round(performance.now()),document.getElementById('lbCap').className,l.classList.contains('cutting')]);requestAnimationFrame(g)})()`);
+    await s.until(async () => (await name()) !== 'Served as it came.', 6000);
+    const times = JSON.parse(await s.v<string>('JSON.stringify(window.__caps)')) as [number, string, boolean][];
+    const out = times.find((x) => x[1].includes('out'))?.[0] ?? 0;
+    const rush = times.find((x) => x[2])?.[0] ?? 0;
+    check('they leave about half a second before the rush', rush - out > 400 && rush - out < 700, String(rush - out));
+    for (let i = 0; i < 4; i++) {
+      await s.b.key('ArrowRight', 'ArrowRight', 39);
+      await sleep(60);
+    }
+    check('a post that is only words has a slide of its own', await s.until(async () => (await name()).startsWith('Plain words'), 9000), await name());
+    await sleep(1900);
+    c = await cap();
+    check('its words stand large in the middle of a card', c.cls === 'cap big in' && c.words.join(' ') === 'Plain words, nothing to open.' && c.room && c.seen === c.words.length, JSON.stringify(c));
+    const card = await s.v<string>(`(function(){var e=document.querySelector('#lbMedia>*'),t=document.querySelector('.cap-text');return [e.tagName,e.getAttribute('aria-label'),document.getElementById('lbText').hidden,parseFloat(getComputedStyle(t).fontSize)>40,document.getElementById('lbDown').hidden].join('|')})()`);
+    check('  told to whoever cannot see it, not doubled by the picture\'s own text, nothing to download', card === 'CANVAS|Ada: Plain words, nothing to open.|true|true|true', card);
+    await s.shot('words');
+    const hidden = (): Promise<string> => s.b.run<string>(s.stream, `[].slice.call(document.querySelectorAll('.lb-away')).map(function(n){return n.className+' in '+n.closest('.item').id}).join()`);
+    check('in the stream its own words have made room for it', (await hidden()) === `body lb-away in msg-${String(ids.text)}`, await hidden());
+    await s.b.key('Escape', 'Escape', 27);
+    const at = (await s.log()).length;
+    check('closed from there it flies back to that post', (await s.closed()) && (await s.v<boolean>('true')) && (await hidden()) === '', String(at));
+    const flew = JSON.parse(await s.b.run<string>(s.b.page, `(function(){var m=window.fullViewLog.filter(function(x){return x.data.cinderellaEmbedLightboxAt}).pop();return JSON.stringify(m.data.cinderellaEmbedLightboxAt)})()`)) as { item: string; rect: { w: number } | null };
+    check('  to where its words stand', flew.item === tok('text') && (flew.rect?.w ?? 0) > 100, JSON.stringify(flew));
+    s.done();
+
+    const o = await visit(silentHost);
+    await o.pressInStream(`[data-view="${tok('portrait')}"]`);
+    await o.until(() => o.cls('ready'));
+    await sleep(600);
+    await o.pressInView('#lbShow');
+    await o.running();
+    await sleep(300);
+    const text = (): Promise<string> => o.v<string>(`document.getElementById('lbText').textContent`);
+    await o.b.key('ArrowRight', 'ArrowRight', 39);
+    await o.until(async () => (await text()).startsWith('Plain words'), 4000);
+    await sleep(900);
+    const switched = (): Promise<string> => o.v<string>(`(function(){var b=document.getElementById('lbTexts');return b.getAttribute('aria-pressed')+' '+b.title})()`);
+    check('the switch stands in the top right group and says that texts are shown', (await switched()) === 'true Texts are shown');
+    await o.pressInView('#lbTexts');
+    check('pressed on a slide of words, that one gives way at once', await o.until(async () => !(await text()).startsWith('Plain words'), 2500), await text());
+    await sleep(1200);
+    check('  and no words come', (await switched()) === 'false Texts are hidden' && !(await o.v<string>(`document.getElementById('lbCap').className`)).includes(' in'));
+    await o.b.key('ArrowLeft', 'ArrowLeft', 37);
+    await sleep(700);
+    const round: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      await o.b.key('ArrowRight', 'ArrowRight', 39);
+      const was = await text();
+      await o.until(async () => (await text()) !== was, 4000);
+      round.push(nameOf(await text()));
+      await sleep(750);
+    }
+    check('posts of words are skipped now', round.length === 6 && !round.includes('text') && round.includes('portrait') && round.includes('uncleaned'), round.join());
+    await o.pressInView('#lbTexts');
+    await sleep(700);
+    check('a second press brings the words back', (await switched()) === 'true Texts are shown' && (await o.v<string>(`document.getElementById('lbCap').className`)).startsWith('cap in'));
+    check('no error in any document', s.b.errors.concat(o.b.errors).length === 0, s.b.errors.concat(o.b.errors).join(' | '));
+    o.done();
+  }
+
+  /* ══ 11. Reduced motion ═══════════════════════════════════════════════════ */
+  async function still(): Promise<void> {
+    const check = checker('11. Reduced motion');
+    const s = await visit(songHost, { extra: ['--force-prefers-reduced-motion'] });
+    await s.pressInStream(`[data-view="${tok('animated')}"]`);
+    await s.until(() => s.cls('ready'));
+    await sleep(1500);
+    // The light is asked whether it still changes by comparing two pictures of the same corner.
+    const corner = async (n: string): Promise<Buffer> => {
+      const file = join(stage.mediaRoot, `${n}.png`);
+      await s.b.shot(file);
+      return sharp(file).extract({ left: 10, top: 10, width: 200, height: 200 }).removeAlpha().raw().toBuffer();
+    };
+    const a = await corner('rm1');
+    await sleep(700);
+    const b = await corner('rm2');
+    check('the light is there and stands still', a.equals(b) && a.some((x) => x > 30), String(a.equals(b)));
+    const text = (): Promise<string> => s.v<string>(`document.getElementById('lbText').textContent`);
+    await s.v(`window.__m=[];(function g(){window.__m.push(document.getElementById('lbFrame').style.transform.replace(/.*scale/,''));requestAnimationFrame(g)})()`);
+    await s.b.key('ArrowRight', 'ArrowRight', 39);
+    check('by hand: a plain swap', (await s.until(async () => (await text()).startsWith('A small square'), 2000)) && (await s.v<number>(`document.querySelectorAll('.lb-old').length`)) === 0 && [...new Set(JSON.parse(await s.v<string>('JSON.stringify(window.__m)')) as string[])].every((x) => x === '(1)'));
+    await sleep(400);
+    await s.pressInView('#lbShow');
+    await s.running();
+    await sleep(200);
+    const first = await s.v<Stand>(STAND);
+    check('the instrument is simply there, and the picture above it', first.up && first.t + first.h <= first.bar, JSON.stringify(first));
+    const w = await s.v<string>(`(function(){var c=document.getElementById('lbCap');return c.className+' '+[].slice.call(c.querySelectorAll('.w')).every(function(x){return +getComputedStyle(x).opacity===1})})()`);
+    check('the words are simply there', w === 'cap in true', w);
+    await s.until(() => s.cls('idle'), 3000);
+    await sleep(60);
+    const gone = await s.v<Stand>(STAND);
+    check('and when it goes the picture stands in the middle, without a glide', !gone.up && near(gone.mid, 400, 1), JSON.stringify(gone));
+    check('no error in any document', s.b.errors.length === 0, s.b.errors.join(' | '));
+    s.done();
   }
 
   /* ══ 5. Taken back, and switched off ══════════════════════════════════════ */
@@ -520,8 +989,8 @@ async function main(): Promise<void> {
     await s.seconds(0.5);
     await db.query('UPDATE messages SET deleted = TRUE WHERE id = $1', [ids.animated]);
     const seen: string[] = [];
-    for (let i = 0; i < 5; i++) seen.push(nameOf((await s.pass('text', 14)).look.text));
-    check('taken back while it was already decoded, it never comes', !seen.includes('animated') && new Set(seen).size === 4, seen.join());
+    for (let i = 0; i < 6; i++) seen.push(nameOf((await s.pass('text', 14)).look.text));
+    check('taken back while it was already decoded, it never comes', !seen.includes('animated') && new Set(seen).size === 5, seen.join());
     await db.query('UPDATE messages SET deleted = FALSE WHERE id = $1', [ids.animated]);
     s.done();
 
@@ -539,9 +1008,15 @@ async function main(): Promise<void> {
     check('no error in any document', s.b.errors.concat(o.b.errors).filter((e) => !/404/.test(e)).length === 0, s.b.errors.concat(o.b.errors).join(' | '));
   }
 
-  // Two browsers at a time; the last part changes what the others look at, so it goes alone.
-  await Promise.all([motion().then(others), sound().then(hands)]);
-  await gone();
+  const parts: Record<string, () => Promise<void>> = { motion, hands, sound, others, cut: byHand, light, string, band, texts: words, still, gone };
+  const asked = process.argv.slice(2);
+  const want = (n: string): boolean => asked.length === 0 || asked.includes(n);
+  // Three browsers at a time; the last part changes what the others look at, so it goes alone.
+  const queue = Object.keys(parts).filter((n) => n !== 'gone' && want(n));
+  await Promise.all([0, 1, 2].map(async () => {
+    for (let n = queue.shift(); n; n = queue.shift()) await parts[n]?.();
+  }));
+  if (want('gone')) await gone();
   for (const [part, lines] of Object.entries(say)) console.log(`\n${part}\n${lines.join('\n')}`);
   console.log(failures === 0 ? '\nAll slideshow browser checks passed.' : `\n${String(failures)} slideshow browser check(s) FAILED.`);
   process.exit(failures === 0 ? 0 : 1);

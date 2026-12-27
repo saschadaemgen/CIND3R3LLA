@@ -8,7 +8,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -147,6 +147,13 @@ export async function releaseTrack(db: Queryable, trackId: number): Promise<void
 }
 
 export async function film(w: number, h: number, tone: number, out: string, seconds = 6): Promise<Buffer> {
+  // The same film every time, so it is made once and kept beside the system's other temporary
+  // files. Written under a name of its own first: two checks may want it at once.
+  const kept = join(tmpdir(), `cinderella-film-1-${String(w)}x${String(h)}-${String(tone)}-${String(seconds)}.mp4`);
+  if (existsSync(kept)) {
+    copyFileSync(kept, out);
+    return readFileSync(out);
+  }
   const binary: unknown = ffmpegPath;
   if (typeof binary !== 'string') throw new Error('ffmpeg-static resolved no binary');
   await run(
@@ -160,6 +167,9 @@ export async function film(w: number, h: number, tone: number, out: string, seco
     ],
     { timeout: 120_000, windowsHide: true },
   );
+  const own = `${kept}.${String(process.pid)}`;
+  copyFileSync(out, own);
+  renameSync(own, kept);
   return readFileSync(out);
 }
 

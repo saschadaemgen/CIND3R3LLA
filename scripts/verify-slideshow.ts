@@ -12,10 +12,15 @@
  * seen by looking.
  */
 
+import { execFile } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import ffmpegPath from 'ffmpeg-static';
 import { signIn } from './lib/admin-form.js';
 import { buildStage, releaseTrack } from './lib/full-view-stage.js';
+import { DEFAULT_ARCHIVE } from '../src/archive/settings.js';
+import { LIGHT_CORE } from '../src/web/front/light-client.js';
 import { SHOW_CORE, SHOW_VIEW, BLUR_CORE } from '../src/web/front/slideshow-client.js';
 import { getEmbedInstance, normalizeEmbedSettings, updateEmbedInstance, type EmbedSettings } from '../src/db/embeds.js';
 import { viewToken, type ViewItem } from '../src/web/front/full-view.js';
@@ -36,15 +41,27 @@ interface Step {
   still: boolean;
 }
 interface Show {
-  state: Step & { paused: boolean };
+  state: Step & { paused: boolean; queue: number };
   step(dt: number): Step;
   go(d: number): void;
   pause(on: boolean): void;
+  run(on: boolean): void;
 }
-type Make = (o: { seconds: number; still?: boolean; ready: (d: number) => boolean; cut: (d: number) => void }) => Show;
+interface Orders {
+  seconds: number;
+  still?: boolean;
+  run?: boolean;
+  words?: () => number;
+  ready: (d: number) => boolean | null;
+  cut: (d: number) => void;
+  rush?: () => void;
+  landed?: () => void;
+}
+type Make = (o: Orders) => Show;
 // The visitor's own code, not a copy of it.
 // eslint-disable-next-line @typescript-eslint/no-implied-eval
-const createShow = new Function(`${SHOW_CORE};return createShow;`)() as Make;
+const made = new Function(`${SHOW_CORE};return createShow;`)() as Make;
+const createShow: Make = (o) => made({ run: true, ...o });
 
 function timeline(): void {
   console.log('\n1. The timeline, a thousandth of a second at a time');
@@ -146,18 +163,100 @@ function timeline(): void {
   check('a press on Next: the rush at once, 0.35 s', n === 1 && r.phase === 'rush' && r.blur > 0.8, JSON.stringify(r));
   go(s, 0.02);
   check('the same cut, and the show carries on', n === 2 && s.state.phase === 'arrive');
+  go(s, 1);
+  s.pause(true);
   s.go(1);
-  go(s, 0.6);
-  check('a press while a picture is still arriving waits for the end of it', n === 2 && s.state.phase === 'arrive');
-  go(s, 0.06 + 0.36);
-  check('and is not lost', n === 3);
-  go(s, 0.1);
+  go(s, 0.4);
+  s.pause(false);
   s.pause(true);
   r = go(s, 2);
-  check('a pause during a cut finishes the cut first, and then stands still and sharp', r.still && r.blur === 0 && r.scale === 1, JSON.stringify(r));
+  check('a pause during a cut finishes the cut first, and then stands still and sharp', n === 3 && r.still && r.blur === 0 && r.scale === 1, JSON.stringify(r));
   s.go(-1);
   go(s, 2);
   check('Previous works while it is paused, and it stays paused', n === 4 && s.state.still);
+
+  console.log('\n3b. By hand: the same cut, and every press counts (CCB-S6-030)');
+  let took: number[] = [];
+  let tops: string[] = [];
+  let side: (d: number) => boolean | null = () => true;
+  const told: string[] = [];
+  const hand = made({
+    seconds: 5,
+    ready: (d) => side(d),
+    cut: (d) => {
+      took.push(d);
+      tops.push(`${hand.state.scale.toFixed(3)}/${hand.state.blur.toFixed(3)}`);
+    },
+    rush: () => told.push('leaves'),
+    landed: () => told.push('stands'),
+  });
+  r = go(hand, 8);
+  check('outside the show nothing drifts and nothing is drawn anew', r.still && r.scale === 1 && took.length === 0);
+  hand.go(1);
+  r = go(hand, 0.351);
+  check('a press: 0.35 s to scale 2.4 and full blur', near(r.scale, 2.4) && near(r.blur, 1), JSON.stringify(r));
+  r = go(hand, 0.655);
+  check('and 0.65 s later it stands at its own size, and stays there', r.phase === 'drift' && r.scale === 1 && r.blur === 0 && took.join() === '1' && go(hand, 3).scale === 1, JSON.stringify(r));
+  check('the cut stood at the peak', tops.join() === '2.400/1.000', tops.join());
+  check('the view is told when one leaves and when the next one stands', told.join() === 'leaves,stands', told.join());
+  took = [];
+  tops = [];
+  for (let i = 0; i < 3; i++) hand.go(1);
+  r = go(hand, 4);
+  check('three quick presses go three on', took.join() === '1,1,1' && r.still, took.join());
+  check('  and every one of them is cut at the peak', tops.every((p) => p === '2.400/1.000'), tops.join());
+  took = [];
+  hand.go(1);
+  hand.go(1);
+  let lowest = 9;
+  go(hand, 0.351);
+  for (let i = 0; i < 500 && took.length < 2; i++) lowest = Math.min(lowest, hand.step(MS).blur);
+  check('  between them it does not stop: the smear stays full', lowest > 0.999 && took.length === 2, `${String(lowest)} ${String(took.length)}`);
+  go(hand, 2);
+  took = [];
+  hand.go(1);
+  go(hand, 0.35 + 0.002 + 0.2);
+  const turned = { ...hand.state };
+  hand.go(1);
+  r = { ...hand.step(MS) };
+  check('a press while it brakes turns it round where it stands', turned.phase === 'arrive' && r.phase === 'rush' && near(r.scale, turned.scale, 0.01) && near(r.blur, turned.blur, 0.01) && turned.blur > 0.01, JSON.stringify([turned, r]));
+  go(hand, 3);
+  hand.go(1);
+  hand.go(1);
+  hand.go(-1);
+  took = [];
+  go(hand, 3);
+  check('one back and two on are one on', took.join() === '1', took.join());
+  took = [];
+  side = () => (took.length < 2 ? true : null);
+  for (let i = 0; i < 6; i++) hand.go(1);
+  r = go(hand, 4);
+  check('presses beyond the last one are forgotten, and it stands', took.length === 2 && r.still && hand.state.queue === 0, took.join());
+  side = () => false;
+  took = [];
+  hand.go(1);
+  r = go(hand, 2);
+  check('one that is not there yet: nothing moves, and the press is kept', took.length === 0 && r.scale === 1 && hand.state.queue === 1);
+  side = () => true;
+  go(hand, 0.4);
+  check('  once it is there the cut comes', took.length === 1);
+
+  console.log('\n3c. Words stay long enough to be read');
+  let words = 0;
+  let clock = 0;
+  let when: number[] = [];
+  const reader = createShow({ seconds: 5, words: () => words, ready: () => true, cut: () => when.push(clock) });
+  const between = (w: number): number => {
+    words = w;
+    when = [];
+    while (when.length < 2) {
+      reader.step(MS);
+      clock += MS;
+    }
+    return (when[1] ?? 0) - (when[0] ?? 0);
+  };
+  check('a slide that needs six seconds of drift gets them', near(between(6), 7, 0.01), String(between(6)));
+  check('one that needs less keeps the operator\'s five seconds', near(between(2), 5, 0.01), String(between(2)));
 
   console.log('\n4. Reduced motion');
   let shown = 0;
@@ -170,7 +269,20 @@ function timeline(): void {
     if (x.scale !== 1 || x.blur !== 0) moved = true;
   }
   check('no zoom and no blur, ever', !moved);
+  let plain = 0;
+  const swap = made({ seconds: 5, still: true, ready: () => true, cut: () => plain++ });
+  swap.go(1);
+  swap.go(1);
+  const first = { ...swap.step(MS) };
+  swap.step(MS);
+  check('by hand it is a plain swap, at once, and both presses count', plain === 2 && first.phase === 'drift' && swap.step(MS).still);
   check('and one picture still lasts five seconds', near(total, 4.6 + 5 + 5, 0.02), String(total));
+}
+
+/** Two seconds of a low note, two of a high one. */
+async function sound(file: string): Promise<void> {
+  const binary: unknown = ffmpegPath;
+  await promisify(execFile)(String(binary), ['-y', '-nostdin', '-f', 'lavfi', '-i', 'sine=frequency=60:duration=2', '-f', 'lavfi', '-i', 'sine=frequency=6000:duration=2', '-filter_complex', '[0][1]concat=n=2:v=0:a=1', file], { windowsHide: true });
 }
 
 async function server(): Promise<void> {
@@ -203,10 +315,36 @@ async function server(): Promise<void> {
     }
     return out;
   };
+  // The ordinary post of words is the oldest; one of hers with small print, one that is nothing
+  // but small print, and one of the other group stand further up.
+  const said = async (group: number, day: string, text: string, bot: { foot: number[] } | null): Promise<number> => {
+    const r = await db.query<{ id: string }>(
+      `INSERT INTO messages (group_id, group_msg_id, sender_member_id, sender_display_name, sent_at, type, text_body, raw_json, is_bot, bot_category, bot_lang, search_body, mentions_scanned, foot_lines)
+       VALUES ($1, (SELECT 1 + max(group_msg_id) FROM messages), $2, $3, $4::timestamptz, 'text', $5, '{}', $6, $7, 'en', $8, $6, $9::int[]) RETURNING id`,
+      [group, bot ? 'bot' : 'member-ada-00000000000000', bot ? 'CIND3R3LLA' : 'Ada', day, text, bot !== null, bot ? 'lookup' : null, bot ? text : null, bot?.foot ?? null],
+    );
+    return Number(r.rows[0]?.id);
+  };
+  await stage.archive.save({ ...DEFAULT_ARCHIVE, publishBotMessages: true, categories: { ...DEFAULT_ARCHIVE.categories, music: true, lookup: true } }, 'check');
+  const hers = await said(10, '2026-08-05T15:00:00Z', 'It opens at nine.\n🔎 From the web: a.example [1](https://a.example/x)', { foot: [1] });
+  const small = await said(10, '2026-08-06T15:00:00Z', '🔎 From the web: a.example [1](https://a.example/x)', { foot: [0] });
+  const other = await said(4, '2026-08-05T16:00:00Z', 'Words of another group.', null);
   const start = await first(stage.limited);
   check('it begins with the newest picture', start === t('uncleaned'), String(start));
   const show = await walk(stage.limited, start, '&show=1');
   check('pictures and animated pictures, in the order Next walks them', show.join() === withAnimated.join(), show.join());
+  const spoken = await walk(stage.limited, start, '&show=2');
+  check('with texts, posts of words stand among them at their place in the stream', spoken.join() === [t('uncleaned'), t('animated'), t('square'), viewToken(hers), t('wide'), t('portrait'), t('text')].join(), spoken.join());
+  check('a file, a link and a post that is nothing but small print do not', ![t('file'), t('link'), t('voice'), viewToken(small)].some((x) => spoken.includes(x)));
+  check('and none of another group', !spoken.includes(viewToken(other)) && (await walk(stage.open, await first(stage.open), '&show=2')).includes(viewToken(other)));
+  const slide = await item(stage.limited, viewToken(hers), '&show=2');
+  check('one of her answers is a slide of its words, without the small print in them', slide?.kind === 'text' && slide.say.map((x) => x.t).join('') === 'It opens at nine.' && slide.foot.length === 1 && slide.src === '' && slide.bot, JSON.stringify(slide));
+  check('it says who and when, and offers nothing to download', slide?.name === 'CIND3R3LLA' && slide.timeText !== '' && slide.download === null && !slide.cleaned && slide.show);
+  check('opened by hand there is no such thing: words do not open', (await json(`/embed/${stage.limited}/view/${viewToken(hers)}`)).code === 404);
+  check('and asked for from where the show ended, its neighbours are pictures and videos', (await item(stage.limited, viewToken(hers), '&show=0'))?.next === t('wide') && (await item(stage.limited, viewToken(hers), '&show=0'))?.prev === t('square'));
+  check('words that only the visitor\'s own filter leaves out are left out', !(await walk(stage.limited, start, '&show=2&type=image')).includes(viewToken(hers)));
+  await db.query('UPDATE messages SET deleted = TRUE WHERE id = $1', [hers]);
+  check('taken back, it is gone from the walk and by itself', !(await walk(stage.limited, start, '&show=2')).includes(viewToken(hers)) && (await item(stage.limited, viewToken(hers), '&show=2')) === null);
   const plain = await walk(stage.limited, t('cover'), '');
   check('CONTROL: Next itself also stops at the videos and the cover', [t('video'), t('upright'), t('cover')].every((x) => plain.includes(x)), plain.join());
   check('a video and a cover never appear', ![t('video'), t('upright'), t('cover')].some((x) => show.includes(x)));
@@ -233,7 +371,8 @@ async function server(): Promise<void> {
   const page = async (id: string, q = '?view=frame'): Promise<string> => (await app.inject({ url: `/embed/${id}${q}` })).body;
   const button = /<button type="button" class="show-start" data-on="([01])"/;
   check('a button above the stream, in the framed look and in the ordinary one', button.exec(await page(stage.limited))?.[1] === '1' && button.exec(await page(stage.plain, ''))?.[1] === '1');
-  check('in German it is called Diashow', /class="show-start"[^>]*>.*?Diashow/s.test(await page(stage.limited, '?view=frame&lang=de')));
+  check('it says what it does: Start slideshow', /class="show-start"[^>]*>.*?Start slideshow</s.test(await page(stage.limited)));
+  check('in German it is Diashow starten', /class="show-start"[^>]*>.*?Diashow starten/s.test(await page(stage.limited, '?view=frame&lang=de')));
   check('with one picture left by the filters it is there but not offered', button.exec(await page(stage.limited, '?view=frame&q=wide'))?.[1] === '0');
   check('the teaser has none', !button.test(await page(stage.limited, '?view=teaser')));
   await set(stage.limited, (s) => ({ ...s, filters: { byType: false, byTime: false, search: false } }));
@@ -299,6 +438,21 @@ async function server(): Promise<void> {
   let song = await app.inject({ url: SONG });
   check('then the view has a song, and it is served as sound', (await cfg()).song && song.statusCode === 200 && song.headers['content-type'] === 'audio/mpeg');
   check('without the tags of the file', !song.rawPayload.includes('SECRET-TAG') && song.rawPayload.length === 404, String(song.rawPayload.length));
+  const LEVELS = `/embed/${stage.limited}/slideshow/levels`;
+  check('a file that is no song has no loudness, and nobody waits for it twice', (await app.inject({ url: LEVELS })).statusCode === 404 && (await app.inject({ url: LEVELS })).statusCode === 404);
+  await sound(join(stage.musicRoot, 'beat.mp3'));
+  await db.query(`UPDATE cinderella_tracks SET file_path = $2 WHERE id = $1`, [stage.trackId, join(stage.musicRoot, 'beat.mp3')]);
+  const loud = await json<{ fps: number; bass: string; high: string }>(LEVELS);
+  const bass = [...Buffer.from(loud.body.bass, 'base64')];
+  const high = [...Buffer.from(loud.body.high, 'base64')];
+  check('a real one is measured, sixty values a second', loud.code === 200 && loud.body.fps === 60 && near(bass.length, 240, 4) && bass.length === high.length, `${String(loud.code)} ${String(bass.length)}`);
+  const mean = (x: number[], from: number, to: number): number => x.slice(from * 60, to * 60).reduce((q, v) => q + v, 0) / ((to - from) * 60);
+  check('  bass where there is a low note, and treble where there is a high one', mean(bass, 0.1, 1.9) > 100 && mean(bass, 2.5, 3.9) < 25 && mean(high, 2.1, 3.9) > 100 && mean(high, 0.5, 1.9) < 25, JSON.stringify([mean(bass, 0.1, 1.9), mean(bass, 2.5, 3.9), mean(high, 2.1, 3.9), mean(high, 0.5, 1.9)]));
+  const again = Date.now();
+  await json(LEVELS);
+  check('  and once: it is written down', (await db.query('SELECT 1 FROM cinderella_track_levels')).rows.length === 1 && Date.now() - again < 400);
+  check('  another instance has none of it', (await app.inject({ url: `/embed/${stage.open}/slideshow/levels` })).statusCode === 404);
+  await db.query(`UPDATE cinderella_tracks SET file_path = $2 WHERE id = $1`, [stage.trackId, join(stage.musicRoot, 'song.mp3')]);
   const part = await app.inject({ url: SONG, headers: { range: 'bytes=0-99' } });
   check('a part of it can be asked for, as a player does', part.statusCode === 206 && part.rawPayload.length === 100);
   check('another instance does not have it', (await app.inject({ url: `/embed/${stage.open}/slideshow/song` })).statusCode === 404);
@@ -310,7 +464,7 @@ async function server(): Promise<void> {
   await db.query('UPDATE cinderella_bot_profiles SET enabled = TRUE');
   await set(stage.limited, (s) => ({ ...s, slideshow: { ...s.slideshow, enabled: false } }));
   song = await app.inject({ url: SONG });
-  check('with the slideshow off its song is not public either', song.statusCode === 404);
+  check('with the slideshow off its song is not public either, nor how loud it is', song.statusCode === 404 && (await app.inject({ url: LEVELS })).statusCode === 404);
   await set(stage.limited, (s) => ({ ...s, slideshow: { ...s.slideshow, enabled: true } }));
 
   console.log('\n9. The settings, through the Admin Panel');
@@ -342,7 +496,9 @@ async function server(): Promise<void> {
     policy === "default-src 'none'; img-src 'self'; media-src 'self'; font-src 'self'; frame-src 'none'; style-src 'nonce'; script-src 'nonce'; frame-ancestors *; base-uri 'none'; form-action 'self'; connect-src 'self'",
     policy,
   );
-  const code = SHOW_CORE + BLUR_CORE + SHOW_VIEW;
+  const code = SHOW_CORE + BLUR_CORE + LIGHT_CORE + SHOW_VIEW;
+  check('nothing is read back from the graphics card', !/readPixels|toDataURL|toBlob/.test(code));
+  check('and no style is written into the markup, which the policy forbids', !/setAttribute\('style'|style="|cssText/.test(code));
   check('nothing is stored', !/localStorage|sessionStorage|indexedDB|document\.cookie|D\.cookie|caches\b/.test(code));
   check('and nothing is said to the host that the contract does not know', [...code.matchAll(/say\('([^']+)'/g)].every((m) => m[1] === 'cinderellaLightboxShown'));
   await stage.close();

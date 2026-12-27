@@ -4766,3 +4766,19 @@ play request to the music lane when the model did not, and to choose the track.
 - Drawn: `web/front/message-text.ts`, pure, for every view. `messageBlocks` splits a text into her
   words and the foot and finds links; `renderBody` makes markup of it, `shortText` the full view's
   paragraph and foot.
+
+## 87. The cut, the light and the instrument (CCB-S6-030, D-294)
+
+- `web/front/light-client.ts`: `LIGHT_CORE`, the light. `small(picture)` makes its 24 by 24 points,
+  `source(points)` lets them flow in, `draw(dt, rect, ...)` draws one frame and says whether it is
+  still changing. `share()` is how much of it stands there; the still glow gives the rest.
+- `web/front/slideshow-client.ts`: `SHOW_CORE` (the timeline, no document in it), `BLUR_CORE`, and
+  `SHOW_VIEW`: the walk (`C`: neighbours made ready on both sides, `walkCut`), the glide and the
+  band, the show, the words, the song and the instrument (`BAR`).
+- One frame: `tick` -> spring, tilt, `glideStep`, `walkStep`, `render`, `lightFrame`. It runs as long
+  as the view is open and the light can be drawn; asked for no motion it stops when nothing changes.
+- `GET /embed/:id/view/:token?show=` says what the neighbours are: `0` what opens by hand, `1` the
+  pictures of the show, `2` those and the posts of words. Only with `show` does a post of words
+  answer at all (`kind: "text"`).
+- `GET /embed/:id/slideshow/levels`: `{fps, bass, high}`, under the song's own condition.
+- `npm run measure:full-view` times the frames on the machine it runs on.

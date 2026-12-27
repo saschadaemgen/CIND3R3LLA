@@ -38,7 +38,11 @@ export interface LaunchOptions {
   height?: number;
   /** A phone: touch input and a mobile viewport. */
   mobile?: boolean;
+  /** A real window on this machine's screen. Everything else runs without one. */
+  window?: boolean;
   port: number;
+  /** A profile folder to use again, so that what Chrome keeps between visits is there. */
+  profile?: string;
   /** Extra switches, e.g. `--force-prefers-reduced-motion`. */
   extra?: string[];
 }
@@ -71,12 +75,12 @@ export async function launch(o: LaunchOptions): Promise<Browser> {
   const proc: ChildProcess = spawn(
     path,
     [
-      '--headless=new',
+      ...(o.window ? [] : ['--headless=new']),
       '--no-first-run',
       '--hide-scrollbars',
       '--autoplay-policy=document-user-activation-required',
       `--remote-debugging-port=${String(o.port)}`,
-      `--user-data-dir=${mkdtempSync(join(tmpdir(), 'cinderella-chrome-'))}`,
+      `--user-data-dir=${o.profile ?? mkdtempSync(join(tmpdir(), 'cinderella-chrome-'))}`,
       `--window-size=${String(width)},${String(height)}`,
       // A phone has no hover and a coarse pointer. Touch emulation alone leaves the desktop's
       // answers to `(hover: hover)` in place, and every hover style then sticks after a tap.

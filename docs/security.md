@@ -1967,3 +1967,16 @@ not from what a resolver says about them. The decision can only refuse, ask, or 
 to the handshake, and the handshake acts for the member id that sent the message: no name in a
 message ever selects whose consent is changed. `verify:own-consent` drives every sentence through the
 rules, the recorded answers of production's model, and the worst that model could write.
+
+## The light, the words and the loudness (CCB-S6-030, D-294)
+
+- The view's policy is unchanged, word for word; `verify:slideshow` compares it. Positions are set
+  through script, and no style is written into markup.
+- The points the light is made of are taken from pictures of this origin inside the view and leave
+  it as light on the screen. No picture, no part of one and no measurement is sent anywhere.
+- A post of words is read through the stream's own scope, like a picture: consent, groups, the
+  visitor's filters. It answers only to the view that walks the show, and it is asked for again
+  within the last moments before its cut, so one that was taken back does not come.
+- `/slideshow/levels` is public exactly while the song is. It holds loudness, sixty bytes a second
+  for two bands, from which the song cannot be heard. A file that cannot be measured is tried once
+  and not again by every visitor.
