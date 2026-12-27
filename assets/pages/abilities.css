@@ -1,3 +1,283 @@
 /* Admin Panel, page styles: abilities (CCB-S6-035). Only what the shared parts in panel.css do not
    already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
    for a warning. */
+
+/* What only makes sense with a script, and what only makes sense without one. */
+.ab-js {
+  display: none;
+}
+.js .ab-js {
+  display: inline-flex;
+}
+.js p.ab-js {
+  display: block;
+}
+.js .ab-nojs {
+  display: none;
+}
+
+/* A switch that is its own small form, and the actions beside it. */
+.ab-f {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+.ab-go {
+  margin-left: auto;
+}
+.ab-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* A state over the step that changes it, in a table cell that must stay narrow. */
+.ab-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.ab-stack .admin-action-form {
+  margin: 0;
+}
+/* The step that switches an ability on, beside its state. */
+.rc .tag + .admin-action-form,
+.rc .tag + .bt {
+  margin-left: 6px;
+}
+.ab-brk {
+  max-width: 220px;
+  overflow-wrap: anywhere;
+}
+.ab-after {
+  border-bottom: 1px solid var(--rule);
+}
+
+/* The library: search, the ticked tracks, a track in a table. */
+.ab-filter,
+.ab-bulk,
+.ab-del,
+.ab-up {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin: 0;
+}
+.sec > form.ab-bulk {
+  display: flex;
+  padding: 16px var(--px);
+  border-bottom: 1px solid var(--rule);
+}
+.ab-filter .fw,
+.ab-bulk .fw {
+  flex: 0 1 190px;
+  width: auto;
+}
+.ab-filter .ab-grow {
+  flex: 1 1 220px;
+}
+.t .ab-acts {
+  flex-wrap: nowrap;
+}
+.ab-up .rh,
+.ab-del .ab-tick {
+  flex-basis: 100%;
+}
+.ab-tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.ab-tt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.ab-tn {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ab-tn a,
+.ab-tt > a {
+  color: var(--fg);
+  text-decoration: none;
+}
+.ab-tn a:hover,
+.ab-tt > a:hover {
+  text-decoration: underline;
+}
+
+/* Cover art is a picture, and may be square. */
+.ab-cov {
+  flex: none;
+  display: block;
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  background: var(--field);
+}
+.ab-cov-none {
+  box-shadow: inset 0 0 0 1px var(--rule-2);
+}
+.ab-cover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px 28px;
+}
+.ab-cov-big {
+  flex: none;
+  display: block;
+  width: 160px;
+  height: 160px;
+  object-fit: cover;
+  background: var(--field);
+}
+.ab-cover .ab-up {
+  flex: 1 1 280px;
+}
+
+/* The button that plays a track in the panel's own player. */
+.ab-play,
+.plr-b {
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  padding: 0;
+  background: #232327;
+  color: var(--fg);
+  cursor: pointer;
+  transition: background var(--mv) var(--ez);
+}
+.ab-play:hover,
+.plr-b:hover {
+  background: #2e2e33;
+}
+.ab-play[data-on] {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+/* The player at the foot of the sidebar: flat, like everything else. */
+.plr {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.plr-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.plr-kicker {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.plr-qpos {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.plr-idrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.plr-icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: var(--field);
+  color: var(--fg-3);
+}
+.plr-idtext {
+  flex: 1;
+  min-width: 0;
+}
+.plr-title,
+.plr-artist {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plr-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.plr-seek {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 16px;
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+.plr-track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 2px;
+  overflow: hidden;
+  background: var(--rule-2);
+}
+.plr-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--fg);
+}
+.plr-ctl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plr-b {
+  display: inline-flex;
+}
+.plr-pos {
+  font-variant-numeric: tabular-nums;
+}
+.plr-sp {
+  flex: 1;
+}
+.plr-stop {
+  min-height: 36px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--fg-3);
+  font-weight: 600;
+  cursor: pointer;
+}
+.plr-stop:hover {
+  color: var(--fg);
+}
+.plr-note {
+  margin: 0;
+}

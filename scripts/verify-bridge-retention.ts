@@ -422,7 +422,10 @@ async function main(): Promise<void> {
 
   const get = (url: string): Promise<{ statusCode: number; body: string }> =>
     app.inject({ method: 'GET', url, headers: { cookie: session } });
-  const pageBefore = await get('/bridge/retention');
+  // The page is the "Channel media" tab of Publishing, Retention since CCB-S6-035. The form
+  // addresses did not move; only where the page is READ did.
+  const RETENTION_PAGE = '/publishing/retention/channel-media';
+  const pageBefore = await get(RETENTION_PAGE);
   const csrf = /name="_csrf" value="([a-f0-9]{64})"/.exec(pageBefore.body)?.[1] ?? '';
   const post = (url: string, payload: Record<string, string>): Promise<{ statusCode: number }> =>
     app.inject({
@@ -433,6 +436,15 @@ async function main(): Promise<void> {
     }) as never;
 
   check('the page renders', pageBefore.statusCode === 200, String(pageBefore.statusCode));
+  const oldAddress = (await app.inject({ method: 'GET', url: '/bridge/retention', headers: { cookie: session } })) as {
+    statusCode: number;
+    headers: Record<string, unknown>;
+  };
+  check(
+    'and the address it had before leads to it',
+    oldAddress.statusCode === 302 && String(oldAddress.headers['location'] ?? '') === RETENTION_PAGE,
+    `${String(oldAddress.statusCode)} ${String(oldAddress.headers['location'] ?? '')}`,
+  );
   check(
     'the COUNT comes with the page, before any switch is touched',
     pageBefore.body.includes('What a sweep would delete, right now'),
@@ -441,7 +453,8 @@ async function main(): Promise<void> {
   // the page's own HTML, not against the function both sides share (the reviewed
   // constant-to-itself gap).
   const dbCount = await countSweepableBridgeMedia(db, retentionCutoff(new Date(), 30));
-  const pageTile = /(\d+)\s*<\/p>\s*<p class="text-slate-600">\s*file\(s\) past the bound/.exec(
+  // Re-pinned to the tile the page draws now (CCB-S6-035): its label, then its number.
+  const pageTile = /<span class="tcl">Files a sweep would delete<\/span>\s*<span class="tcv">(\d+)<\/span>/.exec(
     pageBefore.body.replace(/\n/g, ' '),
   );
   check(
@@ -459,9 +472,9 @@ async function main(): Promise<void> {
   );
   check(
     'the reasoning is on the page: relays, and why no public page loses a picture (CCB-S6-038)',
-    pageBefore.body.includes('relays expire their own copies in about') &&
-      pageBefore.body.includes('No public page can lose a picture to this sweep') &&
-      pageBefore.body.includes('own cleaned copy'),
+    pageBefore.body.replace(/\s+/g, ' ').includes('drop their own copy after about 48 hours') &&
+      pageBefore.body.replace(/\s+/g, ' ').includes('No public page can lose a picture to this sweep') &&
+      pageBefore.body.replace(/\s+/g, ' ').includes('own cleaned copy'),
   );
   check(
     'a sweep while off is refused with the reason',
@@ -479,7 +492,7 @@ async function main(): Promise<void> {
     plugins.channelBridgeSettings().mediaRetentionEnabled === true,
   );
 
-  const armedPage = await get('/bridge/retention');
+  const armedPage = await get(RETENTION_PAGE);
   check('the sweep control appears once it is on', armedPage.body.includes('/bridge/retention/sweep'));
 
   const swept = await post('/bridge/retention/sweep', {});
@@ -494,7 +507,7 @@ async function main(): Promise<void> {
       now: new Date(),
     })) === null,
   );
-  const pageAfter = await get('/bridge/retention');
+  const pageAfter = await get(RETENTION_PAGE);
   check(
     'the page reads back the swept state',
     /(\d+) swept so far/.test(pageAfter.body) &&

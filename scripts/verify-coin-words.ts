@@ -611,7 +611,8 @@ async function main(): Promise<void> {
     payload: { username: 'operator', password: 'verify-coin-password', _csrf: /name="_csrf" value="([^"]+)"/.exec(loginPage.body)?.[1] ?? '' },
   });
   const cookie = cookieOf(login.headers['set-cookie'], 'cinderella_session');
-  const open = async (): Promise<string> => (await app.inject({ method: 'GET', url: '/plugins/crypto-prices', headers: { cookie } })).body;
+  // The page moved to /abilities/crypto-prices under CCB-S6-035; what it is sent to did not.
+  const open = async (): Promise<string> => (await app.inject({ method: 'GET', url: '/abilities/crypto-prices', headers: { cookie } })).body;
   let page = await open();
   check('the floor stands there with its default', /name="minMarketCapUsd"[^>]*value="10000000"|value="10000000"[^>]*name="minMarketCapUsd"/s.test(page));
   check('a row says how the pin came about', ['Seed, shipped with her', 'Set by you', 'Chosen by a member', 'Written by a lookup'].every((t) => page.includes(t)));

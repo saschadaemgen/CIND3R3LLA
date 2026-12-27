@@ -328,7 +328,7 @@ async function main(): Promise<void> {
     const cookie = (Array.isArray(rawCookie) ? rawCookie : [String(rawCookie ?? '')])
       .map((c) => c.split(';')[0])
       .join('; ');
-    const musicPage = await app.inject({ method: 'GET', url: '/music', headers: { cookie } });
+    const musicPage = await app.inject({ method: 'GET', url: '/abilities/music', headers: { cookie } });
     const csrf = /name="_csrf" value="([^"]+)"/.exec(musicPage.body)?.[1] ?? '';
 
     // Give a bot profile so the page resolves, and stamp the queue deps.

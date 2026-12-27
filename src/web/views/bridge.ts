@@ -1,29 +1,61 @@
 /**
- * The Channel Bridge console (CCB-S5-032, D-187).
+ * The Channel Bridge in the Admin Panel (CCB-S5-032, D-187; the pages as they stand
+ * CCB-S6-035).
  *
- * Everything visible and configurable, generously, per the operator's standing
- * rule: the mappings with their cadences, the known channels, the forward log
- * filterable by channel and destination and time, the suppression record, and
- * the diagnostics. The channel filter on the forward log reads the STRUCTURED
- * origin field, which is the proof that field is fit before the website's
- * activity stream depends on it.
+ * One file, six addresses, because they share the bot, the channels and the room names:
  *
- * TWO THINGS ARE DELIBERATELY NOT SETTABLE, and the page says so beside them:
- * the loop refusal (a guarantee, not a preference: a mapping graph that can
- * cycle is a bridge that feeds itself), and the digest's shape (newest in
- * full, up to four older as excerpts, the rest counted: that is the shape of
- * one legible message, not a rhythm, so it is not a dial).
+ *   /abilities/channel-bridge               the channels a bot is in, and joining one
+ *   /abilities/channel-bridge/mappings      which channel goes into which group, and how often
+ *   /abilities/channel-bridge/log           what was brought over, and what stopped
+ *   /abilities/channel-bridge/diagnostics   the last run, the last failure, the size limit
+ *   /publishing/announcements               whether a channel is public at all
+ *   /publishing/retention/channel-media     how long a fetched file is kept
+ *
+ * ── TWO DECISIONS, TWO PAGES, AND EACH SAYS WHICH IT IS ──────────────────────
+ *
+ * Whether a channel's announcements are public is decided on Channel announcements, per
+ * channel. Which stream shows a public channel is ticked on that stream's own page. The
+ * operator walks "show a channel in the stream" across both, so each names the other at the
+ * place where he would otherwise be stuck (D-235).
+ *
+ * ── WHAT IS NOT SETTABLE, AND SAID SO ────────────────────────────────────────
+ *
+ * The loop refusal (a bridge that can feed itself is not a preference) and the form of an
+ * announcement of several posts (newest in full, up to four older as one line each, the
+ * rest counted).
+ *
+ * Whether the ability is on for a bot is switched on All abilities; these pages state it and
+ * link there.
  */
 
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ViewContext } from '../server.js';
 import type { Queryable } from '../../db/pool.js';
-import { html, page, raw, type SafeHtml } from '../html.js';
-import { badge, card, factList, fmtDate, pageHeader, scopePanel, type ScopeLine } from './ui.js';
+import { escapeHtml, html, page, raw, type SafeHtml } from '../html.js';
+import {
+  actionForm,
+  factList,
+  field,
+  fmtDate,
+  linkButton,
+  notice,
+  pageHead,
+  row,
+  section,
+  statusTile,
+  statusTiles,
+  table,
+  tag,
+  textLink,
+  truncate,
+  type Control,
+} from './ui.js';
 import { listEmbedInstances } from '../../db/embeds.js';
+import { DEFAULT_ARCHIVE } from '../../archive/settings.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
-import { resolveSelectedBot } from '../selected-bot.js';
+import { resolveSelectedBot, type SelectedBot } from '../selected-bot.js';
+import { switchOnStep, switchReturnTo } from './plugins.js';
 import {
   bridgeForwardLog,
   deleteBridgeMapping,
@@ -37,12 +69,14 @@ import {
   setBridgeMappingEnabled,
   updateBridgeMappingCadence,
   upsertBridgeChannel,
+  type BridgeMediaState,
+  type ForwardKind,
+  type SuppressionReason,
 } from '../../plugins/channel-bridge/store.js';
 import {
   countBridgeMessagesWithoutOrigin,
   listChannelPublications,
   setChannelPublication,
-  type ChannelPublicationView,
 } from '../../plugins/channel-bridge/publication.js';
 import { refuseMapping, refusalText } from '../../plugins/channel-bridge/loop.js';
 import {
@@ -55,6 +89,7 @@ import {
 import { bridgeDiagnostics, noteBridgeError } from '../../plugins/channel-bridge/bridge-log.js';
 import { CHANNEL_BRIDGE_ID } from '../../plugins/channel-bridge/plugin.js';
 import {
+  CHANNEL_BRIDGE_DEFAULTS,
   MEDIA_RETENTION_MAX_DAYS,
   MEDIA_RETENTION_MIN_DAYS,
   type ChannelBridgeSettings,
@@ -68,14 +103,9 @@ import {
   sweepBridgeMedia,
 } from '../../plugins/channel-bridge/media-retention.js';
 import { getSetting, setSetting } from '../../db/settings.js';
-import {
-  applyPluginOverrides,
-  describePluginScopes,
-  PLUGIN_SETTING_SCOPES,
-  type PluginScopeView,
-} from '../../plugins/scope.js';
+import { applyPluginOverrides } from '../../plugins/scope.js';
 import { isPluginEnabled } from '../../plugins/registry.js';
-import { listAllPluginOverrides, listPluginOverridesForBot } from '../../db/plugin-overrides.js';
+import { listPluginOverridesForBot } from '../../db/plugin-overrides.js';
 import {
   connectBotToChannel,
   discoverBotChannels,
@@ -86,7 +116,30 @@ import { log } from '../../log.js';
 import { status } from '../status.js';
 import { writeAudit } from '../../db/audit.js';
 
-const INPUT_CLS = 'w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm';
+const CHANNELS = '/abilities/channel-bridge';
+const MAPPINGS = '/abilities/channel-bridge/mappings';
+const LOG = '/abilities/channel-bridge/log';
+const DIAGNOSTICS = '/abilities/channel-bridge/diagnostics';
+const ANNOUNCEMENTS = '/publishing/announcements';
+const RETENTION = '/publishing/retention/channel-media';
+const STREAMS = '/publishing/streams';
+const ROOMS = '/publishing/archive/rooms';
+const ABILITIES = '/abilities';
+
+/** The step that switches the bridge on for the bot being edited, coming back to `pagePath`. */
+function bridgeStep(
+  v: { csrf: string; selection: SelectedBot; selectedBotId: number | null; botName: string | null },
+  pagePath: string,
+): SafeHtml | null {
+  if (v.selectedBotId === null || v.botName === null) return null;
+  return switchOnStep({
+    pluginId: CHANNEL_BRIDGE_ID,
+    botId: v.selectedBotId,
+    botName: v.botName,
+    csrf: v.csrf,
+    returnTo: switchReturnTo(v.selection, pagePath),
+  });
+}
 
 function bodyString(body: unknown, key: string): string {
   const value = (body as Record<string, unknown> | null)?.[key];
@@ -100,93 +153,144 @@ function bodyInt(body: unknown, key: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function labelled(text: string, control: SafeHtml, help?: string): SafeHtml {
-  return html`<label class="block">
-    <span class="mb-1 block text-sm font-medium text-slate-700">${text}</span>
-    ${control}
-    ${help ? html`<span class="mt-1 block text-xs text-slate-500">${help}</span>` : ''}
-  </label>`;
-}
+/** What became of the file that came with a post, in words. Empty when it had none. */
+const MEDIA_WORDS: Record<BridgeMediaState, string> = {
+  none: '',
+  pending: 'its file is still being fetched',
+  stored: 'with its file',
+  failed: 'its file could not be fetched',
+  'too-large': 'its file is over the size limit and is left out',
+  swept: 'its file was deleted after the time it is kept',
+};
 
-function numberField(name: string, value: string, min: number, max: number): SafeHtml {
-  return html`<input
-    type="number"
-    name="${name}"
-    value="${value}"
-    min="${String(min)}"
-    max="${String(max)}"
-    class="${INPUT_CLS}"
-  />`;
+/** How a post went into the group. */
+const KIND_WORDS: Record<ForwardKind, string> = {
+  featured: 'in full',
+  summarized: 'as one line',
+  edit: 'corrected',
+  withdrawal: 'taken back',
+};
+
+/** Why a post ended without ever being announced. */
+const REASON_WORDS: Record<SuppressionReason, string> = {
+  'aged-out': 'too old when its turn came',
+  dismissed: 'dismissed here',
+  'loop-refused': 'it was one of her own announcements coming back',
+};
+
+/**
+ * A number that may be left empty, which is how a rhythm is switched off. Built like
+ * `field.number`, which cannot hold "no value".
+ */
+function numberOrEmpty(
+  name: string,
+  value: number | null,
+  o: { min: number; max: number; unit?: string; def?: number; form?: string; label: string },
+): Control {
+  const shown = value === null ? '' : String(value);
+  const def = o.def === undefined ? undefined : String(o.def);
+  return {
+    name,
+    changed: def !== undefined && shown !== def,
+    ...(def !== undefined ? { defaultText: `${def}${o.unit ? ` ${o.unit}` : ''}` } : {}),
+    html: html`<span class="fw fw-num"
+        ><input
+          class="fd"
+          type="number"
+          name="${name}"
+          value="${shown}"
+          min="${String(o.min)}"
+          max="${String(o.max)}"
+          ${def !== undefined ? raw(`data-default="${escapeHtml(def)}"`) : ''}
+          data-ctl="${name}"
+          aria-label="${o.label}"
+          ${o.form ? raw(`form="${escapeHtml(o.form)}"`) : ''} /></span
+      >${o.unit ? html`<span class="un">${o.unit}</span>` : ''}`,
+  };
 }
 
 /**
- * WHAT THIS PAGE CHANGES, on the shared surface (CCB-S5-043, D-213).
- *
- * `scopePanel` was lifted out of the Interaction page for this, rather than a second scope
- * surface being invented beside it: the operator has learned to read one shape, and two
- * would drift. The three kinds of control this page carries are named explicitly, because
- * only two of them are plugin settings:
- *
- *   the capability      per bot, from the plugin inventory
- *   the file ceiling    the deployment's, from the same inventory
- *   the mappings        per bot, and NOT a setting at all - they are rows, so the inventory
- *                       cannot carry them (the same note `scope.ts` makes about them)
- *   publication         per CHANNEL, which is neither, and is the one an operator is most
- *                       likely to assume is per bot because everything else here is
+ * A setting that is saved to an address of its own: one form inside its row. The page's save
+ * bar gathers it like any other; without a script its own Save button is there.
  */
-function bridgeScopePanel(
-  scopes: Map<string, PluginScopeView>,
-  bots: readonly { id: number; displayName: string }[],
-  selectedBotId: number | null,
-  counts: { mappings: number; channelsPublished: number; channelsKnown: number },
-): SafeHtml | null {
-  const lines: ScopeLine[] = [];
-  for (const p of PLUGIN_SETTING_SCOPES) {
-    if (p.pluginId !== CHANNEL_BRIDGE_ID) continue;
-    const v = scopes.get(`${p.pluginId}:${p.key}`);
-    if (!v) continue;
-    lines.push({
-      key: p.label,
-      scope: v.scope,
-      deviatingBotIds: v.deviatingBotIds,
-      sharedBotCount: v.sharedBotCount,
-      reason: v.reason,
-    });
-  }
-  // The two things an operator sets here that are not plugin settings, stated in the same
-  // list so the page's answer to "what am I editing" is complete rather than only complete
-  // for the settings that happen to live in an inventory.
-  lines.push({
-    key: 'Mappings and their cadences',
-    scope: 'per-bot',
-    deviatingBotIds: [],
-    sharedBotCount: 0,
-    // NOT the derived "per bot: none set": these are rows, so none set means none EXIST,
-    // which is a different statement from an override nobody has filled in.
-    badge: `per bot: ${String(counts.mappings)} here`,
-    reason:
-      'Rows rather than settings, so there is no shared value to inherit: a bot with no mapping does not bridge.',
-  });
-  lines.push({
-    key: 'Publish / publish unnamed',
-    scope: 'other',
-    deviatingBotIds: [],
-    sharedBotCount: 0,
-    badge: `per channel: ${String(counts.channelsPublished)} of ${String(counts.channelsKnown)} published`,
-    reason:
-      'Per CHANNEL, not per bot and not deployment-wide. Two bots subscribed to one channel are subscribed to one channel, so switching the bot above changes nothing here.',
-  });
-  return scopePanel({
-    lines,
-    bots: [...bots],
-    selectedBotId,
-    // The sidebar switcher above already chooses the bot for this page; a second row of bot
-    // links inside the panel would be two controls for one choice.
-    switcherHref: null,
-  });
+function rowForm(action: string, csrf: string, hidden: Record<string, string>, control: SafeHtml): SafeHtml {
+  return html`<form method="post" action="${action}" class="bk-rf" data-save>
+    <input type="hidden" name="_csrf" value="${csrf}" />
+    ${Object.entries(hidden).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}" />`)}
+    ${control}
+    <button type="submit" class="bt b2 bt-s sa-nojs">Save</button>
+  </form>`;
 }
 
-/** The iframe snippet for a standalone channel block, offered as the stream's snippet is. */
+function inForm(control: Control, action: string, csrf: string, hidden: Record<string, string> = {}): Control {
+  return { ...control, html: rowForm(action, csrf, hidden, control.html) };
+}
+
+interface BridgeQuery {
+  bot?: string;
+  saved?: string;
+  error?: string;
+  /** "Nothing was joined, and here is why" - neither success nor fault (D-202). */
+  notice?: string;
+  groupLink?: string;
+  channel?: string;
+  dest?: string;
+  since?: string;
+  until?: string;
+}
+
+/**
+ * The line a page shows after one of its forms was posted the plain way.
+ *
+ * FOUR STATES, BECAUSE THERE ARE FOUR (D-202). "Saved" means the step was taken; a refusal
+ * says what was refused; a pasted group link is its own refusal with its own words; and
+ * "nothing was joined, and here is why" is neither success nor fault. Rendering the last as
+ * either of the first two is what cost the operator a morning.
+ */
+function said(q: BridgeQuery): SafeHtml {
+  return html`${q.error ? notice('warn', 'Not done', q.error) : ''}
+  ${q.groupLink ? notice('warn', 'Nothing was joined', q.groupLink) : ''}
+  ${q.notice ? notice('plain', q.notice) : ''}
+  ${q.saved !== undefined && !q.error ? notice('ok', 'Saved') : ''}`;
+}
+
+/**
+ * Whether the bridge is on for the bot being edited. Stated, with the way to the switch: the
+ * switch itself is on All abilities and nowhere else. While it is off, `step` is the button
+ * that switches it on from here; when it is on, nothing of the step remains.
+ */
+function bridgeLine(botName: string | null, on: boolean, hasPairings: boolean, step: SafeHtml | null): SafeHtml {
+  if (botName === null) {
+    return notice(
+      'plain',
+      'You are looking at all bots',
+      'Whether the Channel Bridge is on is decided per bot. Choose a bot in the top bar to see it here.',
+      textLink(ABILITIES, 'All abilities'),
+    );
+  }
+  if (on) {
+    return notice(
+      'plain',
+      html`The Channel Bridge is on for ${botName}`,
+      'It is switched on and off per bot on All abilities.',
+      textLink(ABILITIES, 'All abilities'),
+    );
+  }
+  return notice(
+    hasPairings ? 'warn' : 'plain',
+    html`The Channel Bridge is off for ${botName}`,
+    hasPairings
+      ? 'This bot has channels paired with groups, and brings nothing over: posts that arrive are not kept and nothing is announced.'
+      : 'Posts that arrive from a channel are not kept and nothing is announced, until it is switched on for this bot.',
+    step === null
+      ? linkButton(ABILITIES, 'All abilities')
+      : html`<span style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px"
+          >${step}${textLink(ABILITIES, 'All abilities')}</span
+        >`,
+  );
+}
+
+/** The snippet for a block of announcements alone, offered as a stream's snippet is. */
 function channelBlockSnippet(publicOrigin: string, instanceId: string, publicIds: string[]): string {
   const query = publicIds.map((p) => `c=${encodeURIComponent(p)}`).join('&');
   const src = `${publicOrigin}/embed/${instanceId}/channels${query ? `?${query}` : ''}`;
@@ -196,379 +300,18 @@ function channelBlockSnippet(publicOrigin: string, instanceId: string, publicIds
   ].join('\n');
 }
 
-/**
- * Publication, per channel (CCB-S5-043, D-215).
- *
- * ── WHAT THIS CARD HAS TO SAY, AND WHY EACH SENTENCE IS HERE ─────────────────
- *
- * "An operator will assume [switching it off removes what was published]. It must either be
- * true or be denied on the page." It IS true: publication is derived on every read, so this
- * card states it as a fact rather than a hope.
- *
- * It also answers the question the operator cannot answer by looking at his own website:
- * which posts are published and which are not, per channel, counted through the same view a
- * visitor reads. A count computed from the switch would say "3 published" for three
- * announcements the quarantine had withheld.
- *
- * And it names the two things that are true but invisible from here: that the community
- * stream has its own switch on another page, and that announcements older than the origin
- * work can never be attributed and therefore never published.
- */
-function publicationCard(opts: {
-  csrf: string;
-  publications: readonly ChannelPublicationView[];
-  /** Channels the SELECTED bot holds a record of, stale records included. */
-  knownToThisBot: ReadonlySet<string>;
-  /** Channels that bot can currently use as a mapping source (the live ones). */
-  selectableKeys: ReadonlySet<string>;
-  unattributed: number;
-  inStream: boolean;
-  publicOrigin: string;
-  /** `every`: it shows every group and ticked no channel, so the switch below decides for it. */
-  instances: readonly { id: string; name: string; channelIds: readonly string[]; every: boolean }[];
-  botId: number | null;
-}): SafeHtml {
-  const { publications, knownToThisBot, selectableKeys } = opts;
-  const publishedChannels = publications.filter((p) => p.publish);
-  const instance = opts.instances[0];
-  const every = opts.instances.filter((i) => i.every);
-  const links = (list: readonly { id: string; name: string }[]): SafeHtml[] =>
-    list.map((i, n) => html`${n > 0 ? ', ' : ''}<a class="underline" href="/embeds/${i.id}">${i.name}</a>`);
-  const tickedIn = (publicId: string): SafeHtml => {
-    const where = opts.instances.filter((i) => i.channelIds.includes(publicId));
-    return html`<div class="text-xs text-slate-500">
-      ${where.length > 0 ? html`Ticked in the stream: ${links(where)}` : html`Not ticked in any <a class="underline" href="/embeds">stream</a>`}
-    </div>`;
-  };
-
-  /** "1 of 1 archived announcements are public" is not a sentence anybody writes. */
-  const publishedLine = (archived: number, published: number): string => {
-    const one = archived === 1;
-    if (published === 0) {
-      return one ? '1 archived announcement, not public' : `${String(archived)} archived, none public`;
-    }
-    if (published === archived) {
-      return one
-        ? 'its 1 archived announcement is public'
-        : `all ${String(archived)} archived announcements are public`;
-    }
-    return `${String(published)} of ${String(archived)} archived announcements are public`;
-  };
-
-  return card(
-    'Publish these announcements on the website',
-    html`<p class="mb-3 text-sm text-slate-500">
-        A switch per channel, because an operator wants one channel public and another
-        private. It is <strong>not</strong> per bot: two bots subscribed to one channel are
-        subscribed to one channel, and one decision covers it, which is also what makes the
-        decision survive a rejoin.
-      </p>
-      <div class="mb-4 rounded-lg border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-        <p>
-          <strong>Publishing a channel lets anybody read what was announced of it.</strong> Its
-          announcements stand in the announcement block, and its posts, once each, in every
-          stream whose page has the channel ticked under "Channels in this stream". The posts are
-          your own text, so no member consent is involved and none is asked for.
-        </p>
-        <p class="mt-2">
-          <strong>Switching it off removes them.</strong> Publication is worked out on every
-          request rather than stored, so a channel switched off is gone from the announcement
-          block and from every stream on the next page load. Nothing is left behind to sweep up.
-        </p>
-      </div>
-      ${/* The archived ANNOUNCEMENT is text (CCB-S5-043). The post's own row, which a stream with a
-        ticked channel shows, has the file, cleaned like a member's (CCB-S6-038). */ ''}
-      <div class="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-        <strong>Pictures and files</strong> are shown where the channel is ticked in a stream, in a
-        cleaned copy without metadata. The announcement block shows the words only.
-      </div>
-      ${publications.length === 0
-        ? html`<p class="mb-3 text-sm text-slate-500">
-            No channels yet. One appears here as soon as a bot knows about it.
-          </p>`
-        : html`<div class="overflow-x-auto">
-            <table class="mb-3 w-full text-left text-sm">
-              <thead>
-                <tr class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                  <th class="py-2 pr-3">Channel</th>
-                  <th class="py-2 pr-3">Public now</th>
-                  <th class="py-2 pr-3">Named</th>
-                  <th class="py-2">Acts on</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${publications.map((p) => {
-                  const label = p.channelName || p.channelKey;
-                  return html`<tr class="border-b border-slate-100 align-top">
-                    <td class="py-2 pr-3">
-                      <div class="font-medium">${label}</div>
-                      <div class="text-xs text-slate-500">
-                        ${publishedLine(p.archived, p.published)}
-                      </div>
-                      ${tickedIn(p.publicId)}
-                      ${p.orphaned
-                        ? html`<div class="mt-1 text-xs text-amber-800">
-                            No bot currently holds this channel, and its posts stay public while
-                            the switch is on. Kept on purpose: a rejoin gives the channel a new
-                            group id, and forgetting the decision every time would mean taking
-                            it again every time.
-                          </div>`
-                        : !knownToThisBot.has(p.channelKey)
-                          ? html`<div class="mt-1 text-xs text-slate-500">
-                              Known to another bot, not to the one selected above. The switch
-                              still acts on the channel.
-                            </div>`
-                          : selectableKeys.has(p.channelKey)
-                            ? null
-                            : html`<div class="mt-1 text-xs text-slate-500">
-                                This bot's record of it is stale, so it cannot be a mapping
-                                source until it is rejoined. Its archived announcements are
-                                unaffected, and this switch still governs them.
-                              </div>`}
-                    </td>
-                    <td class="py-2 pr-3">
-                      <form method="post" action="/bridge/publication/publish">
-                        <input type="hidden" name="_csrf" value="${opts.csrf}" />
-                        <input type="hidden" name="channelKey" value="${p.channelKey}" />
-                        <input type="hidden" name="botProfileId" value="${String(opts.botId ?? '')}" />
-                        <input type="hidden" name="publish" value="${p.publish ? 'off' : 'on'}" />
-                        <div class="mb-1">${badge(p.publish ? 'public' : 'not public', p.publish ? 'green' : 'slate')}</div>
-                        <button type="submit" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-100">
-                          ${p.publish ? `Stop publishing ${label}` : `Publish ${label}`}
-                        </button>
-                      </form>
-                    </td>
-                    <td class="py-2 pr-3">
-                      <form method="post" action="/bridge/publication/anonymise">
-                        <input type="hidden" name="_csrf" value="${opts.csrf}" />
-                        <input type="hidden" name="channelKey" value="${p.channelKey}" />
-                        <input type="hidden" name="botProfileId" value="${String(opts.botId ?? '')}" />
-                        <input type="hidden" name="anonymise" value="${p.anonymise ? 'off' : 'on'}" />
-                        <div class="mb-1">${badge(p.anonymise ? 'not named' : 'named', p.anonymise ? 'amber' : 'slate')}</div>
-                        <button type="submit" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-100">
-                          ${p.anonymise ? `Name ${label}` : `Publish ${label} unnamed`}
-                        </button>
-                      </form>
-                    </td>
-                    <td class="py-2 text-xs text-slate-500">
-                      <div>Everything announced from <strong>${label}</strong>, in every stream and in the block.</div>
-                      <div class="mt-1 font-mono">${p.channelKey}</div>
-                      ${p.publish
-                        ? html`<div class="mt-1">Block id: <span class="font-mono">${p.publicId}</span></div>`
-                        : null}
-                    </td>
-                  </tr>`;
-                })}
-              </tbody>
-            </table>
-          </div>`}
-      <div class="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-        <p>
-          <strong>Publishing a channel unnamed</strong> hides the channel and nothing else. The
-          post keeps every word it was sent with; what goes is the channel's name, including
-          where it appears inside the announcement's own attribution line, and the channel is
-          not named in either surface's filter either. Two consequences worth knowing: such a
-          post is not findable by searching the archive, because what a search reads is the
-          words of the post and the name was among them; and the name it was sent under stays
-          in your own records here, since this hides it from visitors rather than erasing it.
-        </p>
-        <p class="mt-2">
-          Naming the channel is the honest state and the default. Turn this on only where you
-          are republishing somebody else's channel and the source is not yours to advertise.
-        </p>
-      </div>
-      ${opts.unattributed > 0
-        ? html`<div class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            <strong>${String(opts.unattributed)} archived announcement${opts.unattributed === 1 ? '' : 's'} cannot be
-            attributed to a channel, and can never be published.</strong>
-            The channel each came from was only ever recorded on the forward log, and that
-            record was already removed with its channel or its mapping before this became a
-            column on the announcement itself. There is nothing left to recover it from: the
-            only remaining starting point would be the group id, which is exactly the value a
-            rejoin changes. They stay in the archive, unpublished, and no switch will reach
-            them.
-          </div>`
-        : null}
-      <div class="mb-3 rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm">
-        <p>
-          <strong>In streams of every group without a ticked channel:</strong>
-          ${inStreamBadge(opts.inStream)}
-        </p>
-        <p class="mt-1 text-xs text-slate-500">
-          This one switch is for the streams that show every group and have no channel ticked:
-          ${every.length > 0 ? links(every) : 'there is none at the moment'}. They show the announcements of every public
-          channel, each time they were repeated. A stream with a ticked channel does not follow
-          it: there the ticks decide. A stream limited to groups without a ticked channel shows no
-          channel posts. The announcement block below does not follow it either.
-        </p>
-        ${
-          /* THE SWITCH IS HERE, NOT ONLY NAMED HERE (CCB-S5-050, D-235).
-             This card stated the setting and then sent the operator to another page to
-             change it. He read the badge as the feature being unavailable and hunted for
-             it before asking. The two DECISIONS stay separate, which is his own design and
-             is right; what was wrong is that a control was described where it could not be
-             operated. It writes the same `categories.bridge` the Archiving page writes, so
-             there is one setting with two doors rather than two settings. */ ''
-        }
-        <form method="post" action="/bridge/in-stream" class="mt-2 flex items-center gap-2">
-          <input type="hidden" name="_csrf" value="${opts.csrf}" />
-          <input type="hidden" name="value" value="${opts.inStream ? 'off' : 'on'}" />
-          <button
-            type="submit"
-            class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            ${opts.inStream ? 'Take announcements out of the stream' : 'Show announcements in the stream'}
-          </button>
-          <span class="text-xs text-slate-500">
-            Also on <a class="underline" href="/interaction/archiving">Interaction, Archiving</a>,
-            where it sits with the other categories.
-          </span>
-        </form>
-      </div>
-      ${instance === undefined
-        ? html`<p class="text-sm text-slate-500">
-            Create an embed instance on the <a class="underline" href="/embeds">Embeds</a> page
-            to get the snippet for a standalone announcements block.
-          </p>`
-        : html`<h3 class="mb-1 mt-4 text-sm font-semibold text-slate-700">
-              The standalone announcements block
-            </h3>
-            <p class="mb-2 text-sm text-slate-500">
-              Announcements and nothing else, for a site that wants your announcements and none
-              of the consent machinery. A member's message cannot appear in it. Paste this into
-              a page; the auto-height script keeps the iframe sized. It does not live-update
-              like the stream does, so a switch changed here reaches it on the next page load.
-            </p>
-            ${publishedChannels.length === 0
-              ? html`<p class="mb-2 text-xs text-amber-800">
-                  Nothing is published yet, so this block would render empty. Switch a channel
-                  on above first.
-                </p>`
-              : null}
-            <label class="block">
-              <span class="mb-1 block text-xs font-medium text-slate-700">
-                Every published channel (${String(publishedChannels.length)}), through
-                ${instance.name}
-              </span>
-              <textarea
-                readonly
-                rows="4"
-                class="w-full rounded-lg border border-slate-300 bg-slate-50 p-2 font-mono text-xs"
-              >
-${channelBlockSnippet(opts.publicOrigin, instance.id, [])}</textarea
-              >
-            </label>
-            ${publishedChannels.map(
-              (p) => html`<label class="mt-2 block">
-                <span class="mb-1 block text-xs font-medium text-slate-700">
-                  Only ${p.channelName || p.channelKey}
-                </span>
-                <textarea
-                  readonly
-                  rows="4"
-                  class="w-full rounded-lg border border-slate-300 bg-slate-50 p-2 font-mono text-xs"
-                >
-${channelBlockSnippet(opts.publicOrigin, instance.id, [p.publicId])}</textarea
-                >
-              </label>`,
-            )}
-            <p class="mt-2 text-xs text-slate-500">
-              For a block carrying several but not all channels, repeat
-              <code>c=&lt;block id&gt;</code> in the URL, once per channel. Each channel's block
-              id is in the table above.
-            </p>`}`,
-  );
+/** "1 of 1 archived announcements are public" is not a sentence anybody writes. */
+function publishedLine(archived: number, published: number): string {
+  const one = archived === 1;
+  if (archived === 0) return 'Nothing was announced from it yet.';
+  if (published === 0) {
+    return one ? '1 announcement is kept, and it is not public.' : `${String(archived)} announcements are kept, none is public.`;
+  }
+  if (published === archived) {
+    return one ? 'Its 1 announcement is public.' : `All ${String(archived)} announcements are public.`;
+  }
+  return `${String(published)} of ${String(archived)} announcements are public.`;
 }
-
-/** The stream's own state, said in both directions rather than only when it is off. */
-function inStreamBadge(on: boolean): SafeHtml {
-  return on
-    ? html`${badge('shown', 'green')}
-        <span class="text-xs text-slate-600">
-          Announcements of public channels appear there beside members' messages.
-        </span>`
-    : html`${badge('not shown', 'slate')}
-        <span class="text-xs text-slate-600">
-          Announcements do not appear there. They are still public in the announcement block,
-          and each still has its own address.
-        </span>`;
-}
-
-/**
- * The bridge's five sub-pages (CCB-S5-058, D-246).
- *
- * ── WHY THIS IS A SECTION AND NOT A LONG PAGE ────────────────────────────────
- *
- * It was one page you scrolled for a kilometre, and its sidebar showed the Plugins list
- * rather than its own pages, because the page declared `active: 'plugins'` - it named the
- * menu above it, so `deepestSectionFor` found the menu above it. The Music Library had
- * already solved this shape, which is why this copies it rather than designing it again:
- * same section registration, same sidebar behaviour, same scope panel placement.
- *
- * ── THE SPLIT IS THE SEAMS THAT WERE ALREADY THERE ───────────────────────────
- *
- * Each entry is one card, or one group of cards, that the page already rendered. Nothing
- * was regrouped and nothing new was invented: Mappings keeps the pending-post digest that
- * belongs to it, the Forward log keeps the suppressed list that explains its gaps, and
- * Diagnostics keeps the scope panel and the deployment bound.
- *
- * The ORDER is the order an operator meets them: you join a channel, you map it, you decide
- * whether it publishes, then you look at what happened and why.
- */
-const BRIDGE_SECTIONS: readonly {
-  key: string;
-  path: string;
-  label: string;
-  /** What THIS page is for. `{bot}` is filled with the selected bot's name. */
-  blurb: string;
-}[] = [
-  {
-    key: 'channels',
-    path: '/bridge',
-    label: 'Channels',
-    blurb:
-      'The channels {bot} knows, and how to join another. A mapping can only read from a ' +
-      'channel that appears here.',
-  },
-  {
-    key: 'mappings',
-    path: '/bridge/mappings',
-    label: 'Mappings',
-    blurb:
-      'Which channel feeds which group, and on what rhythm. These mappings are {bot}’s ' +
-      'alone.',
-  },
-  {
-    key: 'publishing',
-    path: '/bridge/publishing',
-    label: 'Publishing',
-    blurb:
-      'Whether an announcement also appears on the public website, per channel, and where a ' +
-      'site can embed the block.',
-  },
-  {
-    key: 'log',
-    path: '/bridge/log',
-    label: 'Forward log',
-    blurb: 'What was forwarded, when, and what stopped without ever being announced.',
-  },
-  {
-    key: 'diagnostics',
-    path: '/bridge/diagnostics',
-    label: 'Diagnostics',
-    blurb:
-      'The last tick, the last error, and the storage limits. The limits are deployment-wide ' +
-      'rather than {bot}’s.',
-  },
-  {
-    key: 'retention',
-    path: '/bridge/retention',
-    label: 'Retention',
-    blurb:
-      'What the bridge media tree holds, and when a file whose announcement is over is ' +
-      'deleted. Deployment-wide, and off until you switch it on.',
-  },
-];
 
 interface BridgeRetentionFacts {
   sweepable: { rows: number; bytes: number };
@@ -632,29 +375,11 @@ async function loadBridgeRetentionFacts(
 export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
   const { db, plugins } = ctx;
 
-  interface BridgeQuery {
-    bot?: string;
-    saved?: string;
-    error?: string;
-    /** "Nothing was joined, and here is why" - neither success nor fault (D-202). */
-    notice?: string;
-    groupLink?: string;
-    channel?: string;
-    dest?: string;
-    since?: string;
-    until?: string;
-  }
-
-  const renderBridge = async (
-    req: FastifyRequest<{ Querystring: BridgeQuery }>,
-    reply: FastifyReply,
-  ): Promise<string> => {
-    // WHICH SUB-PAGE (CCB-S5-058, D-246). One handler behind five paths, because the five
-    // sections share every fact they render and splitting the LOADER would mean five copies
-    // of the bot resolution, the plugin state and the room index. What differs is which
-    // cards render and which nav key is active, and that is what a section is.
-    const section =
-      BRIDGE_SECTIONS.find((s) => s.path === req.routeOptions.url)?.key ?? 'channels';
+  /**
+   * What every one of the six pages needs: the bot being edited, whether the bridge is on for
+   * it, its channels and the names of its rooms.
+   */
+  const load = async (req: FastifyRequest<{ Querystring: BridgeQuery }>) => {
     const csrf = req.session?.csrfToken ?? '';
     const botProfiles = await listBotOnboardingProfiles(db);
     const selection = resolveSelectedBot(
@@ -663,14 +388,16 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       req.session?.selectedBotProfileId ?? null,
     );
     const selectedBotId = selection.selectedId;
+    const botName = selection.selectedName;
+    const tabQuery = selection.fromUrl ? `bot=${String(selectedBotId ?? 'shared')}` : undefined;
 
-    // THE ROWS, NOT THE CACHE (the CCB-S5-011 lesson, same as the Plugins page):
-    // a cold cache answers fail-closed and the first render would show the
-    // capability off when the operator just turned it on.
+    // THE ROWS, NOT THE CACHE (the CCB-S5-011 lesson, same as the abilities list): a cold
+    // cache answers fail-closed and the first render would show the ability off when the
+    // operator just turned it on.
     const shared = plugins.getStates();
     const overrides = selectedBotId === null ? [] : await listPluginOverridesForBot(db, selectedBotId);
-    const effective = applyPluginOverrides(shared, overrides);
-    const enabledHere = isPluginEnabled(effective, CHANNEL_BRIDGE_ID);
+    const enabledHere =
+      selectedBotId !== null && isPluginEnabled(applyPluginOverrides(shared, overrides), CHANNEL_BRIDGE_ID);
 
     // ── A CHANNEL WHOSE GROUP THE CORE NO LONGER HAS IS NOT A SOURCE (D-204) ──
     //
@@ -680,10 +407,9 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     // operator picked the dead one, and the tick then ran 1516 times, succeeding every time,
     // looking for posts on a channel that receives nothing.
     //
-    // Clearing the record now removes the row as well, but that only fixes the case somebody
-    // clears. This is the guard for every other way a group id goes stale, and it is derived
-    // from the core rather than stored: a channel is offered only while the bot still holds
-    // a record of its group.
+    // This is the guard for every way a group id goes stale, and it is derived from the core
+    // rather than stored: a channel is offered only while the bot still holds a record of
+    // its group.
     const allChannels = selectedBotId === null ? [] : await listBridgeChannels(db, selectedBotId);
     const liveGroupIds = new Set(
       captureRoomState()
@@ -694,82 +420,456 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     // With no room index yet (the bot is not running) nothing is filtered, because an empty
     // index would otherwise hide every channel and read as "you have none".
     const channels =
-      liveGroupIds.size === 0
-        ? allChannels
-        : allChannels.filter((c) => liveGroupIds.has(c.sourceGroupId));
-    // ── NAME FIRST, ID BESIDE IT (CCB-S5-041) ──────────────────────────────
+      liveGroupIds.size === 0 ? allChannels : allChannels.filter((c) => liveGroupIds.has(c.sourceGroupId));
+    const staleChannels =
+      liveGroupIds.size === 0 ? [] : allChannels.filter((c) => !liveGroupIds.has(c.sourceGroupId));
+
+    // ── NAME FIRST, NUMBER BESIDE IT (CCB-S5-041) ──────────────────────────
     //
-    // The destination picker offered "group 8" and nothing else, so the operator picked his
-    // room by typing a number he had learned from a LOG LINE - and that number had been 4
-    // that morning, before a rejoin moved it. The console was asking him to remember a value
-    // that means nothing to him and changes underneath him.
-    //
-    // The room index already resolves names, which is why the Capture page shows Cyb3rD3sk
-    // rather than 4. Both are shown everywhere from here: the NAME first because it is what
-    // he thinks in, the ID beside it because it is what the logs and the database speak, and
-    // he reads both every day.
+    // The group picker offered "group 8" and nothing else, so the operator picked his room
+    // by typing a number he had learned from a log line, and that number had been 4 that
+    // morning, before a rejoin moved it. Both are shown everywhere: the NAME first because
+    // it is what he thinks in, the number beside it because it is what the logs speak.
     const roomNames = new Map<number, string>();
     for (const r of captureRoomState().rooms) {
       for (const rec of r.records) {
         if (rec.botProfileId === selectedBotId) roomNames.set(rec.groupId, r.displayName);
       }
     }
-    /** `Cyb3rD3sk (group 8)`, or `group 8` when the index has never seen it. */
+    /** `Cyb3rD3sk (group 8)`, or `group 8` when the room index has never seen it. */
     const withId = (groupId: number): string => {
       const name = roomNames.get(groupId);
       return name === undefined ? `group ${String(groupId)}` : `${name} (group ${String(groupId)})`;
     };
 
-    const staleChannels =
-      liveGroupIds.size === 0 ? [] : allChannels.filter((c) => !liveGroupIds.has(c.sourceGroupId));
     const mappings = selectedBotId === null ? [] : await listBridgeMappings(db, selectedBotId);
-    const settings = plugins.channelBridgeSettings();
-    // The retention page's shape (CCB-S5-064, the D-240 rule): the COUNT is computed and
-    // shown before any switch is touched, so the operator reads what a sweep would do
-    // before anything can do it. Loaded only for this section - the orphan half walks the
-    // media tree.
-    const retentionFacts =
-      section === 'retention'
-        ? await loadBridgeRetentionFacts(db, ctx.cfg.bridgeMediaRoot, settings)
-        : null;
-    const diag = bridgeDiagnostics();
-    const suppressions = await listBridgeSuppressions(db, 20);
+    return {
+      csrf,
+      selection,
+      selectedBotId,
+      botName,
+      tabQuery,
+      enabledHere,
+      allChannels,
+      channels,
+      staleChannels,
+      withId,
+      mappings,
+    };
+  };
 
-    // ── PUBLICATION (CCB-S5-043, D-215) ────────────────────────────────────
-    //
-    // Keyed on the CHANNEL rather than on this bot's record of it, so the list is not
-    // filtered by the selected bot: two bots subscribed to one channel are subscribed to ONE
-    // channel, and one decision covers it. The rows a bot here does know are marked, and the
-    // orphans are marked too, because a switch still holding content public after its
-    // channel record is gone is the thing an operator will look for and not find otherwise.
-    const publications = await listChannelPublications(db);
-    // FROM `allChannels`, NOT the selectable list. `channels` is filtered by the live room
-    // index (D-204), so building this from it labelled every one of THIS bot's own channels
-    // "known to another bot" the moment the index had not resolved them - a sentence that was
-    // simply untrue, on a page whose whole job is saying what a control acts on.
-    const knownToThisBot = new Set(allChannels.map((c) => c.channelKey));
-    const selectableKeys = new Set(channels.map((c) => c.channelKey));
-    const pluginScopes = describePluginScopes(
-      (await listAllPluginOverrides(db)).filter((o) => o.pluginId === CHANNEL_BRIDGE_ID),
-      botProfiles.length,
+  const head = (tab: string, tabQuery: string | undefined): SafeHtml =>
+    pageHead('abilities:channel-bridge', { tab, ...(tabQuery ? { tabQuery } : {}) });
+
+  /** What is said in place of a section's controls while no bot is chosen. */
+  const CHOOSE_A_BOT = 'This is set per bot. Choose a bot in the top bar first.';
+
+  /* ── Channels ────────────────────────────────────────────────────────────── */
+
+  app.get<{ Querystring: BridgeQuery }>(CHANNELS, async (req, reply) => {
+    const v = await load(req);
+    const botField = String(v.selectedBotId ?? '');
+
+    const known = section({
+      title: 'Channels this bot is in',
+      id: 'channels',
+      purpose:
+        'A channel is listed once a post arrived from it, or after the list was read again. Only a channel listed here can be brought into a group.',
+      scope: 'bot',
+      botName: v.botName,
+      rows:
+        v.selectedBotId === null
+          ? [row({ label: 'No bot is chosen', id: 'channels-none', blocked: CHOOSE_A_BOT })]
+          : [
+              ...(v.channels.length === 0
+                ? [
+                    row({
+                      label: 'No channel yet',
+                      id: 'channels-none',
+                      hint: 'Join one below, or read the list again if this bot is already in one.',
+                    }),
+                  ]
+                : v.channels.map((c) =>
+                    row({
+                      label: c.channelName,
+                      id: `channel-${String(c.sourceGroupId)}`,
+                      wideText: true,
+                      hint: `Last post: ${c.lastPostAt ? fmtDate(c.lastPostAt.toISOString()) : 'none yet'}. Group ${String(c.sourceGroupId)} in the chat program.`,
+                      ...(c.link
+                        ? {}
+                        : {
+                            warn: 'Its address is not known yet, so a decision to publish it would not carry over if this bot leaves and joins again. Reading the list again fetches the address when the chat program has it.',
+                          }),
+                      control: html`<a class="tb" href="${MAPPINGS}${v.tabQuery ? `?${v.tabQuery}` : ''}">Which channel goes where</a>`,
+                    }),
+                  )),
+              /*
+                NOT FILTERED IN SILENCE (CCB-S3-023, D-204). A channel that vanished from the
+                picker with no explanation is the same defect one step quieter: the operator
+                would look for a source he had seen before and find nothing. Say which, and why.
+              */
+              ...v.staleChannels.map((c) =>
+                row({
+                  label: `${c.channelName}, left over`,
+                  id: `left-over-${String(c.sourceGroupId)}`,
+                  wideText: true,
+                  hint: `Group ${String(c.sourceGroupId)} in the chat program.`,
+                  warn: 'No longer usable. It is left over from a membership this bot no longer holds: joining again gives the same channel a new number, so this record can never receive a post again. Clear the record under Rooms and bots.',
+                  control: textLink(ROOMS, 'Rooms and bots'),
+                }),
+              ),
+              row({
+                label: 'Read the list again',
+                id: 'channels-refresh',
+                hint: 'Asks the chat program which channels this bot is in, and adds the ones missing here.',
+                control: actionForm({
+                  action: '/bridge/channels/refresh',
+                  csrf: v.csrf,
+                  label: 'Read the list again',
+                  fields: { botProfileId: botField },
+                }),
+              }),
+            ],
+    });
+
+    /*
+      A GROUP LINK IS REFUSED, AND THE REFUSAL HAS NO BUTTON (CCB-S5-040, D-198).
+
+      This used to render "Join that group anyway" beside the refusal. That made the wrong
+      outcome one click away at the moment the operator had just demonstrated he was confused
+      about what he pasted, and the one time it fired it put the bot into a group it captured
+      and answered in, unremovable from the console.
+
+      Removing the form also removed something quieter: it carried the pasted link back
+      through the URL as `?pending=`, which put a room credential in a query string, in the
+      access log and in browser history. There is no `pending` any more.
+    */
+    const join =
+      v.selectedBotId === null
+        ? section({
+            title: 'Join a channel',
+            id: 'join',
+            purpose: 'A channel is joined by one bot.',
+            scope: 'bot',
+            botName: v.botName,
+            rows: [row({ label: 'Link of the channel', id: 'join-link', blocked: CHOOSE_A_BOT })],
+          })
+        : section({
+            title: 'Join a channel',
+            id: 'join',
+            purpose:
+              'What a channel carries is not end-to-end encrypted: the servers that pass it on can read it. Bring over only channels whose content you consider public, because it already is.',
+            scope: 'bot',
+            botName: v.botName,
+            form: {
+              action: '/bridge/connect',
+              csrf: v.csrf,
+              hidden: { botProfileId: botField },
+              action_only: true,
+              save: 'Join the channel',
+            },
+            rows: [
+              row({
+                label: 'Link of the channel',
+                id: 'join-link',
+                hint: 'The SimpleX link of a channel. The link of a group is refused here: a bot joins a group by invitation.',
+                control: field.text('link', '', { placeholder: 'Paste the link of a SimpleX channel' }),
+              }),
+            ],
+          });
+
+    reply.type('text/html');
+    return page({
+      title: 'Channel Bridge',
+      active: 'abilities:channel-bridge',
+      csrfToken: v.csrf,
+      botSwitcher: { ...v.selection, returnTo: CHANNELS, scope: 'mixed' },
+      body: html`${head('channels', v.tabQuery)}${said(req.query)}
+      ${bridgeLine(v.botName, v.enabledHere, v.mappings.length > 0, bridgeStep(v, CHANNELS))}${known}${join}`,
+    });
+  });
+
+  /* ── Which channel goes where ────────────────────────────────────────────── */
+
+  app.get<{ Querystring: BridgeQuery }>(MAPPINGS, async (req, reply) => {
+    const v = await load(req);
+    const botField = String(v.selectedBotId ?? '');
+    const q = v.tabQuery ? `?${v.tabQuery}` : '';
+
+    /** The four settings of a rhythm, for an existing pairing (`form`) or a new one. */
+    const rhythm = (
+      prefix: string,
+      values: { interval: number | null; count: number | null; maxAge: number; repeats: number },
+      form?: { id: string; action: string },
+    ): SafeHtml[] => {
+      const f = form ? { form: form.id } : {};
+      const last = numberOrEmpty('maxRepeats', values.repeats, {
+        min: 1,
+        max: 50,
+        unit: 'times',
+        def: DEFAULT_MAX_REPEATS,
+        label: 'Announce one post at most',
+        ...f,
+      });
+      return [
+        row({
+          label: 'Announce every',
+          id: `${prefix}-interval`,
+          hint: 'By the clock. Left empty, the clock is not used and only the number of messages decides.',
+          control: numberOrEmpty('intervalMinutes', values.interval, {
+            min: 1,
+            max: 10080,
+            unit: 'minutes',
+            def: DEFAULT_INTERVAL_MINUTES,
+            label: 'Announce every',
+            ...f,
+          }),
+        }),
+        row({
+          label: 'Or after this many messages from members',
+          id: `${prefix}-count`,
+          hint: 'By how busy the group is. Left empty, messages are not counted. With both set, whichever comes first announces. One of the two must stay set.',
+          control: numberOrEmpty('messageCount', values.count, {
+            min: 1,
+            max: 10000,
+            unit: 'messages',
+            def: DEFAULT_MESSAGE_COUNT,
+            label: 'Or after this many messages from members',
+            ...f,
+          }),
+        }),
+        row({
+          label: 'Leave out posts older than',
+          id: `${prefix}-age`,
+          hint: 'A post older than this is never announced, and is listed under "What was brought over" as stopped.',
+          control: numberOrEmpty('maxAgeHours', values.maxAge, {
+            min: 1,
+            max: 720,
+            unit: 'hours',
+            def: DEFAULT_MAX_AGE_HOURS,
+            label: 'Leave out posts older than',
+            ...f,
+          }),
+        }),
+        row({
+          label: 'Announce one post at most',
+          id: `${prefix}-repeats`,
+          hint: 'A post is announced again at each turn until it reaches this number. Then it is finished.',
+          // The form these four belong to stands in the last of their rows, so that without a
+          // script it has a Save of its own.
+          control: form
+            ? {
+                ...last,
+                html: html`${last.html}
+                  <form id="${form.id}" method="post" action="${form.action}" class="bk-rf" data-save>
+                    <input type="hidden" name="_csrf" value="${v.csrf}" />
+                    <button type="submit" class="bt b2 bt-s sa-nojs">Save the rhythm</button>
+                  </form>`,
+              }
+            : last,
+        }),
+      ];
+    };
+
+    const pairings = v.mappings.map((m) => {
+      const ch = v.allChannels.find((c) => c.sourceGroupId === m.sourceGroupId);
+      const usable = v.channels.some((c) => c.sourceGroupId === m.sourceGroupId);
+      const channelName = ch?.channelName ?? `channel ${String(m.sourceGroupId)}`;
+      const title = `${channelName} into ${v.withId(m.destGroupId)}`;
+      const id = `pairing-${String(m.id)}`;
+      return section({
+        title,
+        id,
+        purpose: `Posts from ${channelName} are announced in ${v.withId(m.destGroupId)}. Last announced: ${m.lastSentAt ? fmtDate(m.lastSentAt.toISOString()) : 'never'}.`,
+        scope: 'bot',
+        botName: v.botName,
+        rows: [
+          usable
+            ? null
+            : row({
+                label: 'Its channel is no longer usable',
+                id: `${id}-channel`,
+                wideText: true,
+                warn: 'This pairing reads from a record of the channel that can never receive a post again, so it brings nothing over. Join the channel again, pair the new record with the group, and remove this pairing.',
+                control: textLink(`${CHANNELS}${q}`, 'Channels'),
+              }),
+          row({
+            label: 'Bring posts over',
+            id: `${id}-on`,
+            hint: 'Off keeps this pairing, its rhythm and the record of what it brought over. It only stops announcing.',
+            control: inForm(
+              field.toggle('enabled', m.enabled, { value: 'on', label: `Bring posts over: ${title}` }),
+              `/bridge/mappings/${String(m.id)}/toggle`,
+              v.csrf,
+            ),
+          }),
+          row({
+            label: 'Remove this pairing',
+            id: `${id}-remove`,
+            hint: 'Deletes the pairing together with the record of what it brought over. What was already announced in the group stays there.',
+            control: actionForm({
+              action: `/bridge/mappings/${String(m.id)}/delete`,
+              csrf: v.csrf,
+              label: 'Remove',
+              tone: 'danger',
+              small: true,
+              fields: { confirm: 'on' },
+              confirm: `Remove "${title}" and the record of what it brought over?`,
+            }),
+          }),
+        ],
+        advanced: rhythm(
+          id,
+          { interval: m.intervalMinutes, count: m.messageCount, maxAge: m.maxAgeHours, repeats: m.maxRepeats },
+          { id: `${id}-rhythm`, action: `/bridge/mappings/${String(m.id)}/cadence` },
+        ),
+      });
+    });
+
+    // The numbers only: the messages table deliberately stores no group name (the stable id
+    // is the key everywhere, briefing S1 §9), so the picker offers the groups she has
+    // recorded from, named through the room index where it knows them.
+    const destGroups = await db.query<{ group_id: string | number }>(
+      `SELECT DISTINCT group_id FROM messages WHERE NOT channel_post ORDER BY group_id LIMIT 100`,
     );
-    const unattributed = await countBridgeMessagesWithoutOrigin(db);
-    // Whether a published announcement ALSO shows in the community stream. A different
-    // question from publication, and one this page must answer because the control lives on
-    // another page (D-205: name what the operator cannot see from here).
-    const inStream = ctx.archive.get().categories.bridge;
-    const embedInstances = await listEmbedInstances(db);
 
-    const pendingByChannel = new Map<number, Awaited<ReturnType<typeof pendingBridgePosts>>>();
-    for (const ch of channels) {
-      pendingByChannel.set(
-        ch.sourceGroupId,
-        selectedBotId === null ? [] : await pendingBridgePosts(db, selectedBotId, ch.sourceGroupId),
-      );
+    const addPurpose =
+      'A channel can go into several groups, and a group can hear from several channels, each pair with its own rhythm. A channel can never be the target, nor a group that another pairing reads from: the bridge must not be able to feed itself, and a pairing that could is refused with the reason.';
+    const add =
+      v.selectedBotId === null
+        ? section({
+            title: 'Bring a channel into a group',
+            id: 'add',
+            purpose: addPurpose,
+            scope: 'bot',
+            botName: v.botName,
+            rows: [row({ label: 'Channel', id: 'add-channel', blocked: CHOOSE_A_BOT })],
+          })
+        : section({
+            title: 'Bring a channel into a group',
+            id: 'add',
+            purpose: addPurpose,
+            scope: 'bot',
+            botName: v.botName,
+            form: {
+              action: '/bridge/mappings/create',
+              csrf: v.csrf,
+              hidden: { botProfileId: botField },
+              action_only: true,
+              save: 'Add this pairing',
+            },
+            rows: [
+              row({
+                label: 'Channel',
+                id: 'add-channel',
+                hint: 'One of the channels this bot is in.',
+                ...(v.channels.length === 0
+                  ? {
+                      blocked: html`No channel is listed for this bot yet.
+                        <a href="${CHANNELS}${q}#join">Join a channel</a> first.`,
+                    }
+                  : {}),
+                control: field.select(
+                  'sourceGroupId',
+                  String(v.channels[0]?.sourceGroupId ?? ''),
+                  v.channels.map((c) => [String(c.sourceGroupId), `${c.channelName} (group ${String(c.sourceGroupId)})`] as const),
+                ),
+              }),
+              row({
+                label: 'Group',
+                id: 'add-group',
+                hint: 'The groups she has recorded messages in. For a group she has recorded nothing in yet, leave this unchosen and give its number under Advanced.',
+                control: field.select('destGroupId', '', [
+                  ['', 'None chosen'],
+                  ...destGroups.rows.map((g) => [String(g.group_id), v.withId(Number(g.group_id))] as const),
+                ]),
+              }),
+            ],
+            advanced: [
+              row({
+                label: 'Number of a group that is not in the list',
+                id: 'add-group-number',
+                hint: 'The number the chat program gives the group. Used only when no group is chosen above.',
+                control: numberOrEmpty('destGroupIdCustom', null, {
+                  min: 1,
+                  max: 2147483647,
+                  label: 'Number of a group that is not in the list',
+                }),
+              }),
+              ...rhythm('add', {
+                interval: DEFAULT_INTERVAL_MINUTES,
+                count: DEFAULT_MESSAGE_COUNT,
+                maxAge: DEFAULT_MAX_AGE_HOURS,
+                repeats: DEFAULT_MAX_REPEATS,
+              }),
+            ],
+          });
+
+    const pending: { channel: string; post: Awaited<ReturnType<typeof pendingBridgePosts>>[number] }[] = [];
+    if (v.selectedBotId !== null) {
+      for (const ch of v.channels) {
+        for (const post of await pendingBridgePosts(db, v.selectedBotId, ch.sourceGroupId)) {
+          pending.push({ channel: ch.channelName, post });
+        }
+      }
     }
+    const waiting = section({
+      title: 'Waiting to be announced',
+      id: 'waiting',
+      purpose: `Posts that arrived and have turns left. When several wait at one turn they go out as one announcement: the newest in full, up to ${String(DIGEST_SUMMARY_CAP)} older ones as one line each, and the rest counted. That form is fixed, because it is what keeps one announcement readable.`,
+      scope: 'bot',
+      botName: v.botName,
+      body:
+        pending.length === 0
+          ? html`<div class="cb mut">Nothing is waiting.</div>`
+          : table(
+              ['Post', 'Channel', 'Posted', 'Announced', ''],
+              pending.map(
+                ({ channel, post: p }) => html`<tr>
+                  <td>
+                    ${truncate(p.text, 120)}
+                    ${MEDIA_WORDS[p.mediaState] ? html`<div class="sm mut">${MEDIA_WORDS[p.mediaState]}</div>` : ''}
+                  </td>
+                  <td>${channel}</td>
+                  <td class="bk-nw">${fmtDate(p.postedAt.toISOString())}</td>
+                  <td class="bk-nw">${p.repeatsDone === 0 ? 'not yet' : p.repeatsDone === 1 ? 'once' : `${String(p.repeatsDone)} times`}</td>
+                  <td>
+                    ${p.dismissedAt !== null
+                      ? // The state, not a dead button (D-162): a dismissal takes effect at
+                        // the next run (one writer of endings), so between the press and the
+                        // run the row says what the press did.
+                        tag('dismissed, stops at the next run')
+                      : actionForm({
+                          action: `/bridge/posts/${String(p.id)}/dismiss`,
+                          csrf: v.csrf,
+                          label: 'Dismiss',
+                          small: true,
+                        })}
+                  </td>
+                </tr>`,
+              ),
+              720,
+            ),
+    });
 
-    // The forward log's filter, straight off the querystring; the channel
-    // options come from the log's own origin values via the channels table.
+    reply.type('text/html');
+    return page({
+      title: 'Channel Bridge',
+      active: 'abilities:channel-bridge',
+      csrfToken: v.csrf,
+      botSwitcher: { ...v.selection, returnTo: MAPPINGS, scope: 'mixed' },
+      body: html`${head('mappings', v.tabQuery)}${said(req.query)}
+      ${bridgeLine(v.botName, v.enabledHere, v.mappings.length > 0, bridgeStep(v, MAPPINGS))}${pairings}${add}${waiting}`,
+    });
+  });
+
+  /* ── What was brought over ───────────────────────────────────────────────── */
+
+  app.get<{ Querystring: BridgeQuery }>(LOG, async (req, reply) => {
+    const v = await load(req);
+
+    // The filter, straight off the address. The channel choices come from the record's own
+    // origin values, which is the proof that field is fit for the website to filter by.
     const filter = {
       ...(req.query.channel ? { channelKey: req.query.channel } : {}),
       ...(req.query.dest ? { destGroupId: Number.parseInt(req.query.dest, 10) } : {}),
@@ -778,566 +878,552 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       limit: 50,
     };
     const forwards = await bridgeForwardLog(db, filter);
-    const channelKeys = [...new Set(forwards.map((f) => f.origin.channelKey))];
+    const channelNames = new Map(forwards.map((f) => [f.origin.channelKey, f.origin.channelName]));
+    const suppressions = await listBridgeSuppressions(db, 20);
+    const filtered = Boolean(req.query.channel || req.query.dest || req.query.since || req.query.until);
 
-    // The ids only: the messages table deliberately stores no group name (the
-    // stable id is the key everywhere, briefing S1 §9), so the picker offers
-    // the groups the bot has captured from by id.
-    const destGroups = await db.query<{ group_id: string | number }>(
-      `SELECT DISTINCT group_id FROM messages WHERE NOT channel_post ORDER BY group_id LIMIT 100`,
-    );
+    const brought = section({
+      title: 'Brought over',
+      id: 'brought',
+      purpose: 'The newest 50 announcements made from channel posts, by every bot. Narrow them by channel, group or time.',
+      scope: 'all',
+      body: html`<form method="get" action="${LOG}" class="bk-filter">
+          ${v.selection.fromUrl ? html`<input type="hidden" name="bot" value="${String(v.selectedBotId ?? 'shared')}" />` : ''}
+          <label
+            ><span>Channel</span
+            ><span class="fw"
+              ><select class="fd" name="channel">
+                <option value="">Every channel</option>
+                ${[...channelNames].map(
+                  ([key, name]) =>
+                    html`<option value="${key}" ${req.query.channel === key ? raw('selected') : ''}>${name}</option>`,
+                )}
+              </select></span
+            ></label
+          >
+          <label
+            ><span>Number of the group</span
+            ><span class="fw"
+              ><input class="fd" type="number" name="dest" value="${req.query.dest ?? ''}" min="1" max="2147483647" /></span
+          ></label>
+          <label
+            ><span>From</span
+            ><span class="fw"><input class="fd" type="datetime-local" name="since" value="${req.query.since ?? ''}" /></span
+          ></label>
+          <label
+            ><span>Until</span
+            ><span class="fw"><input class="fd" type="datetime-local" name="until" value="${req.query.until ?? ''}" /></span
+          ></label>
+          <button type="submit" class="bt b2">Show</button>
+          ${filtered ? html`<a class="tb" href="${LOG}${v.tabQuery ? `?${v.tabQuery}` : ''}">Show everything</a>` : ''}
+        </form>
+        ${forwards.length === 0
+          ? html`<div class="cb mut">
+              ${filtered ? 'Nothing that was brought over fits this.' : 'Nothing was brought over yet.'}
+            </div>`
+          : table(
+              ['When', 'How', 'Channel', 'Group', 'Post'],
+              forwards.map(
+                (f) => html`<tr>
+                  <td class="bk-nw">${fmtDate(f.sentAt.toISOString())}</td>
+                  <td>${tag(KIND_WORDS[f.kind])}</td>
+                  <td>${f.origin.channelName}</td>
+                  <td class="mut">${v.withId(f.destGroupId)}</td>
+                  <td>${truncate(f.postText, 100)}</td>
+                </tr>`,
+              ),
+              760,
+            )}`,
+    });
 
-    const cadenceFields = (
-      interval: string,
-      count: string,
-      maxAge: string,
-      repeats: string,
-    ): SafeHtml => html`
-      <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-        ${labelled(
-          'Every N minutes',
-          numberField('intervalMinutes', interval, 1, 10080),
-          'Time trigger. Empty switches it off; then only the message count fires.',
-        )}
-        ${labelled(
-          'Every N member messages',
-          numberField('messageCount', count, 1, 10000),
-          'Chat-activity trigger. Empty switches it off. With both set, whichever comes first fires.',
-        )}
-        ${labelled(
-          'How far back (hours)',
-          numberField('maxAgeHours', maxAge, 1, 720),
-          'A post older than this is never announced. Old news is noise.',
-        )}
-        ${labelled(
-          'Repeats per post',
-          numberField('maxRepeats', repeats, 1, 50),
-          'How many announcements one post gets before it stops.',
-        )}
-      </div>`;
+    const stopped = section({
+      title: 'Stopped without being announced',
+      id: 'stopped',
+      purpose:
+        'The newest 20 posts that ended without ever being announced, and why. A post never ends silently: the bridge cannot stop one without writing a line here.',
+      scope: 'all',
+      body:
+        suppressions.length === 0
+          ? html`<div class="cb mut">Nothing was stopped.</div>`
+          : table(
+              ['When', 'Why', 'Post'],
+              suppressions.map(
+                (s) => html`<tr>
+                  <td class="bk-nw">${fmtDate(s.at.toISOString())}</td>
+                  <td>${tag(REASON_WORDS[s.reason])}</td>
+                  <td>${truncate(s.postText, 100)}</td>
+                </tr>`,
+              ),
+              560,
+            ),
+    });
 
     reply.type('text/html');
-    const here = BRIDGE_SECTIONS.find((s) => s.key === section) ?? BRIDGE_SECTIONS[0];
     return page({
-      title: `Channel Bridge - ${here?.label ?? ''}`,
-      // The nav key, so `deepestSectionFor` finds THIS section and the sidebar shows the
-      // bridge's own pages. It said 'plugins', which is precisely why the sidebar showed the
-      // Plugins list: the page declared itself to be the menu above it.
-      active: `channel-bridge:${section}`,
-      csrfToken: csrf,
-      botSwitcher: { ...selection, returnTo: here?.path ?? '/bridge', scope: 'mixed' },
-      body: html`
-        ${/*
-          NAMES THE BOT (D-211). This said "the bot" and named none, the same silence that let
-          the operator edit one bot's greeting believing it was shared. The capability and the
-          MAPPINGS here are per bot; the storage bound and the file ceiling are the
-          deployment's, and saying which is which is what `knowledge` already does well.
-        */ ''}
-        ${pageHeader(
-          `Channel Bridge · ${here?.label ?? ''}`,
-          (here?.blurb ?? '').replace(/{bot}/g, selection.selectedName ?? 'this bot'),
-        )}
-        ${req.query.saved
-          ? html`<div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Saved.</div>`
-          : ''}
-        ${req.query.error
-          ? html`<div class="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">${req.query.error}</div>`
-          : ''}
-        ${/*
-          A THIRD STATE, BECAUSE THERE ARE THREE (D-202). "Saved." means a join was issued;
-          red means something went wrong. "Nothing was joined, and here is why" is neither,
-          and rendering it as either one is what cost the operator a morning.
-        */ ''}
-        ${req.query.notice
-          ? html`<div class="mb-4 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-900">${req.query.notice}</div>`
-          : ''}
-        ${/*
-          NOT FILTERED IN SILENCE (CCB-S3-023, D-204). A channel that vanished from the
-          picker with no explanation is the same defect one step quieter: the operator would
-          look for a source he had seen before and find nothing. Say which, and why.
-        */ ''}
-        ${staleChannels.length > 0
-          ? html`<div class="mb-4 rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-              <strong>${String(staleChannels.length)} channel${staleChannels.length === 1 ? '' : 's'} no longer selectable.</strong>
-              ${staleChannels.map((c) => html`<span class="font-mono">${c.channelName}</span> (group ${String(c.sourceGroupId)}) `)}
-              left over from a membership this bot no longer holds. A rejoin gives the same
-              channel a new group id, so the old row can never receive a post again. Clear the
-              record on the <a class="underline" href="/capture">Capture</a> page to remove it.
-            </div>`
-          : ''}
-        ${/*
-          A GROUP LINK IS REFUSED, AND THE REFUSAL HAS NO BUTTON (CCB-S5-040, D-198).
-
-          This used to render "Join that group anyway" beside the refusal. That made the
-          wrong outcome one click away at the moment the operator had just demonstrated he
-          was confused about what he pasted, and the one time it fired it put the bot into
-          a group it captured and answered in, unremovable from the console.
-
-          Removing the form also removes something quieter: it carried the pasted link
-          back through the URL as `?pending=`, which put a room credential in a query
-          string, in the access log and in browser history. There is no `pending` any more.
-        */ ''}
-        ${req.query.groupLink
-          ? html`<div class="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
-              ${req.query.groupLink}
-            </div>`
-          : ''}
-
-        <div class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <strong>Channel content is not end-to-end encrypted.</strong> Relay operators can
-          read what they forward; SimpleX channels trade content secrecy for participation
-          privacy. Bridge only channels whose content you consider public, because it
-          already is.
-        </div>
-
-        ${!enabledHere
-          ? html`<div class="mb-4 rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-              The bridge is <strong>off for this bot</strong>. Its intake stores nothing and
-              its mappings do not tick. Switch it on per bot from the
-              <a class="underline" href="/plugins">Plugins</a> page.
-            </div>`
-          : ''}
-
-        ${section === 'channels' ? card(
-          'Channels this bot knows',
-          html`<p class="mb-3 text-sm text-slate-500">
-              A channel becomes known when a post arrives from it, or when you refresh the
-              list from the running core. A mapping's source must be a known channel; that
-              is half of what makes a loop impossible to configure.
-            </p>
-            ${channels.length === 0
-              ? html`<p class="mb-3 text-sm text-slate-500">None yet.</p>`
-              : html`<table class="mb-3 w-full text-left text-sm">
-                  <thead>
-                    <tr class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                      <th class="py-2 pr-3">Channel</th><th class="py-2 pr-3">Group id</th><th class="py-2 pr-3">Last post</th><th class="py-2">Link known</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${channels.map(
-                      (c) => html`<tr class="border-b border-slate-100">
-                        <td class="py-2 pr-3">${c.channelName}</td>
-                        <td class="py-2 pr-3 text-slate-500">${String(c.sourceGroupId)}</td>
-                        <td class="py-2 pr-3 text-slate-500">${c.lastPostAt ? fmtDate(c.lastPostAt.toISOString()) : 'never'}</td>
-                        <td class="py-2">${c.link ? badge('yes', 'green') : badge('no', 'slate')}</td>
-                      </tr>`,
-                    )}
-                  </tbody>
-                </table>`}
-            <div class="flex flex-wrap gap-3">
-              <form method="post" action="/bridge/connect" class="flex grow gap-2">
-                <input type="hidden" name="_csrf" value="${csrf}" />
-                <input type="hidden" name="botProfileId" value="${String(selectedBotId ?? '')}" />
-                <input
-                  type="text"
-                  name="link"
-                  placeholder="A SimpleX channel link for this bot to join"
-                  class="${INPUT_CLS} grow"
-                />
-                <button type="submit" class="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700">
-                  Join
-                </button>
-              </form>
-              <form method="post" action="/bridge/channels/refresh">
-                <input type="hidden" name="_csrf" value="${csrf}" />
-                <input type="hidden" name="botProfileId" value="${String(selectedBotId ?? '')}" />
-                <button type="submit" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100">
-                  Refresh from the core
-                </button>
-              </form>
-            </div>`,
-        ) : ''}
-
-        ${section === 'mappings' ? card(
-          'Mappings',
-          html`<p class="mb-3 text-sm text-slate-500">
-              Many to many: a channel can feed several groups and a group can hear from
-              several channels, each pair with its own rhythm. A destination can never
-              itself be a channel, and never a group another mapping reads from; the form
-              refuses, with the reason, because a bridge that can feed itself is not a
-              setting anyone means to choose.
-            </p>
-            ${mappings.length === 0
-              ? html`<p class="mb-3 text-sm text-slate-500">No mappings yet.</p>`
-              : mappings.map((m) => {
-                  const ch = channels.find((c) => c.sourceGroupId === m.sourceGroupId);
-                  return html`<div class="mb-4 rounded-lg border border-slate-200 p-3">
-                    <div class="mb-2 flex flex-wrap items-center gap-2">
-                      ${badge(m.enabled ? 'on' : 'off', m.enabled ? 'green' : 'slate')}
-                      <span class="text-sm font-medium">
-                        ${ch?.channelName ?? `channel ${String(m.sourceGroupId)}`} into group
-                        ${withId(m.destGroupId)}
-                      </span>
-                      <span class="text-xs text-slate-500">
-                        last sent: ${m.lastSentAt ? fmtDate(m.lastSentAt.toISOString()) : 'never'}
-                      </span>
-                    </div>
-                    <form method="post" action="/bridge/mappings/${String(m.id)}/cadence" class="mb-2">
-                      <input type="hidden" name="_csrf" value="${csrf}" />
-                      ${cadenceFields(
-                        m.intervalMinutes === null ? '' : String(m.intervalMinutes),
-                        m.messageCount === null ? '' : String(m.messageCount),
-                        String(m.maxAgeHours),
-                        String(m.maxRepeats),
-                      )}
-                      <button type="submit" class="mt-2 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700">
-                        Save cadence
-                      </button>
-                    </form>
-                    <div class="flex flex-wrap gap-2">
-                      <form method="post" action="/bridge/mappings/${String(m.id)}/toggle">
-                        <input type="hidden" name="_csrf" value="${csrf}" />
-                        <input type="hidden" name="enabled" value="${m.enabled ? 'off' : 'on'}" />
-                        <button type="submit" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100">
-                          ${m.enabled ? 'Switch off (kept, not deleted)' : 'Switch on'}
-                        </button>
-                      </form>
-                      <form method="post" action="/bridge/mappings/${String(m.id)}/delete" class="flex items-center gap-2">
-                        <input type="hidden" name="_csrf" value="${csrf}" />
-                        <!-- CSP forbids inline JS; deletion is a two-step confirm checkbox. -->
-                        <label class="flex items-center gap-1 text-xs text-slate-600">
-                          <input type="checkbox" name="confirm" required class="rounded" />
-                          delete, with its forward history
-                        </label>
-                        <button type="submit" class="rounded-lg border border-red-300 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50">
-                          Delete
-                        </button>
-                      </form>
-                    </div>
-                  </div>`;
-                })}
-            <h3 class="mb-2 mt-4 text-sm font-semibold text-slate-700">Add a mapping</h3>
-            <form method="post" action="/bridge/mappings/create">
-              <input type="hidden" name="_csrf" value="${csrf}" />
-              <input type="hidden" name="botProfileId" value="${String(selectedBotId ?? '')}" />
-              <div class="mb-3 grid gap-3 md:grid-cols-2">
-                ${labelled(
-                  'Source channel',
-                  html`<select name="sourceGroupId" class="${INPUT_CLS}">
-                    ${channels.map(
-                      (c) => html`<option value="${String(c.sourceGroupId)}">${c.channelName} (group ${String(c.sourceGroupId)})</option>`,
-                    )}
-                  </select>`,
-                  channels.length === 0 ? 'Join a channel first; the picker lists known channels only.' : undefined,
-                )}
-                ${labelled(
-                  'Destination group',
-                  html`<select name="destGroupId" class="${INPUT_CLS}">
-                    <option value="">type an id below</option>
-                    ${destGroups.rows.map(
-                      (g) => html`<option value="${String(g.group_id)}">${withId(Number(g.group_id))}</option>`,
-                    )}
-                  </select>`,
-                  'Groups the bot has captured from. For one it has not spoken in yet, use the id field.',
-                )}
-              </div>
-              <div class="mb-3">
-                ${labelled('Destination group id (manual)', numberField('destGroupIdCustom', '', 1, 2147483647))}
-              </div>
-              ${cadenceFields(
-                String(DEFAULT_INTERVAL_MINUTES),
-                String(DEFAULT_MESSAGE_COUNT),
-                String(DEFAULT_MAX_AGE_HOURS),
-                String(DEFAULT_MAX_REPEATS),
-              )}
-              <button type="submit" class="mt-3 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700">
-                Add mapping
-              </button>
-            </form>
-            <p class="mt-3 text-xs text-slate-500">
-              When several posts are pending at one tick, the announcement is a digest: the
-              newest post in full, up to ${String(DIGEST_SUMMARY_CAP)} older ones as one-line
-              excerpts, and anything beyond counted in a stated remainder line. That shape is
-              not settable: it is what keeps one announcement legible, not a rhythm.
-            </p>`,
-        ) : ''}
-
-        ${section === 'mappings' ? card(
-          'Pending posts',
-          html`${channels.length === 0
-            ? html`<p class="text-sm text-slate-500">Nothing pending.</p>`
-            : channels.map((ch) => {
-                const posts = pendingByChannel.get(ch.sourceGroupId) ?? [];
-                if (posts.length === 0) return html``;
-                return html`<div class="mb-3">
-                  <h3 class="mb-1 text-sm font-semibold text-slate-700">${ch.channelName}</h3>
-                  <table class="w-full text-left text-sm">
-                    <tbody>
-                      ${posts.map(
-                        (p) => html`<tr class="border-b border-slate-100 align-top">
-                          <td class="py-2 pr-3 text-slate-600">${p.text.slice(0, 120)}</td>
-                          <td class="whitespace-nowrap py-2 pr-3 text-xs text-slate-500">
-                            ${fmtDate(p.postedAt.toISOString())}, announced
-                            ${String(p.repeatsDone)}x${p.mediaState !== 'none'
-                              ? html`, media: ${p.mediaState}`
-                              : ''}
-                          </td>
-                          <td class="py-2">
-                            ${p.dismissedAt !== null
-                              ? // The state, not a dead button (D-162): dismissal RESOLVES at
-                                // the next tick (one writer of resolutions), so between the
-                                // click and the tick the row says what the click did.
-                                badge('dismissed, stops at the next tick', 'amber')
-                              : html`<form method="post" action="/bridge/posts/${String(p.id)}/dismiss">
-                                  <input type="hidden" name="_csrf" value="${csrf}" />
-                                  <button type="submit" class="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100">
-                                    Dismiss
-                                  </button>
-                                </form>`}
-                          </td>
-                        </tr>`,
-                      )}
-                    </tbody>
-                  </table>
-                </div>`;
-              })}`,
-        ) : ''}
-
-        ${section === 'publishing' ? publicationCard({
-          csrf,
-          publications,
-          knownToThisBot,
-          selectableKeys,
-          unattributed,
-          inStream,
-          publicOrigin: ctx.adminCfg.publicOrigin.replace(/\/+$/, ''),
-          instances: embedInstances.map((i) => ({
-            id: i.id,
-            name: i.name,
-            channelIds: i.settings.channelIds,
-            every: i.settings.groupIds.length === 0 && i.settings.channelIds.length === 0,
-          })),
-          botId: selectedBotId,
-        }) : ''}
-
-        ${section === 'diagnostics' ? bridgeScopePanel(pluginScopes, botProfiles, selectedBotId, {
-          mappings: mappings.length,
-          channelsPublished: publications.filter((p) => p.publish).length,
-          channelsKnown: publications.length,
-        }) : ''}
-
-        ${section === 'log' ? card(
-          'Forward log',
-          html`<form method="get" action="/bridge" class="mb-3 flex flex-wrap items-end gap-2">
-              <input type="hidden" name="bot" value="${String(selectedBotId ?? '')}" />
-              ${labelled(
-                'Channel',
-                html`<select name="channel" class="${INPUT_CLS}">
-                  <option value="">all</option>
-                  ${channelKeys.map(
-                    (k) => html`<option value="${k}" ${req.query.channel === k ? html`selected` : ''}>${k}</option>`,
-                  )}
-                </select>`,
-              )}
-              ${labelled('Destination group id', numberField('dest', req.query.dest ?? '', 1, 2147483647))}
-              ${labelled(
-                'Since',
-                html`<input type="datetime-local" name="since" value="${req.query.since ?? ''}" class="${INPUT_CLS}" />`,
-              )}
-              ${labelled(
-                'Until',
-                html`<input type="datetime-local" name="until" value="${req.query.until ?? ''}" class="${INPUT_CLS}" />`,
-              )}
-              <button type="submit" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100">
-                Filter
-              </button>
-            </form>
-            ${forwards.length === 0
-              ? html`<p class="text-sm text-slate-500">Nothing forwarded yet (or nothing matches the filter).</p>`
-              : html`<div class="overflow-x-auto">
-                  <table class="w-full text-left text-sm">
-                    <thead>
-                      <tr class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                        <th class="py-2 pr-3">When</th><th class="py-2 pr-3">Kind</th><th class="py-2 pr-3">Channel</th><th class="py-2 pr-3">Group</th><th class="py-2">Post</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      ${forwards.map(
-                        (f) => html`<tr class="border-b border-slate-100 align-top">
-                          <td class="whitespace-nowrap py-2 pr-3 text-slate-500">${fmtDate(f.sentAt.toISOString())}</td>
-                          <td class="py-2 pr-3">${badge(f.kind, f.kind === 'withdrawal' ? 'amber' : 'slate')}</td>
-                          <td class="py-2 pr-3 text-slate-600">${f.origin.channelName}</td>
-                          <td class="py-2 pr-3 text-slate-500">${withId(f.destGroupId)}</td>
-                          <td class="py-2 text-slate-600">${f.postText.slice(0, 100)}</td>
-                        </tr>`,
-                      )}
-                    </tbody>
-                  </table>
-                </div>`}`,
-        ) : ''}
-
-        ${section === 'log' ? card(
-          'Suppressed, and why',
-          html`<p class="mb-3 text-sm text-slate-500">
-              A post that stopped without ever being announced. A post that vanished with no
-              record here would be the failure the briefing forbids; the tick cannot suppress
-              without writing one.
-            </p>
-            ${suppressions.length === 0
-              ? html`<p class="text-sm text-slate-500">Nothing suppressed.</p>`
-              : html`<table class="w-full text-left text-sm">
-                  <tbody>
-                    ${suppressions.map(
-                      (s) => html`<tr class="border-b border-slate-100 align-top">
-                        <td class="whitespace-nowrap py-2 pr-3 text-slate-500">${fmtDate(s.at.toISOString())}</td>
-                        <td class="py-2 pr-3">${badge(s.reason, 'amber')}</td>
-                        <td class="py-2 text-slate-600">${s.postText.slice(0, 100)}</td>
-                      </tr>`,
-                    )}
-                  </tbody>
-                </table>`}`,
-        ) : ''}
-
-        ${section === 'diagnostics' ? card(
-          'Diagnostics and the deployment bound',
-          html`${factList([
-              [
-                'Last tick',
-                diag.lastTickAt === null
-                  ? 'not yet this process'
-                  : fmtDate(new Date(diag.lastTickAt).toISOString()),
-              ],
-              [
-                'Last error',
-                diag.lastError === null
-                  ? 'none this process'
-                  : `${fmtDate(new Date(diag.lastError.at).toISOString())}, ${diag.lastError.where}: ${diag.lastError.message}`,
-              ],
-            ])}
-            <form method="post" action="/bridge/settings" class="flex items-end gap-2">
-              <input type="hidden" name="_csrf" value="${csrf}" />
-              ${labelled(
-                'Largest re-hosted file (bytes)',
-                numberField('maxFileBytes', String(settings.maxFileBytes), 65536, 1073741824),
-                'Channel files are fetched on arrival, because relays expire them in about 48 hours. A larger file forwards as text with the omission shown above. How long a finished announcement keeps its file is decided on the Retention page.',
-              )}
-              <button type="submit" class="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700">
-                Save
-              </button>
-            </form>`,
-        ) : ''}
-        ${section === 'retention' && retentionFacts
-          ? html`${card(
-              'What a sweep would delete, right now',
-              html`<div class="grid gap-3 text-sm sm:grid-cols-3">
-                  <div class="rounded-lg border border-slate-200 p-3">
-                    <p class="text-2xl font-semibold text-slate-900">
-                      ${String(retentionFacts.sweepable.rows)}
-                    </p>
-                    <p class="text-slate-600">
-                      file(s) past the bound (${fmtBytes(retentionFacts.sweepable.bytes)}),
-                      belonging to announcements that are over
-                    </p>
-                  </div>
-                  <div class="rounded-lg border border-slate-200 p-3">
-                    <p class="text-2xl font-semibold text-slate-900">
-                      ${String(retentionFacts.orphans.pastBound)}
-                    </p>
-                    <p class="text-slate-600">
-                      ${retentionFacts.diskReadable
-                        ? html`orphaned file(s) past the bound
-                          (${fmtBytes(retentionFacts.orphans.pastBoundBytes)}), of
-                          ${String(retentionFacts.orphans.files)} orphan(s) on disk. A cleared
-                          channel or a deleted mapping removed their records without their
-                          bytes, until this page existed.`
-                        : html`orphans counted. This process has no bridge media root
-                          configured, so the disk half cannot be read here; the row counts
-                          beside are real.`}
-                    </p>
-                  </div>
-                  <div class="rounded-lg border border-slate-200 p-3">
-                    <p class="text-2xl font-semibold text-slate-900">
-                      ${String(retentionFacts.stored.rows)}
-                    </p>
-                    <p class="text-slate-600">
-                      file(s) stored in all (${fmtBytes(retentionFacts.stored.bytes)});
-                      ${String(retentionFacts.sweptSoFar)} swept so far
-                    </p>
-                  </div>
-                </div>
-                <p class="mt-3 text-sm text-slate-600">
-                  A file is swept only when its announcement can never be sent again - the
-                  post is finished or was deleted at the source - and it was posted before
-                  ${retentionFacts.cutoffIso}. A standing announcement keeps its file
-                  however old it is, because a repeat reads the file when it sends.
-                </p>
-                <p class="mt-2 text-sm text-slate-600">
-                  The default is 30 days because the relays expire their own copies in about
-                  48 hours; everything past that is a copy kept for your convenience, not for
-                  delivery. No public page can lose a picture to this sweep: a stream shows the
-                  archive's own cleaned copy, made when the post was first announced.
-                </p>`,
-            )}
-            ${card(
-              'The bound',
-              html`<form
-                  method="post"
-                  action="/bridge/retention/settings"
-                  class="flex flex-wrap items-end gap-4"
-                >
-                  <input type="hidden" name="_csrf" value="${csrf}" />
-                  <label class="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      name="mediaRetentionEnabled"
-                      ${settings.mediaRetentionEnabled ? raw('checked') : ''}
-                      class="rounded"
-                    />
-                    Sweep files past the bound, once a day
-                  </label>
-                  ${labelled(
-                    'Days a finished announcement keeps its file',
-                    numberField(
-                      'mediaRetentionDays',
-                      String(settings.mediaRetentionDays),
-                      MEDIA_RETENTION_MIN_DAYS,
-                      MEDIA_RETENTION_MAX_DAYS,
-                    ),
-                  )}
-                  <button
-                    type="submit"
-                    class="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
-                  >
-                    Save
-                  </button>
-                </form>
-                ${settings.mediaRetentionEnabled
-                  ? html`<form method="post" action="/bridge/retention/sweep" class="mt-3">
-                      <input type="hidden" name="_csrf" value="${csrf}" />
-                      <button
-                        type="submit"
-                        class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        Sweep now: ${String(retentionFacts.sweepable.rows)} file(s) and
-                        ${String(retentionFacts.orphans.pastBound)} orphan(s)
-                      </button>
-                      <span class="ml-2 text-xs text-slate-500">
-                        ${retentionFacts.lastSweepDay
-                          ? `Last sweep: ${retentionFacts.lastSweepDay}.`
-                          : 'Not swept yet.'}
-                        The nightly pass runs once per local day on its own.
-                      </span>
-                    </form>`
-                  : html`<p class="mt-3 text-sm text-slate-600">
-                      <strong>The sweep is off, which is how it ships.</strong> Nothing is
-                      deleted until you read the numbers above and switch it on.
-                    </p>`}`,
-            )}`
-          : ''}
-      `,
+      title: 'Channel Bridge',
+      active: 'abilities:channel-bridge',
+      csrfToken: v.csrf,
+      botSwitcher: { ...v.selection, returnTo: LOG, scope: 'mixed' },
+      body: html`${head('log', v.tabQuery)}${said(req.query)}${brought}${stopped}`,
     });
-  };
-  // ONE HANDLER, REGISTERED FIVE TIMES (CCB-S5-058, D-246). Fastify takes an array of
-  // paths at runtime and its typed overloads do not, so this is a loop rather than a cast:
-  // five real routes, one body, and the types still checked.
-  for (const s of BRIDGE_SECTIONS) app.get<{ Querystring: BridgeQuery }>(s.path, renderBridge);
+  });
+
+  /* ── Diagnostics ─────────────────────────────────────────────────────────── */
+
+  app.get<{ Querystring: BridgeQuery }>(DIAGNOSTICS, async (req, reply) => {
+    const v = await load(req);
+    const settings = plugins.channelBridgeSettings();
+    const diag = bridgeDiagnostics();
+
+    const lastRun = section({
+      title: 'The last run',
+      id: 'last-run',
+      purpose:
+        'The bridge looks about once a minute for posts whose turn has come. Both lines are kept in memory and start empty when she is restarted.',
+      scope: 'all',
+      body: factList([
+        [
+          'Last run',
+          diag.lastTickAt === null ? 'Not since she started' : fmtDate(new Date(diag.lastTickAt).toISOString()),
+        ],
+        [
+          'Last failure',
+          diag.lastError === null
+            ? 'None since she started'
+            : `${fmtDate(new Date(diag.lastError.at).toISOString())}, ${diag.lastError.where}: ${diag.lastError.message}`,
+        ],
+      ]),
+    });
+
+    const files = section({
+      title: 'Files that come with a post',
+      id: 'files',
+      purpose:
+        'A picture or file is fetched when its post arrives, because the servers that carry it drop it after about 48 hours. She keeps her own copy so that a later turn can still send it.',
+      scope: 'all',
+      form: { action: '/bridge/settings', csrf: v.csrf },
+      rows: [
+        row({
+          label: 'How long her copy is kept',
+          id: 'files-kept',
+          hint: 'Set with the other time limits, under Retention.',
+          control: textLink(RETENTION, 'Retention, Channel media'),
+        }),
+      ],
+      advanced: [
+        row({
+          label: 'Largest file fetched',
+          hint: `Now ${fmtBytes(settings.maxFileBytes)}. A post with a larger file is brought over as text alone, and the list of waiting posts says that its file was left out.`,
+          control: field.number('maxFileBytes', settings.maxFileBytes, {
+            min: 65536,
+            max: 1073741824,
+            unit: 'bytes',
+            def: CHANNEL_BRIDGE_DEFAULTS.maxFileBytes,
+            defText: `${String(CHANNEL_BRIDGE_DEFAULTS.maxFileBytes)} bytes (${fmtBytes(CHANNEL_BRIDGE_DEFAULTS.maxFileBytes)})`,
+          }),
+        }),
+      ],
+    });
+
+    reply.type('text/html');
+    return page({
+      title: 'Channel Bridge',
+      active: 'abilities:channel-bridge',
+      csrfToken: v.csrf,
+      botSwitcher: { ...v.selection, returnTo: DIAGNOSTICS, scope: 'mixed' },
+      body: html`${head('diagnostics', v.tabQuery)}${said(req.query)}
+      ${bridgeLine(v.botName, v.enabledHere, v.mappings.length > 0, bridgeStep(v, DIAGNOSTICS))}${lastRun}${files}`,
+    });
+  });
+
+  /* ── Publishing, Channel announcements ───────────────────────────────────── */
+
+  /**
+   * Whether a channel is public, per channel (CCB-S5-043, D-215).
+   *
+   * "An operator will assume [switching it off removes what was published]. It must either be
+   * true or be denied on the page." It IS true: publication is worked out on every read, so
+   * the page states it as a fact.
+   *
+   * The counts are read through the same view a visitor reads. A count computed from the
+   * switch would say "3 public" for three announcements the quarantine had withheld.
+   *
+   * The switch is keyed on the CHANNEL and not on a bot's record of it, so the list is not
+   * filtered by the bot being edited: two bots in one channel are in ONE channel, and one
+   * decision covers it, which is also what makes the decision survive a rejoin.
+   */
+  app.get<{ Querystring: BridgeQuery }>(ANNOUNCEMENTS, async (req, reply) => {
+    const v = await load(req);
+    const botField = String(v.selectedBotId ?? '');
+    const publications = await listChannelPublications(db);
+    // FROM `allChannels`, NOT the usable list. The usable list is filtered by the live room
+    // index (D-204), so building this from it labelled every one of THIS bot's own channels
+    // "known to another bot" the moment the index had not resolved them.
+    const knownToThisBot = new Set(v.allChannels.map((c) => c.channelKey));
+    const usableKeys = new Set(v.channels.map((c) => c.channelKey));
+    const unattributed = await countBridgeMessagesWithoutOrigin(db);
+    const inStream = ctx.archive.get().categories.bridge;
+    const publicOrigin = ctx.adminCfg.publicOrigin.replace(/\/+$/, '');
+    const instances = (await listEmbedInstances(db)).map((i) => ({
+      id: i.id,
+      name: i.name,
+      channelIds: i.settings.channelIds,
+      // It shows every group and ticked no channel, so the one switch below decides for it.
+      every: i.settings.groupIds.length === 0 && i.settings.channelIds.length === 0,
+    }));
+    const every = instances.filter((i) => i.every);
+    const links = (list: readonly { id: string; name: string }[]): SafeHtml[] =>
+      list.map((i, n) => html`${n > 0 ? ', ' : ''}<a href="${STREAMS}/${i.id}">${i.name}</a>`);
+    const published = publications.filter((p) => p.publish);
+    const first = instances[0];
+
+    const which = notice(
+      'plain',
+      'This page decides whether a channel is public at all',
+      html`Which stream shows a public channel is chosen on the stream itself: on
+        <a href="${STREAMS}">Streams and embeds</a>, open the stream and tick the channel under "Channels in
+        this stream". The posts are your own text from a channel, so no member is asked for consent.`,
+    );
+
+    const channelSections =
+      publications.length === 0
+        ? [
+            section({
+              title: 'Channels',
+              id: 'channels',
+              purpose: 'A channel appears here as soon as a bot is in it.',
+              scope: 'Each channel, for all bots',
+              rows: [
+                row({
+                  label: 'No channel is known yet',
+                  id: 'channels-none',
+                  hint: 'A bot joins a channel under Abilities, Channel Bridge.',
+                  control: textLink(CHANNELS, 'Channel Bridge, Channels'),
+                }),
+              ],
+            }),
+          ]
+        : publications.map((p, n) => {
+            const label = p.channelName || p.channelKey;
+            const id = `channel-${String(n + 1)}`;
+            const ticked = instances.filter((i) => i.channelIds.includes(p.publicId));
+            const hidden = { channelKey: p.channelKey, botProfileId: botField };
+            const holder = p.orphaned
+              ? 'No bot holds this channel any more, so nothing new arrives from it. What was announced stays public while the switch is on. The decision is kept on purpose: joining again gives the channel a new number, and forgetting the decision each time would mean taking it again each time.'
+              : !knownToThisBot.has(p.channelKey)
+                ? 'Another bot is in this channel, not the one you are editing. The switch acts on the channel all the same.'
+                : usableKeys.has(p.channelKey)
+                  ? ''
+                  : `${v.botName ?? 'This bot'} holds only a left-over record of it, so nothing new arrives through this bot until it joins again. What was announced is not affected, and this switch still decides about it.`;
+            return section({
+              title: label,
+              id,
+              purpose: `${publishedLine(p.archived, p.published)} What you decide here holds for this channel, whichever bot is in it.`,
+              scope: 'This channel, for all bots',
+              rows: [
+                row({
+                  label: 'Public on the website',
+                  id: `${id}-public`,
+                  hint: 'On, anybody can read what was announced from this channel. Off removes it from every stream and from the block on the next page load. Nothing is left behind.',
+                  ...(p.orphaned ? { warn: holder } : {}),
+                  control: inForm(
+                    field.toggle('publish', p.publish, {
+                      value: 'on',
+                      on: 'Public',
+                      off: 'Not public',
+                      label: `Publish ${label} on the website`,
+                    }),
+                    '/bridge/publication/publish',
+                    v.csrf,
+                    hidden,
+                  ),
+                }),
+                row({
+                  label: 'Where it is shown',
+                  id: `${id}-where`,
+                  wideText: true,
+                  hint: !p.publish
+                    ? ticked.length > 0
+                      ? html`Nowhere yet, because it is not public. It is already ticked in the
+                          stream${ticked.length === 1 ? '' : 's'} ${links(ticked)}, so it appears there as soon as "Public
+                          on the website" is switched on above and saved.`
+                      : html`Nowhere, because it is not public. Switch "Public on the website" on above and save.
+                          Then open a stream on <a href="${STREAMS}">Streams and embeds</a> and tick it under "Channels in
+                          this stream".`
+                    : ticked.length > 0
+                      ? html`In the stream${ticked.length === 1 ? '' : 's'} ${links(ticked)}, where it is ticked, and in the block
+                          of announcements below.`
+                      : html`Public, and ticked in no stream yet. To put it into one, open the stream on
+                          <a href="${STREAMS}">Streams and embeds</a> and tick it under "Channels in this stream". It is
+                          already in the block of announcements below${every.length > 0 && inStream
+                            ? html`, and in ${links(every)}, which ${every.length === 1 ? 'shows' : 'show'} every public
+                                channel`
+                            : ''}.`,
+                  ...(!p.orphaned && holder !== '' ? { warn: holder } : {}),
+                  ...(p.publish ? { control: linkButton(STREAMS, 'Streams and embeds') } : {}),
+                }),
+                row({
+                  label: 'Shown as',
+                  id: `${id}-name`,
+                  hint: 'Without its name, a post keeps every word, the line saying where it came from loses the name, the channel is not offered as a filter, and its posts cannot be found by searching the stream. For a channel that is not yours to advertise.',
+                  control: inForm(
+                    field.select(
+                      'anonymise',
+                      p.anonymise ? 'on' : 'off',
+                      [
+                        ['off', 'With its name'],
+                        ['on', 'Without its name'],
+                      ],
+                      { def: 'off', label: `How ${label} is shown` },
+                    ),
+                    '/bridge/publication/anonymise',
+                    v.csrf,
+                    hidden,
+                  ),
+                }),
+                row({
+                  label: 'In the records',
+                  id: `${id}-key`,
+                  wideText: true,
+                  hint: html`Key <code>${p.channelKey}</code>${p.publish
+                      ? html`. Number for a block of this channel alone: <code>${p.publicId}</code>`
+                      : ''}`,
+                }),
+              ],
+            });
+          });
+
+    /*
+      THE SWITCH IS HERE, NOT ONLY NAMED HERE (CCB-S5-050, D-235). An earlier page stated this
+      setting and sent the operator elsewhere to change it; he read the state as the feature
+      being unavailable. It is the archive's `categories.bridge`, and this is its one place.
+    */
+    const snippet = (title: string, text: string): SafeHtml =>
+      html`<div class="cb">
+        <p class="sm mut">${title}</p>
+        <div class="code bk-snip">${text}</div>
+      </div>`;
+    const where = section({
+      title: 'Where announcements appear',
+      id: 'where',
+      purpose: 'Two places besides a stream with a ticked channel: streams that show everything, and a block of announcements alone.',
+      scope: 'all',
+      rows: [
+        row({
+          label: 'In streams that show every group',
+          id: 'in-stream',
+          hint: html`For a stream that shows every group and has no channel ticked
+            (${every.length > 0 ? links(every) : 'there is none at the moment'}): on, it shows the announcements of
+            every public channel beside members' messages, each time they were repeated. A stream with a ticked
+            channel does not follow this switch: there the ticks decide. A stream limited to groups, with no
+            channel ticked, shows no channel posts.`,
+          control: inForm(
+            field.toggle('value', inStream, {
+              value: 'on',
+              on: 'Shown',
+              off: 'Not shown',
+              def: DEFAULT_ARCHIVE.categories.bridge,
+              label: 'Show announcements in streams that show every group',
+            }),
+            '/bridge/in-stream',
+            v.csrf,
+            { botProfileId: botField },
+          ),
+        }),
+        row({
+          label: 'As a block of their own',
+          id: 'block',
+          wideText: true,
+          hint: 'Announcements and nothing else, for a website that wants no member messages: a message from a member cannot appear in it. It shows the words only, without pictures or files, and it does not update by itself: a change made here reaches it on the next page load.',
+          ...(first === undefined
+            ? {
+                blocked: html`A block is served through a stream.
+                  <a href="${STREAMS}">Create a stream on Streams and embeds</a> first; the snippet then appears
+                  here.`,
+              }
+            : published.length === 0
+              ? { blocked: 'No channel is public yet, so the block would be empty. Switch a channel to public above first.' }
+              : {}),
+        }),
+        row({
+          label: 'Pictures and files',
+          id: 'pictures',
+          wideText: true,
+          hint: 'A stream with the channel ticked shows them, in a cleaned copy without metadata. The block of announcements shows the words only.',
+        }),
+        unattributed > 0
+          ? row({
+              label: `${String(unattributed)} older announcement${unattributed === 1 ? ' belongs' : 's belong'} to no channel`,
+              id: 'unattributed',
+              wideText: true,
+              hint: `${unattributed === 1 ? 'It' : 'They'} can never be published. The channel each came from was once recorded only beside the pairing, and that record was removed with its channel or its pairing before the channel was written onto the announcement itself. ${unattributed === 1 ? 'It stays' : 'They stay'} in the archive, not public, and no switch reaches ${unattributed === 1 ? 'it' : 'them'}.`,
+            })
+          : null,
+      ],
+      body:
+        first === undefined
+          ? html``
+          : html`${snippet(
+              `Paste into the page: every public channel (${String(published.length)}), served through ${first.name}`,
+              channelBlockSnippet(publicOrigin, first.id, []),
+            )}
+            ${published.map((p) =>
+              snippet(`Only ${p.channelName || p.channelKey}`, channelBlockSnippet(publicOrigin, first.id, [p.publicId])),
+            )}
+            <div class="cb mut"><p>
+              For a block with several channels but not all, repeat <code>c=</code> and the channel's number in the
+              address, once per channel. Each channel's number is under "In the records" above. The second line of
+              a snippet keeps the block as tall as its content.
+            </p></div>`,
+    });
+
+    reply.type('text/html');
+    return page({
+      title: 'Announcements block',
+      active: 'publishing:announcements',
+      csrfToken: v.csrf,
+      botSwitcher: { ...v.selection, returnTo: ANNOUNCEMENTS, scope: 'shared' },
+      body: html`${pageHead('publishing:announcements')}${said(req.query)}${which}
+      ${v.botName !== null && !v.enabledHere
+        ? bridgeLine(v.botName, false, v.mappings.length > 0, bridgeStep(v, ANNOUNCEMENTS))
+        : ''}
+      ${channelSections}${where}`,
+    });
+  });
+
+  /* ── Publishing, Retention, Channel media ────────────────────────────────── */
+
+  app.get<{ Querystring: BridgeQuery }>(RETENTION, async (req, reply) => {
+    const v = await load(req);
+    const settings = plugins.channelBridgeSettings();
+    // THE COUNT COMES FIRST (CCB-S5-064, the D-240 rule): it is worked out and shown before
+    // any switch is touched, so the operator reads what a sweep would do before anything can
+    // do it.
+    const facts = await loadBridgeRetentionFacts(db, ctx.cfg.bridgeMediaRoot, settings);
+
+    const now = section({
+      title: 'What a sweep would delete, right now',
+      id: 'now',
+      purpose: html`A sweep deletes her copies of files that came with channel posts, once they are past the
+        limit below. A file goes only when its announcement can never be sent again, because the post is
+        finished or was deleted in the channel, and it was posted before ${facts.cutoffIso}. An announcement
+        that still has turns left keeps its file however old it is, because a later turn reads the file when
+        it sends.`,
+      scope: 'all',
+      body: html`${statusTiles([
+          statusTile(
+            'Files a sweep would delete',
+            String(facts.sweepable.rows),
+            `${fmtBytes(facts.sweepable.bytes)}, past the limit, their announcements are over`,
+          ),
+          statusTile(
+            'Files left behind without a record',
+            String(facts.orphans.pastBound),
+            facts.diskReadable
+              ? `${fmtBytes(facts.orphans.pastBoundBytes)} past the limit, of ${String(facts.orphans.files)} such file${facts.orphans.files === 1 ? '' : 's'} on disk`
+              : 'Not counted: this process has no folder for channel media, so the disk cannot be read here',
+          ),
+          statusTile(
+            'Files kept in all',
+            String(facts.stored.rows),
+            `${fmtBytes(facts.stored.bytes)}; ${String(facts.sweptSoFar)} swept so far`,
+          ),
+          statusTile(
+            'Last sweep',
+            facts.lastSweepDay ?? 'Never',
+            'The nightly pass runs once per local day, when the sweep is on',
+          ),
+        ])}
+        <div class="cb mut">
+          <p>
+            A file is left behind without a record when a channel was cleared or a pairing removed: that
+            took the record and not the file. A sweep deletes those by age as well.
+          </p>
+          <p>
+            The limit ships at ${String(CHANNEL_BRIDGE_DEFAULTS.mediaRetentionDays)} days because the servers that
+            pass a file on drop their own copy after about 48 hours; everything past that is a copy kept
+            for your convenience, not for delivery. No public page can lose a picture to this sweep: a
+            stream shows the archive's own cleaned copy, made when the post was first announced.
+          </p>
+        </div>`,
+    });
+
+    const limit = section({
+      title: 'The limit',
+      id: 'limit',
+      purpose: 'Whether files are deleted at all, and after how many days. It ships switched off: nothing is deleted until you have read the numbers above.',
+      scope: 'all',
+      form: { action: '/bridge/retention/settings', csrf: v.csrf },
+      rows: [
+        row({
+          label: 'Delete files past the limit, once a day',
+          hint: 'On, a pass runs once per local day and deletes what the numbers above count. Off, nothing is ever deleted.',
+          control: field.toggle('mediaRetentionEnabled', settings.mediaRetentionEnabled, {
+            value: 'on',
+            def: CHANNEL_BRIDGE_DEFAULTS.mediaRetentionEnabled,
+          }),
+        }),
+        row({
+          label: 'A finished announcement keeps its file for',
+          hint: `Counted from the day of the post. Between ${String(MEDIA_RETENTION_MIN_DAYS)} and ${String(MEDIA_RETENTION_MAX_DAYS)} days.`,
+          control: field.number('mediaRetentionDays', settings.mediaRetentionDays, {
+            min: MEDIA_RETENTION_MIN_DAYS,
+            max: MEDIA_RETENTION_MAX_DAYS,
+            unit: 'days',
+            def: CHANNEL_BRIDGE_DEFAULTS.mediaRetentionDays,
+          }),
+        }),
+      ],
+    });
+
+    const total = facts.sweepable.rows + facts.orphans.pastBound;
+    const sweep = section({
+      title: 'Sweep now',
+      id: 'sweep',
+      purpose: 'Does at once what the nightly pass does, and counts as today\'s pass.',
+      scope: 'all',
+      rows: [
+        row({
+          label: 'Sweep now',
+          id: 'sweep-now',
+          hint: `Deletes ${String(facts.sweepable.rows)} file${facts.sweepable.rows === 1 ? '' : 's'} and ${String(facts.orphans.pastBound)} left behind without a record. ${facts.lastSweepDay ? `Last sweep: ${facts.lastSweepDay}.` : 'Not swept yet.'}`,
+          ...(settings.mediaRetentionEnabled
+            ? {
+                control: actionForm({
+                  action: '/bridge/retention/sweep',
+                  csrf: v.csrf,
+                  label: 'Sweep now',
+                  tone: 'danger',
+                  confirm: `Delete ${String(total)} file${total === 1 ? '' : 's'} now? A deleted file cannot be brought back.`,
+                }),
+              }
+            : {
+                blocked:
+                  'The sweep is off, which is how it ships. Nothing is deleted until you have read the numbers above and switched it on under "The limit".',
+              }),
+        }),
+      ],
+    });
+
+    reply.type('text/html');
+    return page({
+      title: 'Retention',
+      active: 'publishing:retention',
+      csrfToken: v.csrf,
+      botSwitcher: { ...v.selection, returnTo: RETENTION, scope: 'shared' },
+      body: html`${pageHead('publishing:retention', { tab: 'bridge-media' })}${said(req.query)}${now}${limit}${sweep}`,
+    });
+  });
 
   /* ── actions ────────────────────────────────────────────────────────────── */
 
-  const back = (req: { body?: unknown }, extra: string): string => {
-    const bot = bodyString(req.body, 'botProfileId');
-    return `/bridge?bot=${encodeURIComponent(bot)}&${extra}`;
+  /** Back to the page the step was taken on, on the same bot, with what happened. */
+  const to = (path: string, bot: string | number | null, extra: string): string => {
+    const which = bot === null || bot === '' ? '' : `bot=${encodeURIComponent(String(bot))}&`;
+    return `${path}?${which}${extra}`;
   };
+  const back = (path: string, req: { body?: unknown }, extra: string): string =>
+    to(path, bodyString(req.body, 'botProfileId'), extra);
 
   /**
    * What a failed runtime action tells the operator (CCB-S5-018, D-171).
@@ -1390,7 +1476,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
   app.post<{ Body: Record<string, unknown> }>('/bridge/connect', async (req, reply) => {
     const botProfileId = bodyInt(req.body, 'botProfileId');
     const link = bodyString(req.body, 'link');
-    if (botProfileId === null) return reply.redirect('/bridge?error=Pick+a+bot+first.');
+    if (botProfileId === null) return reply.redirect(`${CHANNELS}?error=${encodeURIComponent('Choose a bot in the top bar first.')}`);
     try {
       // A GROUP link is REFUSED here, with no way to override it (D-198). It used to be
       // confirmable; see the note on the banner above for why that was the wrong half.
@@ -1406,9 +1492,9 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       // had happened, and he was right: nothing had, and the dead record was the reason.
       // A join that was not issued now says so, and says what to do about it.
       if (result.note !== null) {
-        return reply.redirect(back(req, `notice=${encodeURIComponent(result.note)}`));
+        return reply.redirect(back(CHANNELS, req, `notice=${encodeURIComponent(result.note)}`));
       }
-      return reply.redirect(back(req, 'saved=1'));
+      return reply.redirect(back(CHANNELS, req, 'saved=1'));
     } catch (err) {
       // A group link is not a fault, it is a question. Reported as a refusal the operator
       // can act on rather than as an error, and NOT escalated to the dashboard: nothing is
@@ -1416,10 +1502,10 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       // The link is NOT carried back. It named a real room, and a query string is the one
       // place it would be written to the access log and to browser history.
       if (err instanceof NotAChannelLinkError) {
-        return reply.redirect(back(req, `groupLink=${encodeURIComponent(err.message)}`));
+        return reply.redirect(back(CHANNELS, req, `groupLink=${encodeURIComponent(err.message)}`));
       }
       const message = reportActionFailure('joining a channel', botProfileId, err);
-      return reply.redirect(back(req, `error=${encodeURIComponent(message)}`));
+      return reply.redirect(back(CHANNELS, req, `error=${encodeURIComponent(message)}`));
     }
   });
 
@@ -1439,12 +1525,12 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       { ...current, categories: { ...current.categories, bridge: on } },
       req.session?.username ?? 'unknown',
     );
-    return reply.redirect(back(req, 'saved=1'));
+    return reply.redirect(back(ANNOUNCEMENTS, req, 'saved=1'));
   });
 
   app.post<{ Body: Record<string, unknown> }>('/bridge/channels/refresh', async (req, reply) => {
     const botProfileId = bodyInt(req.body, 'botProfileId');
-    if (botProfileId === null) return reply.redirect('/bridge?error=Pick+a+bot+first.');
+    if (botProfileId === null) return reply.redirect(`${CHANNELS}?error=${encodeURIComponent('Choose a bot in the top bar first.')}`);
     try {
       const discovered = await discoverBotChannels(botProfileId);
       for (const ch of discovered) {
@@ -1455,20 +1541,20 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
           link: ch.link,
         });
       }
-      return reply.redirect(back(req, 'saved=1'));
+      return reply.redirect(back(CHANNELS, req, 'saved=1'));
     } catch (err) {
       const message = reportActionFailure('refreshing channels from the core', botProfileId, err);
-      return reply.redirect(back(req, `error=${encodeURIComponent(message)}`));
+      return reply.redirect(back(CHANNELS, req, `error=${encodeURIComponent(message)}`));
     }
   });
 
   app.post<{ Body: Record<string, unknown> }>('/bridge/mappings/create', async (req, reply) => {
     const botProfileId = bodyInt(req.body, 'botProfileId');
-    if (botProfileId === null) return reply.redirect('/bridge?error=Pick+a+bot+first.');
+    if (botProfileId === null) return reply.redirect(`${MAPPINGS}?error=${encodeURIComponent('Choose a bot in the top bar first.')}`);
     const sourceGroupId = bodyInt(req.body, 'sourceGroupId');
     const destGroupId = bodyInt(req.body, 'destGroupId') ?? bodyInt(req.body, 'destGroupIdCustom');
     if (sourceGroupId === null || destGroupId === null) {
-      return reply.redirect(back(req, `error=${encodeURIComponent('A source channel and a destination group are both required.')}`));
+      return reply.redirect(back(MAPPINGS, req, `error=${encodeURIComponent('A channel and a group are both needed.')}`));
     }
 
     // ── THE LOOP REFUSAL (loop.ts) ──────────────────────────────────────────
@@ -1485,13 +1571,13 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       (groupId) => known.has(groupId),
     );
     if (refusal !== null) {
-      return reply.redirect(back(req, `error=${encodeURIComponent(refusalText(refusal))}`));
+      return reply.redirect(back(MAPPINGS, req, `error=${encodeURIComponent(refusalText(refusal))}`));
     }
 
     const intervalMinutes = bodyInt(req.body, 'intervalMinutes');
     const messageCount = bodyInt(req.body, 'messageCount');
     if (intervalMinutes === null && messageCount === null) {
-      return reply.redirect(back(req, `error=${encodeURIComponent('At least one trigger is required: an interval, a message count, or both.')}`));
+      return reply.redirect(back(MAPPINGS, req, `error=${encodeURIComponent('A rhythm is needed: a number of minutes, a number of messages, or both.')}`));
     }
     try {
       const id = await insertBridgeMapping(db, {
@@ -1508,13 +1594,13 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
         sourceGroupId,
         destGroupId,
       });
-      return reply.redirect(back(req, 'saved=1'));
+      return reply.redirect(back(MAPPINGS, req, 'saved=1'));
     } catch (err) {
       // Not a runtime action - this one is a database write - but swallowed the same
       // way: a redirect with a message and nothing in the log. The describer returns a
       // plain error's message verbatim, so this reads as it did and now leaves a trace.
       const message = reportActionFailure('creating a mapping', botProfileId, err);
-      return reply.redirect(back(req, `error=${encodeURIComponent(message)}`));
+      return reply.redirect(back(MAPPINGS, req, `error=${encodeURIComponent(message)}`));
     }
   });
 
@@ -1524,10 +1610,10 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       const id = Number.parseInt(req.params.id, 10);
       const enabled = bodyString(req.body, 'enabled') === 'on';
       const mapping = await getBridgeMapping(db, id);
-      if (mapping === null) return reply.redirect('/bridge?error=No+such+mapping.');
+      if (mapping === null) return reply.redirect(`${MAPPINGS}?error=${encodeURIComponent('That pairing no longer exists.')}`);
       await setBridgeMappingEnabled(db, id, enabled);
       await writeAudit(db, req.session?.username ?? 'unknown', 'bridge.mapping.toggle', `mapping:${String(id)}`, { enabled });
-      return reply.redirect(`/bridge?bot=${String(mapping.botProfileId)}&saved=1`);
+      return reply.redirect(to(MAPPINGS, mapping.botProfileId, 'saved=1'));
     },
   );
 
@@ -1536,12 +1622,16 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     async (req, reply) => {
       const id = Number.parseInt(req.params.id, 10);
       const mapping = await getBridgeMapping(db, id);
-      if (mapping === null) return reply.redirect('/bridge?error=No+such+mapping.');
+      if (mapping === null) return reply.redirect(`${MAPPINGS}?error=${encodeURIComponent('That pairing no longer exists.')}`);
       const intervalMinutes = bodyInt(req.body, 'intervalMinutes');
       const messageCount = bodyInt(req.body, 'messageCount');
       if (intervalMinutes === null && messageCount === null) {
         return reply.redirect(
-          `/bridge?bot=${String(mapping.botProfileId)}&error=${encodeURIComponent('At least one trigger must stay set.')}`,
+          to(
+            MAPPINGS,
+            mapping.botProfileId,
+            `error=${encodeURIComponent('One of the two must stay set: a number of minutes or a number of messages.')}`,
+          ),
         );
       }
       await updateBridgeMappingCadence(db, id, {
@@ -1554,7 +1644,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
         intervalMinutes,
         messageCount,
       });
-      return reply.redirect(`/bridge?bot=${String(mapping.botProfileId)}&saved=1`);
+      return reply.redirect(to(MAPPINGS, mapping.botProfileId, 'saved=1'));
     },
   );
 
@@ -1563,13 +1653,13 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     async (req, reply) => {
       const id = Number.parseInt(req.params.id, 10);
       const mapping = await getBridgeMapping(db, id);
-      if (mapping === null) return reply.redirect('/bridge?error=No+such+mapping.');
+      if (mapping === null) return reply.redirect(`${MAPPINGS}?error=${encodeURIComponent('That pairing no longer exists.')}`);
       if ((req.body)['confirm'] !== 'on') {
-        return reply.redirect(`/bridge?bot=${String(mapping.botProfileId)}`);
+        return reply.redirect(to(MAPPINGS, mapping.botProfileId, ''));
       }
       await deleteBridgeMapping(db, id);
       await writeAudit(db, req.session?.username ?? 'unknown', 'bridge.mapping.delete', `mapping:${String(id)}`, {});
-      return reply.redirect(`/bridge?bot=${String(mapping.botProfileId)}&saved=1`);
+      return reply.redirect(to(MAPPINGS, mapping.botProfileId, 'saved=1'));
     },
   );
 
@@ -1579,7 +1669,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       const id = Number.parseInt(req.params.id, 10);
       const done = await dismissBridgePost(db, id);
       await writeAudit(db, req.session?.username ?? 'unknown', 'bridge.post.dismiss', `post:${String(id)}`, { done });
-      return reply.redirect('/bridge?saved=1');
+      return reply.redirect(`${MAPPINGS}?saved=1`);
     },
   );
 
@@ -1603,7 +1693,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     const updated = await setChannelPublication(db, channelKey, { [field]: on }, actor);
     if (updated === null) {
       return `error=${encodeURIComponent(
-        'That channel has no publication record, so nothing was changed. Refresh the page.',
+        'That channel is not known here, so nothing was changed. Load the page again.',
       )}`;
     }
     await writeAudit(db, actor, `bridge.publication.${field}`, `channel:${channelKey}`, {
@@ -1615,14 +1705,14 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
 
   app.post<{ Body: Record<string, unknown> }>('/bridge/publication/publish', async (req, reply) => {
     const actor = req.session?.username ?? 'unknown';
-    return reply.redirect(back(req, await applyPublication(req.body, actor, 'publish')));
+    return reply.redirect(back(ANNOUNCEMENTS, req, await applyPublication(req.body, actor, 'publish')));
   });
 
   app.post<{ Body: Record<string, unknown> }>(
     '/bridge/publication/anonymise',
     async (req, reply) => {
       const actor = req.session?.username ?? 'unknown';
-      return reply.redirect(back(req, await applyPublication(req.body, actor, 'anonymise')));
+      return reply.redirect(back(ANNOUNCEMENTS, req, await applyPublication(req.body, actor, 'anonymise')));
     },
   );
 
@@ -1631,7 +1721,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       { maxFileBytes: bodyString(req.body, 'maxFileBytes') },
       req.session?.username ?? 'unknown',
     );
-    return reply.redirect('/bridge?saved=1');
+    return reply.redirect(`${DIAGNOSTICS}?saved=1`);
   });
 
   app.post<{ Body: Record<string, unknown> }>('/bridge/retention/settings', async (req, reply) => {
@@ -1644,7 +1734,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       },
       req.session?.username ?? 'unknown',
     );
-    return reply.redirect('/bridge/retention?saved=1');
+    return reply.redirect(`${RETENTION}?saved=1`);
   });
 
   app.post<{ Body: Record<string, unknown> }>('/bridge/retention/sweep', async (req, reply) => {
@@ -1653,14 +1743,14 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       // The refusal states the reason; the page renders no sweep button while off, so
       // reaching this is a stale tab, not a broken control (D-201's trap, named).
       return reply.redirect(
-        '/bridge/retention?error=' +
-          encodeURIComponent('The sweep is off. Switch it on above, then sweep.'),
+        `${RETENTION}?error=` +
+          encodeURIComponent('The sweep is off. Switch it on under "The limit", then sweep.'),
       );
     }
     if (typeof ctx.cfg.bridgeMediaRoot !== 'string' || ctx.cfg.bridgeMediaRoot === '') {
       return reply.redirect(
-        '/bridge/retention?error=' +
-          encodeURIComponent('This process has no bridge media root configured; nothing to sweep.'),
+        `${RETENTION}?error=` +
+          encodeURIComponent('This process has no folder for channel media, so there is nothing to sweep.'),
       );
     }
     const now = new Date();
@@ -1673,9 +1763,9 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     // A manual sweep counts as today's sweep, so the nightly pass does not repeat it.
     await setSetting(db, BRIDGE_RETENTION_MARKER_KEY, localDay(now));
     const note =
-      `Swept ${String(report.sweptRows)} file(s) and ${String(report.sweptOrphans)} ` +
-      `orphan(s), freeing ${String(report.bytesFreed)} bytes` +
+      `Swept ${String(report.sweptRows)} file(s) and ${String(report.sweptOrphans)} left behind without a record, ` +
+      `freeing ${fmtBytes(report.bytesFreed)}` +
       (report.failures > 0 ? `; ${String(report.failures)} failure(s), see the log.` : '.');
-    return reply.redirect('/bridge/retention?notice=' + encodeURIComponent(note));
+    return reply.redirect(`${RETENTION}?notice=${encodeURIComponent(note)}`);
   });
 }

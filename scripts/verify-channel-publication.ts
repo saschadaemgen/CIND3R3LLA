@@ -882,13 +882,32 @@ async function operateConsole(db: Queryable, channelKey: string, botId: number):
   // assertions themselves are unchanged: they were right about the CONTENT and pointed at a
   // page that no longer carries it, which is the D-111 shape - repoint the verifier, leave
   // the copy alone.
-  const page = await app.inject({ method: 'GET', url: '/bridge/publishing', headers: { cookie } });
-  const channelsPage = await app.inject({ method: 'GET', url: '/bridge', headers: { cookie } });
+  //
+  // AND SINCE CCB-S6-035 the publishing controls are a page of their own under Publishing,
+  // and the bridge's pages are tabs under Abilities. Same move again: the pages are fetched
+  // where they are, the form addresses are the ones they always were.
+  const ANNOUNCEMENTS = '/publishing/announcements';
+  const page = await app.inject({ method: 'GET', url: ANNOUNCEMENTS, headers: { cookie } });
+  const channelsPage = await app.inject({ method: 'GET', url: '/abilities/channel-bridge', headers: { cookie } });
   const diagPage = await app.inject({
     method: 'GET',
-    url: '/bridge/diagnostics',
+    url: '/abilities/channel-bridge/diagnostics',
     headers: { cookie },
   });
+  for (const [from, to] of [
+    ['/bridge/publishing', ANNOUNCEMENTS],
+    ['/bridge', '/abilities/channel-bridge'],
+    ['/bridge/mappings', '/abilities/channel-bridge/mappings'],
+    ['/bridge/log', '/abilities/channel-bridge/log'],
+    ['/bridge/diagnostics', '/abilities/channel-bridge/diagnostics'],
+  ] as const) {
+    const old = await app.inject({ method: 'GET', url: from, headers: { cookie } });
+    check(
+      `the address ${from} had before leads to ${to}`,
+      old.statusCode === 302 && String(old.headers['location'] ?? '') === to,
+      `${String(old.statusCode)} ${String(old.headers['location'] ?? '')}`,
+    );
+  }
   const says = (body: string, phrase: string): boolean =>
     body.replace(/\s+/g, ' ').includes(phrase.replace(/\s+/g, ' '));
   const csrf = /name="_csrf" value="([^"]+)"/.exec(page.body)?.[1] ?? '';
@@ -899,25 +918,34 @@ async function operateConsole(db: Queryable, channelKey: string, botId: number):
   );
   check(
     'it says what publishing means, and that switching it off removes what was published',
-    says(page.body, 'Switching it off removes them.'),
+    says(page.body, 'On, anybody can read what was announced from this channel.') &&
+      says(page.body, 'Off removes it from every stream and from the block on the next page load.'),
   );
   check(
     'and it says which posts are public, per channel',
-    says(page.body, 'of 1 archived announcements are public') ||
-      says(page.body, 'archived, none public'),
+    /\d+ of \d+ announcements are public\.|All \d+ announcements are public\.|Its 1 announcement is public\.|announcements are kept, none is public\.|1 announcement is kept, and it is not public\./.test(
+      page.body.replace(/\s+/g, ' '),
+    ),
   );
-  check('the switch names what it acts on', says(page.body, 'Stop publishing TownCrier'));
+  check(
+    'the switch names what it acts on',
+    says(page.body, 'aria-label="Publish TownCrier on the website"') &&
+      says(page.body, 'data-section="TownCrier"'),
+  );
   // Without the apostrophe: the templates escape `'` to `&#39;`, so asserting on
   // "CIND3R3LLA's alone" tests the ESCAPING and not the sentence, which is the D-111 shape.
   check(
     'the page names the bot whose bridge this is',
     // On the CHANNELS page now, and asserted without an apostrophe for the reason the
     // comment above already gives.
-    says(channelsPage.body, 'The channels CIND3R3LLA knows'),
+    says(channelsPage.body, 'Channels this bot is in') && says(channelsPage.body, 'This bot: CIND3R3LLA'),
   );
+  // The scope panel is gone (CCB-S6-035): every section states whom it holds for. What it
+  // said about publication is now said by the section that holds the switch.
   check(
-    'and the scope panel says publication is per channel rather than per bot',
-    says(diagPage.body, 'Publish / publish unnamed'),
+    'and the page says publication is per channel rather than per bot',
+    says(page.body, 'This channel, for all bots') &&
+      says(page.body, 'holds for this channel, whichever bot is in it'),
   );
   // THIS ASSERTION WAS VACUOUS AND THE SPLIT EXPOSED IT (CCB-S5-058). It matched the bare
   // string `/channels`, which the whole-page render satisfied through the REFRESH FORM's
@@ -931,8 +959,8 @@ async function operateConsole(db: Queryable, channelKey: string, botId: number):
   // one.
   check(
     'the standalone block is offered, or the way to get one is',
-    says(page.body, '/embed/') || says(page.body, 'Create an embed instance'),
-    says(page.body, '/embed/') ? 'snippet' : 'pointer to the Embeds page',
+    says(page.body, '/embed/') || says(page.body, 'Create a stream on Streams and embeds'),
+    says(page.body, '/embed/') ? 'snippet' : 'pointer to Streams and embeds',
   );
 
   const press = async (url: string, payload: string): Promise<{ status: number; location: string }> => {
@@ -987,8 +1015,31 @@ async function operateConsole(db: Queryable, channelKey: string, botId: number):
     '  and no row appeared',
     (await getChannelPublication(db, 'link:0000000000000000')) === null,
   );
-  const reread = await app.inject({ method: 'GET', url: '/bridge', headers: { cookie } });
-  check('the page then shows the state the database holds', reread.statusCode === 200);
+  const reread = await app.inject({ method: 'GET', url: ANNOUNCEMENTS, headers: { cookie } });
+  // The switch itself, read back: it is drawn on for the channel the database holds as
+  // published. This asserted a status code alone before, which any page satisfies.
+  const drawn = /<input[^>]*name="publish"[^>]*>/g;
+  const switchOf = (body: string): string =>
+    (body.replace(/\s+/g, ' ').match(drawn) ?? []).find((tag) => tag.includes('Publish TownCrier on the website')) ?? '';
+  check(
+    'the page then shows the state the database holds',
+    reread.statusCode === 200 && / checked /.test(switchOf(reread.body)),
+    switchOf(reread.body).slice(0, 160),
+  );
+  await press(
+    '/bridge/publication/publish',
+    `channelKey=${encodeURIComponent(channelKey)}&botProfileId=${String(botId)}&publish=off`,
+  );
+  const rereadOff = await app.inject({ method: 'GET', url: ANNOUNCEMENTS, headers: { cookie } });
+  check(
+    '  POSITIVE CONTROL: switched off in the database, it is drawn off',
+    switchOf(rereadOff.body) !== '' && !/ checked /.test(switchOf(rereadOff.body)),
+    switchOf(rereadOff.body).slice(0, 160),
+  );
+  await press(
+    '/bridge/publication/publish',
+    `channelKey=${encodeURIComponent(channelKey)}&botProfileId=${String(botId)}&publish=on`,
+  );
   await app.close();
 }
 

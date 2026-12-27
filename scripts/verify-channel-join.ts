@@ -247,7 +247,7 @@ async function main(): Promise<void> {
   );
   check(
     '  and says where a group IS joined, which a bare refusal does not',
-    /joined\s*` \+\s*`by invitation on the Foundation page\./.test(actions),
+    /joined\s*` \+\s*`by invitation, under Engine, Bot setup\./.test(actions),
   );
   check(
     '  the link is not carried back through the URL (log + history)',
@@ -257,7 +257,10 @@ async function main(): Promise<void> {
   // page that renders nothing at all. This one fails if the refusal stopped being shown.
   check(
     '  POSITIVE CONTROL: the refusal is still rendered to the operator',
-    bridge.includes('req.query.groupLink') && /border-red-300/.test(bridge),
+    // Re-pinned to the page as it stands (CCB-S6-035): the refusal is the amber notice
+    // "Nothing was joined", and the Channels page, which holds the join form, draws it.
+    bridge.includes("q.groupLink ? notice('warn', 'Nothing was joined', q.groupLink)") &&
+      /app\.get<\{ Querystring: BridgeQuery \}>\(CHANNELS,(?:(?!app\.get<)[\s\S])*?said\(req\.query\)/.test(bridge),
   );
 
   await secondServer();
@@ -273,7 +276,7 @@ async function main(): Promise<void> {
   );
   check(
     '  and it names what to do when the existing record is NOT current',
-    actions.includes('clear it on the Capture page') &&
+    actions.includes('clear it under Publishing, Archive, Rooms and bots') &&
       actions.includes('membershipIsCurrent(knownStatus)'),
   );
   check(
@@ -287,7 +290,11 @@ async function main(): Promise<void> {
   );
   check(
     '  and the page has a THIRD banner for it, distinct from saved and error',
-    bridge.includes('req.query.notice') && bridge.includes('border-sky-300'),
+    // Re-pinned likewise: a plain notice, where a refusal is amber and "Saved" is the third
+    // kind, so the three states are still three different things on the page.
+    bridge.includes("q.notice ? notice('plain', q.notice)") &&
+      bridge.includes("q.error ? notice('warn', 'Not done', q.error)") &&
+      bridge.includes("notice('ok', 'Saved')"),
   );
 
   console.log(

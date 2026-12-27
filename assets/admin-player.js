@@ -1,10 +1,11 @@
 /*
- * The console's preview player (D-225, the operator's decision: the whole
- * console, not one section). One card at the top of the contextual sidebar,
- * a real <audio> element behind it, and its state in sessionStorage so it
- * survives page changes anywhere in the console. It plays the ORIGINAL bytes
- * through /music/tracks/:id/audio, writes no play row, and says so in its own
- * footer: `local preview, not sent to any chat`.
+ * The panel's own player (D-225, the operator's decision: the whole panel, not
+ * one section). It stands at the foot of the sidebar, flat like everything
+ * else since CCB-S6-035, with a real <audio> element behind it and its state
+ * in sessionStorage, so it survives a change of page anywhere in the panel.
+ * It plays the ORIGINAL bytes through /music/tracks/:id/audio, writes no play
+ * row, and says so in its own last line. Its look is in
+ * assets/pages/abilities.css (.plr-*).
  */
 (function () {
   'use strict';
@@ -45,30 +46,30 @@
   function render() {
     mount.textContent = '';
     if (!state || !state.tid) { save(); emit(); return; }
-    var card = el('div', 'music-player-card');
+    var card = el('div', 'plr');
 
-    var top = el('div', 'music-player-top');
-    top.appendChild(el('span', 'music-player-kicker', state.qName ? 'Playlist · ' + state.qName : 'Library preview'));
-    top.appendChild(el('span', 'music-player-qpos', state.queue && state.queue.length ? (state.qIdx + 1) + ' / ' + state.queue.length : ''));
+    var top = el('div', 'plr-top');
+    top.appendChild(el('span', 'plr-kicker', state.qName ? 'Playlist: ' + state.qName : 'Listening'));
+    top.appendChild(el('span', 'plr-qpos', state.queue && state.queue.length ? (state.qIdx + 1) + ' / ' + state.queue.length : ''));
     card.appendChild(top);
 
-    var idRow = el('div', 'music-player-idrow');
-    var icon = el('span', 'music-player-icon');
+    var idRow = el('div', 'plr-idrow');
+    var icon = el('span', 'plr-icon');
     icon.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><path d="M11 18V6l10-2v12"/></svg>';
     idRow.appendChild(icon);
-    var idText = el('span', 'music-player-idtext');
-    var title = el('span', 'music-player-title', state.title);
+    var idText = el('span', 'plr-idtext');
+    var title = el('span', 'plr-title', state.title);
     title.setAttribute('aria-live', 'polite');
     idText.appendChild(title);
-    idText.appendChild(el('span', 'music-player-artist', state.artist || 'no artist in the tag'));
+    idText.appendChild(el('span', 'plr-artist', state.artist || 'no artist'));
     idRow.appendChild(idText);
     card.appendChild(idRow);
 
-    var seek = el('button', 'music-player-seek');
+    var seek = el('button', 'plr-seek');
     seek.type = 'button';
     seek.setAttribute('aria-label', 'Seek');
-    var track = el('span', 'music-player-track');
-    var fill = el('span', 'music-player-fill');
+    var track = el('span', 'plr-track');
+    var fill = el('span', 'plr-fill');
     var dur = audio.duration;
     var pct = isFinite(dur) && dur > 0 ? Math.min(100, Math.round(((audio.currentTime || 0) / dur) * 100)) : 0;
     fill.style.width = pct + '%';
@@ -81,8 +82,8 @@
     });
     card.appendChild(seek);
 
-    var ctl = el('div', 'music-player-ctl');
-    var toggle = el('button', 'mus-play');
+    var ctl = el('div', 'plr-ctl');
+    var toggle = el('button', 'plr-b');
     toggle.type = 'button';
     toggle.setAttribute('data-on', '1');
     toggle.setAttribute('aria-label', state.on ? 'Pause' : 'Play');
@@ -92,22 +93,22 @@
     toggle.addEventListener('click', api.toggle);
     ctl.appendChild(toggle);
     if (state.queue && state.queue.length) {
-      var next = el('button', 'mus-play');
+      var next = el('button', 'plr-b');
       next.type = 'button';
       next.setAttribute('aria-label', 'Next track in the playlist');
       next.innerHTML = '<svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor" aria-hidden="true"><path d="M5 5l9 7-9 7z"/><path d="M16 5h3v14h-3z"/></svg>';
       next.addEventListener('click', api.next);
       ctl.appendChild(next);
     }
-    ctl.appendChild(el('span', 'music-player-pos', mmss(audio.currentTime || 0) + ' / ' + mmss(isFinite(audio.duration) ? audio.duration : null)));
-    ctl.appendChild(el('span', 'music-head-spacer'));
-    var stop = el('button', 'music-player-stop', 'stop');
+    ctl.appendChild(el('span', 'plr-pos', mmss(audio.currentTime || 0) + ' / ' + mmss(isFinite(audio.duration) ? audio.duration : null)));
+    ctl.appendChild(el('span', 'plr-sp'));
+    var stop = el('button', 'plr-stop', 'Stop');
     stop.type = 'button';
     stop.addEventListener('click', api.stop);
     ctl.appendChild(stop);
     card.appendChild(ctl);
 
-    card.appendChild(el('p', 'music-player-note', 'local preview, not sent to any chat'));
+    card.appendChild(el('p', 'plr-note', 'Only you hear this. Nothing is sent to a chat.'));
     mount.appendChild(card);
     save();
     emit();
@@ -173,8 +174,8 @@
   window.CinPlayer = api;
 
   audio.addEventListener('timeupdate', function () {
-    var pos = mount.querySelector('.music-player-pos');
-    var fill = mount.querySelector('.music-player-fill');
+    var pos = mount.querySelector('.plr-pos');
+    var fill = mount.querySelector('.plr-fill');
     if (pos) pos.textContent = mmss(audio.currentTime || 0) + ' / ' + mmss(isFinite(audio.duration) ? audio.duration : null);
     if (fill) {
       var dur = audio.duration;

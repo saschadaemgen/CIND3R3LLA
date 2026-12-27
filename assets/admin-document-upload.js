@@ -90,5 +90,6 @@
     });
   }
 
-  document.querySelectorAll('form[data-document-upload]').forEach(wire);
+  // The marker stands on the form, or on a block inside it that holds the three fields.
+  document.querySelectorAll('[data-document-upload]').forEach(wire);
 })();
