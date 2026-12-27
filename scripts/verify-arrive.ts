@@ -102,7 +102,7 @@ async function main(): Promise<void> {
   const complete = async (p: { id: number; item: number; group: number }): Promise<void> => {
     writeFileSync(join(root, `${p.id}.mp4`), mp4(100, 100, false));
     await updateMedia(db, p.group, p.item, { mediaPath: `${p.id}.mp4`, mediaMime: 'video/mp4', mediaSize: 1 });
-    await db.query(`UPDATE messages SET media_strip_skipped = 'no stripper' WHERE id = $1`, [p.id]);
+    await db.query(`UPDATE messages SET media_derived_path = media_path WHERE id = $1`, [p.id]);
   };
 
   const cfg = { botDisplayName: 'Cinderella', simplexDbPrefix: './x', simplexFilesFolder: './x', groupName: 't', mediaRoot: root, musicRoot: root, assetRoot: root, avatarPath: '', databaseUrl: 'postgres://x', logLevel: 'error' } as Config;

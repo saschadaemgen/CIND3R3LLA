@@ -21,7 +21,9 @@ export type MediaFailureReason =
   /** The derivative is recorded but not readable on disk. */
   | 'derivative-unreadable'
   /** Stripping itself failed — decode error, or no permission to write. */
-  | 'strip-failed';
+  | 'strip-failed'
+  /** Never published: it cannot be cleaned, or holds something that runs or loads (D-298). */
+  | 'withheld';
 
 export interface MediaFailure {
   at: number;

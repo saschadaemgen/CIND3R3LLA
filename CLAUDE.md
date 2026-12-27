@@ -810,7 +810,9 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **094**, how loud a song is, so the next is 095;
+  (the highest on disk is currently **095**, voice messages and documents are cleaned (D-298:
+  the old "no stripper" marks are removed; the public route serves a cleaned copy or nothing,
+  so **a new file format is published only once it has a cleaner**), so the next is 096;
   this line said "currently 088" in a way that could be read either way). Stated
   as a rule rather than a fixed number, because the fixed number went stale once already - and
   had gone stale AGAIN by CCB-S5-062, when this line said 070 over a tree whose highest was
@@ -1060,6 +1062,9 @@ command is never named without the plain wording beside it. Each fix was removed
 source and its case went red; that pass is recorded in the briefing's register row.
 `npm run verify:visitor-live` puts the four questions the report quotes to the real model. Read
 its output rather than its exit code),
+`verify:documents-clean` (D-298: one real file per format with a planted author, device, place
+and time, one with a script, one with a macro, locked and damaged ones; the originals go red
+under the same test the copies pass),
 `verify:video-clean` (D-288: a video with a place written into it in every spot known here goes
 in, and nothing of it comes out; the same frames and the same sound, the right way up; the
 original untouched; one that cannot be cleaned withheld; migration 090 over videos published

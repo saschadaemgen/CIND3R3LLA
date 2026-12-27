@@ -374,8 +374,12 @@ function archiveCard(a: ArchiveSettings, csrf: string): SafeHtml {
         never modified; the public archive serves a stripped copy, and image orientation is
         applied to the pixels first so nothing appears rotated. A published video loses the same
         details: place, device, title, cover, dates, extra tracks and messages inside the
-        picture stream. Picture and sound are copied unchanged. Voice messages and documents
-        have no stripper and are published as they were sent.
+        picture stream. Picture and sound are copied unchanged. So are voice messages and sound
+        files (MP3, M4A, OGG, Opus, WAV). A PDF loses author, program, dates and comments, and
+        its pages look and read the same. Plain text files are published as they are. Every
+        other kind of file, and a PDF with scripts, attached files, a password or a hidden
+        layer, is not published, and the Dashboard says so. A download is named after its
+        post, never after the member's file.
       </span>
 
       <div class="flex flex-col gap-2">

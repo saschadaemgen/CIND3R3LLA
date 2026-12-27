@@ -655,7 +655,7 @@ place that records the outcome — used by both the capture path and the remedia
 the two cannot disagree.
 
 Migration 014 adds `media_derived_path` (the copy to serve), `media_meta_found` (flags only, for
-aggregate reporting) and `media_strip_skipped` (formats with no stripper here). It also had to
+aggregate reporting) and `media_strip_skipped` (since D-298: why a file is never published). It also had to
 re-declare `published_messages`: migration 013 replaced `SELECT m.*` with an explicit column
 list, so a new column is invisible to every public reader until it is named there.
 
@@ -4811,3 +4811,19 @@ play request to the music lane when the model did not, and to choose the track.
 - `web/front/group-size.ts`: the line, and the number that rolls to the next.
 - Admin Panel: "Size of the group" on the instance's page, which also says what would be shown now.
   `data-needs` (`admin-effects.js`) keeps a box locked until another one is ticked.
+
+## 90. Voice messages and documents are cleaned (CCB-S6-034, D-298)
+
+- **One gate.** `getPublishedMedia` serves `media_derived_path` and nothing else.
+  `media_strip_skipped` now means "refused for good, with the reason"; such a row is not
+  retried, its post carries no file (`hasMedia` false, frame state `gone`), and the boot check
+  reports it again after every restart.
+- **Cleaners.** `strip.ts` picks by stored type: images (sharp), video (`video-clean.ts`),
+  sound (`audio-clean.ts`), PDF (`pdf-clean.ts` → `pdf-worker.ts` → `pdf-scrub.ts`), plain text
+  (`text-clean.ts`). `Refusal` (`clean-refusal.ts`) is a judgement on the file; any other error
+  is a fault and is tried again.
+- **Names.** `web/front/file-name.ts` makes the `content-disposition` name.
+- **Label.** `decorateItems` sets `cleanedNote` on voice and file posts when the strip switch is
+  on and a copy exists.
+- **Migration 095** removes every old mark without a copy, so the boot check judges those files
+  afresh. It also takes unpublished voice messages and documents.

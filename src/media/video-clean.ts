@@ -61,7 +61,7 @@ function binary(): string {
 
 /** Runs ffmpeg. Its command line and its words can hold a member's file name, so an error
  * from here says only how it ended. */
-async function ffmpeg(args: string[]): Promise<{ stdout: string; stderr: string }> {
+export async function ffmpeg(args: string[]): Promise<{ stdout: string; stderr: string }> {
   try {
     return await run(binary(), ['-hide_banner', '-nostdin', ...args], {
       timeout: TIMEOUT_MS,
@@ -141,7 +141,7 @@ async function clean(source: Buffer, mime: string, out: string): Promise<void> {
  *   - messages in the HEVC configuration (`hvcC`), a second home for what the stream filter
  *     removed from the picture data and does not look at here.
  */
-async function finishHeader(file: string): Promise<void> {
+export async function finishHeader(file: string): Promise<void> {
   const b = await readFile(file);
   if (b.toString('latin1', 4, 8) !== 'ftyp') return;
   let changed = false;

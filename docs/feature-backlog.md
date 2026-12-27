@@ -2161,8 +2161,7 @@ has the same problem in the other direction (it suggests video channels).
 
 ## Videos are cleaned (D-288): what it leaves
 
-- **Voice messages and documents are published as they were sent**, tags included. A voice
-  message recorded in the client carries little; a PDF or an audio file can carry a name.
+- **Voice messages and documents**: cleaned since D-298.
 - **A second sound track is dropped.** The copy keeps the first one.
 - **Unpublished videos are cleaned when they are first asked for or captured**, not in advance.
 - **HEVC and AV1 from real phones were not seen.** Production's 25 videos are all H.264.
@@ -2215,3 +2214,13 @@ has the same problem in the other direction (it suggests video channels).
 
 - **On the website a sorted view cannot be linked**: its frame always opens the plain stream, as it
   does for the filters since D-275. Passing the visitor's address on is the website's to decide.
+
+## Voice and documents (CCB-S6-034, D-298): what it leaves
+
+- **Office and OpenDocument files, archives, AAC, FLAC and AMR are withheld.** A cleaner for
+  any of them needs a way to show that the content did not change.
+- **No voice message recorded on a real phone was seen.** Production held none.
+- **A refused PDF is not looked at again** when the cleaner improves; a migration would clear
+  its mark.
+- **The stripping switch on the Interaction page changes no file.** It only withholds the label.
+  Found while reading, not changed.

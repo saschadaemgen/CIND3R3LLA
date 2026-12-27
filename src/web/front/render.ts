@@ -286,6 +286,7 @@ form.filters a.reset{align-self:center;color:var(--muted);font-size:.85rem}
 .item .dl-btn:hover{border-color:var(--accent);color:var(--accent-bright)}
 .item .dl-btn svg{width:16px;height:16px;flex:none}
 .item .filelink{display:inline-block;margin-top:8px;color:var(--accent);font-weight:600;text-decoration:none}
+.item .cleaned-note{display:block;margin-top:4px;font-size:.75rem;color:var(--muted)}
 .item .video-card{margin-top:8px}
 .item .video-play{position:relative;display:block;width:100%;padding:0;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#000;cursor:pointer;aspect-ratio:16/9}
 .item .video-thumb{display:block;width:100%;height:100%;object-fit:cover}
@@ -419,6 +420,16 @@ function downloadButton(it: PublicItem, mediaUrl: string): SafeHtml {
 
 /** Renders one published item's media/body into the card. */
 export function itemMedia(
+  it: PublicItem,
+  mediaUrl: string,
+  showDownload: boolean,
+  video: VideoCardOpts,
+): SafeHtml {
+  const media = mediaOf(it, mediaUrl, showDownload, video);
+  return it.cleanedNote ? html`${media}<span class="cleaned-note">${it.cleanedNote}</span>` : media;
+}
+
+function mediaOf(
   it: PublicItem,
   mediaUrl: string,
   showDownload: boolean,

@@ -38,7 +38,6 @@ export function ensureDerivative(
   relPath: string,
   mime: string | null,
 ): Promise<string | null> {
-  if (!isStrippable(mime)) return Promise.resolve(null);
   // A player asks for one video in several pieces at once. They wait for ONE copy (D-288).
   const key = `${mediaRoot}|${String(messageId)}`;
   const running = making.get(key);
@@ -67,11 +66,14 @@ async function makeDerivative(
       );
       return rows[0]?.media_derived_path ?? null;
     }
-    recordMediaFailure({
-      messageId,
-      reason: 'no-derivative',
-      detail: 'stripping produced no derivative; the file is withheld',
-    });
+    // A file that is withheld for good has been reported with its reason already.
+    if (out.skipped === null) {
+      recordMediaFailure({
+        messageId,
+        reason: 'no-derivative',
+        detail: 'stripping produced no derivative; the file is withheld',
+      });
+    }
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     recordMediaFailure({ messageId, reason: 'strip-failed', detail: detail.slice(0, 160) });
@@ -81,8 +83,9 @@ async function makeDerivative(
 }
 
 /**
- * Boot check (CCB-S3-011 Addendum A): is every PUBLISHED, strippable item
- * actually servable?
+ * Boot check (CCB-S3-011 Addendum A): has every published file, and every voice message and
+ * document held, been cleaned or refused? And what is published and withheld, the operator
+ * is told again, because the list of failures does not outlive a restart.
  *
  * The fail-closed gate turns any generation fault into an invisible image, so
  * the operator has to be told at startup rather than finding out from an empty
@@ -92,7 +95,7 @@ async function makeDerivative(
 export async function checkPublishedMedia(
   db: Queryable,
   mediaRoot: string,
-): Promise<{ checked: number; healed: number; broken: number }> {
+): Promise<{ checked: number; healed: number; broken: number; withheld: number }> {
   const left = await sweepCleanScratch();
   if (left > 0) log.warn(`Media: removed ${String(left)} plain copies an interrupted cleaning left behind.`);
   const { rows } = await db.query<{
@@ -100,11 +103,13 @@ export async function checkPublishedMedia(
     media_path: string;
     media_mime: string | null;
   }>(
-    `SELECT id::text, media_path, media_mime
-       FROM published_messages
-      WHERE media_path IS NOT NULL
-        AND media_derived_path IS NULL
-        AND media_strip_skipped IS NULL`,
+    `SELECT m.id::text, m.media_path, m.media_mime
+       FROM messages m
+      WHERE m.media_path IS NOT NULL
+        AND m.media_derived_path IS NULL
+        AND m.media_strip_skipped IS NULL
+        AND (m.type::text IN ('voice', 'file')
+             OR m.id IN (SELECT id FROM published_messages))`,
   );
   let healed = 0;
   let broken = 0;
@@ -113,8 +118,23 @@ export async function checkPublishedMedia(
     if (made) healed++;
     else broken++;
   }
+  const refused = await db.query<{ id: string; media_strip_skipped: string }>(
+    `SELECT id::text, media_strip_skipped
+       FROM published_messages
+      WHERE media_path IS NOT NULL AND media_strip_skipped IS NOT NULL`,
+  );
+  for (const r of refused.rows) {
+    recordMediaFailure({ messageId: Number(r.id), reason: 'withheld', detail: r.media_strip_skipped });
+  }
+  // One that was refused for what it is counts as withheld, not as a fault.
+  const marked = await db.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM messages
+      WHERE id = ANY($1::bigint[]) AND media_strip_skipped IS NOT NULL`,
+    [rows.map((r) => Number(r.id))],
+  );
+  broken -= marked.rows[0]?.n ?? 0;
   await makeMissingGifVideos(db, mediaRoot);
-  return { checked: rows.length, healed, broken };
+  return { checked: rows.length, healed, broken, withheld: refused.rows.length };
 }
 
 /** Large GIFs published before they were turned into videos (CCB-S6-014). */
@@ -183,10 +203,9 @@ export interface StripRecord {
 /**
  * Strips one message's media and records the outcome.
  *
- * A format with no stripper is marked as such rather than left NULL: the serving
- * gate treats a NULL derivative as "not publishable", so without this an
- * unstrippable document would silently disappear from the archive instead of being
- * served with an honest note that its container tags could not be removed.
+ * The serving gate serves a derivative and nothing else, so a file without one is not
+ * published. A file that is refused for what it is carries the reason in
+ * `media_strip_skipped` and is not tried again; a fault leaves it NULL and is (D-298).
  */
 export async function stripAndRecord(
   db: Queryable,
@@ -220,11 +239,13 @@ export async function stripAndRecord(
 
   const skipped = result.stripped
     ? null
-    : isStrippable(mime)
-      ? // A strippable format that would not strip is a fault, not a policy. It
-        // stays unpublishable until someone looks at it.
-        null
-      : 'no stripper for this format on this instance';
+    : result.reason === 'refused'
+      ? (result.refused ?? 'cannot be cleaned')
+      : isStrippable(mime)
+        ? // A strippable format that would not strip is a fault, not a policy. It
+          // stays unpublishable until someone looks at it.
+          null
+        : 'is of a format that cannot be cleaned';
 
   await db.query(
     `UPDATE messages
@@ -235,7 +256,9 @@ export async function stripAndRecord(
     [messageId, result.derivedPath ?? null, JSON.stringify(foundFlags(result.found)), skipped],
   );
 
-  if (!result.stripped && isStrippable(mime)) {
+  if (skipped !== null) {
+    recordMediaFailure({ messageId, reason: 'withheld', detail: skipped });
+  } else if (!result.stripped) {
     // A strippable format that would not strip is a FAULT, not a policy, and the
     // gate will withhold it. Say so where the operator can see it.
     recordMediaFailure({

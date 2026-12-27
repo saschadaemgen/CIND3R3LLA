@@ -149,6 +149,7 @@ async function neighbour(
   // Decorated in their own order; `decorateItems` may drop one whose file never came.
   const decorated = await decorateItems(req.db, req.mediaRoot, [...near], req.settings, false, {
     lang: req.lang,
+    stripOn: req.stripOn,
   });
   for (const candidate of near) {
     if (!decorated.includes(candidate)) continue;
@@ -170,6 +171,7 @@ export async function buildShowStart(req: ViewRequest): Promise<string | null> {
   if (newest.length < 2) return null;
   const kept = await decorateItems(req.db, req.mediaRoot, [...newest], req.settings, false, {
     lang: req.lang,
+    stripOn: req.stripOn,
   });
   const part = newest.filter((it) => kept.includes(it) && takesPart(openableKind(it)));
   return part.length > 1 && part[0] ? viewToken(part[0].id) : null;
@@ -187,7 +189,7 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
   const s = req.settings;
   const it = await getStreamItem(req.db, req.enabledTypes, s.groupIds, id);
   if (!it) return null;
-  const kept = await decorateItems(req.db, req.mediaRoot, [it], s, s.seamless, { lang: req.lang });
+  const kept = await decorateItems(req.db, req.mediaRoot, [it], s, s.seamless, { lang: req.lang, stripOn: req.stripOn });
   if (!kept.includes(it)) return null;
   const kind = openableKind(it) ?? (req.words === true && s.slideshow.enabled && isWords(it) ? 'text' : null);
   if (!kind) return null;
@@ -261,7 +263,7 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
     // TRUE OR ABSENT. A cover is the operator's own file and is never labelled; a picture or a
     // video is labelled only while what the route serves is the cleaned copy (videos since
     // D-288) AND the operator has stripping switched on.
-    cleaned: req.stripOn && media !== null && media.stripped && kind !== 'cover',
+    cleaned: req.stripOn && media !== null && kind !== 'cover',
     format: format?.[0] ?? '',
     download:
       s.player.showDownload && kind !== 'cover' && kind !== 'text'

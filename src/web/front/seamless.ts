@@ -130,6 +130,7 @@ ${FOOT_CSS}
 .item video.media{display:block;width:100%;max-width:640px;margin-top:8px;border-radius:8px;background:#000}
 .item .dl-btn,.item .filelink{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--accent);text-decoration:none;font-size:16px}
 .item .dl-btn svg{width:16px;height:16px}
+.item .cleaned-note{display:block;font-size:13px;color:var(--muted)}
 .item .video-card{margin-top:8px;max-width:640px}
 .item .video-play{position:relative;display:block;width:100%;padding:0;border:0;border-radius:8px;overflow:hidden;background:#000;cursor:pointer;aspect-ratio:16/9}
 .item .video-still{display:block;border-radius:8px;overflow:hidden;background:#000;aspect-ratio:16/9}

@@ -67,7 +67,7 @@ export async function decorateItems(
   items: PublicItem[],
   s: EmbedSettings,
   seamless: boolean,
-  opts: { lang?: unknown; live?: boolean; now?: number } = {},
+  opts: { stripOn: boolean; lang?: unknown; live?: boolean; now?: number },
 ): Promise<PublicItem[]> {
   const parentIds = seamless ? items.flatMap((i) => (i.replyToId === null ? [] : [i.replyToId])) : [];
   // Through the same gate as everything else: an unpublished parent is not quoted.
@@ -163,7 +163,7 @@ async function frameMedia(
   mediaRoot: string,
   items: PublicItem[],
   s: EmbedSettings,
-  opts: { lang?: unknown; live?: boolean; now?: number },
+  opts: { stripOn: boolean; lang?: unknown; live?: boolean; now?: number },
 ): Promise<void> {
   const wanted = items.filter(
     (i) => !i.song && ['image', 'video', 'voice', 'file'].includes(i.type) && s.media[i.type],
@@ -184,7 +184,7 @@ async function frameMedia(
   }>(
     `SELECT m.id, m.raw_json #>> '{chatItem,content,msgContent,image}' AS preview,
             (m.raw_json #> '{chatItem,file}') IS NOT NULL AS has_file, m.media_path,
-            (m.media_derived_path IS NOT NULL OR m.media_strip_skipped IS NOT NULL) AS servable,
+            (m.media_derived_path IS NOT NULL) AS servable,
             m.media_error, m.captured_at, m.media_width, m.media_height,
             m.media_derived_path, m.media_strip_skipped
        FROM messages m
@@ -206,14 +206,21 @@ async function frameMedia(
     // An animation is never shown before its stripped copy exists: how it plays is read from
     // that copy, in this same pass.
     const moves = /\.(gif|webp)$/i.test(row.media_path ?? '');
-    if (row.media_path !== null && (row.servable || (late && !(moves && kind === 'image')))) {
+    // Withheld for good (D-298): no box, no link, and no word that there was a file.
+    if (row.media_strip_skipped !== null) state = 'gone';
+    else if (row.media_path !== null && (row.servable || (late && !(moves && kind === 'image')))) {
       state = 'ready';
     }
     else if (row.media_path === null && (row.media_error !== null || late)) {
       state = opts.live === true && row.has_file ? 'failed' : 'gone';
     } else if (row.media_path === null && !row.has_file) continue;
     else state = 'arriving';
-    const served = row.media_derived_path ?? (row.media_strip_skipped ? row.media_path : null);
+    const served = row.media_derived_path;
+    // Said under a voice message and a document; a picture and a video say it in the full
+    // view. The same test there: the switch is on and what is served is the cleaned copy.
+    if (opts.stripOn && served !== null && (kind === 'voice' || kind === 'file')) {
+      item.cleanedNote = opts.lang === 'de' ? 'Metadaten entfernt' : 'Metadata removed';
+    }
     if (kind === 'image' && state === 'ready' && served !== null) {
       const picture = await pictureSize(mediaRoot, served);
       item.mediaSize = picture && { width: picture.width, height: picture.height };

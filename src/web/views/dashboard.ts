@@ -108,7 +108,8 @@ export function registerDashboard(app: FastifyInstance, ctx: ViewContext): void 
               (${mediaFails.length})</span
             >
             <span class="text-sm text-amber-700">
-              These published items are withheld or unserveable. A common cause is the service user
+              These files are withheld or unserveable. "withheld" means the file itself is the
+              reason and it stays unpublished. Anything else is a fault, often the service user
               not being able to write to MEDIA_ROOT/derived. Records reset on restart.
             </span>
             <ul class="mt-1 flex flex-col gap-1 text-xs text-amber-700">

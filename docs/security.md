@@ -627,15 +627,13 @@ derivative. A missing derivative means stripping has not happened, and the safe 
 is "not publishable" — never "serve the original". Turning the admin switch off therefore
 withholds new media rather than publishing it unstripped.
 
-**What this instance cannot strip.** Voice messages and documents. (Videos were on this list
-until D-288; they are cleaned now.) Those formats are recorded as unstrippable rather than
-assumed clean, and the admin help text says so. They are still served, because the audit below
-found no metadata in them — but that is a measured fact, not a guarantee.
+**What this instance cannot strip is not published** (D-298, §Voice and documents). Until then
+voice messages and documents were served as sent, and until D-288 videos were.
 
 **The filename leak was checked and did not exist.** Public media URLs have always been
 `/embed/<instance>/media/<message-id>` — opaque, no filename, no path — and the sitemap, feed and
-JSON-LD all build the same form; `content-disposition` carries no filename and the download
-attribute is synthesised. Verified before changing anything. Derived files are named by message
+JSON-LD all build the same form; `content-disposition` carries a name the application makes
+(D-298) and the download attribute is synthesised. Verified before changing anything. Derived files are named by message
 id for the same reason, so nothing of the member's own filename exists in the derived tree
 either. A harness check asserts both directions: an opaque URL passes, a URL carrying a filename
 fails.
@@ -1814,8 +1812,7 @@ message record the capture keeps, which is never served.
 ## Previews of arriving media (CCB-S6-009, D-274)
 
 The preview a message carries is served only for a published post in the instance's groups, and
-only re-encoded. A video original is still served as it arrived: this instance has no stripper
-for video containers, so its container tags are public with it.
+only re-encoded. The video itself is a cleaned copy (D-288).
 
 ## Reaction counts (CCB-S6-013, D-278)
 
@@ -1911,8 +1908,24 @@ the outcome. A crash in between leaves it; the boot check removes what is older 
 ffmpeg's own words are never logged, because its command line and output can hold the member's
 file name.
 
-Not cleaned: voice messages and documents, which are published as they were sent. Not cleanable
-by anything: what the picture shows and the sound says.
+Voice messages and documents followed (D-298). Not cleanable by anything: what the picture
+shows and the sound says.
+
+## Voice and documents are cleaned (D-298)
+
+The public route serves a cleaned copy or nothing. MP3, M4A, OGG, WAV, PDF and plain text have
+a cleaner; every other format is withheld and reported. A PDF with anything that runs or loads
+is withheld.
+
+- **Hostile input.** A PDF is parsed by MuPDF (native code compiled to WebAssembly) in a worker
+  thread with a memory ceiling and a time limit, one at a time, up to 100 MB. Its messages are
+  swallowed, because they can quote the file. ffmpeg is told which container to read and may
+  open local files only, so a playlist named as sound opens nothing else.
+- **Not removed:** what a page shows or hides by drawing over it (text under a black box, white
+  text, the cropped part of a picture), names inside an embedded font or in the description of
+  a colour profile, what a voice says, and a second sound track refuses the file.
+- **The member's file name never reaches a visitor.** It stays in the stored path, which is
+  behind the console.
 
 ## The slideshow (CCB-S6-027, D-289)
 

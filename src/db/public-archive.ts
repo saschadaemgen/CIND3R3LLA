@@ -123,6 +123,8 @@ export interface PublicItem {
   frame?: MediaFrame | undefined;
   /** The sender's picture address, when they agreed to one and the stream shows them. */
   picture?: string | undefined;
+  /** "Metadata removed", under a voice message or a document that is a cleaned copy (D-298). */
+  cleanedNote?: string | undefined;
   id: number;
   /**
    * The content marker this row was rendered from (CCB-S5-051 stage 4, D-237).
@@ -323,15 +325,15 @@ function orderedReactions(rows: ReactionCount[] | null): ReactionCount[] {
 }
 
 /** Shared SELECT list for a public item row (includes the full-precision sort key). */
-const ITEM_COLUMNS = `md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error)) AS content_marker,
+const ITEM_COLUMNS = `md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, m.media_strip_skipped)) AS content_marker,
             (SELECT json_agg(json_build_object('reaction', r.reaction, 'total', r.total))
                FROM message_reaction_totals r WHERE r.message_id = m.id) AS reactions,
             m.id, m.sender_display_name, m.sent_at, m.sent_at::text AS sort_ts,
             ${RATING_SQL} AS rating,
-            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reaction_totals r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker,
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, m.media_strip_skipped, ARRAY(SELECT r.reaction || r.total FROM message_reaction_totals r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker,
             m.type::text AS type, m.text_body, m.formatted_text,
             (SELECT x.foot_lines FROM messages x WHERE x.id = m.id) AS foot_lines,
-            (m.media_path IS NOT NULL) AS has_media, m.media_mime, m.is_bot, m.reply_to_id,
+            (m.media_path IS NOT NULL AND m.media_strip_skipped IS NULL) AS has_media, m.media_mime, m.is_bot, m.reply_to_id,
             m.video_provider, m.video_id, m.video_start, m.video_title,
             m.bridge_channel_public_id, m.bridge_channel_name,
             COALESCE(
@@ -1002,15 +1004,10 @@ export async function isPublished(
 }
 
 export interface PublishedMedia {
-  /**
-   * The path to SERVE. Always the stripped derivative for a format that has a
-   * stripper; the original only for formats this instance cannot strip.
-   */
+  /** The path to SERVE: always the cleaned copy, never the member's own file (D-298). */
   mediaPath: string;
   mediaMime: string | null;
   type: ArchiveType;
-  /** True when what is being served is the stripped copy, not the original. */
-  stripped: boolean;
 }
 
 /**
@@ -1027,40 +1024,23 @@ export async function getPublishedMedia(
   const params: unknown[] = [messageId];
   const inGroups = groupAnd(groups, params);
   const { rows } = await db.query<{
-    media_path: string | null;
     media_derived_path: string | null;
-    media_strip_skipped: string | null;
     media_mime: string | null;
     type: string;
   }>(
-    `SELECT media_path, media_derived_path, media_strip_skipped, media_mime, type::text AS type
+    `SELECT media_derived_path, media_mime, type::text AS type
      FROM published_messages
      WHERE id = $1${inGroups}`,
     params,
   );
   const r = rows[0];
-  if (!r || !r.media_path) return null;
-
-  // THE METADATA GATE (CCB-S3-011 §1). A format that CAN be stripped is served
-  // only from its derivative. A missing derivative means stripping has not
-  // happened yet, and the safe reading of that is "not publishable" — never
-  // "publish the original", which is precisely the leak being closed.
-  if (r.media_derived_path) {
-    return {
-      mediaPath: r.media_derived_path,
-      mediaMime: r.media_mime,
-      type: r.type as ArchiveType,
-      stripped: true,
-    };
-  }
-  // No derivative. Only formats with no stripper on this instance may fall
-  // through, and only because they were recorded as such at capture time.
-  if (!r.media_strip_skipped) return null;
+  // THE METADATA GATE (CCB-S3-011 §1, D-298). Only the cleaned copy is ever served. No
+  // copy means the file is not published: never "publish the original".
+  if (!r?.media_derived_path) return null;
   return {
-    mediaPath: r.media_path,
+    mediaPath: r.media_derived_path,
     mediaMime: r.media_mime,
     type: r.type as ArchiveType,
-    stripped: false,
   };
 }
 

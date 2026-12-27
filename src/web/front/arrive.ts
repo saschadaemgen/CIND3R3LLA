@@ -38,7 +38,7 @@ const BOX_CSS = `.item .mbox{position:relative;width:fit-content;max-width:100%;
 .item .mbox .soft{filter:blur(10px);transform:scale(1.08)}
 .item .mbox[data-state=ready] .soft.under{filter:none;transform:none}
 .item .mbox.voice,.item .mbox.file{width:420px;background:transparent}
-.item .mbox.voice{height:72px}
+.item .mbox.voice{height:88px}
 .item .mbox.file{height:44px}
 .item .mbox.voice audio.media,.item .mbox.voice .plr{margin-top:0;max-width:100%}
 .item .mbox .bar{position:absolute;left:16px;right:16px;bottom:38px;height:2px;overflow:hidden;background:var(--border)}

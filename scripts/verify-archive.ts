@@ -561,11 +561,11 @@ async function main(): Promise<void> {
   const servedNow = await getPublishedMedia(db, mediaId, []);
   check(
     'once stripped, the DERIVATIVE is what gets served',
-    servedNow?.mediaPath === 'derived/2026/07/9.jpg' && servedNow.stripped,
+    servedNow?.mediaPath === 'derived/2026/07/9.jpg',
   );
 
-  // Videos have one since D-288; voice messages and documents do not.
-  check('a format with no stripper is recognised as such', !isStrippable('audio/mp4') && isStrippable('video/mp4'));
+  // Sound, video, PDF and plain text have one (D-288, D-298). Nothing else is published.
+  check('a format with no cleaner is recognised as such', !isStrippable('application/octet-stream') && !isStrippable('image/svg+xml') && isStrippable('audio/mp4') && isStrippable('application/pdf'));
 
   /* ── 9. CCB-S3-009 — member questions, and pair coherence ─────────────── */
 
@@ -691,7 +691,7 @@ async function main(): Promise<void> {
   check('it is regenerated on demand', healedPath !== null, String(healedPath));
   const afterHeal = await getPublishedMedia(db, mediaId, []);
   check('and then serves — from the DERIVATIVE, still never the original',
-    afterHeal !== null && afterHeal.stripped);
+    afterHeal?.mediaPath.startsWith('derived/') === true);
   check(
     'the healed file really has no metadata',
     !readExifSummary(await readFile(joinPath(root, afterHeal?.mediaPath ?? ''))).hasGps,

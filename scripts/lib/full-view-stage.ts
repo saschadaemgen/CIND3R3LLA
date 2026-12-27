@@ -146,6 +146,12 @@ export async function releaseTrack(db: Queryable, trackId: number): Promise<void
   await db.query('INSERT INTO cinderella_playlist_assignments (bot_profile_id, playlist_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [botId, list.rows[0]?.id]);
 }
 
+/** A second of real sound, as a voice message is stored. */
+async function tone(out: string): Promise<Buffer> {
+  await run(ffmpegPath as unknown as string, ['-y', '-nostdin', '-f', 'lavfi', '-i', 'sine=sample_rate=44100:duration=1', '-c:a', 'aac', out], { timeout: 120_000, windowsHide: true });
+  return readFileSync(out);
+}
+
 export async function film(w: number, h: number, tone: number, out: string, seconds = 6): Promise<Buffer> {
   // The same film every time, so it is made once and kept beside the system's other temporary
   // files. Written under a name of its own first: two checks may want it at once.
@@ -291,7 +297,7 @@ export async function buildStage(opts: StageOptions = {}): Promise<Stage> {
   ids.text = await post(DEMO, ADA, 'Ada', 'text', 'Plain words, nothing to open.');
   ids.portrait = await post(DEMO, ADA, 'Ada', 'image', 'A portrait picture, taken on the way up the hill before the weather turned.', { bytes: portrait, ...sniff(portrait) });
   ids.wide = await post(DEMO, BOB, 'Bob', 'image', 'A wide one.', { bytes: wide, ...sniff(wide) });
-  ids.voice = await post(DEMO, ADA, 'Ada', 'voice', null, { bytes: Buffer.alloc(200, 3), ext: 'm4a', mime: 'audio/mp4' });
+  ids.voice = await post(DEMO, ADA, 'Ada', 'voice', null, { bytes: await tone(join(musicRoot, 'voice.m4a')), ext: 'm4a', mime: 'audio/mp4' });
   ids.file = await post(DEMO, ADA, 'Ada', 'file', 'A file.', { bytes: Buffer.from('plain text'), ext: 'txt', mime: 'text/plain' });
   ids.square = await post(DEMO, BOB, 'Bob', 'image', 'A small square picture with a text that runs to a second line, so that the information is taller than the picture can carry.', { bytes: square, ...sniff(square) });
   ids.animated = await post(DEMO, ADA, 'Ada', 'image', 'It moves.', { bytes: animated, ...sniff(animated) });
@@ -331,12 +337,9 @@ export async function buildStage(opts: StageOptions = {}): Promise<Stage> {
   const plainJpeg = await drawn(400, 300, '#334155', '#0f172a', 'other').jpeg().toBuffer();
   ids.silent = await post(DEMO, SILENT, 'Nobody', 'image', 'Never agreed to anything.', { bytes: plainJpeg, ext: 'jpg', mime: 'image/jpeg' });
   ids.foreign = await post(FOREIGN, ADA, 'Ada', 'image', 'In another group.', { bytes: plainJpeg, ext: 'jpg', mime: 'image/jpeg' });
-  // A picture served as the stored file: no cleaned copy exists and the skip is on record.
+  // The newest picture. Its name is from before D-298, when a file could be served as it came;
+  // every served picture is a cleaned copy now.
   ids.uncleaned = await post(DEMO, BOB, 'Bob', 'image', 'Served as it came.', { bytes: plainJpeg, ext: 'jpg', mime: 'image/jpeg' });
-  await db.query(
-    `UPDATE messages SET media_derived_path = NULL, media_strip_skipped = 'no stripper for this format on this instance' WHERE id = $1`,
-    [ids.uncleaned],
-  );
   // An outside provider's video: a card of its own, never the full view.
   ids.link = await post(DEMO, ADA, 'Ada', 'text', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   await db.query(

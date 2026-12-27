@@ -17,6 +17,7 @@
  */
 
 import { filterKinds } from './filters.js';
+import { publicFileName } from './file-name.js';
 import { groupSize, shownSize, type ShownSize } from '../../capture/group-size.js';
 import { buildShowStart, buildViewItem, renderViewPage, VIEW_TOKEN } from './full-view.js';
 import { getMemberPicture } from '../../db/member-pictures.js';
@@ -292,6 +293,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const { items, total } = await listPublishedItems(ctx.db, enabledTypes, filters);
     await decorateItems(ctx.db, ctx.cfg.mediaRoot, items, s, view !== null, {
       lang: (req.query as { lang?: string }).lang,
+      stripOn: ctx.archive.get().stripMediaMetadata,
     });
     const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
     // Initial version hash so the live-update client's first poll is a no-op unless
@@ -397,7 +399,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       const page = filters.page;
 
       const { items, total } = await listPublishedItems(ctx.db, enabledTypes, filters, 'channels');
-      await decorateItems(ctx.db, ctx.cfg.mediaRoot, items, s, false);
+      await decorateItems(ctx.db, ctx.cfg.mediaRoot, items, s, false, {
+      stripOn: ctx.archive.get().stripMediaMetadata,
+    });
       const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
       const channels = await listPublishedChannels(ctx.db, enabledTypes, 'channels', s.groupIds);
 
@@ -521,6 +525,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       seamlessView(instance.settings, req.query as EmbedQuery, undefined) !== null;
     await decorateItems(ctx.db, ctx.cfg.mediaRoot, [item], instance.settings, seamless, {
       lang: (req.query as { lang?: string }).lang,
+      stripOn: ctx.archive.get().stripMediaMetadata,
       live: true,
     });
     const render = seamless ? renderSeamlessCards : renderCards;
@@ -542,7 +547,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const s = instance.settings;
     if (!s.media[item.type]) return reply.code(404).type('text/plain').send('Not found');
 
-    await decorateItems(ctx.db, ctx.cfg.mediaRoot, [item], s, false);
+    await decorateItems(ctx.db, ctx.cfg.mediaRoot, [item], s, false, {
+      stripOn: ctx.archive.get().stripMediaMetadata,
+    });
     const basePath = `${origin}/embed/${instance.id}`;
     const enabledTypes = ARCHIVE_TYPES.filter((t) => s.media[t]);
     const ogFallbackImageId = await latestPublishedImageId(ctx.db, enabledTypes, s.groupIds);
@@ -670,6 +677,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       const seamless = seamlessView(instance.settings, req.query, undefined) !== null;
       await decorateItems(ctx.db, ctx.cfg.mediaRoot, chunk.items, instance.settings, seamless, {
         lang: (req.query as { lang?: string }).lang,
+      stripOn: ctx.archive.get().stripMediaMetadata,
       });
       const render = seamless ? renderSeamlessCards : renderCards;
       return {
@@ -1023,8 +1031,12 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         );
         return reply.code(404).type('text/plain').send('Not found');
       }
-      reply.header('content-type', media.mediaMime ?? 'application/octet-stream');
-      reply.header('content-disposition', dispositionFor(media.type));
+      const mime = media.mediaMime ?? 'application/octet-stream';
+      reply.header('content-type', mime === 'text/plain' ? 'text/plain; charset=utf-8' : mime);
+      reply.header(
+        'content-disposition',
+        `${dispositionFor(media.type)}; filename="${publicFileName(media.type, messageId, media.mediaMime)}"`,
+      );
       // The consent gate (getPublishedMedia) and the path-containment guard already ran
       // above, so a recalled/unpublished id still 404s before any bytes.
       return await sendFileRange(req, reply, filePath, 0, size);
@@ -1463,14 +1475,16 @@ async function healMissingDerivative(
     media_path: string | null;
     media_mime: string | null;
     media_derived_path: string | null;
+    media_strip_skipped: string | null;
   }>(
-    `SELECT media_path, media_mime, media_derived_path
+    `SELECT media_path, media_mime, media_derived_path, media_strip_skipped
        FROM published_messages WHERE id = $1`,
     [messageId],
   );
   const r = rows[0];
-  // Not published, or nothing to strip — the gate said no for a real reason.
-  if (!r?.media_path || r.media_derived_path) return null;
+  // Not published, nothing to strip, or refused for good (D-298): the gate said no for a
+  // real reason.
+  if (!r?.media_path || r.media_derived_path || r.media_strip_skipped) return null;
   const made = await ensureDerivative(
     ctx.db,
     ctx.cfg.mediaRoot,

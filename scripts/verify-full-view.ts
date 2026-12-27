@@ -174,7 +174,9 @@ async function main(): Promise<void> {
   console.log('\n3. "Metadata removed" stands only where it is true');
   const label = async (name: keyof typeof ids): Promise<boolean | undefined> => (await read(stage.open, tok(name)))?.cleaned;
   for (const name of ['portrait', 'wide', 'square', 'animated'] as const) check(`${name}: the public file is the cleaned copy, labelled`, (await label(name)) === true);
-  check('a picture served as it came: no label', (await label('uncleaned')) === false);
+  await db.query(`UPDATE messages SET media_strip_skipped = 'withheld for this check', media_derived_path = NULL WHERE id = $1`, [ids.uncleaned]);
+  check('a picture without a cleaned copy does not open at all (D-298)', (await status(`/embed/${stage.open}/view/${tok('uncleaned')}`)) === 404);
+  await db.query(`UPDATE messages SET media_strip_skipped = NULL, media_derived_path = media_path WHERE id = $1`, [ids.uncleaned]);
   check('a video: the public file is the cleaned copy since D-288, labelled', (await label('video')) === true && (await label('upright')) === true);
   check('a song cover: no label', (await label('cover')) === false);
   const served = await get(portrait.src.replace(ORIGIN, ''));

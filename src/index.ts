@@ -1519,14 +1519,17 @@ async function runBootSelfChecks(
   // stream is never the first sign of a fault.
   try {
     const media = await checkPublishedMedia(getPool(), cfg.mediaRoot);
+    if (media.withheld > 0) {
+      log.warn(`Media: ${media.withheld} published file(s) are withheld because they cannot be cleaned.`);
+    }
     if (media.checked > 0) {
       log.warn(
-        `Media: ${media.checked} published item(s) had no stripped derivative — ` +
-          `${media.healed} regenerated, ${media.broken} still unservable.`,
+        `Media: ${media.checked} file(s) had no cleaned copy — ` +
+          `${media.healed} made, ${media.broken} failed.`,
       );
       if (media.broken > 0) {
         status.error(
-          `${media.broken} published image(s) cannot be served: no stripped derivative could ` +
+          `${media.broken} file(s) cannot be served: no cleaned copy could ` +
             `be produced. Check that the service user can write to MEDIA_ROOT/derived.`,
         );
       }

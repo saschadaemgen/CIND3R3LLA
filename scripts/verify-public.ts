@@ -152,10 +152,9 @@ async function main(): Promise<void> {
   });
 
   // CCB-S3-011: the public media route now serves the STRIPPED derivative, and
-  // refuses a strippable format that has none — so the fixtures have to be in the
-  // state real media reaches after capture. Images get a derivative; MP4 has no
-  // stripper on this instance and is recorded as such, which is what allows it
-  // through. Without this the whole media section 404s, which is the gate working.
+  // refuses a file that has none (D-298) — so the fixtures have to be in the state real
+  // media reaches after capture: a cleaned copy on record. Without this the whole media
+  // section 404s, which is the gate working.
   await db.query(
     `UPDATE messages
         SET media_derived_path = 'derived/' || media_path
@@ -163,7 +162,7 @@ async function main(): Promise<void> {
   );
   await db.query(
     `UPDATE messages
-        SET media_strip_skipped = 'no stripper for this format on this instance'
+        SET media_derived_path = media_path
       WHERE media_path IS NOT NULL AND media_mime NOT LIKE 'image/%'`,
   );
   // The derivative has to exist on disk too, since that is what gets streamed.

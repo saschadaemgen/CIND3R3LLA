@@ -373,7 +373,7 @@ async function main(): Promise<void> {
   console.log('\n5. Labels and videos');
   const chips = (): Promise<string> => s.vrun<string>(`[].map.call(document.querySelectorAll('#lbChips .lb-chip'),function(c){return c.textContent}).join(' | ')`);
   await s.open(tok('uncleaned'));
-  check('a picture served as it came: no "Metadata removed"', !(await chips()).includes('Metadata removed') && (await chips()).includes('JPEG'), await chips());
+  check('a served picture says "Metadata removed" and its kind', (await chips()).includes('Metadata removed') && (await chips()).includes('JPEG'), await chips());
   await b.key('Escape', 'Escape', 27);
   await s.closed();
   const video = (): Promise<{ paused: boolean; muted: boolean; t: number; w: number; soundOff: boolean; controls: boolean }> =>

@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 296 decisions</strong> — newest first. Highest allocated: <strong>D-297</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 297 decisions</strong> — newest first. Highest allocated: <strong>D-298</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-298 | A voice message or a document is published as a cleaned copy, or not at all | IMPLEMENTED |
 | D-297 | The size of the group is the app's own count, switched on by the operator | IMPLEMENTED |
 | D-296 | Top rated is another order of the same stream, and an open page is never reshuffled | IMPLEMENTED |
 | D-295 | Whose consent is meant is read from the member's own words, last of all | IMPLEMENTED |
@@ -325,6 +326,36 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-298 - A voice message or a document is published as a cleaned copy, or not at all
+
+**Status: IMPLEMENTED** (CCB-S6-034, migration 095). Voice messages and documents had been
+published as they were sent (D-288 left them). Measured on the production host on 2026-12-27,
+read only: 3 stored documents (2 firmware images, published; 1 MP3 sent as a file, not public)
+and no stored voice message.
+
+- **Only a cleaned copy is served.** The route's fallback to the member's file is gone. A
+  format without a cleaner is not published, whatever it is, images of other kinds included.
+- **Cleaned: MP3, M4A, OGG/Opus and Vorbis, WAV, PDF, plain text.** Everything else is
+  withheld. Office and OpenDocument files too: the host cannot show their pages, so nothing
+  could prove that cleaning one left its content alone.
+- **Sound is copied, not encoded**, the copy is read back against what its container may hold,
+  and it must decode to the same samples.
+- **A PDF keeps its own objects**, pruned to a list of keys (D-201), with comments and form
+  fields drawn into the pages and JPEG camera blocks removed; it is written afresh, so earlier
+  versions are gone. Each page must then draw the same pixels (within 4 of 255, the rounding of
+  a baked highlight) and give the same words. Scripts, actions other than a jump or a web link,
+  attached files, XFA, outside references, a password, damage, a switched-off layer, over 300
+  pages: withheld, not repaired. A web link is not a remote reference: nothing loads until the
+  reader presses it. The accessibility tree is dropped, because it carries titles and authors.
+- **A visitor's file name is made by the application**: `cinderella-<kind>-<number>.<ext>`.
+  A member's file name is not something they wrote into the chat; programs put dates, devices
+  and people into it.
+- **A refusal is kept** in `media_strip_skipped` with its reason and is not tried again; a fault
+  leaves it empty and is. Both reach the Dashboard. The post keeps its words and shows no link.
+- **MuPDF (`mupdf`, AGPL-3.0-or-later) is a new dependency**, run in a worker thread.
+- **"Metadata removed"** stands under a cleaned voice message and document on the card, as the
+  full view says it on a picture.
 
 ### D-297 - The size of the group is the app's own count, switched on by the operator
 

@@ -70,7 +70,7 @@ async function main(): Promise<void> {
       writeFileSync(join(root, 'in', `${id}-${file[0]}`), file[2]);
       await updateMedia(db, 1, seq, { mediaPath: `in/${id}-${file[0]}`, mediaMime: file[1], mediaSize: file[2].length });
       if (type === 'image') await ensureDerivative(db, root, id, `in/${id}-${file[0]}`, file[1]);
-      else await db.query(`UPDATE messages SET media_strip_skipped = 'no stripper' WHERE id = $1`, [id]);
+      else await db.query(`UPDATE messages SET media_derived_path = media_path WHERE id = $1`, [id]);
     }
     return { id, item: seq };
   };

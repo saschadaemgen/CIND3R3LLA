@@ -100,7 +100,7 @@ async function main(): Promise<void> {
     const out = readFileSync(at(`out-${file}`));
     check(`${mime}: clean, and the same picture`, !out.includes(Buffer.from(PLACE)) && !out.includes(Buffer.from('x265')) && (await pictures(at(file))) === (await pictures(at(`out-${file}`))));
   }
-  check('a voice message or a document is still reported as not cleanable', !isCleanableVideo('audio/mp4') && !isCleanableVideo('application/pdf') && !isCleanableVideo(null));
+  check('the video cleaner takes videos and nothing else', !isCleanableVideo('audio/mp4') && !isCleanableVideo('application/pdf') && !isCleanableVideo(null));
   let refused = '';
   await cleanVideo(Buffer.from('this is no video'), 'video/mp4', at('bad.mp4')).catch((e: unknown) => (refused = String(e)));
   check('what is no video is refused, and leaves no file', refused !== '' && !existsSync(at('bad.mp4')));
@@ -133,7 +133,7 @@ async function main(): Promise<void> {
   await asBefore(ids.video);
   await db.query('UPDATE messages SET media_strip_skipped = $2 WHERE id = $1', [ids.voice, mark]);
   served = await app.inject({ method: 'GET', url: media });
-  check('CONTROL: as it was, the original went out', served.rawPayload.includes(Buffer.from(PLACE)) && (await item()).cleaned === false);
+  check('the old mark no longer lets the original out (D-298)', served.statusCode === 404, String(served.statusCode));
   const migration = (await loadMigrationFiles()).find((m) => m.sql.includes('A published video is a cleaned copy'));
   await stage.pg.exec(migration?.sql ?? 'SELECT 1/0');
   check('the migration takes the mark from the video', (await row(ids.video)).media_strip_skipped === null);
