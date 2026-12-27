@@ -1131,6 +1131,8 @@ the real engine with a model that calls one of them conversation, plus slips, pl
 positions, asking when several fit and offers when none does),
 `verify:consent-talk` (CCB-S6-015: a full consent exchange in both languages is never public,
 not even before she answers, with every category switch on; an ordinary "yes" still is),
+`verify:backup` (D-301: the REAL `deploy/backup.sh` with a media file arriving while tar reads, the one
+case it accepts, and every other way of ending, which has to fail; about a minute),
 `verify:panel`, `verify:panel-inventory`, `verify:panel-save` (CCB-S6-035, D-300: the Admin
 Panel's structure, old addresses, protections, sections, search and look over EVERY page; every
 field, switch and action of the panel before against the panel now, a difference needing a written
@@ -1315,10 +1317,15 @@ proves it fails on a violation), `verify:adapter-fake` (the seam driven with no 
 `verify:screening` (encryption at rest + the hash-screening seam; the fixture
 provider proves the quarantine path with no real material).
 `scripts/admin-preview.ts` boots a seeded local admin console for browser checks.
+**A browser check that measures motion does not wait real time**: `scripts/lib/held-clock.ts` holds the
+page's clock and gives it frame by frame, after waiting for the network and the decoding, so a busy
+machine cannot turn it red. `verify:slideshow-browser` runs on it.
 **A check makes its temp folders with `tempDir` from `scripts/lib/temp.ts`, never with `mkdtemp`**: they
 are removed when the process ends, however it ends. 3300 left-over folders and Chrome profiles had
-been filling the operator's disk. Run the browser checks one after another; several at once overload
-a machine without a graphics card and turn red for that reason alone.
+been filling the operator's disk. **The development machine is the
+operator's working machine**: no artificial load, one check at a time, at most 4 of its 16 cores, low
+process priority, no parallel helpers for builds or browser checks. That a check does not depend on
+the load is shown by making its own steps late, never by loading the machine.
 
 **The marketing site is not in this repository** (D-089). It lives in
 [`cind3r3lla-site`](https://github.com/saschadaemgen/cind3r3lla-site) with its own
