@@ -149,6 +149,13 @@ async function main(): Promise<void> {
     check('nothing is wider than the page', wide[0] <= wide[1], wide.join());
     await v.shot(`${name}-top-rated`);
 
+    await v.press('[data-kind=image]');
+    await sleep(1200);
+    check('a kind of post chosen as well: "Clear" finds room, and nothing is pushed down', Math.abs((await now()).list - after.list) <= 1 && (await v.place('.tags .clear')).w > 20, String((await now()).list - after.list));
+    await v.shot(`${name}-pictures`);
+    await v.press('[data-kind=""]');
+    await sleep(1200);
+
     await v.press('[data-period=today]');
     await sleep(1300);
     check('another period: another list, by its own address', (await v.shown()).slice(0, 16).join() === (await expected('sort=top-today')).join() && (await v.b.run<string>(v.doc, 'location.search')).includes('sort=top-today'));

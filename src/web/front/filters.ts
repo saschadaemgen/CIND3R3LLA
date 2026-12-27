@@ -77,6 +77,11 @@ export function filterUi(ui: FilterUi): SafeHtml {
     html`<div class="seg" role="group" aria-label="${label}"><i class="seg-mark" aria-hidden="true"></i>${choices.map(
       ([v, text]) => html`<button type="button" data-${raw(group)}="${v}" aria-pressed="false">${text}</button>`,
     )}</div>`;
+  const clear = html`<button type="button" class="clear" hidden>${t.clear}</button>`;
+  // The period stands beside the order it belongs to, on a row of their own.
+  const when = html`<div class="when">${ui.sort ? html`<div class="period" hidden>${seg('period', t.period, [['today', t.today], ['week', t.lately], ['all', t.ever]])}</div>` : null}${ui.byTime
+    ? html`<div class="tag-group times" role="group" aria-label="${t.time}">${tag('time', 'today', t.today)}${tag('time', 'week', t.week)}${tag('time', 'all', t.ever)}${tag('time', 'pick', t.pick)}</div>`
+    : null}</div>`;
   const count = `${String(ui.total)} ${ui.total === 1 ? t.one : t.many}`;
   return html`<div class="filterui" data-one="${t.one}" data-many="${t.many}" data-bad="${t.bad}">
     <div class="find-row"><div class="find">
@@ -89,13 +94,7 @@ export function filterUi(ui: FilterUi): SafeHtml {
       ${ui.byType
         ? html`<div class="tag-group" role="group" aria-label="${t.kinds}">${tag('kind', '', t.all)}${ui.kinds.map((k) => tag('kind', k, t[k as 'text']))}</div>`
         : null}
-      ${ui.sort ? seg('sort', t.order, [['', t.newest], ['top', t.top]]) : null}
-      ${ui.sort || ui.byTime
-        ? html`<div class="when">${ui.sort ? html`<div class="period" hidden>${seg('period', t.period, [['today', t.today], ['week', t.lately], ['all', t.ever]])}</div>` : null}${ui.byTime
-            ? html`<div class="tag-group times" role="group" aria-label="${t.time}">${tag('time', 'today', t.today)}${tag('time', 'week', t.week)}${tag('time', 'all', t.ever)}${tag('time', 'pick', t.pick)}</div>`
-            : null}</div>`
-        : null}
-      <button type="button" class="clear" hidden>${t.clear}</button>
+      ${ui.sort ? html`<div class="order">${seg('sort', t.order, [['', t.newest], ['top', t.top]])}${when}${clear}</div>` : html`${ui.byTime ? when : null}${clear}`}
     </div>
     ${ui.byTime
       ? html`<form class="dates" hidden novalidate>
@@ -130,6 +129,8 @@ export const FILTER_CSS = `.filterui{display:none}
 .find-count{margin-left:auto;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:14px;white-space:nowrap}
 .tags{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px}
 .tag-group{display:flex;flex-wrap:wrap;gap:8px}
+.order{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;flex:1 1 100%;min-width:0}
+@media (max-width:519px){.order .clear{order:-1;margin-left:auto!important}.order>.seg{order:-2}}
 .when{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1 1 300px;min-width:0}
 .when.moving{overflow:clip}
 .tag-group.times{margin-left:auto}
