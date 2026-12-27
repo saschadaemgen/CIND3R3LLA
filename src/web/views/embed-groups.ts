@@ -20,6 +20,10 @@ export interface GroupChoice {
   ticked: boolean;
   /** 'capturing' and 'idle' are rooms the bot reports; 'missing' is a stored id with no room. */
   state: 'capturing' | 'idle' | 'missing';
+  /** Whether a bot is in it now. What was left stands after the rest. */
+  current: boolean;
+  /** The newest day a message was recorded, said where two groups share a name. */
+  lastMessage: string | null;
   /** Ids of a ticked room that the instance does not hold yet, so are not in the stream. */
   unstored: number[];
 }
@@ -37,7 +41,9 @@ export function groupChoices(
   channelIds: ReadonlySet<number>,
   stored: readonly number[],
   lastKnownName: ReadonlyMap<number, string>,
+  days: ReadonlyMap<number, string> = new Map(),
 ): GroupChoice[] {
+  const newest = (ids: readonly number[]): string | null => ids.map((id) => days.get(id) ?? '').sort().at(-1) || null;
   const chosen = new Set(stored);
   const placed = new Set<number>();
   const out: GroupChoice[] = [];
@@ -54,6 +60,8 @@ export function groupChoices(
       ids,
       ticked,
       state: capturing ? 'capturing' : 'idle',
+      current: room.records.some((r) => r.current),
+      lastMessage: newest(ids),
       unstored: ticked ? ids.filter((id) => !chosen.has(id)) : [],
     });
   }
@@ -61,14 +69,16 @@ export function groupChoices(
   for (const id of stored) {
     if (placed.has(id) || channelIds.has(id)) continue;
     out.push({
-      name: lastKnownName.get(id) ?? `Group ${String(id)}`,
+      name: lastKnownName.get(id) ?? 'A group whose name was not kept',
       ids: [id],
       ticked: true,
       state: 'missing',
+      current: false,
+      lastMessage: newest([id]),
       unstored: [],
     });
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name) || (a.ids[0] ?? 0) - (b.ids[0] ?? 0));
+  return out.sort((a, b) => Number(b.current) - Number(a.current) || a.name.localeCompare(b.name) || (a.ids[0] ?? 0) - (b.ids[0] ?? 0));
 }
 
 const idLabel = (ids: readonly number[]): string =>
@@ -99,6 +109,9 @@ export function groupsSection(
         ? 'This group no longer exists on any bot. The stream still shows only what was stored for it and has not widened. Switch it off and save to remove it.'
         : 'Cannot be checked right now: no groups have been read from the bot.';
     }
+    if (!c.current && roomsKnown) {
+      return 'She is no longer in this group. What was published from it stays in the stream, and nothing new arrives. Once switched off and saved, it cannot be chosen again.';
+    }
     if (c.unstored.length > 0) {
       return `Part of this group is not in the stream yet (${idLabel(c.unstored)}), for example after the bot rejoined. Save the page to include it.`;
     }
@@ -109,6 +122,8 @@ export function groupsSection(
     return undefined;
   };
 
+  const twice = (c: GroupChoice): boolean => choices.filter((x) => x.name === c.name).length > 1;
+  const last = (c: GroupChoice): string => (c.lastMessage === null ? 'no message recorded' : `last message ${c.lastMessage}`);
   return section({
     title: 'Groups in this stream',
     id: 'groups',
@@ -120,9 +135,9 @@ export function groupsSection(
       ...choices.map((c) => {
         const warn = note(c);
         return row({
-          label: c.name,
+          label: twice(c) ? `${c.name}, ${last(c)}` : c.name,
           id: `group-${c.ids.join('-')}`,
-          hint: `A group, ${idLabel(c.ids)}.`,
+          hint: `${c.current || !roomsKnown ? 'A group' : 'A group she has left'}, ${last(c)}, ${idLabel(c.ids)}.`,
           ...(warn !== undefined ? { warn } : {}),
           control: field.toggle('groups', c.ticked, { value: c.ids.join(','), on: 'Chosen', off: 'Not chosen', label: c.name }),
         });

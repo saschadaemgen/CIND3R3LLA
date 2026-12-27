@@ -8,7 +8,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
-import { field, fmtDate, notice, pageHead, row, section, table, tag, textLink, truncate } from './ui.js';
+import { field, fmtDate, notice, pageHead, row, section, table, tag, textLink, truncate, symbolFor } from './ui.js';
 import { actionButton, mediaCell } from './messages.js';
 import { getAdminMessage, type AdminMessage } from '../../db/admin-queries.js';
 import { writeAudit } from '../../db/audit.js';
@@ -22,6 +22,7 @@ import {
   type PublicationRequest,
 } from '../../db/publication.js';
 import { getSetting, setSetting } from '../../db/settings.js';
+import { groupsOf } from '../panel/groups.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { decide } from '../../consent/approval.js';
 import { NOTIFY_SETTING, type NotifyTarget } from '../../consent/approval-notices.js';
@@ -91,14 +92,24 @@ async function groupNames(ctx: ViewContext): Promise<GroupNames> {
     nameOf,
     of: (id, bot) => {
       const name = nameOf(id, bot);
-      if (name !== null) return `${name} (number ${String(id)})`;
+      if (name !== null) return `${name} (group ${String(id)})`;
       // With no room read at all she is not running, and "left" would be a guess.
       return rooms.length > 0
-        ? `a group she has left (number ${String(id)})`
-        : `a group whose name is not known while she is not running (number ${String(id)})`;
+        ? `a group she has left (group ${String(id)})`
+        : `a group whose name is not known while she is not running (group ${String(id)})`;
     },
     ids: rows.map((r) => Number(r.id)),
   };
+}
+
+/** A group she is no longer in: what was set for it, and nothing to press. */
+function leftGroup(g: { id: number; name: string; on: boolean }): SafeHtml {
+  return row({
+    label: g.name,
+    id: `group-${String(g.id)}`,
+    hint: `She is no longer in this group, so no request comes from it. Approval was ${g.on ? 'needed' : 'not needed'} there, and that stays as it was.`,
+    control: tag('No longer in it', 'off'),
+  });
 }
 
 /** What a member has agreed to already, as the consent record holds it. */
@@ -200,7 +211,7 @@ function requestBlock(
     <div class="pb-decide">
       <form method="post" action="/approvals/${r.id}/approve">
         <input type="hidden" name="_csrf" value="${csrf}" />
-        <button type="submit" class="bt b1">Approve</button>
+        <button type="submit" class="bt b1">${symbolFor('Approve')}Approve</button>
       </form>
       <form method="post" action="/approvals/${r.id}/refuse" class="pb-refuse">
         <input type="hidden" name="_csrf" value="${csrf}" />
@@ -208,7 +219,7 @@ function requestBlock(
           <span class="mut sm">Reason she passes on to the member, if you want to give one</span>
           <span class="fw"><input class="fd" type="text" name="reason" maxlength="300" /></span>
         </label>
-        <button type="submit" class="bt b2">Refuse</button>
+        <button type="submit" class="bt b2">${symbolFor('Refuse')}Refuse</button>
       </form>
     </div>
   </div>`;
@@ -273,10 +284,17 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
     );
     const released = await listRequests(ctx.db, { state: 'approved', kind: 'single' });
 
+    // The groups she is in first. A number she has left gets no request any more: it is shown apart,
+    // with what was set for it, and there is nothing to switch (CCB-S6-042).
+    const list = await groupsOf(ctx.db, null);
+    const labels = new Map([...list.current, ...list.left].map((g) => [g.groupId, g.label]));
+    const inNow = new Set(list.current.map((g) => g.groupId));
     const settings = await Promise.all(
-      groups.ids.map(async (id) => ({
+      // A channel has no members who could ask, so it is not among them.
+      [...new Set([...inNow, ...groups.ids])].filter((id) => !list.channels.has(id)).sort((a, b) => Number(inNow.has(b)) - Number(inNow.has(a))).map(async (id) => ({
         id,
-        name: groups.of(id),
+        left: list.known && !inNow.has(id),
+        name: labels.get(id) ?? groups.of(id),
         short: groups.nameOf(id) ?? `number ${String(id)}`,
         on: await needsApproval(ctx.db, id),
       })),
@@ -344,7 +362,7 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
                       `/approvals/members/${encodeURIComponent(a.member_id)}/withdraw`,
                       csrf,
                       '',
-                      'red',
+                      'slate',
                       `Take back the approval of ${a.name ?? 'this member'}? Their posts are hidden at once.`,
                     )}
                   </td>
@@ -383,7 +401,7 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
                       `/approvals/releases/${r.id}/withdraw`,
                       csrf,
                       '',
-                      'red',
+                      'slate',
                       'Take this post back? It is hidden at once.',
                     )}
                   </td>
@@ -408,7 +426,7 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
       body:
         settings.length > 0
           ? html`${settings.map(
-              (g) => html`<form method="post" action="/approvals/groups/${g.id}" data-save>
+              (g) => g.left ? leftGroup(g) : html`<form method="post" action="/approvals/groups/${g.id}" data-save>
                 <input type="hidden" name="_csrf" value="${csrf}" />
                 <input type="hidden" name="needsApproval" value="off" />
                 ${row({

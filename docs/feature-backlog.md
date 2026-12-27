@@ -2234,6 +2234,20 @@ has the same problem in the other direction (it suggests video channels).
 - **Posts carried before migration 096 whose announcing is finished** get their row on the first tick
   after the update, except where the channel's record had been cleared.
 
+## The panel's accent and sections (CCB-S6-042, D-302): what it leaves
+
+- **A red accent can be chosen**, and then the main button and a deleting one share a colour. The words
+  and the symbol still tell them apart. Only what cannot be read and what looks like a warning is
+  refused, as ordered.
+- **"Not connected" was never seen on a running core.** The core names each message server when it
+  connects and when it loses it; the first was observed on the host, the second not.
+- **An "at once" pairing looks once a minute**, because the bridge does. Bringing a post the moment it
+  arrives would need a second way in beside the look.
+- **A number of a group without a name** still stands in three records (the moderation log, answers in
+  her own words, failures on Home). They are records and not choices.
+- **The line glides in browsers with page transitions between documents.** In others it grows on the
+  new page from the length it had; nobody has looked at it there yet.
+
 ## The Admin Panel's new frame (CCB-S6-035, D-300): what it leaves
 
 - **Seven settings of a bot are stored and read by nothing**: accepting contact requests without

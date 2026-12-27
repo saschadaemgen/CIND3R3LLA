@@ -25,14 +25,10 @@ import {
   setChannelPublication,
 } from '../../plugins/channel-bridge/publication.js';
 import { refuseMapping, refusalText } from '../../plugins/channel-bridge/loop.js';
-import {
-  DEFAULT_INTERVAL_MINUTES,
-  DEFAULT_MAX_AGE_HOURS,
-  DEFAULT_MAX_REPEATS,
-  DEFAULT_MESSAGE_COUNT,
-} from '../../plugins/channel-bridge/cadence.js';
+import { NEW_PAIRING } from '../../plugins/channel-bridge/cadence.js';
+import { rhythmWords } from '../panel/bridge-words.js';
 import { html, raw, SafeHtml } from '../html.js';
-import { field, row, section, tag, truncate } from './ui.js';
+import { field, row, section, tag, truncate, symbolFor } from './ui.js';
 
 interface Holder {
   botProfileId: number;
@@ -195,7 +191,7 @@ export async function channelChoices(
 export const STEPS_FORM = 'stream-steps';
 
 const stepButton = (value: string, label: string): SafeHtml =>
-  html`<button type="submit" form="${STEPS_FORM}" name="step" value="${value}" class="bt b2">${label}</button>`;
+  html`<button type="submit" form="${STEPS_FORM}" name="step" value="${value}" class="bt b2">${symbolFor(label)}${label}</button>`;
 const count = (n: number, one: string, many: string): string => `${String(n)} ${n === 1 ? one : many}`;
 
 /**
@@ -218,6 +214,8 @@ function need(id: string, title: string, text: string | SafeHtml, action?: SafeH
 export interface ChannelsFacts {
   choices: readonly ChannelChoice[];
   rooms: readonly Room[];
+  /** The day of the last message per group, to tell two groups of one name apart. */
+  days?: ReadonlyMap<number, string>;
   settings: Pick<EmbedSettings, 'groupIds' | 'channelIds'>;
   /** The operator's switch for announcements in a stream of every group. */
   announcementsShown: boolean;
@@ -278,7 +276,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
   const rowId = channelRowId(id);
   const at = (what: string): string => `${rowId}-${what}`;
   const groupName = (groupId: number): string =>
-    f.rooms.find((r) => r.records.some((rec) => rec.groupId === groupId))?.displayName ?? `group ${String(groupId)}`;
+    f.rooms.find((r) => r.records.some((rec) => rec.groupId === groupId))?.displayName ?? `a group whose name was not kept (group ${String(groupId)})`;
   // What the step that was just pressed made true, read off the channel as it is NOW.
   const pressed = f.done !== undefined && f.done.slice(f.done.indexOf(':') + 1) === id ? f.done.slice(0, f.done.indexOf(':')) : null;
   const first = c.carried[0];
@@ -298,7 +296,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
       doneLine(
         at('done'),
         pressed === 'carry' ? `Done: ${c.name} is carried into ${groupName(first.destGroupId)} now` : `Done: carrying ${c.name} is switched on again`,
-        `She announces its posts in the chat of ${groupName(first.destGroupId)}, each post up to ${count(first.maxRepeats, 'time', 'times')}. A post stands in this stream once it was announced there${
+        `She announces its posts in the chat of ${groupName(first.destGroupId)}, ${rhythmWords(first)}. A post stands in this stream once it was announced there${
           c.published ? '.' : ', and once the channel is public.'
         }`,
       ),
@@ -359,7 +357,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
           need(
             at('carry'),
             'Not carried into a group: carrying is switched off',
-            `Carrying means that she announces this channel's posts in the chat of ${groupName(c.paused[0].destGroupId)}, each post up to ${count(c.paused[0].maxRepeats, 'time', 'times')}. That is switched off, and a post reaches the stream only once a group has heard it.`,
+            `Carrying means that she announces this channel's posts in the chat of ${groupName(c.paused[0].destGroupId)}, ${rhythmWords(c.paused[0])}. That is switched off, and a post reaches the stream only once a group has heard it.`,
             stepButton(`resume:${id}`, 'Switch carrying on'),
           ),
         );
@@ -377,9 +375,8 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
             at('carry'),
             'Not carried into a group yet',
             html`Carrying means that she announces this channel's posts in the chat of the group you choose, where
-              its members read them: each post up to ${String(DEFAULT_MAX_REPEATS)} times, every
-              ${String(DEFAULT_INTERVAL_MINUTES)} minutes or ${String(DEFAULT_MESSAGE_COUNT)} messages, and none older
-              than ${String(DEFAULT_MAX_AGE_HOURS)} hours. These numbers can be changed afterwards under
+              its members read them: ${rhythmWords(NEW_PAIRING)}, and none older than
+              ${String(NEW_PAIRING.maxAgeHours)} hours. This can be changed afterwards under
               <a href="/abilities/channel-bridge/mappings">Channel Bridge, Which channel goes where</a>. A post reaches
               this stream once a group has heard it.${c.waiting > 0
                 ? ` ${count(c.waiting, 'post is', 'posts are')} waiting.`
@@ -393,7 +390,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
                   ${into.map(
                     (d) =>
                       html`<option value="${d.value}" ${d === chosen ? raw('selected') : ''}>
-                        ${d.name} (id ${String(d.id)})
+                        ${d.name}${into.filter((x) => x.name === d.name).length > 1 && f.days?.get(d.id) ? `, last message ${f.days.get(d.id) ?? ''}` : ''} (group ${String(d.id)})
                       </option>`,
                   )}
                 </select></span
@@ -632,10 +629,7 @@ export async function channelStep(
       botProfileId,
       sourceGroupId: source.groupId,
       destGroupId,
-      intervalMinutes: DEFAULT_INTERVAL_MINUTES,
-      messageCount: DEFAULT_MESSAGE_COUNT,
-      maxAgeHours: DEFAULT_MAX_AGE_HOURS,
-      maxRepeats: DEFAULT_MAX_REPEATS,
+      ...NEW_PAIRING,
     });
     await writeAudit(db, actor, 'bridge.mapping.create', `mapping:${String(mapping)}`, {
       botProfileId,

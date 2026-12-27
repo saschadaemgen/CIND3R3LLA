@@ -1,6 +1,6 @@
 /* Admin Panel, page styles: publishing (CCB-S6-035). Only what the shared parts in panel.css do not
-   already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
-   for a warning. */
+   already give. Flat: no radius but for a switch and a picture, no shadow; the accent for what is
+   selected or active, amber for a warning. */
 
 /* Small things used in tables and lists. */
 .pb-nowrap {
@@ -125,8 +125,8 @@
   color: var(--fg);
 }
 .pb-pick a[aria-current='true'] {
-  color: var(--fg);
-  box-shadow: inset 0 -2px 0 var(--fg);
+  color: var(--ac);
+  box-shadow: inset 0 -3px 0 var(--ac);
 }
 
 /* One request, one report, one hold: everything needed to decide it, and the decision. */
@@ -140,7 +140,7 @@
 }
 .pb-item:target {
   background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 2px 0 0 var(--fg);
+  box-shadow: inset 2px 0 0 var(--ac);
 }
 .pb-cols {
   flex-direction: row;

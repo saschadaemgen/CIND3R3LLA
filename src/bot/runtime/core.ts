@@ -93,6 +93,18 @@ const SUBSCRIPTION_EVENT_TAGS: ReadonlySet<string> = new Set([
 ]);
 
 
+/** The core's own version, for the panel's menu (CCB-S6-042). It never stops the boot. */
+async function noteVersion(chat: { sendChatCmd(command: string): Promise<unknown> }): Promise<void> {
+  try {
+    const answer = (await chat.sendChatCmd('/version')) as { versionInfo?: { version?: unknown } };
+    const version = answer.versionInfo?.version;
+    if (typeof version === 'string') status.simplex.version = version;
+  } catch (err) {
+    // The panel then shows no version. Nothing else depends on it.
+    log.warn('runtime: the core did not say its version', { error: describeChatError(err) });
+  }
+}
+
 /**
  * Tells the core whether to send through a second SimpleX server (CCB-S6-028, D-293).
  *
@@ -363,6 +375,7 @@ export class MultiProfileRuntime {
       this.subscribe(chat);
 
       if (this.options.sendVia !== undefined) await setSendVia(chat, this.options.sendVia);
+      await noteVersion(chat);
       await chat.startChat();
     } catch (err) {
       await this.abandonStart();
@@ -424,6 +437,11 @@ export class MultiProfileRuntime {
       chat.on(tag as never, (event: unknown) => {
         const routable = toRoutable(tag, event);
         if (SUBSCRIPTION_EVENT_TAGS.has(tag)) this.machine.noteSubscriptionEvent();
+        if (tag === 'hostConnected' || tag === 'hostDisconnected') {
+          // Message servers only: one for files comes and goes with each file.
+          const { protocol, transportHost: host } = event as { protocol?: unknown; transportHost?: unknown };
+          if (protocol === 'smp' && typeof host === 'string') status.simplex.servers.set(host, tag === 'hostConnected');
+        }
         // The router never throws; a throw here would kill the shared event loop.
         void this.router.route(routable);
       });

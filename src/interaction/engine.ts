@@ -152,6 +152,7 @@ import {
   unseenMemberClaims,
 } from './member-claims.js';
 import { recordMemberClaim, recordMemoryDenial } from './member-claim-log.js';
+import { pulse } from '../live/pulse.js';
 import { modelQueue } from './model-queue.js';
 import { renderPromptRule, type PromptRule, type PromptRuleSet } from './prompt-rules.js';
 import { recitalTransitionAsk } from './recital.js';
@@ -6482,6 +6483,7 @@ export class InteractionEngine {
         ...meta,
         ...(foot ? { footLines: foot.split('\n').length } : {}),
       });
+      pulse.sent(msg.groupId);
     } catch (err) {
       // ERROR and status.error, not a warning (CCB-S5-006 regression hunt). A reply that was
       // worded, formatted and then failed to leave is a fault on the capture path in the

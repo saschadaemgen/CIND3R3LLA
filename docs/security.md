@@ -2043,3 +2043,16 @@ rules, the recorded answers of production's model, and the worst that model coul
   somebody opened it. No address, no browser, no count and no time of day; the browser's name is read
   to leave search engines out and is not kept.
 - **A redirect from an old address says nothing before sign-in**: the session is checked first.
+- **The accent colour is the one stored value that becomes CSS** (CCB-S6-042, D-302). It passes as
+  `#rrggbb` or not at all, when it is saved, when it is read back and when the address of its
+  stylesheet is asked for; the page policy is unchanged. `/assets/accent-<rrggbb>.css` is answered
+  without a session, because the sign-in page needs it, and says only the colour its own address
+  names, not which one is set.
+- **The menu's own request does not keep a session alive** (`GET /panel/live.json`, D-304): it is
+  answered only to a session that is valid, does not renew it, and answers 401 otherwise. It holds no
+  text of a message, no member and no number of a group; the name of the group she is answering in is
+  the only name in it.
+- **The time zone a browser names** (`panel_zone`) is anybody's text: a pattern and `Intl` decide
+  whether it is a zone, and anything else is UTC. It is no secret and is not stored.
+- **A group she left is refused by the server too** where one is chosen for something new, and a group
+  is offered only on an evidenced membership (`current`, D-201).

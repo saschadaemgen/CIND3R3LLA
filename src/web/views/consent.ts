@@ -16,19 +16,18 @@ import { consentOverview } from '../../db/admin-queries.js';
 import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
 import { flash, fmtDate, pageHead, section, table, tag, truncate } from './ui.js';
+import { groupsOf } from '../panel/groups.js';
 import { consentWordsForm, consentWordsRows } from './interaction.js';
 
 export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
   app.get<{ Querystring: { saved?: string; error?: string; ok?: string } }>('/publishing/consent', async (req, reply) => {
     const csrf = req.session?.csrfToken ?? '';
     const rows = await consentOverview(ctx.db);
-    const named = await ctx.db.query<{ id: string | number; name: string }>(
-      'SELECT group_id AS id, group_name AS name FROM cinderella_bot_group_memberships ORDER BY at',
-    );
-    const names = new Map(named.rows.map((r) => [Number(r.id), r.name]));
-    const groupsOf = (ids: number[]): string =>
-      [...new Set(ids.map((id) => names.get(id) ?? `group ${id}`))].sort().join(', ');
-    const byGroup = [...rows].sort((x, y) => groupsOf(x.groupIds).localeCompare(groupsOf(y.groupIds)));
+    const list = await groupsOf(ctx.db, null);
+    const names = new Map([...list.left, ...list.current].map((g) => [g.groupId, g.name]));
+    const inWords = (ids: number[]): string =>
+      [...new Set(ids.map((id) => names.get(id) ?? `a group whose name was not kept (group ${id})`))].sort().join(', ');
+    const byGroup = [...rows].sort((x, y) => inWords(x.groupIds).localeCompare(inWords(y.groupIds)));
     const extra = (active: boolean, at: string | null): SafeHtml =>
       active && at !== null ? tag('Yes', 'on') : tag('No', 'off');
 
@@ -51,7 +50,7 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
                       <span class="font-mono sm mut" style="display:block">${truncate(c.memberId, 12)}</span>
                       ${c.declared ? html`<span class="sm" style="display:block;max-width:20rem">${c.declared}</span>` : ''}
                     </td>
-                    <td>${groupsOf(c.groupIds)}</td>
+                    <td>${inWords(c.groupIds)}</td>
                     <td>
                       ${c.revokedAt
                         ? tag('Taken back', 'off')

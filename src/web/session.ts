@@ -79,8 +79,11 @@ export class SessionStore {
     return { id, csrfToken };
   }
 
-  /** Returns the session if valid (and refreshes its idle timer); else null. */
-  async get(id: string): Promise<SessionData | null> {
+  /**
+   * Returns the session if valid, else null. It refreshes the idle timer, unless `touch` is false: a
+   * request a page makes by itself is nobody being there (CCB-S6-042).
+   */
+  async get(id: string, touch = true): Promise<SessionData | null> {
     const { rows } = await this.db.query<SessionRow>(`SELECT * FROM admin_sessions WHERE id = $1`, [
       id,
     ]);
@@ -93,6 +96,7 @@ export class SessionStore {
       await this.db.query(`DELETE FROM admin_sessions WHERE id = $1`, [id]);
       return null;
     }
+    if (!touch) return data;
     // Sliding idle expiry.
     await this.db.query(`UPDATE admin_sessions SET last_seen_at = now() WHERE id = $1`, [id]);
     data.lastSeenAt = now;
@@ -159,12 +163,13 @@ export interface AuthedSession {
 export async function readSession(
   req: FastifyRequest,
   store: SessionStore,
+  touch = true,
 ): Promise<AuthedSession | null> {
   const rawCookie = req.cookies[SESSION_COOKIE];
   if (!rawCookie) return null;
   const unsigned = req.unsignCookie(rawCookie);
   if (!unsigned.valid || !unsigned.value) return null;
-  const session = await store.get(unsigned.value);
+  const session = await store.get(unsigned.value, touch);
   if (!session) return null;
   return {
     sessionId: unsigned.value,

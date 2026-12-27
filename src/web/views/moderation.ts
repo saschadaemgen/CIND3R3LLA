@@ -292,7 +292,7 @@ function modeSection(rules: ModerationRules, csrf: string, botId: number, botNam
           ><span class="fw fw-num"
             ><input class="fd" name="confirm" autocomplete="off" placeholder="${ARM_CONFIRMATION}" required /></span
         ></label>
-        <button type="submit" class="bt b3">Arm enforcement</button>
+        <button type="submit" class="bt b1">Arm enforcement</button>
       </form>`,
     });
   }
@@ -630,7 +630,7 @@ function noBot(): SafeHtml {
     'warn',
     'There is no bot yet',
     'Moderation belongs to a bot: its rules, the members it holds and its record. Create a bot first.',
-    linkButton('/engine/bot-setup?new=1', 'Create a bot', 'primary'),
+    linkButton('/engine/bot-setup?new=1', 'Create a bot'),
   );
 }
 

@@ -265,7 +265,7 @@ async function main(): Promise<void> {
   {
     const page = await get('/system/settings');
     const scopes = [...page.matchAll(/data-scope="([^"]+)"/g)].map((m) => m[1]);
-    check('  and in every one of its sections', scopes.length >= 3 && scopes.every((s) => s === 'all'), scopes.join(', '));
+    check('  and in every one of its sections, except the panel\'s own look', scopes.length >= 3 && scopes.filter((s) => s !== 'all').join() === 'other', scopes.join(', '));
     const own = await get('/conversation/addressing');
     check('  CONTROL: a page of one bot does not claim it', !own.includes('This page holds for all bots') && own.includes('data-scope="bot"'));
   }

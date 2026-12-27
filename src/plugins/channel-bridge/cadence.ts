@@ -67,13 +67,29 @@ export const DIGEST_SUMMARY_CAP = 4;
 export const DIGEST_EXCERPT_CHARS = 120;
 
 /**
- * Defaults, from the operator's own example: "once an hour, or every thirty chat
- * messages". A day of news value, three announcements per post.
+ * AT ONCE (CCB-S6-042, D-303): due at every look, which is once a minute. The preset of a new
+ * pairing, together with `once`. The operator had set one up, written a post and seen nothing for
+ * an hour, because the preset was an hour and nothing said so.
+ */
+export const AT_ONCE = 0;
+
+/**
+ * The numbers a rhythm starts with, from the operator's own example: "once an hour, or every
+ * thirty chat messages". A day of news value. How often one post is announced is the preset of
+ * a new pairing.
  */
 export const DEFAULT_INTERVAL_MINUTES = 60;
 export const DEFAULT_MESSAGE_COUNT = 30;
 export const DEFAULT_MAX_AGE_HOURS = 24;
-export const DEFAULT_MAX_REPEATS = 3;
+export const DEFAULT_MAX_REPEATS = 1;
+
+/** What a new pairing starts with, wherever one is made. */
+export const NEW_PAIRING: BridgeCadence = {
+  intervalMinutes: AT_ONCE,
+  messageCount: null,
+  maxAgeHours: DEFAULT_MAX_AGE_HOURS,
+  maxRepeats: DEFAULT_MAX_REPEATS,
+};
 
 export interface BridgeCadence {
   /** Minutes between announcements. Null means the interval trigger is off. */
@@ -134,7 +150,7 @@ export interface DigestPlan {
 
 export interface TickPlan {
   /** Which trigger fired, or null when the mapping is not due. */
-  due: 'interval' | 'count' | null;
+  due: 'interval' | 'count' | 'asked' | null;
   /** What to send, or null for the quiet case. */
   announce: DigestPlan | null;
   /** Posts that stop this tick, each stating whether stopping is a suppression. */
@@ -168,6 +184,32 @@ export function dueBy(
   return null;
 }
 
+/** How often one post is announced. At once means once: repeating it minute after minute is a flood. */
+export function repeatsOf(mapping: BridgeCadence): number {
+  return mapping.intervalMinutes === AT_ONCE ? 1 : mapping.maxRepeats;
+}
+
+/** When a waiting post has its turn: a time, a number of messages still to come, or both. */
+export interface NextTurn {
+  /** The clock's turn, never earlier than now. Null when the clock is not used. */
+  at: Date | null;
+  /** Messages of members still missing. Null when they are not counted. */
+  messagesLeft: number | null;
+  /** The very next look brings it. */
+  due: boolean;
+}
+
+/** The same rule as {@link dueBy}, looked at from the front. */
+export function nextTurn(mapping: BridgeMappingState, now: Date, memberMessagesSinceLastSend: number): NextTurn {
+  const anchor = mapping.lastSentAt ?? mapping.createdAt;
+  const at =
+    mapping.intervalMinutes === null
+      ? null
+      : new Date(Math.max(now.getTime(), anchor.getTime() + mapping.intervalMinutes * 60_000));
+  const messagesLeft = mapping.messageCount === null ? null : Math.max(0, mapping.messageCount - memberMessagesSinceLastSend);
+  return { at, messagesLeft, due: dueBy(mapping, now, memberMessagesSinceLastSend) !== null };
+}
+
 function ageHours(post: PendingPost, now: Date): number {
   return (now.getTime() - post.postedAt.getTime()) / 3_600_000;
 }
@@ -187,8 +229,10 @@ export function planTick(
   posts: readonly PendingPost[],
   now: Date,
   memberMessagesSinceLastSend: number,
+  /** The operator pressed "Bring it now": no waiting, and a post he named is brought however old. */
+  asked: 'pairing' | 'post' | null = null,
 ): TickPlan {
-  const due = dueBy(mapping, now, memberMessagesSinceLastSend);
+  const due = asked !== null ? 'asked' : dueBy(mapping, now, memberMessagesSinceLastSend);
   if (due === null) return { due: null, announce: null, resolutions: [] };
 
   const resolutions: PlannedResolution[] = [];
@@ -206,7 +250,7 @@ export function planTick(
       });
       continue;
     }
-    if (ageHours(post, now) > mapping.maxAgeHours) {
+    if (asked !== 'post' && ageHours(post, now) > mapping.maxAgeHours) {
       // Aged out with announcements behind it is the feature completing; aged
       // out at zero is a post that VANISHED, and that gets a record.
       resolutions.push({
@@ -250,7 +294,7 @@ export function afterAnnouncement(
 ): { postId: number; repeatsDone: number; completed: boolean }[] {
   return [plan.full, ...plan.summarized].map((post) => {
     const repeatsDone = post.repeatsDone + 1;
-    return { postId: post.id, repeatsDone, completed: repeatsDone >= mapping.maxRepeats };
+    return { postId: post.id, repeatsDone, completed: repeatsDone >= repeatsOf(mapping) };
   });
 }
 

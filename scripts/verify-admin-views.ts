@@ -1139,7 +1139,7 @@ async function main(): Promise<void> {
 
   check(
     'backup: run-now uses the panel\'s button',
-    /<button[^>]*class="bt b[12][^"]*"[^>]*>\s*Request a backup/.test(bkFailed.body),
+    /<button[^>]*class="bt b[12][^"]*"[^>]*>\s*(?:<svg[^>]*><path[^>]*><\/svg>)?\s*Request a backup/.test(bkFailed.body),
   );
   check(
     'backup: no invented cinder colour survives anywhere on the page',
@@ -1230,7 +1230,7 @@ requested-by=harness
     // as the progress card's title: the looser version passed even with the button left
     // enabled, which the mutation proof caught.
     'backup: the button does not invite a second concurrent run',
-    !/<button(?![^>]*\bdisabled)[^>]*>\s*Request a backup/.test(bkRunning.body),
+    !/<button(?![^>]*\bdisabled)[^>]*>\s*(?:<svg[^>]*><path[^>]*><\/svg>)?\s*Request a backup/.test(bkRunning.body),
   );
   check(
     'backup: no result is claimed while the run is still going',

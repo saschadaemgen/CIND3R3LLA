@@ -26,6 +26,7 @@ import {
   type PromptRuleContext,
   type PromptRuleSet,
 } from './prompt-rules.js';
+import { pulse } from '../live/pulse.js';
 import { modelQueue } from './model-queue.js';
 import { stripProtectedLines } from './protected-text.js';
 import { recordForgedLine } from './forgery-log.js';
@@ -1213,6 +1214,7 @@ export async function generateOllamaReply(
   // all record a completed call. A meter that only counted successes would report a
   // healthy queue on a deployment where every second reply was failing (CCB-S3-023).
   const call = modelQueue.start(request.botProfileId ?? null);
+  pulse.modelCalled();
   let callOk = false;
   // What the call produced, reported to the meter so it can measure how fast this
   // deployment writes (CCB-S5-025). Set only where a reply is actually returned, so a

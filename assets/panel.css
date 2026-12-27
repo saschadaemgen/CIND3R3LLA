@@ -1,10 +1,15 @@
 /*
  * The Admin Panel's look and motion (CCB-S6-035, D-300).
  *
- * Flat and edgeless: no cards, no round boxes, no glow. Ruled rows, bands with small
- * headings, square fields and buttons. Black, greys and white; the only colour is in the
- * two 3s of the name, which the markup carries. Amber is for warnings and nothing else.
- * Round is allowed for a switch and for the picture of a person or a bot.
+ * Flat and edgeless: no cards, no round boxes, no glow, no gradient. Black, greys and white,
+ * and ONE ACCENT COLOUR, `--ac` (CCB-S6-042, D-302): for what is selected, active or the main
+ * action, and for the sections. The value here is the default; the operator's own arrives in a
+ * stylesheet behind this one (src/web/panel/accent.ts). Amber is for warnings and nothing else,
+ * red for a button that deletes or leaves. Round is allowed for a switch and for the picture of
+ * a person or a bot.
+ *
+ * THREE LEVELS: the page's title, a section (a tinted band under a line, after an empty space),
+ * a setting (a ruled row on the plain ground). "Advanced" is set in under its section.
  *
  * ONE CURVE, ONE DURATION: --mv and --ez. Everything that opens, closes, moves or is
  * highlighted uses them, so nothing in the panel has a motion of its own.
@@ -59,6 +64,11 @@
   --field: #131315;
   --rule: #1e1e21;
   --rule-2: #2a2a2e;
+  --line: #3a3a40;
+  --ac: #eb4c8c;
+  --tint: color-mix(in srgb, var(--ac) 17%, var(--bg));
+  --red: #ff6b6b;
+  --btn: #e4e4e7;
   --fg: #f2f2f2;
   --fg-2: #c9c9ce;
   --fg-3: #b4b4bb;
@@ -132,12 +142,17 @@ samp {
 code {
   overflow-wrap: anywhere;
 }
+/* A link within a sentence is a link and looks like one. */
+:is(.sp, .rh, .rwn, .nbd, .cb, .ph p, .cv-note) a:not(.bt, .tb, .jl) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+}
 ::selection {
   background: #f2f2f2;
   color: #0a0a0b;
 }
 :focus-visible {
-  outline: 2px solid var(--fg);
+  outline: 2px solid var(--ac);
   outline-offset: 2px;
 }
 [hidden] {
@@ -184,13 +199,16 @@ summary::-webkit-details-marker {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-2) transparent;
   border-right: 1px solid var(--rule);
   background: var(--bg);
 }
+/* The pages take what they need. What stands at the foot is pushed down by them and is reached by
+   scrolling when the window is low: it never lies over them. */
 .side-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
+  flex: 1 0 auto;
   padding: 8px 0;
 }
 .brand {
@@ -204,12 +222,114 @@ summary::-webkit-details-marker {
   border-bottom: 1px solid var(--rule);
   text-decoration: none;
 }
+.side > .brand {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+}
+/* The pulse: two pixels in the accent, and one short line under it. In trouble amber and dashed. */
+.pls {
+  flex: none;
+  padding: 6px 20px 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.pl {
+  display: block;
+  width: 100%;
+  height: 38px;
+}
+.pls-t {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mute);
+}
+.pls-t strong {
+  font-weight: 600;
+  color: var(--fg-2);
+}
+.pls-bad .pls-t,
+.pls-bad .pls-t strong {
+  color: var(--amber-fg);
+}
+.plh {
+  display: none;
+}
+/* Four quiet lines: a name, what it stands at, and a bar of two pixels where there is a share. */
+.lvs {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 8px;
+}
+.lv {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 5px 0;
+  color: var(--mute);
+  text-decoration: none;
+}
+.lv:hover .lv-n,
+.lv:hover .lv-v {
+  color: var(--fg);
+}
+.lv-n {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-3);
+}
+.lv-v {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.lv-bad .lv-n,
+.lv-bad .lv-v {
+  color: var(--amber-fg);
+}
+.lv-b {
+  flex: 1 1 100%;
+  height: 2px;
+  margin-top: 5px;
+  background: var(--rule-2);
+}
+/* The model's bar is there while it works, and its place is kept so that nothing jumps. */
+[data-live-line='model'] .lv-b:not(.lv-busy) {
+  visibility: hidden;
+}
+.lv-b rect {
+  fill: var(--mute);
+  transition: width var(--mv) var(--ez);
+}
+.lv-bad .lv-b rect {
+  fill: var(--amber);
+}
+.lv-busy rect {
+  fill: var(--ac);
+  animation: lv-go calc(var(--mv) * 3) var(--ez) infinite alternate;
+}
+@keyframes lv-go {
+  to {
+    transform: translateX(233%);
+  }
+}
 .wm {
   font-family: var(--display);
   font-weight: 700;
   font-size: 18px;
   line-height: 22px;
   letter-spacing: 3px;
+}
+.wm3 {
+  color: var(--ac);
 }
 .brand-sub {
   font-size: 12px;
@@ -242,7 +362,7 @@ summary::-webkit-details-marker {
   right: 0;
   bottom: -1px;
   height: 2px;
-  background: var(--fg);
+  background: var(--ac);
   transform: scaleX(0);
   transform-origin: 0 50%;
   transition: transform var(--mv) var(--ez);
@@ -272,8 +392,12 @@ summary::-webkit-details-marker {
   display: none;
 }
 
-/* Sidebar rows. The highlight is one element that exists only in the current row, so a
-   page change can carry it from the old row to the new one. */
+/* Sidebar rows. Where one is, is said by a LINE (CCB-S6-042): from the icon of the open group
+   down to the selected page, with a branch to its name. No filled block and no frame. The line is
+   one element in the open group, so a page change can carry it to its new length. */
+.grp {
+  position: relative;
+}
 .gh,
 .nv {
   position: relative;
@@ -294,6 +418,30 @@ summary::-webkit-details-marker {
 }
 .gh-home {
   min-height: 48px;
+}
+/* The group that holds the open page: its icon. Closed, the line is gone with its pages, and the
+   name takes its place. Home is a page without a group: name and a filled icon. */
+.grp-here > .gh > .gi,
+.gh-home[aria-current='page'] .gi {
+  stroke: var(--ac);
+}
+.gh-home[aria-current='page'] .gi,
+.grp-here:not([open]) > .gh > .gi,
+.js .grp-here:not(.on) > .gh > .gi {
+  fill: var(--ac);
+}
+.gh-home[aria-current='page'] .gn,
+.grp-here:not([open]) > .gh .gn,
+.js .grp-here:not(.on) > .gh .gn {
+  color: var(--ac);
+  font-weight: 700;
+}
+.gh .gn,
+.gh .gi {
+  transition:
+    color var(--mv) var(--ez),
+    fill var(--mv) var(--ez),
+    stroke var(--mv) var(--ez);
 }
 .gh:hover,
 .nv:hover {
@@ -331,25 +479,86 @@ summary::-webkit-details-marker {
 }
 .nv {
   gap: 8px;
-  min-height: 38px;
-  padding: 0 20px 0 50px;
+  height: 38px;
+  padding: 0 20px 0 52px;
   font-weight: 500;
   color: var(--fg-3);
   transition: color var(--mv) var(--ez);
 }
 .nv[aria-current='page'] {
-  color: var(--fg);
+  color: var(--ac);
+  font-weight: 700;
 }
 .nl {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.cur {
+/* The group's row is 52 px high with its icon in the middle, a page's row 38 px: the line starts
+   6 px under the icon and ends in the middle of row `--i`, counted from 0. */
+.rail {
   position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 2px 0 0 var(--fg);
+  z-index: 1;
+  left: 28px;
+  top: 41px;
+  width: 2px;
+  height: calc(31px + var(--i) * 38px);
+  background: var(--ac);
+  transition: height var(--mv) var(--ez);
+  pointer-events: none;
+}
+.rail-0 {
+  --i: 0;
+}
+.rail-1 {
+  --i: 1;
+}
+.rail-2 {
+  --i: 2;
+}
+.rail-3 {
+  --i: 3;
+}
+.rail-4 {
+  --i: 4;
+}
+.rail-5 {
+  --i: 5;
+}
+.rail-6 {
+  --i: 6;
+}
+.rail-7 {
+  --i: 7;
+}
+.rail-8 {
+  --i: 8;
+}
+.rail-9 {
+  --i: 9;
+}
+.rail-10 {
+  --i: 10;
+}
+.rail-11 {
+  --i: 11;
+}
+.arm {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 18px;
+  height: 2px;
+  background: var(--ac);
+  transition: width var(--mv) var(--ez);
+}
+.js .grp-here:not(.on) > .rail {
+  height: 0;
+}
+.js .grp-here:not(.on) > .rail > .arm {
+  width: 0;
 }
 .chv,
 .chd {
@@ -411,10 +620,8 @@ details.on > summary .chd {
 .side-ver a {
   color: var(--fg-3);
 }
-.side-out {
-  min-height: 32px;
-  padding: 0;
-  font-size: 12px;
+.side-foot form {
+  margin: 2px 0 4px;
 }
 
 /* ── What opens and closes ─────────────────────────────────────────────── */
@@ -489,6 +696,7 @@ details.on > summary .chd {
   background: transparent;
   color: var(--fg);
   font-size: 15px;
+  text-overflow: ellipsis;
   outline: 0;
 }
 .qi::placeholder {
@@ -530,7 +738,7 @@ details.on > summary .chd {
   background: rgba(255, 255, 255, 0.07);
 }
 .sr[aria-selected='true'] {
-  box-shadow: inset 2px 0 0 var(--fg);
+  box-shadow: inset 2px 0 0 var(--ac);
 }
 .srn {
   font-weight: 600;
@@ -638,7 +846,7 @@ details.on > summary .chd {
 }
 .bso[aria-current='true'] {
   background: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 2px 0 0 var(--fg);
+  box-shadow: inset 2px 0 0 var(--ac);
 }
 .bsh {
   font-size: 12px;
@@ -656,8 +864,8 @@ details.on > summary .chd {
 }
 .bsa {
   display: flex;
-  gap: 16px;
-  padding: 0 16px;
+  gap: 12px;
+  padding: 14px 16px;
 }
 
 /* ── The page: head, tabs, bands, rows ─────────────────────────────────── */
@@ -672,7 +880,7 @@ details.on > summary .chd {
 .ph h1 {
   margin: 0;
   font-family: var(--display);
-  font-weight: 600;
+  font-weight: 700;
   font-size: 30px;
   line-height: 36px;
   text-wrap: balance;
@@ -716,57 +924,63 @@ details.on > summary .chd {
   text-decoration: none;
   transition: color var(--mv) var(--ez);
 }
-.tab:hover,
-.tab[aria-current='page'] {
+.tab:hover {
   color: var(--fg);
+}
+.tab[aria-current='page'] {
+  color: var(--ac);
 }
 .tul {
   position: absolute;
   left: 12px;
   right: 12px;
   bottom: -1px;
-  height: 2px;
-  background: var(--fg);
+  height: 3px;
+  background: var(--ac);
 }
+/* The head of a section: a band tinted with the accent under a strong line, after an empty space.
+   Its one line of explanation belongs to it; whom it holds for stands quietly at the right. */
 .bn {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 12px;
-  min-height: 48px;
-  padding: 2px var(--px);
-  background: var(--band);
-  border-bottom: 1px solid var(--rule);
+  gap: 10px 32px;
+  padding: 15px var(--px) 16px;
+  border-top: 3px solid var(--ac);
+  background: var(--tint);
+}
+.bnm {
+  flex: 1 1 340px;
+  min-width: 0;
+  max-width: 760px;
 }
 .bh {
   margin: 0;
-  font-size: 12px;
-  line-height: 16px;
+  font-family: var(--display);
+  font-size: 20px;
+  line-height: 26px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--fg-2);
+  color: var(--ac);
 }
-/* Whom a section holds for. As bright as the heading beside it: it decides who a change is for. */
+.sp {
+  margin: 3px 0 0;
+  color: #d6d6da;
+}
 .sc {
   font-size: 12px;
   line-height: 16px;
-  font-weight: 500;
-  color: var(--fg-2);
+  font-weight: 400;
+  color: #c0c0c6;
 }
 .bx {
-  margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-}
-.sp {
-  margin: 0;
-  padding: 14px max(var(--px), calc(100% - 760px - var(--px))) 14px var(--px);
-  border-bottom: 1px solid var(--rule);
-  color: var(--mute);
+  gap: 8px 20px;
+  margin-left: auto;
 }
 .sec {
+  margin-top: 44px;
   scroll-margin-top: 72px;
 }
 .sec > form {
@@ -809,7 +1023,7 @@ details.on > summary .chd {
   top: 0;
   bottom: 0;
   width: 2px;
-  background: var(--fg);
+  background: var(--ac);
   transform: scaleY(0);
   transition: transform var(--mv) var(--ez);
 }
@@ -845,6 +1059,14 @@ details.on > summary .chd {
   gap: 2px 10px;
   font-weight: 600;
 }
+/* A name with a dot in front stays beside it, however long it is. */
+.rn:has(> .dot:first-child) {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.rn > .dot:first-child {
+  margin-top: 6px;
+}
 .rh {
   color: var(--mute);
 }
@@ -864,6 +1086,16 @@ details.on > summary .chd {
   align-items: center;
   gap: 10px;
   min-height: 44px;
+}
+.rc:has(> :is(.bt, .tb, .admin-action-form)) {
+  flex-wrap: wrap;
+}
+/* A row whose control is nothing but a button ends in it. */
+.rc:not(.rc-wide):has(> :is(.bt, .tb, .admin-action-form):only-child) {
+  justify-content: flex-end;
+}
+.nb > :last-child:not(.nbm) {
+  margin-left: auto;
 }
 .rc-wide {
   flex: 1 1 100%;
@@ -900,6 +1132,10 @@ details.on > summary .chd {
   max-width: 420px;
   visibility: inherit;
   transition-delay: 0s;
+}
+/* Out of the row until it has something to say: beside a long name it took a line of its own. */
+.chg:not(.on) {
+  position: absolute;
 }
 /* The line about the default takes no room until there is something to say, and then slides
    open: a row that only reserved the room looked as if something were missing from it. */
@@ -946,7 +1182,7 @@ details.on > summary .chd {
   right: 0;
   bottom: 0;
   height: 2px;
-  background: var(--fg);
+  background: var(--ac);
   transform: scaleX(0);
   transform-origin: 0 50%;
   transition: transform var(--mv) var(--ez);
@@ -967,7 +1203,7 @@ details.on > summary .chd {
   border-radius: 0;
   background: var(--field);
   color: var(--fg);
-  box-shadow: inset 0 -2px 0 var(--rule-2);
+  box-shadow: inset 0 -2px 0 var(--line);
   outline-offset: 0;
 }
 .app textarea {
@@ -1005,12 +1241,24 @@ details.on > summary .chd {
   min-height: 44px;
   margin-right: 12px;
   padding: 0 18px;
-  border: 0;
-  background: #232327;
-  color: var(--fg);
+  border: 1px solid var(--btn);
+  border-radius: 0;
+  background: transparent;
+  color: var(--btn);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  /* This one takes no ::before, so the colour comes in from the left as an inner edge. */
+  box-shadow: inset 0 0 0 var(--btn);
+  transition:
+    box-shadow var(--mv) var(--ez),
+    color var(--mv) var(--ez);
+}
+.app input[type='file']:hover::file-selector-button,
+.app input[type='file']:focus-visible::file-selector-button,
+.app input[type='file']:active::file-selector-button {
+  box-shadow: inset 260px 0 0 var(--btn);
+  color: var(--bg);
 }
 .app input[type='checkbox'],
 .app input[type='radio'] {
@@ -1018,10 +1266,10 @@ details.on > summary .chd {
   height: 18px;
   margin: 0;
   flex: none;
-  accent-color: #f2f2f2;
+  accent-color: var(--ac);
 }
 .app input[type='range'] {
-  accent-color: #f2f2f2;
+  accent-color: var(--ac);
 }
 
 /* The switch: a real checkbox, so it submits and works with no script. */
@@ -1067,14 +1315,14 @@ details.on > summary .chd {
   pointer-events: none;
 }
 .sw input:checked ~ .trk {
-  background: var(--fg);
+  background: var(--ac);
 }
 .sw input:checked ~ .knb {
   transform: translateX(22px);
   background: var(--bg);
 }
 .sw input:focus-visible ~ .trk {
-  outline: 2px solid var(--fg);
+  outline: 2px solid var(--ac);
   outline-offset: 2px;
 }
 .sw input:disabled ~ .trk,
@@ -1091,69 +1339,129 @@ details.on > summary .chd {
 .sw:has(input:checked) + .sww::after {
   content: attr(data-on);
 }
+/* ONE SHAPE FOR A BUTTON, everywhere: a straight frame of one pixel, 44 px high, frame and text in
+   the button's colour. Under the mouse, by keyboard and while pressed the colour fills it from the
+   left and the text turns dark. `.b1` the main action, `.b2` every other, `.b3` what deletes or
+   leaves. `.tb` is the same light grey button, without a frame of its own meaning. */
 .bt,
-.app button.bg-slate-900 {
+.tb {
+  --c: var(--btn);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 10px;
   min-height: 44px;
-  padding: 0 18px;
-  border: 0;
+  max-width: 100%;
+  padding: 8px 18px;
+  border: 1px solid var(--c);
   border-radius: 0;
+  background: none;
+  color: var(--c);
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
-  text-decoration: none;
-  transition:
-    transform var(--mv) var(--ez),
-    background-color var(--mv) var(--ez);
-}
-.bt:active {
-  transform: scale(0.97);
-}
-.b1 {
-  background: var(--fg);
-  color: var(--bg);
-}
-.b1:hover {
-  background: #fff;
-  color: var(--bg);
-}
-.b2 {
-  background: #232327;
-  color: var(--fg);
-}
-.b2:hover {
-  background: #2e2e33;
-}
-.b3 {
-  background: transparent;
-  color: var(--amber-fg);
-  box-shadow: inset 0 0 0 1px rgba(242, 162, 58, 0.5);
-}
-.b3:hover {
-  background: var(--amber-bg);
-  color: var(--amber-fg);
-}
-.bt-s {
-  min-height: 36px;
-  padding: 0 12px;
-}
-.tb {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--fg-3);
-  font-weight: 600;
+  text-align: center;
   text-decoration: none;
   transition: color var(--mv) var(--ez);
 }
-.tb:hover {
-  color: var(--fg);
+.bt::before,
+.tb::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  background: var(--c);
+  transform: translateX(-101%);
+  transition: transform var(--mv) var(--ez);
 }
+.bt:focus-visible,
+.tb:focus-visible,
+.bt:active,
+.tb:active {
+  color: var(--bg);
+}
+.bt:focus-visible::before,
+.tb:focus-visible::before,
+.bt:active::before,
+.tb:active::before {
+  transform: none;
+}
+/* A finger leaves a hover behind it, so only a real pointer has one. */
+@media (hover: hover) {
+  .bt:hover,
+  .tb:hover {
+    color: var(--bg);
+  }
+  .bt:hover::before,
+  .tb:hover::before {
+    transform: none;
+  }
+}
+.bt:active,
+.tb:active {
+  filter: brightness(0.85);
+}
+.bt:focus-visible,
+.tb:focus-visible {
+  outline-offset: 3px;
+}
+.b1 {
+  --c: var(--ac);
+}
+.b3 {
+  --c: var(--red);
+}
+.bt-s {
+  padding: 8px 14px;
+}
+/* Not to be used now: no fill, a broken frame, and the reason stands beside it. */
+.bt:disabled,
+.tb:disabled {
+  --c: var(--mute);
+  border-style: dashed;
+  color: var(--c);
+  opacity: 1;
+  filter: none;
+}
+.bt:disabled::before,
+.tb:disabled::before {
+  transform: translateX(-101%);
+}
+.bi {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: square;
+}
+.bt .chv,
+.tb .chv {
+  stroke: currentColor;
+}
+/* What leads to another page and stands where a control stands: the same button, with an arrow. */
+a.bt:not([aria-current])::after,
+a.tb:not([aria-current])::after {
+  content: '';
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M4 12h15M13 6l6 6-6 6'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+}
+/* The way to a section further down the same page is a link and looks like one. */
+.jl {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: var(--fg-2);
+}
+
 .tl {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1263,6 +1571,10 @@ a.nt:hover {
   padding: 14px var(--px);
   border-bottom: 1px solid var(--rule);
 }
+/* A notice a script fills later: until then it is not there. */
+.nb.hidden {
+  display: none;
+}
 .nb-warn {
   background: var(--amber-bg);
 }
@@ -1304,18 +1616,18 @@ a.nt:hover {
   white-space: nowrap;
 }
 .tag-on {
-  background: var(--fg);
-  color: var(--bg);
+  background: var(--tint);
+  color: var(--ac);
 }
 .tag-warn {
   background: var(--amber-bg);
   color: var(--amber-fg);
-  box-shadow: inset 0 0 0 1px rgba(242, 162, 58, 0.35);
+}
+.bn .tag {
+  background: var(--bg);
 }
 .tag-off {
-  background: transparent;
   color: var(--mute);
-  box-shadow: inset 0 0 0 1px var(--rule-2);
 }
 .mut {
   color: var(--mute);
@@ -1399,12 +1711,23 @@ a.nt:hover {
   background: var(--field);
 }
 
-/* "Advanced": a row that opens the special settings of its section. */
+/* "Advanced": the special settings of a section, one level deeper: set in under it, held by a line
+   of its own, and quieter than anything around it. */
+.adv {
+  margin-left: var(--px);
+  border-left: 2px solid var(--rule-2);
+}
+.adv .rw {
+  padding-left: 20px;
+}
 .adv > summary {
   flex-wrap: nowrap;
   gap: 12px;
-  min-height: 52px;
-  color: var(--fg-3);
+  min-height: 48px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  color: var(--mute);
+  font-size: 13px;
   font-weight: 600;
 }
 .adv > summary:hover {
@@ -1448,7 +1771,7 @@ a.nt:hover {
   gap: 8px 16px;
   padding: 12px var(--px);
   background: #161618;
-  box-shadow: inset 0 2px 0 var(--fg);
+  box-shadow: inset 0 2px 0 var(--ac);
 }
 .svt {
   flex: 1 1 200px;
@@ -1513,8 +1836,16 @@ a.nt:hover {
 @view-transition {
   navigation: auto;
 }
+/* The whole menu clips what moves in it: it scrolls, and its name stays on top. */
 .side {
   view-transition-name: side;
+  view-transition-group: contain;
+}
+::view-transition-group-children(side) {
+  overflow: clip;
+}
+.side > .brand {
+  view-transition-name: brand;
 }
 .top {
   view-transition-name: top;
@@ -1522,8 +1853,107 @@ a.nt:hover {
 .sl {
   view-transition-name: page;
 }
-.cur {
-  view-transition-name: cur;
+/* The menu clips what moves in it, where a browser can hold one moving part inside another. */
+.side-scroll {
+  view-transition-name: menu;
+  view-transition-group: contain;
+}
+::view-transition-group-children(menu) {
+  overflow: clip;
+}
+/* One name per group: within a group the line changes its length and the branch glides, and from
+   one group to another the old line leaves while the new one grows. */
+.grp[data-g='character'] > .rail {
+  view-transition-name: rail-character;
+  view-transition-class: rail;
+}
+.grp[data-g='character'] > .rail > .arm {
+  view-transition-name: arm-character;
+  view-transition-class: arm;
+}
+.grp[data-g='conversation'] > .rail {
+  view-transition-name: rail-conversation;
+  view-transition-class: rail;
+}
+.grp[data-g='conversation'] > .rail > .arm {
+  view-transition-name: arm-conversation;
+  view-transition-class: arm;
+}
+.grp[data-g='abilities'] > .rail {
+  view-transition-name: rail-abilities;
+  view-transition-class: rail;
+}
+.grp[data-g='abilities'] > .rail > .arm {
+  view-transition-name: arm-abilities;
+  view-transition-class: arm;
+}
+.grp[data-g='publishing'] > .rail {
+  view-transition-name: rail-publishing;
+  view-transition-class: rail;
+}
+.grp[data-g='publishing'] > .rail > .arm {
+  view-transition-name: arm-publishing;
+  view-transition-class: arm;
+}
+.grp[data-g='moderation'] > .rail {
+  view-transition-name: rail-moderation;
+  view-transition-class: rail;
+}
+.grp[data-g='moderation'] > .rail > .arm {
+  view-transition-name: arm-moderation;
+  view-transition-class: arm;
+}
+.grp[data-g='engine'] > .rail {
+  view-transition-name: rail-engine;
+  view-transition-class: rail;
+}
+.grp[data-g='engine'] > .rail > .arm {
+  view-transition-name: arm-engine;
+  view-transition-class: arm;
+}
+.grp[data-g='system'] > .rail {
+  view-transition-name: rail-system;
+  view-transition-class: rail;
+}
+.grp[data-g='system'] > .rail > .arm {
+  view-transition-name: arm-system;
+  view-transition-class: arm;
+}
+::view-transition-old(.rail),
+::view-transition-new(.rail) {
+  height: 100%;
+}
+::view-transition-old(.rail):only-child {
+  animation-name: rail-out;
+}
+::view-transition-new(.rail):only-child {
+  animation-name: rail-in;
+}
+::view-transition-old(.arm):only-child {
+  animation-name: arm-out;
+}
+::view-transition-new(.arm):only-child {
+  animation-name: arm-in;
+}
+@keyframes rail-in {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+}
+@keyframes rail-out {
+  to {
+    clip-path: inset(0 0 100% 0);
+  }
+}
+@keyframes arm-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+@keyframes arm-out {
+  to {
+    clip-path: inset(0 100% 0 0);
+  }
 }
 .tul {
   view-transition-name: tul;
@@ -1545,9 +1975,16 @@ a.nt:hover {
 ::view-transition-group(top) {
   z-index: 3;
 }
-::view-transition-group(cur),
-::view-transition-group(tul) {
+::view-transition-group(menu) {
   z-index: 4;
+}
+::view-transition-group(brand) {
+  z-index: 6;
+}
+::view-transition-group(.rail),
+::view-transition-group(.arm),
+::view-transition-group(tul) {
+  z-index: 5;
 }
 ::view-transition-image-pair(page) {
   isolation: auto;
@@ -1642,6 +2079,12 @@ html:active-view-transition-type(back)::view-transition-new(page) {
     visibility: inherit;
     transition-delay: 0s;
   }
+  .plh {
+    flex: none;
+    display: block;
+    width: 56px;
+    margin-right: 8px;
+  }
   .mb {
     flex: none;
     display: grid;
@@ -1704,16 +2147,20 @@ html:active-view-transition-type(back)::view-transition-new(page) {
 .kv dd {
     padding: 2px var(--px) 12px;
   }
-  .side {
+  .cb .kv dd {
+    padding-left: 0;
+  }
+  .side,
+  .side > .brand,
+  .side-scroll,
+  .grp[data-g] > .rail,
+  .grp[data-g] > .rail > .arm {
     view-transition-name: none;
   }
 }
 @media (max-width: 519px) {
-  /* A heading whose button goes under it needs room above and below. */
-  .bn {
-    padding-top: 10px;
-    padding-bottom: 10px;
-    row-gap: 10px;
+  .bx {
+    margin-left: 0;
   }
 .tl {
     grid-template-columns: minmax(0, 1fr);

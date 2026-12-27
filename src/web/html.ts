@@ -3,6 +3,7 @@
  */
 
 import { createRequire } from 'node:module';
+import { ACCENT_MARKER } from './panel/accent.js';
 import { GROUPS, HOME, HOME_ICON, groupOf, orderOf, pageForActive, type PanelPage } from './panel/structure.js';
 
 /**
@@ -67,7 +68,7 @@ export function html(strings: TemplateStringsArray, ...values: Interpolatable[])
  * with the search and the bot being edited, and the page.
  *
  * Flat and edgeless: ruled rows, bands with small headings, square fields and buttons, black,
- * greys and white. The only colour is in the two 3s of the name; amber is for warnings.
+ * greys and white, and one accent colour (panel/accent.ts); amber is for warnings alone.
  *
  * Everything that opens here is a `<details>`, so it opens without a script. The script only
  * adds the slide.
@@ -118,11 +119,14 @@ export const REPORT_BAR_MARKER = '<!--cinderella-report-bar-->';
 /** Replaced per request with the bot indicator, when the view passed none. */
 export const BOT_MARKER = '<!--cinderella-bot-->';
 
-const PINK = '#EB4C8C';
+/** Replaced per request with what she is doing right now (`panel/live.ts`). */
+export const LIVE_STATE_MARKER = '<!--cinderella-live-state-->';
+export const LIVE_LINES_MARKER = '<!--cinderella-live-lines-->';
 
-function wordmark(): SafeHtml {
+/** The product's name. The two 3s are in the accent colour (panel.css). */
+export function wordmark(): SafeHtml {
   return html`<span class="wm" aria-label="CIND3R3LLA"
-    >CIND<span style="color:${PINK}">3</span>R<span style="color:${PINK}">3</span>LLA</span
+    >CIND<span class="wm3">3</span>R<span class="wm3">3</span>LLA</span
   >`;
 }
 
@@ -223,42 +227,51 @@ export function renderBotSwitcher(sw: BotSwitcher | undefined, csrfToken: string
 
 function sidebar(current: PanelPage | undefined, csrfToken: string): SafeHtml {
   const currentGroup = current ? groupOf(current) : undefined;
-  return html`<nav class="side" id="menu" aria-label="Sections" data-side>
+  return html`<nav class="side" id="menu" aria-label="Sections" data-side data-side-scroll>
     <a class="brand" href="/home">
       ${wordmark()}
       <span class="brand-sub">Admin Panel</span>
     </a>
-    <div class="side-scroll" data-side-scroll>
+    <div class="pls" data-live>
+      <canvas class="pl" data-pulse aria-hidden="true"></canvas>
+      <p class="pls-t">${raw(LIVE_STATE_MARKER)}</p>
+    </div>
+    <div class="side-scroll">
       <a class="gh gh-home" href="${HOME.href}" ${current?.id === 'home' ? raw('aria-current="page"') : ''}>
-        ${current?.id === 'home' ? html`<span class="cur" aria-hidden="true"></span>` : ''}
         ${svg(HOME_ICON, 'gi')}
         <span class="gl"><span class="gn">Home</span></span>
       </a>
-      ${GROUPS.map(
-        (group) => html`<details class="grp${group.id === currentGroup?.id ? ' on' : ''}" data-dz ${group.id === currentGroup?.id ? raw('open') : ''}>
+      ${GROUPS.map((group) => {
+        const here = group.id === currentGroup?.id;
+        const at = here ? group.pages.findIndex((page) => page.id === current?.id) : -1;
+        return html`<details class="grp${here ? ' grp-here on' : ''}" data-dz data-g="${group.id}" ${here ? raw('open') : ''}>
           <summary class="gh">
             ${svg(group.icon, 'gi')}
             <span class="gl"><span class="gn">${group.label}</span><span class="gs">${group.sub}</span></span>
             <span class="wd" data-wd="${group.id}" role="img" aria-label="Needs attention"></span>
             ${svg(CHEVRON_RIGHT, 'chv')}
           </summary>
+          ${at >= 0
+            ? // The line from the group's icon to the page one is on. Its length is the number of rows.
+              html`<span class="rail rail-${String(at)}" aria-hidden="true"><i class="arm"></i></span>`
+            : ''}
           <div class="dzc">
             <div class="gp">
               ${group.pages.map(
                 (page) =>
                   html`<a class="nv" href="${page.href}" ${page.id === current?.id ? raw('aria-current="page"') : ''}>
-                    ${page.id === current?.id ? html`<span class="cur" aria-hidden="true"></span>` : ''}
                     <span class="nl">${page.label}</span>
                     <span class="wd" data-wd="${page.id}" role="img" aria-label="Needs attention"></span>
                   </a>`,
               )}
             </div>
           </div>
-        </details>`,
-      )}
+        </details>`;
+      })}
     </div>
     <div class="side-foot">
       <div data-player-mount></div>
+      <div class="lvs" data-live-lines>${raw(LIVE_LINES_MARKER)}</div>
       <span class="side-links">
         <a href="/en">Website</a>
         <a href="/en/docs">Docs</a>
@@ -266,7 +279,7 @@ function sidebar(current: PanelPage | undefined, csrfToken: string): SafeHtml {
       </span>
       <form method="post" action="/logout">
         <input type="hidden" name="_csrf" value="${csrfToken}" />
-        <button type="submit" class="tb side-out">Sign out</button>
+        <button type="submit" class="bt b2 side-out">Sign out</button>
       </form>
       <span class="side-ver"
         >Version ${PACKAGE_VERSION} ·
@@ -297,6 +310,7 @@ export function page(options: PageOptions): string {
             <a class="mb" href="#menu" aria-label="Open the menu" data-menu-open>
               ${svg('M4 7h16M4 12h16M4 17h16', 'mbi')}
             </a>
+            <span class="plh" role="img" aria-label="What she is doing" data-live-header><canvas class="pl" data-pulse></canvas></span>
             <form class="qf" method="get" action="/search" role="search" data-search>
               <label class="ql">
                 ${svg('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4', 'qg')}
@@ -327,7 +341,7 @@ export function page(options: PageOptions): string {
                 <div>
                   <div>
                     <span class="svt" data-save-text></span>
-                    <button type="button" class="tb" data-save-discard>Discard</button>
+                    <button type="button" class="bt b2" data-save-discard>Discard</button>
                     <button type="button" class="bt b1" data-save-go>Save changes</button>
                     <span class="sve" data-save-error hidden></span>
                   </div>
@@ -349,12 +363,14 @@ export function page(options: PageOptions): string {
         <title>${options.title} | CIND3R3LLA</title>
         ${FONT_PRELOAD}
         <link rel="stylesheet" href="/assets/app.css" />
+        <link rel="stylesheet" href="${ACCENT_MARKER}" data-accent />
         <script src="/assets/panel-early.js"></script>
         <script src="/assets/htmx.min.js" defer></script>
         ${chrome
           ? html`<script src="/assets/webauthn-browser.js" defer></script>
               <script src="/assets/auth.js" defer></script>
               <script src="/assets/panel.js" defer></script>
+              <script src="/assets/panel-live.js" defer></script>
               <script src="/assets/admin-player.js" defer></script>`
           : html``}
         ${options.head ?? html``}

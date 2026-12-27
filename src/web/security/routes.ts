@@ -11,7 +11,7 @@ import type { AdminContext } from '../server.js';
 import { verifyCredentials, verifyTotp } from '../auth.js';
 import { writeAudit } from '../../db/audit.js';
 import { countCredentials, getTotp } from '../../db/webauthn.js';
-import { html, page, type SafeHtml } from '../html.js';
+import { html, page, wordmark, type SafeHtml } from '../html.js';
 import { clearSessionCookie, setSessionCookie, type AuthMethod } from '../session.js';
 import {
   buildAuthenticationOptions,
@@ -68,9 +68,7 @@ function loginPage(ctx: AdminContext, csrfToken: string, error?: string): string
   const body: SafeHtml = html`
     <div class="lg">
       <div class="brand">
-        <span class="wm" aria-label="CIND3R3LLA"
-          >CIND<span style="color:#EB4C8C">3</span>R<span style="color:#EB4C8C">3</span>LLA</span
-        >
+        ${wordmark()}
         <span class="brand-sub">Admin Panel, sign in</span>
       </div>
       <div class="lg-b">

@@ -172,7 +172,7 @@ export function registerBots(app: FastifyInstance, ctx: ViewContext): void {
         scope: 'all',
         purpose:
           'The bot you are editing is the one the other pages show and change. Choosing another is remembered for this sign-in only, and changes nothing about any bot.',
-        aside: linkButton(NEW_BOT, 'New bot', 'primary'),
+        aside: linkButton(NEW_BOT, 'New bot'),
         rows:
           profiles.length === 0
             ? [
@@ -180,7 +180,7 @@ export function registerBots(app: FastifyInstance, ctx: ViewContext): void {
                   id: 'bot-none',
                   label: 'No bot yet',
                   hint: 'Nothing is stored. Create the first bot to get started.',
-                  control: linkButton(NEW_BOT, 'New bot', 'primary'),
+                  control: linkButton(NEW_BOT, 'New bot'),
                 }),
               ]
             : profiles.map((profile, index) =>

@@ -1,8 +1,8 @@
 /**
  * The parts every page of the Admin Panel is built from (CCB-S6-035, D-300).
  *
- * A page is a HEAD, then SECTIONS. A section is a band with a small heading, one line that
- * says what it is for, whether it holds for this bot or for all bots, and ruled ROWS. A row
+ * A page is a HEAD, then SECTIONS. A section is a tinted band that holds its heading, one line
+ * that says what it is for and whether it holds for this bot or for all bots; then ruled ROWS. A row
  * is a setting: its name in plain words, one line saying what it does, and its control with
  * its unit. The special settings of a section sit in its own closed "Advanced", right below
  * its ordinary ones.
@@ -15,13 +15,13 @@
  */
 
 import { escapeHtml, html, raw, SafeHtml } from '../html.js';
+import { fmtTime } from '../panel/clock.js';
 import { groupOf, pageById, type PanelPage } from '../panel/structure.js';
 
+/** A moment, in the time zone of the browser that asks, and saying which. */
 export function fmtDate(iso: string | null): string {
   if (!iso) return 'Not available';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  return fmtTime(iso);
 }
 
 export function truncate(value: string, length: number): string {
@@ -41,6 +41,44 @@ function plain(value: string | SafeHtml | undefined): string {
   if (value === undefined) return '';
   const text = value instanceof SafeHtml ? value.value.replace(/<[^>]*>/g, ' ') : value;
   return text.replace(/\s+/g, ' ').trim();
+}
+
+/* ── Buttons ───────────────────────────────────────────────────────────── */
+
+const SYMBOLS = {
+  plus: 'M12 5v14M5 12h14',
+  check: 'M5 12.5l5 5L19 7',
+  cross: 'M6 6l12 12M18 6L6 18',
+  reload: 'M19 12a7 7 0 1 1-2.2-5.1M17 3v4.5h-4.5',
+  trash: 'M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13',
+  leave: 'M10 4H5v16h5M10 12h10M16 8l4 4-4 4',
+  search: 'M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.5-4.5',
+  power: 'M12 4v8M7.5 7a7 7 0 1 0 9 0',
+  up: 'M12 19V5M6 11l6-6 6 6',
+  down: 'M12 5v14M6 13l6 6 6-6',
+} as const;
+export type SymbolName = keyof typeof SYMBOLS;
+
+/** The first word decides, so the same step carries the same symbol on every page. */
+const SYMBOL_OF: readonly (readonly [RegExp, SymbolName])[] = [
+  [/^(delete|destroy|remove|clear|sweep)\b/i, 'trash'],
+  [/^leave\b/i, 'leave'],
+  [/^(add|create|join|give|enact|make the|write down|new)\b/i, 'plus'],
+  [/^(save|approve|accept|set(?! up)|release|resolve)\b/i, 'check'],
+  [/^(refuse|reject|dismiss)\b/i, 'cross'],
+  [/^(read|build|check|restore|start over|request)\b/i, 'reload'],
+  [/^(search|filter|show what)\b/i, 'search'],
+  [/^(switch|stop)\b/i, 'power'],
+  [/^(up|upload)\b/i, 'up'],
+  [/^down$/i, 'down'],
+];
+
+/** The symbol in front of a button's words, or nothing where none helps. */
+export function symbolFor(label: string): SafeHtml | '' {
+  const name = SYMBOL_OF.find(([word]) => word.test(label.trim()))?.[1];
+  return name === undefined
+    ? ''
+    : html`<svg class="bi" aria-hidden="true" viewBox="0 0 24 24"><path d="${SYMBOLS[name]}" /></svg>`;
 }
 
 /* ── The page head ─────────────────────────────────────────────────────── */
@@ -130,6 +168,27 @@ function withUnit(inner: SafeHtml, unit: string | undefined): SafeHtml {
   return unit ? html`${inner}<span class="un">${unit}</span>` : inner;
 }
 
+/**
+ * One choice of a select. `group` puts it under a heading of its own, together with its
+ * neighbours of the same heading; `disabled` shows it and lets nobody choose it.
+ */
+export type SelectOption = readonly [value: string, label: string, more?: { group?: string; disabled?: boolean }];
+
+export function optionList(options: readonly SelectOption[], value: string): SafeHtml {
+  const one = ([v, label, more]: SelectOption): SafeHtml =>
+    html`<option value="${v}"${v === value ? raw(' selected') : ''}${more?.disabled ? raw(' disabled') : ''}>${label}</option>`;
+  const out: SafeHtml[] = [];
+  for (let i = 0; i < options.length; ) {
+    const group = options[i]?.[2]?.group;
+    let end = i + 1;
+    while (end < options.length && options[end]?.[2]?.group === group) end++;
+    const run = options.slice(i, end).map(one);
+    out.push(group === undefined ? html`${run}` : html`<optgroup label="${group}">${run}</optgroup>`);
+    i = end;
+  }
+  return html`${out}`;
+}
+
 export const field = {
   text(
     name: string,
@@ -190,7 +249,7 @@ export const field = {
   select(
     name: string,
     value: string,
-    options: readonly (readonly [value: string, label: string])[],
+    options: readonly SelectOption[],
     o: Common = {},
   ): Control {
     const def = o.def === undefined ? undefined : String(o.def);
@@ -201,9 +260,7 @@ export const field = {
       ...(def !== undefined ? { defaultText: o.defText ?? defLabel ?? def } : {}),
       html: html`<span class="fw"
         ><select class="fd" name="${name}" ${def !== undefined ? raw(`data-default="${escapeHtml(def)}"`) : ''} ${common(name, o)}>
-          ${options.map(
-            ([v, label]) => html`<option value="${v}" ${v === value ? raw('selected') : ''}>${label}</option>`,
-          )}
+          ${optionList(options, value)}
         </select></span
       >`,
     };
@@ -365,6 +422,22 @@ function present(list: (SafeHtml | null | false | '')[] | undefined): SafeHtml[]
   return (list ?? []).filter((item): item is SafeHtml => typeof item === 'object' && item !== null);
 }
 
+/** The head of a section: its name and its one line, and quietly at the right whom it holds for. */
+export function band(o: Pick<SectionOptions, 'title' | 'purpose' | 'scope' | 'botName' | 'aside'>): SafeHtml {
+  return html`<div class="bn">
+    <div class="bnm">
+      <h2 class="bh">${o.title}</h2>
+      ${o.purpose ? html`<p class="sp">${o.purpose}</p>` : ''}
+    </div>
+    ${o.scope || o.aside
+      ? html`<div class="bx">
+          ${o.aside ?? ''}
+          ${o.scope ? html`<span class="sc" data-scope="${o.scope === 'bot' || o.scope === 'all' ? o.scope : 'other'}">${scopeText(o.scope, o.botName)}</span>` : ''}
+        </div>`
+      : ''}
+  </div>`;
+}
+
 /** One section of a page. */
 export function section(o: SectionOptions): SafeHtml {
   const rows = present(o.rows);
@@ -387,13 +460,7 @@ export function section(o: SectionOptions): SafeHtml {
         </details>`
       : '';
 
-  const band = html`<div class="bn">
-    <h2 class="bh">${o.title}</h2>
-    ${o.scope ? html`<span class="sc" data-scope="${o.scope === 'bot' || o.scope === 'all' ? o.scope : 'other'}">${scopeText(o.scope, o.botName)}</span>` : ''}
-    ${o.aside ? html`<span class="bx">${o.aside}</span>` : ''}
-  </div>`;
-  const purpose = o.purpose ? html`<p class="sp">${o.purpose}</p>` : '';
-  const inner = html`${band}${purpose}${rows}${advancedBlock}${o.body ?? ''}`;
+  const inner = html`${band(o)}${rows}${advancedBlock}${o.body ?? ''}`;
 
   if (!o.form) {
     return html`<section class="sec" id="${id}" data-section="${o.title}">${inner}</section>`;
@@ -416,7 +483,7 @@ export function section(o: SectionOptions): SafeHtml {
       )}
       ${inner}
       <div class="sa${settings ? ' sa-nojs' : ''}">
-        <button type="submit" class="bt b1">${f.save ?? 'Save'}</button>
+        <button type="submit" class="bt b1">${symbolFor(f.save ?? 'Save')}${f.save ?? 'Save'}</button>
       </div>
     </form>
   </section>`;
@@ -453,7 +520,7 @@ export function flash(query: { saved?: string; error?: string; ok?: string } | u
 export type Tone = 'green' | 'red' | 'amber' | 'slate' | 'blue';
 
 /**
- * A small label. The panel has no colour but amber, so the tones are: on (white), warning
+ * A small label, never framed: a frame is a button. The tones are: on (the accent), warning
  * (amber), and plain.
  */
 export function badge(text: string, tone: Tone = 'slate'): SafeHtml {
@@ -538,18 +605,21 @@ export function actionForm(opts: {
       ${opts.confirm ? raw(`data-confirm="${escapeHtml(opts.confirm)}"`) : ''}
       ${opts.disabled ? raw('disabled') : ''}
     >
-      ${opts.label}
+      ${symbolFor(opts.label)}${opts.label}
     </button>
   </form>`;
 }
 
-/** A link that looks like a button, for going somewhere to settle something. */
-export function linkButton(href: string, label: string, tone: 'primary' | 'quiet' = 'quiet'): SafeHtml {
-  return html`<a class="bt ${tone === 'primary' ? 'b1' : 'b2'}" href="${href}">${label}</a>`;
+/**
+ * What leads to another page and stands where a control stands. It does nothing by itself, so it
+ * is never in the accent colour: a light grey button, and the stylesheet gives it its arrow.
+ */
+export function linkButton(href: string, label: string): SafeHtml {
+  return html`<a class="bt b2" href="${href}">${label}</a>`;
 }
 
-/** A quiet link at the end of a row or a band. */
+/** The same, where a row or a band ends in it. */
 export function textLink(href: string, label: string): SafeHtml {
-  return html`<a class="tb" href="${href}">${label}</a>`;
+  return linkButton(href, label);
 }
 

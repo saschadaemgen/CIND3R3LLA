@@ -300,7 +300,7 @@ async function main(): Promise<void> {
 
   check('setup page renders', page.statusCode === 200);
   check('the page is called Bot setup', /<h1[^>]*>\s*Bot setup\s*<\/h1>/.test(page.body));
-  check('the way to a new bot is visible', /<a class="bt b1" href="\/engine\/bot-setup\?new=1">New bot<\/a>/.test(page.body));
+  check('the way to a new bot is visible', /<a class="bt b2" href="\/engine\/bot-setup\?new=1">New bot<\/a>/.test(page.body));
   check(
     'the page says which bot it is setting up',
     page.body.includes('This bot: ') && page.body.includes('You are setting up'),

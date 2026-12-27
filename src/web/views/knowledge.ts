@@ -28,6 +28,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { html, page, type SafeHtml } from '../html.js';
+import { fmtTime } from '../panel/clock.js';
 import type { ViewContext } from '../server.js';
 import {
   actionForm,
@@ -42,6 +43,7 @@ import {
   tag,
   textLink,
   type Control,
+  symbolFor,
 } from './ui.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
 import { resolveSelectedBot } from '../selected-bot.js';
@@ -105,9 +107,8 @@ function fmtBytes(n: number): string {
 
 function when(value: Date | string | null): string {
   if (value === null) return '';
-  // Typed as text and delivered as a date by both drivers; read either.
-  const iso = value instanceof Date ? value.toISOString() : value;
-  return `${iso.replace('T', ' ').slice(0, 16)} UTC`;
+  // Typed as text and delivered as a date by both drivers; either is read.
+  return fmtTime(value);
 }
 
 /** Where a document stands, in words. */
@@ -147,7 +148,7 @@ function rowForm(action: string, csrf: string, hidden: Record<string, string>, c
     <input type="hidden" name="_csrf" value="${csrf}" />
     ${Object.entries(hidden).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}" />`)}
     ${control}
-    <button type="submit" class="bt b2 bt-s sa-nojs">Save</button>
+    <button type="submit" class="bt b2 bt-s sa-nojs">${symbolFor('Save')}Save</button>
   </form>`;
 }
 
@@ -688,7 +689,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
             : {}),
           control: field.text('q', question, { placeholder: 'What would a member ask?' }),
         })}
-        <div class="sa"><button type="submit" class="bt b1">Show what she would find</button></div>
+        <div class="sa"><button type="submit" class="bt b1">${symbolFor('Show what she would find')}Show what she would find</button></div>
       </form>`,
     });
 

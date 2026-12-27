@@ -1,6 +1,6 @@
 /* Admin Panel, page styles: engine (CCB-S6-035). Only what the shared parts in panel.css do not
-   already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
-   for a warning. */
+   already give. Flat: no radius but for a switch and a picture, no shadow; the accent for what is
+   selected or active, amber for a warning. */
 
 /* A read-only value in a row's control column: it may be an address, so it may break. */
 .ev {

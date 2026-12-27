@@ -20,7 +20,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ViewContext } from '../server.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
-import { factList, flash, fmtDate, notice, pageHead, row, section, slug, table, tag } from './ui.js';
+import { factList, flash, fmtDate, notice, pageHead, row, section, slug, table, tag, symbolFor } from './ui.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { deleteBridgeChannel } from '../../plugins/channel-bridge/store.js';
 import {
@@ -176,7 +176,7 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
                 <input type="hidden" name="groupId" value="${String(leavingRecord.groupId)}" />
                 <input type="hidden" name="mode" value="${leavingRecord.current ? 'leave' : 'clear'}" />
                 <input type="hidden" name="confirmed" value="yes" />
-                <button type="submit" class="bt b3">${leavingRecord.current ? 'Yes, leave it' : 'Yes, clear it'}</button>
+                <button type="submit" class="bt b3">${symbolFor(leavingRecord.current ? 'Leave' : 'Clear')}${leavingRecord.current ? 'Yes, leave it' : 'Yes, clear it'}</button>
                 <a href="${ROOMS}#${roomAnchor(room.key)}" class="bt b2">Cancel</a>
               </form>
             </div>`;
@@ -221,7 +221,7 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
                   )}
                 </select></span
               >
-              <button type="submit" class="bt b1">Set</button>
+              <button type="submit" class="bt b1">${symbolFor('Set')}Set</button>
               ${hasAssignment
                 ? html`<button type="submit" formaction="/capture/clear" class="bt b2">Let it choose automatically</button>`
                 : ''}
@@ -275,7 +275,7 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
                     <input type="hidden" name="botProfileId" value="${String(rec.botProfileId)}" />
                     <input type="hidden" name="groupId" value="${String(rec.groupId)}" />
                     <input type="hidden" name="mode" value="${rec.current ? 'leave' : 'clear'}" />
-                    <button type="submit" class="bt bt-s b2">${rec.current ? 'Leave' : 'Clear record'}</button>
+                    <button type="submit" class="bt bt-s b3">${symbolFor(rec.current ? 'Leave' : 'Clear')}${rec.current ? 'Leave' : 'Clear record'}</button>
                   </form>`}
             </td>
           </tr>`,

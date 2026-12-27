@@ -494,7 +494,7 @@ export async function buildPreviewApp(PORT: number, quiet = false): Promise<Prev
   const previewMappingId = await insertBridgeMapping(db, {
     botProfileId: previewBotId,
     sourceGroupId: 901,
-    destGroupId: 1,
+    destGroupId: 4,
     intervalMinutes: 60,
     messageCount: 30,
     maxAgeHours: 24,

@@ -12,6 +12,22 @@
   var root = document.documentElement;
   root.classList.add('js');
 
+  // The time zone of this browser, so the server writes its times in it. The first page of a browser
+  // that has never been here is asked for once more; the sign-in page has usually told it by then.
+  try {
+    var zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    var told = /(?:^|; )panel_zone=([^;]*)/.exec(document.cookie);
+    if (zone && (!told || told[1] !== zone)) {
+      document.cookie = 'panel_zone=' + zone + '; path=/; max-age=31536000; samesite=strict' + (location.protocol === 'https:' ? '; secure' : '');
+      if (document.cookie.indexOf('panel_zone=' + zone) !== -1 && !sessionStorage.getItem('panel-zone-asked')) {
+        sessionStorage.setItem('panel-zone-asked', '1');
+        location.reload();
+      }
+    }
+  } catch (e) {
+    /* no cookies or no storage: the times stay in UTC and say so */
+  }
+
   var carries = 'onpagereveal' in window;
   if (!carries) root.classList.add('no-vt');
 

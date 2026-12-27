@@ -16,6 +16,7 @@
  * that in a prompt was measured ignoring it. See the branch itself.
  */
 
+import { pulse } from '../live/pulse.js';
 import type { LocalAiConfig } from '../config.js';
 import {
   inCatalog,
@@ -467,6 +468,7 @@ async function classify(
   // absence is in the vocabulary rather than in a refusal it could be talked out of.
   const active = [...catalog];
   const endpoint = new URL('/v1/chat/completions', `${config.baseUrl}/`);
+  pulse.modelCalled();
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs);

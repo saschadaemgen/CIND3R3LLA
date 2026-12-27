@@ -19,7 +19,8 @@ import { setDeletedById, setModerationState } from '../../db/messages.js';
 import { escapeHtml, html, page, raw, type SafeHtml } from '../html.js';
 import { typeIcon } from '../icons.js';
 import type { ViewContext } from '../server.js';
-import { fmtDate, notice, pageHead, section, table, tag, truncate } from './ui.js';
+import { fromField, zoneName } from '../panel/clock.js';
+import { fmtDate, notice, pageHead, section, table, tag, truncate, symbolFor } from './ui.js';
 
 const PAGE_SIZE = 25;
 const MAX_PAGE = 1_000_000;
@@ -148,7 +149,7 @@ export function actionButton(
     <input type="hidden" name="_csrf" value="${csrf}" />
     <input type="hidden" name="back" value="${back}" />
     <button type="submit" class="bt bt-s ${cls}" ${confirm ? raw(`data-confirm="${escapeHtml(confirm)}"`) : ''}>
-      ${label}
+      ${symbolFor(label)}${label}
     </button>
   </form>`;
 }
@@ -166,7 +167,12 @@ const KIND_OPTIONS: [string, string][] = [
 export function registerMessages(app: FastifyInstance, ctx: ViewContext): void {
   app.get<{ Querystring: MessagesQuery }>('/publishing/archive', async (req, reply) => {
     const f = parseFilters(req.query);
-    const { messages, total } = await browseMessages(ctx.db, f);
+    // The fields are filled in the browser's time; the query counts in UTC.
+    const utc = (value: string | undefined): string | undefined => fromField(value ?? '')?.toISOString().slice(0, 19);
+    const since = utc(f.since);
+    const until = utc(f.until);
+    const { since: _s, until: _u, ...rest } = f;
+    const { messages, total } = await browseMessages(ctx.db, { ...rest, ...(since ? { since } : {}), ...(until ? { until } : {}) });
     const csrf = req.session?.csrfToken ?? '';
     const back = filterQueryString(f, f.page);
     const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -185,7 +191,7 @@ export function registerMessages(app: FastifyInstance, ctx: ViewContext): void {
       title: 'Find messages',
       id: 'find',
       purpose:
-        'Narrow the list below. Times are in UTC. Nothing here changes a message; it only chooses which ones are listed.',
+        `Narrow the list below. Times are in your browser's time zone (${zoneName()}). Nothing here changes a message; it only chooses which ones are listed.`,
       scope: 'all',
       body: html`<form method="get" action="/publishing/archive" class="pb-filter">
         <label>
@@ -217,7 +223,7 @@ export function registerMessages(app: FastifyInstance, ctx: ViewContext): void {
           <span class="fw"><input class="fd" type="datetime-local" name="until" value="${f.until ?? ''}" /></span>
         </label>
         <div class="pb-filter-go">
-          <button type="submit" class="bt b1">Filter</button>
+          <button type="submit" class="bt b1">${symbolFor('Filter')}Filter</button>
           ${filtered || f.id ? html`<a href="/publishing/archive" class="tb">Show all</a>` : ''}
         </div>
       </form>`,

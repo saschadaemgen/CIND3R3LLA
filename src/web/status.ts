@@ -57,6 +57,10 @@ const MAX_RECENT = 50;
 class StatusTracker implements RuntimeStatus {
   startedAt = new Date().toISOString();
   botState: RuntimeStatus['botState'] = 'starting';
+  /** Since when it has been in that state. */
+  botStateAt = Date.now();
+  /** What the core said about itself: its version, and per server whether it is connected. */
+  simplex: { version: string | null; servers: Map<string, boolean> } = { version: null, servers: new Map() };
   botError: string | null = null;
   groups: BotGroups[] = [];
   lastCapturedAt: string | null = null;
@@ -64,6 +68,7 @@ class StatusTracker implements RuntimeStatus {
   recentErrors: RecentError[] = [];
 
   botRunning(groups: BotGroups[]): void {
+    if (this.botState !== 'running') this.botStateAt = Date.now();
     this.botState = 'running';
     this.botError = null;
     this.groups = groups;
@@ -81,6 +86,7 @@ class StatusTracker implements RuntimeStatus {
   }
 
   botFailed(message: string): void {
+    if (this.botState !== 'failed') this.botStateAt = Date.now();
     this.botState = 'failed';
     this.botError = message;
   }

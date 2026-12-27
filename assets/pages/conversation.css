@@ -1,12 +1,13 @@
 /* Admin Panel, page styles: conversation (CCB-S6-035). Only what the shared parts in panel.css do not
-   already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
-   for a warning. */
+   already give. Flat: no radius but for a switch and a picture, no shadow; the accent for what is
+   selected or active, amber for a warning. */
 
 /* One choice out of a few, as radio buttons: Welcome's "Where it goes". */
 .cv-opts {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--rule-2);
+  background: var(--field);
+  box-shadow: inset 0 -2px 0 var(--line);
 }
 .cv-opt {
   display: flex;
@@ -73,30 +74,40 @@
   gap: 0 24px;
 }
 
-/* Voice and texts: a group of sentences, closed until asked for. The closing and its look are
-   the Book's group of laws (.lawgrp, character.css); only what a group of SETTINGS needs on
-   top of that is here. */
-.cv-grp-h {
-  font-size: 14px;
-  line-height: 20px;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--fg);
+/* Voice and texts: a group of sentences is a section that is closed until asked for, so its row IS
+   the section's band. Its heading, its line and the count stand in it. */
+.cv-grp-sec {
+  margin-top: 20px;
+}
+.lawgrp.cv-grp > summary {
+  padding-top: 15px;
+  padding-bottom: 16px;
+  border-top: 3px solid var(--ac);
+  border-bottom: 0;
+  background: var(--tint);
+}
+.cv-grp > summary .rh,
+.cv-grp > summary .lawgrp-n {
+  color: #d6d6da;
+}
+.cv-grp > .dzc > div {
+  background: none;
 }
 .cv-grp form {
   display: block;
   margin: 0;
 }
-.cv-grp > summary .sc {
-  font-weight: 400;
-}
 /* The line a group is reached by (#prices) stands directly under its band, so a jump to it
    leaves room for the bar at the top and for the band. */
-.cv-grp .sp[id] {
-  scroll-margin-top: 168px;
+.cv-note {
+  margin: 0;
+  padding: 14px var(--px);
+  border-bottom: 1px solid var(--rule);
+  color: var(--mute);
+  scroll-margin-top: 180px;
 }
 @media (max-width: 720px) {
-  .cv-grp .sp[id] {
-    scroll-margin-top: 232px;
+  .cv-note {
+    scroll-margin-top: 250px;
   }
 }

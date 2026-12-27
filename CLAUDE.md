@@ -820,8 +820,9 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **097**, the day a stream was last opened (D-300: one day per
-  stream for the operator's list, nothing about a visitor), so the next is 098;
+  (the highest on disk is currently **098**, a channel post at once (D-303: `interval_minutes` may be
+  0), so the next is 099; 097 the day a stream was last opened (D-300: one day per stream for the
+  operator's list, nothing about a visitor);
   096 a stream ticks its channels (D-299: `channel_post`
   marks the one row of a channel's post beside her announcements of it);
   095 cleaned voice messages and documents (D-298: the public route serves a cleaned copy or
@@ -1139,6 +1140,17 @@ field, switch and action of the panel before against the panel now, a difference
 reason; one change saved, read back and put back in every form, with the other bot's page beside
 it. They replaced `verify:admin-navigation-shell`, `verify:admin-mega-navigation`,
 `verify:admin-brand-fx`, `verify:sidebar`, `verify:ai-navigation` and `verify:layout`.
+`verify:accent` and `npm run verify:accent-browser` (CCB-S6-042, D-302): the panel's one accent
+colour, sections, the line in the menu, the shape of a button, and the groups to choose from. **A new
+place where a group is chosen takes `web/panel/groups.ts`**, a new button takes `.bt` and red only when
+it deletes or leaves. The second reads the menu out of a PICTURE taken half way through a page change,
+because the first build passed every number with the menu hidden; it needs Chrome and Node 22 and is
+not in the offline set.
+`verify:live` and `npm run verify:live-browser` (CCB-S6-042, D-303, D-304): the pulse and the four lines
+in the menu from their sources, the request that must not renew a session, times in the browser's zone,
+a channel post at once and once for each group. **A page prints a time with `fmtDate` or
+`web/panel/clock.ts` and never with `toISOString`**: a UTC time on any page turns it red. The second
+reads the pulse out of its own picture; it needs Chrome and Node 22 and is not in the offline set.
 `npm run verify:panel-browser` opens every page in a REAL Chrome at three widths, signs in and saves
 by keyboard alone, and works without scripts; it needs Chrome and is not in the offline set.
 `npx tsx scripts/panel-shots.ts` takes the pictures somebody has to LOOK at),

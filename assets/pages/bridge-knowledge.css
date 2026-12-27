@@ -1,6 +1,6 @@
 /* Admin Panel, page styles: bridge-knowledge (CCB-S6-035). Only what the shared parts in panel.css do not
-   already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
-   for a warning. */
+   already give. Flat: no radius but for a switch and a picture, no shadow; the accent for what is
+   selected or active, amber for a warning. */
 
 /* A setting that is saved to an address of its own: its form, inside its row. */
 .bk-rf {
@@ -52,4 +52,21 @@
 /* A snippet to paste: one press selects all of it. */
 .bk-snip {
   user-select: all;
+}
+
+/* A waiting post, and under it each group it goes to: when, and the way to not wait. */
+.bk-to {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding-left: 16px;
+  border-left: 2px solid var(--rule-2);
+  color: var(--fg-3);
+}
+.bk-to strong {
+  color: var(--fg);
+  font-weight: 600;
 }

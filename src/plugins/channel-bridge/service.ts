@@ -33,14 +33,17 @@ import { status } from '../../web/status.js';
 import {
   afterAnnouncement,
   planTick,
+  repeatsOf,
   composeAnnouncement,
   type PendingPost,
 } from './cadence.js';
 import { buildOrigin, channelKeyFor } from './origin.js';
 import {
+  announcementsPerPairing,
   applyAnnouncementOutcome,
   applyPostEdit,
   bridgeForwardLog,
+  getBridgeMapping,
   getBridgePost,
   insertBridgePost,
   isOwnBridgeSend,
@@ -59,6 +62,7 @@ import {
   upsertBridgeChannel,
   type BridgeChannel,
   type BridgeMapping,
+  type BridgePostRow,
 } from './store.js';
 import { archiveCarriedPosts, syncStreamPost, withdrawStreamPosts } from './stream-posts.js';
 import { noteBridgeError, noteBridgeTick } from './bridge-log.js';
@@ -268,7 +272,7 @@ export async function runBridgeTick(deps: BridgeDeps): Promise<TickReport> {
     if (!deps.isEnabledFor(mapping.botProfileId)) continue;
     report.mappingsConsidered += 1;
     try {
-      const outcome = await tickOneMapping(deps, port, mapping, channelOf);
+      const outcome = await inTurn(() => tickOneMapping(deps, port, mapping, channelOf));
       report.announcementsSent += outcome.announced;
       report.postsResolved += outcome.resolved;
     } catch (error) {
@@ -300,19 +304,79 @@ export async function runBridgeTick(deps: BridgeDeps): Promise<TickReport> {
   return report;
 }
 
+/** One turn at a time: "Bring it now" and the minute's look must not send the same post twice. */
+let turns: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const run = turns.then(work, work);
+  turns = run.catch(() => undefined);
+  return run;
+}
+
+/** What stands in the way of bringing something now, in words for the operator. */
+export class NothingBroughtError extends Error {}
+
+/**
+ * "Bring it now", for one waiting post or for a whole pairing (CCB-S6-042). It is an ordinary turn
+ * that does not wait: the same words, the same records, and it counts as one.
+ */
+export async function bringNow(deps: BridgeDeps, mappingId: number, postId: number | null): Promise<void> {
+  const mapping = await getBridgeMapping(deps.db, mappingId);
+  if (mapping === null) throw new NothingBroughtError('That pairing no longer exists.');
+  if (!mapping.enabled) throw new NothingBroughtError('That pairing is switched off. Switch it on first.');
+  if (!deps.isEnabledFor(mapping.botProfileId)) throw new NothingBroughtError('The Channel Bridge is switched off for this bot.');
+  const port = deps.port();
+  if (port === null) throw new NothingBroughtError('She is not running, so nothing can be sent now.');
+  const channels = await listBridgeChannels(deps.db, mapping.botProfileId);
+  const channelOf = new Map(channels.map((c) => [`${String(c.botProfileId)}:${String(c.sourceGroupId)}`, c]));
+  const done = await inTurn(() => tickOneMapping(deps, port, mapping, channelOf, postId ?? 'pairing'));
+  if (done.announced === 0) throw new NothingBroughtError('Nothing is waiting there any more, so nothing was sent.');
+  // The post gets its place in the streams with it, as after every look.
+  await archiveCarriedPosts(deps);
+}
+
+/**
+ * The posts one pairing still has to bring, each with how often THIS pairing announced it.
+ *
+ * The count on the post is one for all its pairings. That went unnoticed while a post was announced
+ * three times, and with "once" the first of two groups would have used it up and the second never
+ * heard the post (CCB-S6-042). With a single pairing the post's own count is the pairing's.
+ */
+export async function postsForPairing(
+  db: Queryable,
+  mapping: BridgeMapping,
+  siblings: readonly BridgeMapping[],
+): Promise<BridgePostRow[]> {
+  const posts = await pendingBridgePosts(db, mapping.botProfileId, mapping.sourceGroupId);
+  if (siblings.length === 0) return posts;
+  const counts = await announcementsPerPairing(db, posts.map((p) => p.id));
+  return posts
+    .map((p) => ({ ...p, repeatsDone: counts.get(`${String(mapping.id)}:${String(p.id)}`) ?? 0 }))
+    .filter((p) => p.repeatsDone < repeatsOf(mapping));
+}
+
 async function tickOneMapping(
   deps: BridgeDeps,
   port: BridgeSendPort | null,
   mapping: BridgeMapping,
   channelOf: Map<string, BridgeChannel>,
+  /** What the operator asked for: the pairing, or one post by its id. */
+  asked: 'pairing' | number | null = null,
 ): Promise<{ announced: number; resolved: number }> {
   const now = nowOf(deps);
+  const siblings = (await listBridgeMappings(deps.db, mapping.botProfileId)).filter(
+    (m) => m.id !== mapping.id && m.enabled && m.sourceGroupId === mapping.sourceGroupId,
+  );
   const since = await memberMessagesSince(deps.db, mapping.destGroupId, mapping.lastSentAt);
-  const posts = await pendingBridgePosts(deps.db, mapping.botProfileId, mapping.sourceGroupId);
-  const plan = planTick(mapping, posts, now, since);
+  const waiting = await postsForPairing(deps.db, mapping, siblings);
+  const posts = typeof asked === 'number' ? waiting.filter((p) => p.id === asked) : waiting;
+  const plan = planTick(mapping, posts, now, since, asked === null ? null : asked === 'pairing' ? 'pairing' : 'post');
 
   for (const r of plan.resolutions) {
-    await resolveBridgePost(deps.db, r.postId, r.resolution, r.suppressed, mapping.id);
+    // Too old for this pairing is not the end of the post while another one may still bring it.
+    const post = posts.find((p) => p.id === r.postId);
+    if (r.resolution === 'aged-out' && post && siblings.some((m) => now.getTime() - post.postedAt.getTime() <= m.maxAgeHours * 3_600_000)) continue;
+    const suppressed = r.suppressed && ((await getBridgePost(deps.db, r.postId))?.repeatsDone ?? 0) === 0;
+    await resolveBridgePost(deps.db, r.postId, r.resolution, suppressed, mapping.id);
   }
 
   noteBridgeTick({
@@ -385,7 +449,23 @@ async function tickOneMapping(
     });
   }
 
-  await applyAnnouncementOutcome(deps.db, afterAnnouncement(mapping, plan.announce));
+  const outcome = afterAnnouncement(mapping, plan.announce);
+  if (siblings.length === 0) await applyAnnouncementOutcome(deps.db, outcome);
+  else {
+    // The post is finished once every pairing of its channel has finished with it.
+    const counts = await announcementsPerPairing(deps.db, outcome.map((o) => o.postId));
+    await applyAnnouncementOutcome(
+      deps.db,
+      outcome.map((o) => {
+        const of = (m: BridgeMapping): number => counts.get(`${String(m.id)}:${String(o.postId)}`) ?? 0;
+        return {
+          postId: o.postId,
+          repeatsDone: [mapping, ...siblings].reduce((n, m) => n + of(m), 0),
+          completed: o.completed && siblings.every((m) => of(m) >= repeatsOf(m)),
+        };
+      }),
+    );
+  }
   await setMappingLastSent(deps.db, mapping.id, now);
   return { announced: 1, resolved: plan.resolutions.length };
 }

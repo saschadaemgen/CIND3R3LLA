@@ -61,6 +61,11 @@ export function setBridgeJobDeps(next: (() => BridgeDeps | null) | null): void {
   deps = next;
 }
 
+/** The bridge as it runs in this process, or null while nothing is hosting. For "Bring it now". */
+export function bridgeJobDeps(): BridgeDeps | null {
+  return deps?.() ?? null;
+}
+
 async function scheduleNextTick(): Promise<void> {
   const next = new Date(Date.now() + TICK_INTERVAL_MS);
   await enqueueJob(getPool(), BRIDGE_TICK_JOB, {

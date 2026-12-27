@@ -742,7 +742,7 @@ async function main(): Promise<void> {
   );
   check(
     '  the switch to the model cannot be pressed and says why and what to do first',
-    /<button[^>]*\sdisabled[^>]*>\s*Switch on\s*<\/button>/.test(closedPage.body) &&
+    /<button[^>]*\sdisabled[^>]*>\s*(?:<svg[^>]*><path[^>]*><\/svg>)?\s*Switch on\s*<\/button>/.test(closedPage.body) &&
       closedPage.body.includes('data-blocked') &&
       closedPage.body.includes('LOCAL_AI_ENABLED=true') &&
       closedPage.body.includes('href="/engine/providers"'),

@@ -32,6 +32,8 @@ import {
   approvalBarHtml,
   renderBotSwitcher,
   BOT_MARKER,
+  LIVE_LINES_MARKER,
+  LIVE_STATE_MARKER,
   REPORT_BAR_MARKER,
   type SafeHtml,
 } from './html.js';
@@ -40,6 +42,9 @@ import { resolveSelectedBot } from './selected-bot.js';
 import { listBotOnboardingProfiles } from '../profiles/bot-onboarding.js';
 import { registerPanelSearch, forgetSearchIndex } from './panel/search.js';
 import { waitingPages } from './panel/attention.js';
+import { LIVE_PATH, liveLinesHtml, liveStateHtml, readLive } from './panel/live.js';
+import { ZONE_COOKIE, inZone } from './panel/clock.js';
+import { ACCENT_MARKER, accentCss, accentHref } from './panel/accent.js';
 import { assetStamper } from './asset-version.js';
 import { applySecurityHeaders } from './security/headers.js';
 import { ipAllowed } from './security/access.js';
@@ -172,11 +177,19 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   void app.register(fastifyCookie, { secret: adminCfg.sessionSecret });
   void app.register(fastifyFormbody);
 
+  const liveSources = { mediaRoot: cfg?.mediaRoot ?? '.', backupStatusPath: cfg?.backupStatusPath ?? '' };
   const stampAssets = assetStamper(join(projectRoot, 'public', 'assets'));
   void app.register(fastifyStatic, {
     root: join(projectRoot, 'public', 'assets'),
     prefix: '/assets/',
     index: false,
+  });
+  // The panel's accent colour, one address per colour (CCB-S6-042). Under /assets/ because the
+  // sign-in page needs it too; it says nothing but the colour its own address names.
+  app.get<{ Params: { hex: string } }>('/assets/accent-:hex.css', (req, reply) => {
+    const css = accentCss(req.params.hex);
+    if (css === null) return reply.code(404).send();
+    return reply.type('text/css').send(css);
   });
   // THE MEDIA TREE IS NO LONGER MOUNTED (CCB-S3-013 §4).
   //
@@ -214,7 +227,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     }
     applySecurityHeaders(reply, security.get());
     if (typeof payload === 'string' && String(reply.getHeader('content-type') ?? '').startsWith('text/html')) {
-      payload = stampAssets(payload);
+      payload = stampAssets(payload).replace(ACCENT_MARKER, accentHref(settings.get().panelAccent));
     }
     // Inject the open-report notification bar into authed admin HTML shells
     // (CCB-S2-009). The placeholder is a stable comment (not fragile class-string
@@ -236,6 +249,13 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       if (cfg?.backupStatusPath) lit.push(...(await waitingPages(cfg.backupStatusPath)));
       for (const id of new Set([...lit, ...lit.map((page) => page.split(':')[0] as string)])) {
         out = out.replace(`data-wd="${id}"`, `data-wd="${id}" data-on`);
+      }
+      if (out.includes(LIVE_LINES_MARKER)) {
+        const live = await readLive(liveSources);
+        out = out
+          .replace('class="pls"', live.state.trouble ? 'class="pls pls-bad"' : 'class="pls"')
+          .replace(LIVE_STATE_MARKER, () => liveStateHtml(live).value)
+          .replace(LIVE_LINES_MARKER, () => liveLinesHtml(live).value);
       }
       // The bot being edited, for every page whose view did not resolve one itself
       // (CCB-S6-035): the top bar names it on every page, from the session's selection.
@@ -263,6 +283,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       return out;
     }
     return payload;
+  });
+
+  // The times on a page are the browser's (CCB-S6-042). First of all hooks that wait for
+  // something, and in the form that calls on, so that everything behind it runs inside.
+  app.addHook('onRequest', (req, _reply, done) => {
+    inZone(req.cookies?.[ZONE_COOKIE], done);
   });
 
   // Global rate limit + IP access policy + session read + auth guard.
@@ -293,7 +319,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }
     }
 
-    req.session = await readSession(req, sessions);
+    req.session = await readSession(req, sessions, path !== LIVE_PATH);
 
     const isPublic =
       isPublicSurface ||
@@ -346,7 +372,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       return;
     }
 
-    if (req.method === 'GET' && !req.headers['hx-request']) {
+    if (req.method === 'GET' && !req.headers['hx-request'] && path !== LIVE_PATH) {
       return reply.redirect('/login');
     }
     return reply.code(401).send({ error: 'unauthorized' });
@@ -396,6 +422,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     reply.header('cache-control', 'no-store');
     return reply.redirect('/home', 302);
   });
+
+  // What the menu shows about her right now (CCB-S6-042), asked for by every open page.
+  app.get(LIVE_PATH, async () => readLive(liveSources));
 
   // The search over every page and setting (CCB-S6-035).
   registerPanelSearch(app);

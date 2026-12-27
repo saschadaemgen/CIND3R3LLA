@@ -4863,7 +4863,27 @@ play request to the music lane when the model did not, and to choose the track.
 - **Files.** `web/asset-version.ts` puts the digest of each stylesheet and script behind its address,
   because they are cached for a day and an update would have shown the new pages in the old look.
 - **Record in words.** `web/panel/audit-words.ts`; the code stays in the entry's title.
-- **Checks.** `verify:panel` (structure, old addresses, protections, sections, rows, search, Home,
+- **Accent, sections, menu line, buttons (CCB-S6-042, D-302).** `web/panel/accent.ts` is the rule
+  (presets, `accentRefusal`) and the address of the stylesheet; the server puts
+  `/assets/accent-<rrggbb>.css` in place of `ACCENT_MARKER` in every page of the panel, sign-in
+  included; stored as the live setting `panelAccent`. Everything in `panel.css` derives from `--ac`.
+  `band()` in `views/ui.ts` is the head of a section. `.rail` and `.arm` are the line in the menu, one
+  view-transition name per group, inside the menu's own group so they are clipped by it. `.bt` is the
+  only shape of a button (`b1` main, `b2` other, `b3` deletes or leaves); `symbolFor` gives the same
+  first word the same symbol; `linkButton` and `textLink` are the same grey button with an arrow.
+- **Groups to choose from.** `web/panel/groups.ts`: `groupsOf(db, bot)` answers what she is in, what
+  she left and what is a channel, with labels told apart; `groupSelectOptions` makes the choices and
+  `refuseLeftGroup` asks again when a form is sent. A new place where a group is chosen takes these.
+- **Times (D-303).** `web/panel/clock.ts`: `fmtTime`, `fmtClock`, `fmtDay` and `fromField` use the zone
+  of the request that is being answered (`AsyncLocalStorage`, set by the first `onRequest` hook from
+  the cookie `panel_zone`, which `panel-early.js` sets). `fmtDate` in `views/ui.ts` is `fmtTime`.
+- **What the menu says about her (D-304).** `src/live/pulse.ts` is fed by `capture/handler.ts`
+  (arrived), `index.ts` (`pulse.handling` around the engine), `ollama-reply.ts` and
+  `ollama-resolver.ts` (`modelCalled`) and `engine.ts` (`sent`). `web/panel/live.ts` reads it with the
+  four lines; the server puts the first values into the page and answers `GET /panel/live.json`;
+  `assets/panel-live.js` asks and draws. `verify:live`, `verify:live-browser`.
+- **Checks.** `verify:accent` and `verify:accent-browser` (contrast of every text on every page, the
+  line read out of a picture taken half way, the fill, choosing a colour). `verify:panel` (structure, old addresses, protections, sections, rows, search, Home,
   look), `verify:panel-inventory`, `verify:panel-save` (every form: one change, read back, the other
   bot, put back), `verify:panel-browser` (Chrome; three widths, keyboard alone, second press,
   leaving, reduced motion, no script). `scripts/panel-shots.ts` takes pictures.

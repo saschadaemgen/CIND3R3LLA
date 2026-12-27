@@ -1,6 +1,6 @@
 /* Admin Panel, page styles: moderation (CCB-S6-035). Only what the shared parts in panel.css do not
-   already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
-   for a warning. */
+   already give. Flat: no radius but for a switch and a picture, no shadow; the accent for what is
+   selected or active, amber for a warning. */
 
 /* A step of a ladder: several controls that are one setting, read as one sentence
    ("from 5 violations, then Mute, a mute lasts 600 seconds"). They wrap as whole parts. */

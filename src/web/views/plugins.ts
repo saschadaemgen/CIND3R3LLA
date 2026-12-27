@@ -57,6 +57,7 @@ import {
   table,
   tag,
   type Control,
+  symbolFor,
 } from './ui.js';
 import { CRYPTO_PRICES_ID } from '../../plugins/crypto-prices/plugin.js';
 import {
@@ -389,7 +390,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
                   <input type="hidden" name="botProfileId" value="${String(selectedBotId)}" />
                   <input type="hidden" name="state" value="off" />
                   ${toggle.html}
-                  <button type="submit" class="bt b2 bt-s ab-nojs">Save</button>
+                  <button type="submit" class="bt b2 bt-s ab-nojs">${symbolFor('Save')}Save</button>
                 </form>
                 ${ownsIt
                   ? html`<form method="post" action="/plugins/${def.id}/toggle-bot" class="ab-f">
@@ -420,7 +421,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
           <input type="hidden" name="_csrf" value="${csrf}" />
           <input type="hidden" name="enabled" value="off" />
           ${toggle.html}
-          <button type="submit" class="bt b2 bt-s ab-nojs">Save</button>
+          <button type="submit" class="bt b2 bt-s ab-nojs">${symbolFor('Save')}Save</button>
         </form>`,
       };
       return row({

@@ -92,6 +92,7 @@ import {
   truncate,
   type Control,
   type FormSpec,
+  symbolFor,
 } from './ui.js';
 import {
   SETTING_SCOPES,
@@ -911,10 +912,10 @@ function sentenceGroup(o: {
       <summary class="rw">
         <div class="rl rl-wide">
           <span class="rn">
-            <h2 class="bh cv-grp-h">${o.title}</h2>
+            <h2 class="bh">${o.title}</h2>
             <span class="sc" data-scope="${o.scope}">${scopeText(o.scope, o.botName)}</span>
           </span>
-          <span class="rh">${o.what}</span>
+          <span class="rh sp">${o.what}</span>
         </div>
         <span class="lawgrp-n">
           ${String(all.length)} sentence${all.length === 1 ? '' : 's'}${changed > 0
@@ -925,7 +926,7 @@ function sentenceGroup(o: {
       </summary>
       <div class="dzc">
         <div>
-          <p class="sp" id="${o.id}">${o.note}</p>
+          <p class="cv-note" id="${o.id}">${o.note}</p>
           <form method="post" action="${o.form.action}" data-save>
             <input type="hidden" name="_csrf" value="${o.form.csrf}" />
             ${Object.entries(o.form.hidden ?? {}).map(([name, value]) =>
@@ -934,7 +935,7 @@ function sentenceGroup(o: {
                 : html`<input type="hidden" name="${name}" value="${String(value)}" />`,
             )}
             ${o.rows}${advancedBlock}
-            <div class="sa sa-nojs"><button type="submit" class="bt b1">Save</button></div>
+            <div class="sa sa-nojs"><button type="submit" class="bt b1">${symbolFor('Save')}Save</button></div>
           </form>
         </div>
       </div>
@@ -1352,7 +1353,6 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
             csrf: v.csrf,
             label: 'Restore',
             fields: { section: 'reset', botScope: 'shared', _view: v.viewParam },
-            tone: 'danger',
             confirm:
               'Restore the conversation settings, her sentences and the consent words to what she ships with, for all bots? This cannot be undone.',
           }),
@@ -2112,8 +2112,8 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
         <a href="/character/personality">Personality</a>. Empty a field and the sentence she ships
         with comes back. Each group below opens when you press it.`,
       body: html`<div class="cb cv-toc">
-        ${groups.map((g) => html`<a class="tb" href="#${g.id}">${g.title}</a>`)}
-        <a class="tb" href="#retorts">Retorts</a>
+        ${groups.map((g) => html`<a class="jl" href="#${g.id}">${g.title}</a>`)}
+        <a class="jl" href="#retorts">Retorts</a>
       </div>`,
     });
 

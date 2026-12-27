@@ -171,12 +171,40 @@
     try {
       var kept = Number(sessionStorage.getItem('panel-side-scroll') || '0');
       if (kept > 0) sideScroll.scrollTop = kept;
+      // The page one is on is in view, wherever the menu was left.
+      var at = sideScroll.querySelector('.nv[aria-current=page]');
+      if (at && at.offsetParent) {
+        var box = sideScroll.getBoundingClientRect();
+        var row = at.getBoundingClientRect();
+        if (row.bottom > box.bottom) sideScroll.scrollTop += row.bottom - box.bottom + 8;
+        else if (row.top < box.top) sideScroll.scrollTop -= box.top - row.top + 60;
+      }
       window.addEventListener('pagehide', function () {
         sessionStorage.setItem('panel-side-scroll', String(sideScroll.scrollTop));
       });
     } catch (e) {
       /* private mode */
     }
+  }
+
+  // The line in the menu: the browser carries it from one page to the next. One that cannot do
+  // that gets the same movement here, from the length the line had on the page before.
+  var rail = document.querySelector('.rail');
+  try {
+    var before = JSON.parse(sessionStorage.getItem('panel-rail') || 'null');
+    if (rail) {
+      var length = rail.offsetHeight;
+      var g = rail.parentElement.dataset.g;
+      if (document.documentElement.classList.contains('no-vt') && !reduced && rail.animate) {
+        var from = before && before.g === g ? before.h : 0;
+        if (from !== length) {
+          rail.animate([{ height: from + 'px' }, { height: length + 'px' }], { duration: MOVE, easing: 'cubic-bezier(.32,.72,0,1)' });
+        }
+      }
+      sessionStorage.setItem('panel-rail', JSON.stringify({ g: g, h: length }));
+    } else sessionStorage.removeItem('panel-rail');
+  } catch (e) {
+    /* private mode: the line is simply there */
   }
 
   /* ── A box that needs another one ticked first: data-needs="its name" ──── */
@@ -467,6 +495,67 @@
       event.preventDefault();
       event.returnValue = '';
     });
+  }
+
+  /* ── The accent colour, shown while it is being chosen (System, Settings, Look) ── */
+
+  var accents = document.querySelector('[data-accent-choice]');
+  if (accents) {
+    var root = document.documentElement;
+    var own = document.querySelector('input[name=panelAccentOwn]');
+    var picker = document.querySelector('[data-accent-pick]');
+    var why = document.querySelector('[data-accent-why]');
+    var asked = 0;
+    var chosen = function () {
+      var box = accents.querySelector('input:checked');
+      return box ? (box.value === 'own' ? own.value.trim() : box.value) : '';
+    };
+    // Whether a colour can be used is the server's to say, so the rule exists once.
+    var showAccent = function () {
+      var value = chosen();
+      var mine = ++asked;
+      var whole = /^#[0-9a-f]{6}$/i.test(own.value.trim());
+      if (whole) {
+        accents.style.setProperty('--own', own.value.trim());
+        picker.value = own.value.trim().toLowerCase();
+      }
+      if (value === '' || (value === own.value.trim() && !whole && value.length < 7)) {
+        why.textContent = '';
+        return;
+      }
+      fetch('/system/settings/accent?c=' + encodeURIComponent(value), { credentials: 'same-origin' })
+        .then(function (res) {
+          return res.json();
+        })
+        .then(function (said) {
+          if (mine !== asked) return;
+          why.textContent = said.why || '';
+          if (!said.why) {
+            root.style.setProperty('--ac', value);
+            document.dispatchEvent(new Event('panel:accent'));
+          }
+        })
+        .catch(function () {
+          if (mine === asked) why.textContent = 'This colour could not be checked just now. Saving checks it again.';
+        });
+    };
+    var takeOwn = function () {
+      var box = accents.querySelector('input[value=own]');
+      if (!box.checked) {
+        box.checked = true;
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+      } else showAccent();
+    };
+    accents.addEventListener('change', showAccent);
+    own.addEventListener('input', takeOwn);
+    picker.addEventListener('input', function () {
+      own.value = picker.value.toUpperCase();
+      own.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // "Discard" puts the boxes back first; then the colour follows them.
+    var back = document.querySelector('[data-save-discard]');
+    if (back) back.addEventListener('click', showAccent);
+    showAccent();
   }
 
   // "Saved" and "Not saved" in the address belong to the request that led here. Taken out of it

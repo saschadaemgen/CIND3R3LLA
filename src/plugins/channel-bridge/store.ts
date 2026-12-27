@@ -503,6 +503,22 @@ export async function pendingBridgePosts(
   return rows.map(mapPost);
 }
 
+/** How often each pairing has announced each of these posts, keyed `mapping:post`. */
+export async function announcementsPerPairing(
+  db: Queryable,
+  postIds: readonly number[],
+): Promise<Map<string, number>> {
+  if (postIds.length === 0) return new Map();
+  const { rows } = await db.query<{ m: string | number; p: string | number; n: string | number }>(
+    `SELECT mapping_id AS m, post_id AS p, count(DISTINCT sent_item_id) AS n
+       FROM cinderella_bridge_forwards
+      WHERE post_id = ANY($1::bigint[]) AND kind IN ('featured', 'summarized')
+      GROUP BY mapping_id, post_id`,
+    [[...postIds]],
+  );
+  return new Map(rows.map((r) => [`${String(r.m)}:${String(r.p)}`, Number(r.n)]));
+}
+
 export async function getBridgePost(db: Queryable, id: number): Promise<BridgePostRow | null> {
   const { rows } = await db.query<PostRow>(
     `SELECT * FROM cinderella_bridge_posts WHERE id = $1`,

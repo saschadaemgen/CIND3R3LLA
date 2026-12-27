@@ -165,7 +165,7 @@ function main(): void {
   );
   check(
     'it says reasoning is off',
-    /label: 'Thinking',[\s\S]{0,900}?data-reasoning-state>\$\{tag\('Off', 'on'\)\}/.test(view),
+    /label: 'Thinking',[\s\S]{0,900}?data-reasoning-state>\$\{tag\('Off', 'off'\)\}/.test(view),
   );
   check('it says where the value comes from', view.includes('It is ${REASONING_SOURCE}'));
   check(

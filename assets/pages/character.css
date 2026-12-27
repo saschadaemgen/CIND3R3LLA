@@ -1,6 +1,6 @@
 /* Admin Panel, page styles: character (CCB-S6-035). Only what the shared parts in panel.css do not
-   already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
-   for a warning. */
+   already give. Flat: no radius but for a switch and a picture, no shadow; the accent for what is
+   selected or active, amber for a warning. */
 
 /* ── Personality: one dial ─────────────────────────────────────────────── */
 
@@ -15,7 +15,7 @@
   align-items: center;
   gap: 16px;
 }
-/* The slider: a thin rule and a square white handle. A real range input, so the arrow keys,
+/* The slider: a thin rule and a square handle in the accent colour. A real range input, so the arrow keys,
    Home and End move it and it submits with the form. */
 .app input[type='range'].dial-in {
   flex: 1 1 auto;
@@ -40,7 +40,7 @@
 }
 .dial-in::-moz-range-progress {
   height: 2px;
-  background: var(--fg);
+  background: var(--ac);
 }
 .dial-in::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -49,17 +49,17 @@
   margin-top: -10px;
   border: 0;
   border-radius: 0;
-  background: var(--fg);
+  background: var(--ac);
 }
 .dial-in::-moz-range-thumb {
   width: 14px;
   height: 22px;
   border: 0;
   border-radius: 0;
-  background: var(--fg);
+  background: var(--ac);
 }
 .dial-in:focus-visible {
-  outline: 2px solid var(--fg);
+  outline: 2px solid var(--ac);
   outline-offset: 2px;
 }
 .dial-num {
@@ -184,6 +184,12 @@
   flex: 1 1 200px;
   width: auto;
   max-width: 420px;
+}
+/* The ways to read the Book are a choice of one: the chosen one is underlined, as in a list's
+   "Show". Inside a row it has no padding and no rule of its own. */
+.rc.book-pick {
+  padding: 0;
+  border: 0;
 }
 details.shipped {
   display: block;

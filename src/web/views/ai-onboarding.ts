@@ -89,6 +89,7 @@ import {
   tag,
   textLink,
   type Control,
+  symbolFor,
 } from './ui.js';
 import { setBotProfileWords } from '../../profiles/service.js';
 
@@ -541,7 +542,7 @@ function wizard(csrf: string, input: BotCreationInput, returnTo: string, cancelH
     <div class="wzv" data-setup-view>
       <div class="wzt" data-setup-track>${name}${character}${start}${review}</div>
     </div>
-    <p class="sp">
+    <p class="cb mut">
       Creating stores the bot in this panel, with its own wake word and its own set of nickname retorts.
       Nothing is sent to SimpleX yet: a bot that is started with the service gets its SimpleX profile at
       the next start of the service, and its contact address when you ask for one on this page afterwards.
@@ -549,7 +550,7 @@ function wizard(csrf: string, input: BotCreationInput, returnTo: string, cancelH
     <div class="sa">
       <button type="button" class="bt b2 wz-js" data-setup-back hidden>Back</button>
       <button type="button" class="bt b1 wz-js" data-setup-next>Continue</button>
-      <button type="submit" class="bt b1" data-setup-finish>Create the bot</button>
+      <button type="submit" class="bt b1" data-setup-finish>${symbolFor('Create the bot')}Create the bot</button>
       <a class="tb" href="${cancelHref}">Cancel</a>
       <span class="mut sm wz-js" data-setup-step-label aria-live="polite"></span>
     </div>
@@ -1156,7 +1157,7 @@ function pictureSection(profile: BotOnboardingProfile, csrf: string): SafeHtml {
               <span>Choose an image</span>
               <input type="file" accept="image/*" />
             </label>
-            <button type="submit" class="bt b2">Upload</button>
+            <button type="submit" class="bt b2">${symbolFor('Upload')}Upload</button>
             <span class="mut sm bot-up-s" data-image-upload-status>No image chosen yet. Choose one, then upload it.</span>
           </form>`,
         })}
@@ -1468,7 +1469,7 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
       ${req.query.error ? notice('warn', 'That did not work', req.query.error) : ''}
       ${req.query.saved ? notice('ok', savedMessage(req.query.saved)) : ''}
       <div class="sa">
-        ${linkButton('/engine/bot-setup?new=1', 'New bot', 'primary')}
+        ${linkButton('/engine/bot-setup?new=1', 'New bot')}
         ${textLink('/system/bots', profiles.length === 1 ? 'All bots (1)' : `All bots (${String(profiles.length)})`)}
         <span class="mut">You are setting up ${selected.displayName}. Another bot is chosen in the bar at the top.</span>
       </div>

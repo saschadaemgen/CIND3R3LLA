@@ -1,6 +1,6 @@
 /* Admin Panel, page styles: abilities (CCB-S6-035). Only what the shared parts in panel.css do not
-   already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
-   for a warning. */
+   already give. Flat: no radius but for a switch and a picture, no shadow; the accent for what is
+   selected or active, amber for a warning. */
 
 /* What only makes sense with a script, and what only makes sense without one. */
 .ab-js {
@@ -149,21 +149,36 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border: 0;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--btn);
   padding: 0;
-  background: #232327;
-  color: var(--fg);
+  background: none;
+  color: var(--btn);
   cursor: pointer;
-  transition: background var(--mv) var(--ez);
+  /* The panel's button, filled from the left; too small for an element of its own to do it. */
+  box-shadow: inset 0 0 0 var(--btn);
+  transition:
+    box-shadow var(--mv) var(--ez),
+    color var(--mv) var(--ez);
 }
-.ab-play:hover,
-.plr-b:hover {
-  background: #2e2e33;
+.ab-play:focus-visible,
+.plr-b:focus-visible,
+.ab-play:active,
+.plr-b:active {
+  box-shadow: inset 44px 0 0 var(--btn);
+  color: var(--bg);
+}
+@media (hover: hover) {
+  .ab-play:hover,
+  .plr-b:hover {
+    box-shadow: inset 44px 0 0 var(--btn);
+    color: var(--bg);
+  }
 }
 .ab-play[data-on] {
-  background: var(--fg);
+  border-color: var(--ac);
+  box-shadow: inset 44px 0 0 var(--ac);
   color: var(--bg);
 }
 
@@ -250,7 +265,7 @@
   left: 0;
   top: 0;
   bottom: 0;
-  background: var(--fg);
+  background: var(--ac);
 }
 .plr-ctl {
   display: flex;
@@ -265,18 +280,6 @@
 }
 .plr-sp {
   flex: 1;
-}
-.plr-stop {
-  min-height: 36px;
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--fg-3);
-  font-weight: 600;
-  cursor: pointer;
-}
-.plr-stop:hover {
-  color: var(--fg);
 }
 .plr-note {
   margin: 0;

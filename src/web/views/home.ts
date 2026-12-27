@@ -41,12 +41,12 @@ export function registerHome(app: FastifyInstance, ctx: ViewContext): void {
 
     const needs = html`<section class="sec" id="needs-you" data-section="Needs you" aria-label="Needs you">
       <div class="bn">
-        <h2 class="bh">Needs you</h2>
-        ${lines.length > 0
-          ? html`<span style="font-weight:600;color:#F2A23A;font-variant-numeric:tabular-nums" data-attention-count
-              >${String(lines.length)}</span
-            >`
-          : ''}
+        <div class="bnm">
+          <h2 class="bh">
+            Needs you${lines.length > 0 ? html`: <span data-attention-count>${String(lines.length)}</span>` : ''}
+          </h2>
+          <p class="sp">What waits for a decision or did not work, with the way to it.</p>
+        </div>
       </div>
       ${lines.length === 0
         ? html`<div class="rw" data-attention-none>
@@ -63,7 +63,7 @@ export function registerHome(app: FastifyInstance, ctx: ViewContext): void {
                 <span class="rn"><span class="dot" aria-hidden="true"></span><span>${line.title}</span></span>
                 <span class="rh" style="padding-left:18px">${line.text}</span>
               </div>
-              ${linkButton(line.href, line.action, 'primary')}
+              ${linkButton(line.href, line.action)}
             </div>`,
           )}
     </section>`;

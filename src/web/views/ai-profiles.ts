@@ -49,7 +49,9 @@ import {
 } from '../../profiles/service.js';
 import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
-import { actionForm, field, notice, pageHead, row, section, table, tag, textLink } from './ui.js';
+import { captureRoomState } from '../../capture/room-service.js';
+import { groupsOf, refuseLeftGroup, LEFT_HEADING, type GroupList } from '../panel/groups.js';
+import { actionForm, field, notice, pageHead, row, section, table, tag, textLink, type SelectOption } from './ui.js';
 
 const PAGE = '/moderation/access';
 
@@ -232,7 +234,6 @@ function listSection(profile: CinderellaProfile, csrf: string): SafeHtml {
           action: '/ai/profiles',
           csrf,
           label: profile.enabled ? 'Switch off' : 'Switch on',
-          tone: profile.enabled ? 'danger' : 'quiet',
           fields: {
             action: 'toggle-profile',
             profileId: profile.id,
@@ -250,7 +251,23 @@ function listSection(profile: CinderellaProfile, csrf: string): SafeHtml {
   });
 }
 
-function groupsSection(profile: CinderellaProfile, csrf: string): SafeHtml {
+/** The groups to choose from, one line per number: two bots can use one number for two groups. */
+function numbersToChoose(list: GroupList, listed: ReadonlySet<number>): SelectOption[] {
+  const once = (groups: GroupList['current']): [string, string][] => {
+    const byNumber = new Map<number, string[]>();
+    for (const g of groups) byNumber.set(g.groupId, [...(byNumber.get(g.groupId) ?? []), g.label]);
+    return [...byNumber].map(([id, labels]) => [String(id), [...new Set(labels)].join(' or ')]);
+  };
+  return [
+    ['', 'Choose a group'],
+    ...once(list.current).map(([id, label]): SelectOption =>
+      listed.has(Number(id)) ? [id, `${label}, listed already`, { disabled: true }] : [id, label],
+    ),
+    ...once(list.left).map(([id, label]): SelectOption => [id, label, { group: LEFT_HEADING, disabled: true }]),
+  ];
+}
+
+function groupsSection(profile: CinderellaProfile, csrf: string, list: GroupList, listed: ReadonlySet<number>): SafeHtml {
   return section({
     title: 'Groups',
     id: 'groups',
@@ -279,10 +296,14 @@ function groupsSection(profile: CinderellaProfile, csrf: string): SafeHtml {
       submit: 'Add group',
       rows: [
         row({
-          label: 'SimpleX group number',
+          label: 'Group',
           id: 'add-group-number',
-          hint: 'The number the bot knows the group by. A group can stand in one list only.',
-          control: field.text('simplexGroupId', '', { type: 'number', required: true }),
+          hint: list.known
+            ? 'The groups her bots are in, with the number each is known by. A group can stand in one list only.'
+            : 'She is not running, so her groups could not be read. Give the number the bot knows the group by. A group can stand in one list only.',
+          control: list.known
+            ? field.select('simplexGroupId', '', numbersToChoose(list, listed), { required: true })
+            : field.text('simplexGroupId', '', { type: 'number', required: true }),
         }),
         row({
           label: 'Name of the group on this page',
@@ -315,7 +336,6 @@ function memberRow(
     csrf,
     label: blocked ? 'Unblock' : 'Block',
     small: true,
-    tone: blocked ? 'quiet' : 'danger',
     fields: {
       action: 'set-group-authority',
       groupId: group.id,
@@ -362,7 +382,6 @@ function groupSection(profile: CinderellaProfile, group: CinderellaGroup, csrf: 
           action: '/ai/profiles',
           csrf,
           label: group.enabled ? 'Switch off' : 'Switch on',
-          tone: group.enabled ? 'danger' : 'quiet',
           fields: {
             action: 'toggle-group',
             groupId: group.id,
@@ -588,10 +607,7 @@ export function registerAiProfiles(app: FastifyInstance, ctx: ViewContext): void
             one(`So she answers in every group she is in, and answers every member. To switch her off
               in one group or to block a member, make a list below, then add the group to it.`),
           )}${newListSection(csrf, true)}`
-        : html`${profiles.length > 1 ? listChooser(profiles, selected) : ''}${listSection(selected, csrf)}${groupsSection(
-            selected,
-            csrf,
-          )}${selected.groups.map((group) => groupSection(selected, group, csrf))}${responsibleSection(
+        : html`${profiles.length > 1 ? listChooser(profiles, selected) : ''}${listSection(selected, csrf)}${groupsSection(selected, csrf, await groupsOf(ctx.db, null), new Set(profiles.flatMap((p) => p.groups.map((g) => g.simplexGroupId))))}${selected.groups.map((group) => groupSection(selected, group, csrf))}${responsibleSection(
             selected,
             csrf,
           )}${newListSection(csrf, false)}`;
@@ -639,7 +655,9 @@ export function registerAiProfiles(app: FastifyInstance, ctx: ViewContext): void
           );
           break;
 
-        case 'add-group':
+        case 'add-group': {
+          const gone = refuseLeftGroup(captureRoomState().rooms, null, positiveId(body['simplexGroupId'], 'SimpleX group ID'));
+          if (gone !== null) throw new Error(gone);
           await addCinderellaGroup(
             ctx.db,
             {
@@ -651,6 +669,7 @@ export function registerAiProfiles(app: FastifyInstance, ctx: ViewContext): void
             actor,
           );
           break;
+        }
 
         case 'toggle-group':
           await setCinderellaGroupEnabled(

@@ -102,6 +102,7 @@ import {
   tag,
   textLink,
   truncate,
+  symbolFor,
 } from './ui.js';
 import {
   effectiveMaxChars,
@@ -531,7 +532,7 @@ function sharedForm(
         : null}
       <div class="sa">
         <button type="submit" name="action" value="preview" class="bt b2">Preview what she would be told</button>
-        <button type="submit" name="action" value="save" class="bt b1">Save the shared law</button>
+        <button type="submit" name="action" value="save" class="bt b1">${symbolFor('Save the shared law')}Save the shared law</button>
         <span class="mut sm">Recorded in the history with both sides of the change.</span>
       </div>
     </form>`,
@@ -837,7 +838,7 @@ function lawGroup(
 function viewChoice(view: string, query: string): SafeHtml {
   const href = (v: string): string => `${BOOK}?view=${v}${query ? `&q=${encodeURIComponent(query)}` : ''}`;
   const choice = (v: string, label: string): SafeHtml =>
-    html`<a class="bt bt-s ${view === v ? 'b1' : 'b2'}" href="${href(v)}" ${view === v ? raw('aria-current="true"') : ''}
+    html`<a href="${href(v)}" ${view === v ? raw('aria-current="true"') : ''}
       >${label}</a
     >`;
   return html`<div class="rw" id="book-view">
@@ -848,7 +849,7 @@ function viewChoice(view: string, query: string): SafeHtml {
         given.</span
       >
     </div>
-    <div class="rc rc-free">
+    <div class="rc rc-free pb-pick book-pick">
       ${choice('lanes', 'Every law')} ${BOOK_MODES.map((m) => choice(m, KINDS[m].label))}
     </div>
   </div>`;
@@ -1011,7 +1012,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
         scope: 'all',
         // `data-index`: the search reads the page behind this link too, so "Enact a law" and its
         // fields are found from the top bar.
-        aside: html`<a class="bt b1 bt-s" href="${BOOK}/new" data-index="Enact a law">Enact a new law</a>`,
+        aside: html`<a class="bt b2 bt-s" href="${BOOK}/new" data-index="Enact a law">Enact a new law</a>`,
         body: html`${factList([
           ['Laws', count(rules.length, 'Every bot is given these, each where it applies.')],
           [
@@ -1076,7 +1077,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
               <span class="fw"
                 ><input class="fd" type="search" name="q" value="${query}" aria-label="Search the laws" placeholder="minor, ceiling., origin"
               /></span>
-              <button type="submit" class="bt b2">Search</button>
+              <button type="submit" class="bt b2">${symbolFor('Search')}Search</button>
               ${query ? html`<a class="tb" href="${BOOK}?view=${view}">Clear</a>` : null}
             </form>
           </div>`,
@@ -1279,7 +1280,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
             ],
             body: html`<div class="sa">
               <button type="submit" name="action" value="preview" class="bt b2">Preview what she would be told</button>
-              <button type="submit" name="action" value="save" class="bt b1">Enact it for all bots</button>
+              <button type="submit" name="action" value="save" class="bt b1">${symbolFor('Enact it for all bots')}Enact it for all bots</button>
             </div>`,
           })}
         </form>
@@ -1574,7 +1575,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
                     })
                   : null}
                 <div class="sa">
-                  <button type="submit" name="action" value="save" class="bt b1">Save this change for all bots</button>
+                  <button type="submit" name="action" value="save" class="bt b1">${symbolFor('Save this change for all bots')}Save this change for all bots</button>
                   <a class="tb" href="${lawHref(ruleId)}">Back to the law without saving</a>
                 </div>
               </form>`,

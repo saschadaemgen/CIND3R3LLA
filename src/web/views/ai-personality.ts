@@ -46,7 +46,7 @@ import { listPromptRules } from '../../db/prompt-rules.js';
 import { ceilingRuleTexts, type PromptRuleSet } from '../../interaction/prompt-rules.js';
 import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
-import { field, flash, linkButton, notice, pageHead, row, section, textLink, type Control } from './ui.js';
+import { field, flash, linkButton, notice, pageHead, row, section, textLink, type Control, symbolFor } from './ui.js';
 import { resolveSelectedBot } from '../selected-bot.js';
 
 /** The id the two sections share, so the dials belong to the form of the first one. */
@@ -230,7 +230,7 @@ function dialsSection(active: BotOnboardingProfile): SafeHtml {
       }),
     ),
     body: html`<div class="sa sa-nojs">
-      <button type="submit" class="bt b1" form="${FORM_ID}">Save personality</button>
+      <button type="submit" class="bt b1" form="${FORM_ID}">${symbolFor('Save personality')}Save personality</button>
     </div>`,
   });
 }
@@ -303,7 +303,7 @@ export function registerAiPersonality(app: FastifyInstance, ctx: ViewContext): v
           'warn',
           'There is no bot yet',
           'A personality belongs to a bot. Create one first, and give it a base character while you are there.',
-          linkButton('/engine/bot-setup?new=1', 'Create a bot', 'primary'),
+          linkButton('/engine/bot-setup?new=1', 'Create a bot'),
         );
 
     return page({

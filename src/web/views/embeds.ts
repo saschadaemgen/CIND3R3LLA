@@ -51,7 +51,10 @@ import {
   statusTiles,
   tag,
   type Control,
+  symbolFor,
 } from './ui.js';
+import { fmtDay } from '../panel/clock.js';
+import { lastMessageDays } from '../panel/groups.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { FEWEST_IN_ROLE, groupSize, onlyRoom, SMALLEST_SHOWN } from '../../capture/group-size.js';
 import { groupChoices, groupsSection } from './embed-groups.js';
@@ -207,7 +210,7 @@ const line = (name: string, value: string, shipped: string, placeholder = ''): C
 const plural = (n: number, one: string, many: string): string => `${String(n)} ${n === 1 ? one : many}`;
 
 /** The Save a section of the one form gets when no script runs: it saves the whole page. */
-const saveHere = html`<div class="sa sa-nojs"><button type="submit" class="bt b1">Save the page</button></div>`;
+const saveHere = html`<div class="sa sa-nojs"><button type="submit" class="bt b1">${symbolFor('Save the page')}Save the page</button></div>`;
 
 /* ── whether a stream is in use ────────────────────────────────────────── */
 
@@ -217,7 +220,7 @@ const IN_USE_DAYS = 30;
 /** A moment as its day, for a list: no time of day. */
 const dayOf = (iso: string | null): string => {
   const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : 'an unknown day';
+  return d && !Number.isNaN(d.getTime()) ? fmtDay(d) : 'an unknown day';
 };
 
 /** Whole days from one YYYY-MM-DD to another. */
@@ -792,7 +795,7 @@ function removeSection(instance: EmbedInstance, csrf: string): SafeHtml {
         hint: 'Has to be ticked before the stream can be deleted.',
         control: field.toggle('confirm', false, { required: true, on: 'Yes', off: 'No' }),
       })}
-      <div class="sa"><button type="submit" class="bt b3">Delete this stream</button></div>
+      <div class="sa"><button type="submit" class="bt b3">${symbolFor('Delete this stream')}Delete this stream</button></div>
     </form>`,
   });
 }
@@ -936,12 +939,14 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       const names = await ctx.db.query<{ id: string | number; name: string }>(
         'SELECT group_id AS id, group_name AS name FROM cinderella_bot_group_memberships ORDER BY at',
       );
+      const days = await lastMessageDays(ctx.db);
       const choices = groupChoices(
         rooms,
         decisions,
         channels,
         s.groupIds,
         new Map(names.rows.map((r) => [Number(r.id), r.name])),
+        days,
       );
 
       // The stored switches and not the running cache: after a start it is empty, and answers "off".
@@ -987,7 +992,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
 
       // The way to each section: the page is long, and somebody who came for one thing jumps to it.
       const contents = html`<nav class="cb st-toc" aria-label="On this page">
-        ${CONTENTS.map(([id, title]) => html`<a class="tb" href="#${id}">${title}</a>`)}
+        ${CONTENTS.map(([id, title]) => html`<a class="jl" href="#${id}">${title}</a>`)}
       </nav>`;
 
       // ONE settings form around every section that holds a setting (see the head of this file).
@@ -998,6 +1003,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
         ${channelsSection({
           choices: channelList,
           rooms,
+          days,
           settings: s,
           announcementsShown: ctx.archive.get().categories.bridge,
           openStreams,

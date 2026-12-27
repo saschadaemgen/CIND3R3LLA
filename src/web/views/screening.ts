@@ -180,7 +180,7 @@ export function registerScreening(app: FastifyInstance, ctx: ViewContext): void 
                 'warn',
                 'Do not open, download or examine a quarantined item',
                 'Hand the reference to your lawyer. What can be decided about a hold (release after a verified false match, or escalate) is decided on Evidence holds.',
-                linkButton('/publishing/reports/holds', 'Open Evidence holds', 'primary'),
+                linkButton('/publishing/reports/holds', 'Open Evidence holds'),
               )}
               ${table(
                 ['Reference', 'Why', 'State', 'Since'],

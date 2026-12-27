@@ -18,10 +18,13 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 300 decisions</strong> — newest first. Highest allocated: <strong>D-301</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 303 decisions</strong> — newest first. Highest allocated: <strong>D-304</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-304 | The menu shows her pulse from real values, and looking at it is not being there | IMPLEMENTED |
+| D-303 | A new channel pairing brings a post at once, says when one comes, and the panel's times are the browser's | IMPLEMENTED |
+| D-302 | One accent colour says what is selected and where a section begins, and a group is chosen by its name | IMPLEMENTED |
 | D-301 | A backup lives with a file that arrives, and with nothing else | IMPLEMENTED |
 | D-300 | The Admin Panel is seven groups by what the operator wants to do, and one table declares it | IMPLEMENTED |
 | D-299 | A stream ticks its channels, and shows a channel's post once, not its announcements | IMPLEMENTED |
@@ -329,6 +332,92 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-304 - The menu shows her pulse from real values, and looking at it is not being there
+
+**Status: IMPLEMENTED** (CCB-S6-042). The panel said nothing about whether she was alive until one
+opened Home and read.
+
+- **A beat is something that happened**: a message that came into one of her groups, an answer that
+  left. She is at work from the first call to the model for a message until she is done with it, so a
+  message that needs no model is no work. Two of her bots in one room hear one message: one beat.
+- **What is kept is a moment, a kind and a group's number** (`src/live/pulse.ts`), for a minute, in
+  memory. There is no parameter a text or a name could be given to. The page gets moments and kinds,
+  and the name of the group she is answering in.
+- **Every value has a source, and what was not read is not shown.** SimpleX: the core's answer to
+  `/version`, and `hostConnected` / `hostDisconnected` for message servers; before the core has said a
+  word about a server the line says "running" and not "connected". The model: the reply model that is
+  chosen and the last answer that came back; whether its server is there is asked with `/api/version`,
+  which costs the model nothing, at most every 45 seconds and only while somebody looks. The disk:
+  `statfs` of the media folder. The backup: the record the run leaves.
+- **An answer she threw away is no outage.** Only a server that did not answer, or not in time, makes
+  the model unreachable, and the next real answer clears it.
+- **The request does not count as somebody being there.** `GET /panel/live.json` reads the session and
+  does not renew it, so the session of a person who is away ends as before; then it answers 401 and
+  the page stops asking. Four seconds apart, about 600 characters, and none while the tab is hidden.
+- **The line is drawn 4.7 seconds late**, a little more than the time between two requests, so that
+  what happened comes in at its right end instead of appearing in the middle.
+- **The whole menu scrolls**, with its name on top. So on a low window the pages come first and the
+  four lines are pushed down, and never lie over them.
+
+### D-303 - A new channel pairing brings a post at once, says when one comes, and the panel's times are the browser's
+
+**Status: IMPLEMENTED** (CCB-S6-042, migration 098). The operator set up a channel, wrote a post and
+saw nothing for an hour, because the preset was an hour and nothing said so.
+
+- **At once is a value of its own** (`interval_minutes = 0`), due at every look, once a minute. It is
+  not "1 minute", so a pairing somebody set to a minute keeps meaning that. The preset of a new
+  pairing is at once and once, wherever one is made (`NEW_PAIRING`). No existing row was changed.
+- **At once announces a post once**, whatever the number of repeats says: three times in three minutes
+  is the flood the rhythm exists to prevent.
+- **A post is counted per pairing.** The count stood on the post, one for all its pairings. While a post
+  was announced three times nobody noticed; with "once" the first of two groups would have used it up
+  and the second never heard it. It is read from the record of announcements, and a post is finished
+  when every pairing of its channel is finished with it.
+- **Each waiting post says when it comes, for each group it goes to**, by the same rule that decides
+  whether a turn is due (`nextTurn` beside `dueBy`), or why it does not come.
+- **"Bring it now" is an ordinary turn that does not wait**: the same words, the same records, counted
+  as one. It and the minute's look run one after the other, so nothing is sent twice.
+- **Times are written in the browser's time zone and say which.** The browser names its zone in a
+  cookie, on the sign-in page already, and the SERVER writes the times, so none jumps after the page is
+  drawn. The zone travels beside the request (`web/panel/clock.ts`). Fields for a date and a time are
+  read in the same zone. A browser that names none gets UTC, which is said as well.
+
+### D-302 - One accent colour says what is selected and where a section begins, and a group is chosen by its name
+
+**Status: IMPLEMENTED** (CCB-S6-042). The operator could not tell a section from a setting below it,
+nor see in the menu where he was: heading, setting and hint had nearly the same grey, size and
+distance. And the list of groups offered `group 1` and one name twice.
+
+- **This takes back one point of D-300**: "no colour but amber". There is one accent now, `--ac`, for
+  the sections, for what is selected or switched on, for the main button and for focus. Amber stays
+  for warnings, red is for a button that deletes or leaves and for no other. Buttons that only
+  switch something off lost their red.
+- **Three levels.** A section is a band tinted with 17 percent of the accent under a 3 px line, after
+  44 px of nothing; its one line and whom it holds for stand IN the band. A setting stands on the
+  plain ground. "Advanced" is set in under its section.
+- **The menu says it with a line** from the group's icon to the page. It is one element with a name
+  of its own per group, so the browser's page change carries it to its new length, and from one
+  group to another the old line leaves while the new one grows.
+- **One shape for a button**: a 1 px frame, 44 px high, filled from the left. A field has a lower line
+  and no frame. A label is never framed, because a frame is a button. What only leads to another
+  page is the grey button with an arrow, whatever it was before.
+- **The colour is a stylesheet of its own whose ADDRESS holds the colour**
+  (`/assets/accent-eb4c8c.css`). The page policy already allows a stylesheet of this origin, so
+  nothing was loosened and an operator's stricter policy keeps working; a stylesheet in the head
+  holds the first frame back, so no page flashes; and a kept copy can never be the wrong one. An
+  inline style would have leaned on `'unsafe-inline'`, which an operator can take away, and a script
+  would have been late.
+- **Readable is measured where it is hardest**, on the band, which is the accent's own tint: 4.5 to 1.
+  Amber is a range of hues and not one value, because a warning is told by its hue. The rule exists
+  once, on the server; the page asks it while a colour is being chosen, and saving asks it again.
+- **A group is chosen from what she is IN**, evidenced (`current`, D-201), by name. What she left
+  stands apart, says so and is refused by the server too; two of one name carry the day of their
+  last message. One list (`panel/groups.ts`) for the bridge, the music rooms, the streams, the
+  approvals and "Who may use her". While no group has been read from a bot, nothing is called left
+  and nothing is refused.
+- **Seen, not only measured**: the first build of the line passed every number and hid the whole menu
+  behind its own ground during the change. `verify:accent-browser` reads the picture now.
 
 ### D-301 - A backup lives with a file that arrives, and with nothing else
 

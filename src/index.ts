@@ -144,6 +144,7 @@ import { CRYPTO_PRICES_ID } from './plugins/crypto-prices/plugin.js';
 import { WEB_SEARCH_ID } from './plugins/web-search/plugin.js';
 import { WebSearchService, setWebSearchService } from './plugins/web-search/service.js';
 import { startAdminServer } from './web/server.js';
+import { pulse } from './live/pulse.js';
 import { status } from './web/status.js';
 import { registerAdminViews } from './web/views/index.js';
 import { enqueueModerationExpiry, startQueue, stopQueue } from './queue/index.js';
@@ -771,7 +772,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
         approvalItems.add(`${msg.groupId}:${msg.itemId}`);
         return true;
       }
-      return engine.handle(msg);
+      return pulse.handling(msg.groupId, () => engine.handle(msg));
     });
   // CCB-S3-009: the message is already archived by now; this records what kind
   // of instruction it was, which is what the category switches act on.

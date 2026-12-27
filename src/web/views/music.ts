@@ -21,6 +21,7 @@ import type { FastifyInstance } from 'fastify';
 import { createReadStream } from 'node:fs';
 import { stat, rm, readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
+import { fmtTime } from '../panel/clock.js';
 import type { ViewContext } from '../server.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
 import {
@@ -37,6 +38,8 @@ import {
   table,
   tag,
   type Control,
+  symbolFor,
+  type SelectOption,
 } from './ui.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
 import { resolveSelectedBot } from '../selected-bot.js';
@@ -71,8 +74,8 @@ import { musicDiagnostics } from '../../plugins/music/music-log.js';
 import { fileDeliverySnapshot } from '../../bot/file-log.js';
 import { MUSIC_ID, MUSIC_UPLOADS_ID } from '../../plugins/music/plugin.js';
 import { MUSIC_DEFAULTS } from '../../plugins/music/settings.js';
+import { groupSelectOptions, groupsOf, refuseLeftGroup, type GroupList } from '../panel/groups.js';
 import { captureRoomState } from '../../capture/room-service.js';
-import { isChannelRoom } from '../../capture/rooms.js';
 import { abilityStateParts, abilityStateRow } from './plugins.js';
 
 /** Uploads arrive as base64 form fields, the recital-image pattern (no multipart). */
@@ -266,7 +269,7 @@ function confirmedDelete(opts: {
     <input type="hidden" name="_csrf" value="${opts.csrf}" />
     <input type="hidden" name="returnTo" value="${opts.returnTo}" />
     <label class="ab-tick"><input type="checkbox" name="confirm" value="on" required /> ${opts.tick}</label>
-    <button type="submit" class="bt b3">${opts.label}</button>
+    <button type="submit" class="bt b3">${symbolFor(opts.label)}${opts.label}</button>
   </form>`;
 }
 
@@ -673,7 +676,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
                             ${data.playlists.map((p) => html`<option value="${String(p.id)}">${p.name}</option>`)}
                           </select></span
                         >
-                        <button type="submit" class="bt b2">Add to the playlist</button>
+                        <button type="submit" class="bt b2">${symbolFor('Add to the playlist')}Add to the playlist</button>
                         <button type="button" class="tb ab-js" data-mus-tick-all>Tick all shown</button>`}
                 </form>`}`,
     });
@@ -1081,7 +1084,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
                     ),
                     560,
                   )}
-                  <div class="sa"><button type="submit" class="bt b1">Add the ticked tracks</button></div>
+                  <div class="sa"><button type="submit" class="bt b1">${symbolFor('Add the ticked tracks')}Add the ticked tracks</button></div>
                 </form>`,
       });
 
@@ -1148,29 +1151,19 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
     // A CHANNEL IS LEFT OUT. Nobody talks in a channel and a bot cannot play into one, so
     // offering it here is offering a room that can never get a track. An assignment that
     // already names one keeps its number in the list below, so nothing is changed by looking.
-    const roomsOf = new Map<number, Map<number, string>>();
-    for (const r of captureRoomState().rooms) {
-      if (isChannelRoom(r)) continue;
-      for (const rec of r.records) {
-        if (rec.channel === true) continue;
-        const mine = roomsOf.get(rec.botProfileId) ?? new Map<number, string>();
-        mine.set(rec.groupId, r.displayName);
-        roomsOf.set(rec.botProfileId, mine);
-      }
-    }
+    const listOf = new Map<number, GroupList>();
+    for (const id of new Set(data.assignments.map((a) => a.botId))) listOf.set(id, await groupsOf(db, id));
 
     const ordered = [...data.assignments].sort(
       (a, b) => Number(b.botId === selection.selectedId) - Number(a.botId === selection.selectedId) || a.bot.localeCompare(b.bot),
     );
 
     const blocks = ordered.map((a) => {
-      const rooms = roomsOf.get(a.botId) ?? new Map<number, string>();
+      const list = listOf.get(a.botId) ?? { known: false, current: [], left: [], channels: new Set<number>() };
       const here = `${ASSIGNMENTS}#a-${String(a.id)}`;
-      const options: (readonly [string, string])[] = [['', 'Choose a room']];
-      for (const [gid, roomName] of rooms) options.push([String(gid), `${roomName} (group ${String(gid)})`]);
-      if (a.dest !== null && !rooms.has(a.dest)) options.push([String(a.dest), `group ${String(a.dest)}`]);
+      const options: SelectOption[] = [['', 'Choose a room'], ...groupSelectOptions(list, a.dest)];
       const room: Control =
-        rooms.size > 0
+        list.known
           ? field.select('destGroupId', a.dest === null ? '' : String(a.dest), options)
           : numberOrEmpty('destGroupId', a.dest, 1, 2_000_000_000, 'group number');
       // The two actions are forms of their own, so they stand AFTER the section: a form
@@ -1192,9 +1185,12 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
             label: 'Room she plays into',
             id: `a-${String(a.id)}-room`,
             hint:
-              rooms.size > 0
-                ? 'One of the groups this bot is in. Channels are not listed.'
+              list.known
+                ? 'One of the groups this bot is in. Channels are not listed, and a group it is no longer in cannot be chosen.'
                 : 'The rooms of this bot are not known while she is not running, so the room is given by its group number.',
+            ...(a.dest !== null && list.left.some((g) => g.groupId === a.dest) && list.known
+              ? { warn: 'This bot is no longer in the room it was given, so nothing is played there. Choose another one.' }
+              : {}),
             control: room,
           }),
           row({
@@ -1498,7 +1494,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
           : html`<div style="margin-top:12px">
               ${delivery.entries.slice(0, 10).map(
                 (e) => html`<p class="sm" style="margin:0 0 4px">
-                  ${e.at.slice(11, 19)}, ${e.outcome}${e.groupId !== null ? `, group ${String(e.groupId)}` : ''}, ${e.label}${e.detail ? `, ${e.detail}` : ''}
+                  ${fmtTime(e.at, true)}, ${e.outcome}${e.groupId !== null ? `, group ${String(e.groupId)}` : ''}, ${e.label}${e.detail ? `, ${e.detail}` : ''}
                 </p>`,
               )}
             </div>`}
@@ -1897,6 +1893,8 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         const msg = 'A rhythm needs a room to play into.';
         return answered(req, reply, false, msg) ?? reply.redirect(refused(here, msg));
       }
+      const gone = destGroupId === a.destGroupId ? null : refuseLeftGroup(captureRoomState().rooms, a.botProfileId, destGroupId);
+      if (gone !== null) return answered(req, reply, false, gone) ?? reply.redirect(refused(here, gone));
       if (intervalMinutes === null && messageCount === null) {
         const msg = 'A rhythm needs at least one of the two: minutes, messages, or both.';
         return answered(req, reply, false, msg) ?? reply.redirect(refused(here, msg));

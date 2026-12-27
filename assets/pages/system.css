@@ -1,6 +1,6 @@
 /* Admin Panel, page styles: system (CCB-S6-035). Only what the shared parts in panel.css do not
-   already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
-   for a warning. */
+   already give. Flat: no radius but for a switch and a picture, no shadow; the accent for what is
+   selected or active, amber for a warning. */
 
 /* Security: a name field beside its buttons, the picture for the authenticator app, and the
    line the passkey script fills when adding one fails. */
@@ -33,7 +33,7 @@
 .sy-bar > span {
   display: block;
   height: 100%;
-  background: var(--fg);
+  background: var(--ac);
 }
 .sy-bar-s {
   height: 4px;
@@ -61,4 +61,87 @@
   margin: 0;
   padding-left: 18px;
   color: var(--amber-fg);
+}
+
+/* Settings, Look: the accent colours to choose from. A real radio button lies over each swatch, so
+   the arrow keys choose; the chosen one has a frame, a tick and its name in bold. */
+.acs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.ac {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.app .ac input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.ac-s {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: var(--ac);
+  outline: 2px solid transparent;
+  outline-offset: 3px;
+}
+.ac-s .bi {
+  color: var(--bg);
+  stroke-width: 3;
+  visibility: hidden;
+}
+.ac input:checked ~ .ac-s {
+  outline-color: var(--fg);
+}
+.ac input:checked ~ .ac-s .bi {
+  visibility: visible;
+}
+.ac input:checked ~ .ac-n {
+  color: var(--fg);
+  font-weight: 600;
+}
+.ac input:focus-visible ~ .ac-n {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.ac-magenta {
+  background: #eb4c8c;
+}
+.ac-cyan {
+  background: #45bdd1;
+}
+.ac-green {
+  background: #4cc38a;
+}
+.ac-blue {
+  background: #5b9dff;
+}
+.ac-violet {
+  background: #a78bfa;
+}
+.ac-white {
+  background: #f2f2f2;
+}
+/* A colour of one's own: a script fills it with what is typed. */
+.ac-own {
+  background: var(--own, var(--rule-2));
+}
+html:not(.js) .ac-pick {
+  display: none;
+}
+.ac-code {
+  width: 128px;
+  flex: none;
 }

@@ -489,7 +489,7 @@ async function main(): Promise<void> {
   const unnamed = await page();
   check(
     'a group with no name on record is described, not numbered',
-    unnamed.includes(`a group whose name is not known while she is not running (number ${String(GROUP)})`) &&
+    unnamed.includes(`a group whose name is not known while she is not running (group ${String(GROUP)})`) &&
       !new RegExp(`[> ]group ${String(GROUP)}[<,. ]`).test(unnamed),
   );
   const { rows: someBot } = await db.query<{ id: string | number }>(
@@ -502,8 +502,8 @@ async function main(): Promise<void> {
     [Number(someBot[0]?.id), GROUP],
   );
   const named = await page();
-  check('once a join is on record the group carries that name, the number behind it', named.includes(`Harbour Square (number ${String(GROUP)})`));
-  check('  and the switch is labelled with it', named.includes(`Approval in Harbour Square (number ${String(GROUP)})`));
+  check('once a join is on record the group carries that name, the number behind it', named.includes(`Harbour Square (group ${String(GROUP)})`));
+  check('  and the switch is labelled with it', named.includes(`Approval in Harbour Square (group ${String(GROUP)})`));
 
   // Somebody approved who asks again: the request says why, from the records.
   const leeOld = await say('lee wrote this before asking', 'lee');

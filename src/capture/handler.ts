@@ -11,6 +11,7 @@
 import { knownReaction, type MemberReaction } from '../db/reactions.js';
 import type { Config } from '../config.js';
 import { log } from '../log.js';
+import { pulse } from '../live/pulse.js';
 import { status } from '../web/status.js';
 import type { FileReceiver, ReceivedFile } from '../bot/files.js';
 import type { ChatEventSource } from '../bot/runtime/events.js';
@@ -248,6 +249,7 @@ export function registerCapture(
         await edited(msg);
         continue;
       }
+      pulse.arrived(msg.groupId, msg.sharedMsgId ?? null);
 
       // Consent commands are control messages for the CONSENT machinery; for the
       // ARCHIVE they persist like anything else, excluded by category (below).

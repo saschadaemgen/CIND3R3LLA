@@ -10,6 +10,7 @@
 
 import { getAllSettings, setSetting } from '../db/settings.js';
 import type { Queryable } from '../db/pool.js';
+import { DEFAULT_ACCENT, accentRefusal, parseAccent } from '../web/panel/accent.js';
 import { log, parseLogLevel, setLogLevel, type LogLevel } from '../log.js';
 
 export interface LiveSettings {
@@ -31,6 +32,8 @@ export interface LiveSettings {
    * suppression entirely, which fails toward accepting every report.
    */
   holdAbuseThreshold: number;
+  /** The Admin Panel's accent colour, `#RRGGBB` (CCB-S6-042). The panel's alone, no stream's. */
+  panelAccent: string;
 }
 
 /**
@@ -47,8 +50,14 @@ export const SETTING_DEFS: {
   max?: number;
   /** A limit or a threshold rather than something changed in daily use. */
   advanced?: boolean;
-  group: 'logs' | 'files' | 'holds';
+  group: 'logs' | 'files' | 'holds' | 'look';
 }[] = [
+  {
+    key: 'panelAccent',
+    label: 'Accent colour',
+    help: 'For section headings, what is selected or switched on, and the main button. It shows at once and is kept when you save. Amber stays reserved for warnings.',
+    group: 'look',
+  },
   {
     key: 'logLevel',
     label: 'How much is written to the log',
@@ -105,7 +114,18 @@ export function liveSettingDefaults(envLogLevel: LogLevel): LiveSettings {
     // forgotten report does not block a member's erasure indefinitely.
     holdDays: 30,
     holdAbuseThreshold: 3,
+    panelAccent: DEFAULT_ACCENT,
   };
+}
+
+/** What is stored passes the same test as what is typed; anything else is the default. */
+function storedAccent(value: unknown): string {
+  const hex = parseAccent(value);
+  if (value !== undefined && (hex === null || accentRefusal(hex) !== null)) {
+    log.warn('Settings: the stored accent colour of the panel is not usable, so the default is shown.');
+    return DEFAULT_ACCENT;
+  }
+  return hex ?? DEFAULT_ACCENT;
 }
 
 function clampInt(v: unknown, min: number, max: number, fallback: number): number {
@@ -151,6 +171,7 @@ export class SettingsService {
         1000,
         svc.values.holdAbuseThreshold,
       ),
+      panelAccent: storedAccent(stored.get('panelAccent')),
     };
     svc.applySideEffects();
     return svc;
@@ -209,6 +230,14 @@ export class SettingsService {
         this.values.holdAbuseThreshold = n;
         await setSetting(this.db, 'holdAbuseThreshold', n);
         return n;
+      }
+      case 'panelAccent': {
+        const hex = parseAccent(rawValue.trim());
+        const refusal = accentRefusal(rawValue.trim());
+        if (hex === null || refusal !== null) throw new Error(refusal ?? 'That is not a colour.');
+        await setSetting(this.db, 'panelAccent', hex);
+        this.values.panelAccent = hex;
+        return hex;
       }
       default:
         throw new Error(`Unknown setting: ${key}`);

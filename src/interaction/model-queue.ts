@@ -141,6 +141,7 @@ export class ModelQueueMeter {
    * predicted, so a slow call lengthens the inferred wait of everything behind it.
    */
   private slotFreeAt = 0;
+  private newest: { at: number; ms: number } | null = null;
 
   constructor(
     private readonly now: () => number = () => Date.now(),
@@ -159,12 +160,23 @@ export class ModelQueueMeter {
     return id;
   }
 
+  /** How many calls are running now. */
+  inFlight(): number {
+    return this.pending.size;
+  }
+
+  /** The newest answer that came back, however long ago. Kept apart from the window of the figures. */
+  lastAnswer(): { at: number; ms: number } | null {
+    return this.newest;
+  }
+
   /** End a call, recording what it cost and how much of that was waiting. */
   finish(id: number, ok: boolean, replyChars?: number): void {
     const p = this.pending.get(id);
     if (p === undefined) return;
     this.pending.delete(id);
     const at = this.now();
+    if (ok) this.newest = { at, ms: at - p.startedAt };
 
     // Everything that was in flight when this started, this one excluded.
     const queuedBehind = [...this.pending.values()].filter(
@@ -312,6 +324,7 @@ export class ModelQueueMeter {
     this.records.length = 0;
     this.pending.clear();
     this.slotFreeAt = 0;
+    this.newest = null;
   }
 }
 

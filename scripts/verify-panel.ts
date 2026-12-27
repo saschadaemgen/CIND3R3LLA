@@ -28,7 +28,7 @@
  *   8. THE SEARCH finds a page and a single setting, by name and by description, and holds
  *      nothing for somebody who is not signed in.
  *   9. THE LOOK, as far as a stylesheet can be read: nothing rounded but a switch and a
- *      picture, no shadow, no gradient, no colour but amber and the two letters of the logo;
+ *      picture, no shadow, no gradient, no colour but amber, the accent and a deleting red;
  *      one duration and one curve; none of it under reduced motion.
  *
  * It cannot see whether a page is pleasant to look at or whether a control can be reached
@@ -43,6 +43,7 @@ import type { FastifyInstance } from 'fastify';
 import { previewCookie } from './lib/panel-crawl.js';
 import { all, closest, first, hasClass, parse, text, type El } from './lib/mini-dom.js';
 import { ALL_PAGES, GROUPS, HOME, LEGACY_ADDRESSES, legacyTarget, pageForActive } from '../src/web/panel/structure.js';
+import { ACCENT_PRESETS } from '../src/web/panel/accent.js';
 import { backupProblem } from '../src/web/panel/attention.js';
 import { entriesOf, searchEntries } from '../src/web/panel/search.js';
 import { tempDir } from './lib/temp.js';
@@ -572,7 +573,10 @@ async function main(): Promise<void> {
   check('nothing casts a shadow but the sheet that lies over the page', shadows.length === 0, [...new Set(shadows)].slice(0, 6).join(' | '));
   check('no gradient', !/(linear|radial|conic)-gradient\(/.test(css.replace(/--tw-gradient[^;}]*[;}]/g, '')), /(linear|radial|conic)-gradient\([^)]{0,60}/.exec(css)?.[0] ?? '');
   check('no blur and no glow', !/backdrop-filter:\s*blur|filter:\s*(blur|drop-shadow)\(/.test(css), /(backdrop-filter|filter):[^;}]{0,50}/.exec(css)?.[0] ?? '');
-  // Colour: every colour in the sheet is a grey, an amber, or the pink of the logo's two letters.
+  // Colour: every colour in the sheet is a grey, an amber, the red of a button that deletes, the
+  // accent, or one of the swatches the accent is chosen from (CCB-S6-042). A second colour of the
+  // panel's own would be found here.
+  const swatches = new Set([...ACCENT_PRESETS.map((p) => p.value.slice(1).toLowerCase()), 'ff6b6b']);
   const coloured = new Set<string>();
   for (const m of css.matchAll(/#([0-9a-fA-F]{3,8})\b/g)) {
     const hex = m[1] as string;
@@ -583,10 +587,9 @@ async function main(): Promise<void> {
     const min = Math.min(r, g, b);
     if (max - min <= 14) continue; // a grey
     const amber = r >= g && g >= b && r - b >= 20; // warm: red at least green at least blue
-    const logo = full.toLowerCase() === 'eb4c8c';
-    if (!amber && !logo) coloured.add(`#${hex}`);
+    if (!amber && !swatches.has(full.toLowerCase())) coloured.add(`#${hex}`);
   }
-  check('no colour but amber and the logo\'s pink', coloured.size === 0, [...coloured].slice(0, 10).join(' '));
+  check('no colour but amber, the accent and its swatches, and the red of a button that deletes', coloured.size === 0, [...coloured].slice(0, 10).join(' '));
   const panelCss = readFileSync(resolve('assets/panel.css'), 'utf8');
   check('one duration and one curve are defined: 560 ms, cubic-bezier(.32,.72,0,1)', /--mv:\s*560ms/.test(panelCss) && /--ez:\s*cubic-bezier\(0?\.32,\s*0?\.72,\s*0,\s*1\)/.test(panelCss));
   const sources = ['assets/panel.css', ...readdirSync(resolve('assets/pages')).map((f) => `assets/pages/${f}`)];

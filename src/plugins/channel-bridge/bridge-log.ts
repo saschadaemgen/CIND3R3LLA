@@ -14,7 +14,7 @@ export interface BridgeTickNote {
   /** Epoch ms. */
   at: number;
   mappingId: number;
-  due: 'interval' | 'count' | null;
+  due: 'interval' | 'count' | 'asked' | null;
   announced: number;
   resolved: number;
 }

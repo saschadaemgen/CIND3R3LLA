@@ -39,6 +39,7 @@ import {
   fmtDate,
   linkButton,
   notice,
+  optionList,
   pageHead,
   row,
   section,
@@ -49,7 +50,10 @@ import {
   textLink,
   truncate,
   type Control,
+  type SelectOption,
+  symbolFor,
 } from './ui.js';
+import { groupSelectOptions, groupsOf, refuseLeftGroup } from '../panel/groups.js';
 import { listEmbedInstances } from '../../db/embeds.js';
 import { DEFAULT_ARCHIVE } from '../../archive/settings.js';
 import { captureRoomState } from '../../capture/room-service.js';
@@ -65,11 +69,14 @@ import {
   listBridgeChannels,
   listBridgeMappings,
   listBridgeSuppressions,
+  memberMessagesSince,
   pendingBridgePosts,
   setBridgeMappingEnabled,
   updateBridgeMappingCadence,
   upsertBridgeChannel,
+  type BridgeMapping,
   type BridgeMediaState,
+  type BridgePostRow,
   type ForwardKind,
   type SuppressionReason,
 } from '../../plugins/channel-bridge/store.js';
@@ -80,11 +87,14 @@ import {
 } from '../../plugins/channel-bridge/publication.js';
 import { refuseMapping, refusalText } from '../../plugins/channel-bridge/loop.js';
 import {
+  AT_ONCE,
   DEFAULT_INTERVAL_MINUTES,
   DEFAULT_MAX_AGE_HOURS,
   DEFAULT_MAX_REPEATS,
   DEFAULT_MESSAGE_COUNT,
   DIGEST_SUMMARY_CAP,
+  NEW_PAIRING,
+  nextTurn,
 } from '../../plugins/channel-bridge/cadence.js';
 import { bridgeDiagnostics, noteBridgeError } from '../../plugins/channel-bridge/bridge-log.js';
 import { CHANNEL_BRIDGE_ID } from '../../plugins/channel-bridge/plugin.js';
@@ -102,6 +112,10 @@ import {
   retentionCutoff,
   sweepBridgeMedia,
 } from '../../plugins/channel-bridge/media-retention.js';
+import { bringNow, NothingBroughtError, postsForPairing } from '../../plugins/channel-bridge/service.js';
+import { bridgeJobDeps } from '../../queue/jobs/bridge.js';
+import { rhythmWords, turnWords } from '../panel/bridge-words.js';
+import { fmtDay, fromField } from '../panel/clock.js';
 import { getSetting, setSetting } from '../../db/settings.js';
 import { applyPluginOverrides } from '../../plugins/scope.js';
 import { isPluginEnabled } from '../../plugins/registry.js';
@@ -151,6 +165,12 @@ function bodyInt(body: unknown, key: string): number | null {
   if (raw === '') return null;
   const n = Number.parseInt(raw, 10);
   return Number.isFinite(n) ? n : null;
+}
+
+/** The rhythm a form sent. "At once" is a choice of its own and leaves the numbers unread. */
+function rhythmOf(body: unknown): { intervalMinutes: number | null; messageCount: number | null } {
+  if (bodyString(body, 'when') === 'at-once') return { intervalMinutes: AT_ONCE, messageCount: null };
+  return { intervalMinutes: bodyInt(body, 'intervalMinutes'), messageCount: bodyInt(body, 'messageCount') };
 }
 
 /** What became of the file that came with a post, in words. Empty when it had none. */
@@ -218,7 +238,7 @@ function rowForm(action: string, csrf: string, hidden: Record<string, string>, c
     <input type="hidden" name="_csrf" value="${csrf}" />
     ${Object.entries(hidden).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}" />`)}
     ${control}
-    <button type="submit" class="bt b2 bt-s sa-nojs">Save</button>
+    <button type="submit" class="bt b2 bt-s sa-nojs">${symbolFor('Save')}Save</button>
   </form>`;
 }
 
@@ -367,7 +387,7 @@ async function loadBridgeRetentionFacts(
     stored: { rows: Number(storedRows[0]?.n ?? 0), bytes: Number(storedRows[0]?.bytes ?? 0) },
     sweptSoFar: Number(sweptRows[0]?.n ?? 0),
     lastSweepDay: typeof marker === 'string' ? marker : null,
-    cutoffIso: cutoff.toISOString().slice(0, 10),
+    cutoffIso: fmtDay(cutoff),
     diskReadable,
   };
 }
@@ -430,17 +450,18 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     // by typing a number he had learned from a log line, and that number had been 4 that
     // morning, before a rejoin moved it. Both are shown everywhere: the NAME first because
     // it is what he thinks in, the number beside it because it is what the logs speak.
-    const roomNames = new Map<number, string>();
-    for (const r of captureRoomState().rooms) {
-      for (const rec of r.records) {
-        if (rec.botProfileId === selectedBotId) roomNames.set(rec.groupId, r.displayName);
-      }
-    }
-    /** `Cyb3rD3sk (group 8)`, or `group 8` when the room index has never seen it. */
-    const withId = (groupId: number): string => {
-      const name = roomNames.get(groupId);
-      return name === undefined ? `group ${String(groupId)}` : `${name} (group ${String(groupId)})`;
-    };
+    const groups = await groupsOf(db, selectedBotId);
+    const labels = new Map([...groups.current, ...groups.left].map((g) => [g.groupId, g.label]));
+    /** `Cyb3rD3sk (group 8)`, and in words where no record holds a name. */
+    const withId = (groupId: number): string =>
+      labels.get(groupId) ?? `A group whose name was not kept (group ${String(groupId)})`;
+    /** The channels this bot is in NOW. A record of one it left can never bring a post again. */
+    const inNow = new Set(
+      captureRoomState()
+        .rooms.flatMap((r) => r.records)
+        .filter((rec) => rec.botProfileId === selectedBotId && rec.current)
+        .map((rec) => rec.groupId),
+    );
 
     const mappings = selectedBotId === null ? [] : await listBridgeMappings(db, selectedBotId);
     return {
@@ -453,6 +474,8 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       allChannels,
       channels,
       staleChannels,
+      groups,
+      inNow,
       withId,
       mappings,
     };
@@ -596,6 +619,23 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     const botField = String(v.selectedBotId ?? '');
     const q = v.tabQuery ? `?${v.tabQuery}` : '';
 
+    /** The plain first choice. The numbers under Advanced count only for a rhythm. */
+    const choiceRow = (prefix: string, atOnce: boolean, form?: string): SafeHtml =>
+      row({
+        label: 'When a post goes into the group',
+        id: `${prefix}-when`,
+        hint: 'At once: a new post goes into the group at the next look, within about a minute, and once. On a rhythm: by the clock, by how busy the group is, or both, as set under Advanced.',
+        control: field.select(
+          'when',
+          atOnce ? 'at-once' : 'rhythm',
+          [
+            ['at-once', 'At once'],
+            ['rhythm', 'On a rhythm'],
+          ],
+          { def: 'at-once', ...(form ? { form } : {}) },
+        ),
+      });
+
     /** The four settings of a rhythm, for an existing pairing (`form`) or a new one. */
     const rhythm = (
       prefix: string,
@@ -615,8 +655,9 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
         row({
           label: 'Announce every',
           id: `${prefix}-interval`,
-          hint: 'By the clock. Left empty, the clock is not used and only the number of messages decides.',
-          control: numberOrEmpty('intervalMinutes', values.interval, {
+          hint: 'For a rhythm, by the clock. Left empty, the clock is not used and only the number of messages decides.',
+          // While it is at once the numbers a rhythm would start with stand here, ready to be used.
+          control: numberOrEmpty('intervalMinutes', values.interval === AT_ONCE ? DEFAULT_INTERVAL_MINUTES : values.interval, {
             min: 1,
             max: 10080,
             unit: 'minutes',
@@ -628,8 +669,8 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
         row({
           label: 'Or after this many messages from members',
           id: `${prefix}-count`,
-          hint: 'By how busy the group is. Left empty, messages are not counted. With both set, whichever comes first announces. One of the two must stay set.',
-          control: numberOrEmpty('messageCount', values.count, {
+          hint: 'For a rhythm, by how busy the group is. Left empty, messages are not counted. With both set, whichever comes first announces. One of the two must stay set.',
+          control: numberOrEmpty('messageCount', values.interval === AT_ONCE ? DEFAULT_MESSAGE_COUNT : values.count, {
             min: 1,
             max: 10000,
             unit: 'messages',
@@ -654,7 +695,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
         row({
           label: 'Announce one post at most',
           id: `${prefix}-repeats`,
-          hint: 'A post is announced again at each turn until it reaches this number. Then it is finished.',
+          hint: 'For a rhythm. A post is announced again at each turn until it reaches this number. Then it is finished.',
           // The form these four belong to stands in the last of their rows, so that without a
           // script it has a Save of its own.
           control: form
@@ -663,7 +704,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                 html: html`${last.html}
                   <form id="${form.id}" method="post" action="${form.action}" class="bk-rf" data-save>
                     <input type="hidden" name="_csrf" value="${v.csrf}" />
-                    <button type="submit" class="bt b2 bt-s sa-nojs">Save the rhythm</button>
+                    <button type="submit" class="bt b2 bt-s sa-nojs">${symbolFor('Save the rhythm')}Save the rhythm</button>
                   </form>`,
               }
             : last,
@@ -671,67 +712,19 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       ];
     };
 
-    const pairings = v.mappings.map((m) => {
-      const ch = v.allChannels.find((c) => c.sourceGroupId === m.sourceGroupId);
-      const usable = v.channels.some((c) => c.sourceGroupId === m.sourceGroupId);
-      const channelName = ch?.channelName ?? `channel ${String(m.sourceGroupId)}`;
-      const title = `${channelName} into ${v.withId(m.destGroupId)}`;
-      const id = `pairing-${String(m.id)}`;
-      return section({
-        title,
-        id,
-        purpose: `Posts from ${channelName} are announced in ${v.withId(m.destGroupId)}. Last announced: ${m.lastSentAt ? fmtDate(m.lastSentAt.toISOString()) : 'never'}.`,
-        scope: 'bot',
-        botName: v.botName,
-        rows: [
-          usable
-            ? null
-            : row({
-                label: 'Its channel is no longer usable',
-                id: `${id}-channel`,
-                wideText: true,
-                warn: 'This pairing reads from a record of the channel that can never receive a post again, so it brings nothing over. Join the channel again, pair the new record with the group, and remove this pairing.',
-                control: textLink(`${CHANNELS}${q}`, 'Channels'),
-              }),
-          row({
-            label: 'Bring posts over',
-            id: `${id}-on`,
-            hint: 'Off keeps this pairing, its rhythm and the record of what it brought over. It only stops announcing.',
-            control: inForm(
-              field.toggle('enabled', m.enabled, { value: 'on', label: `Bring posts over: ${title}` }),
-              `/bridge/mappings/${String(m.id)}/toggle`,
-              v.csrf,
-            ),
-          }),
-          row({
-            label: 'Remove this pairing',
-            id: `${id}-remove`,
-            hint: 'Deletes the pairing together with the record of what it brought over. What was already announced in the group stays there.',
-            control: actionForm({
-              action: `/bridge/mappings/${String(m.id)}/delete`,
-              csrf: v.csrf,
-              label: 'Remove',
-              tone: 'danger',
-              small: true,
-              fields: { confirm: 'on' },
-              confirm: `Remove "${title}" and the record of what it brought over?`,
-            }),
-          }),
-        ],
-        advanced: rhythm(
-          id,
-          { interval: m.intervalMinutes, count: m.messageCount, maxAge: m.maxAgeHours, repeats: m.maxRepeats },
-          { id: `${id}-rhythm`, action: `/bridge/mappings/${String(m.id)}/cadence` },
-        ),
+    // Two channels of one name are told apart as two groups are, and one she left stands apart.
+    const channelTimes = new Map<string, number>();
+    for (const c of v.channels) channelTimes.set(c.channelName, (channelTimes.get(c.channelName) ?? 0) + 1);
+    const channelOptions = [...v.channels]
+      .sort((a, b) => Number(v.inNow.has(b.sourceGroupId)) - Number(v.inNow.has(a.sourceGroupId)) || a.channelName.localeCompare(b.channelName))
+      .map((c): SelectOption => {
+        const last = c.lastPostAt ? `last post ${fmtDay(c.lastPostAt)}` : 'no post yet';
+        const label = `${c.channelName}${(channelTimes.get(c.channelName) ?? 0) > 1 ? `, ${last}` : ''} (group ${String(c.sourceGroupId)})`;
+        return v.inNow.has(c.sourceGroupId) || !v.groups.known
+          ? [String(c.sourceGroupId), label]
+          : [String(c.sourceGroupId), label, { group: 'No longer in these channels, cannot be chosen', disabled: true }];
       });
-    });
-
-    // The numbers only: the messages table deliberately stores no group name (the stable id
-    // is the key everywhere, briefing S1 §9), so the picker offers the groups she has
-    // recorded from, named through the room index where it knows them.
-    const destGroups = await db.query<{ group_id: string | number }>(
-      `SELECT DISTINCT group_id FROM messages WHERE NOT channel_post ORDER BY group_id LIMIT 100`,
-    );
+    const firstChannel = channelOptions.find(([, , more]) => !more?.disabled)?.[0] ?? '';
 
     const addPurpose =
       'A channel can go into several groups, and a group can hear from several channels, each pair with its own rhythm. A channel can never be the target, nor a group that another pairing reads from: the bridge must not be able to feed itself, and a pairing that could is refused with the reason.';
@@ -763,33 +756,36 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                 label: 'Channel',
                 id: 'add-channel',
                 hint: 'One of the channels this bot is in.',
-                ...(v.channels.length === 0
+                ...(firstChannel === ''
                   ? {
-                      blocked: html`No channel is listed for this bot yet.
+                      blocked: html`This bot is in no channel that is listed here.
                         <a href="${CHANNELS}${q}#join">Join a channel</a> first.`,
                     }
                   : {}),
                 control: field.select(
                   'sourceGroupId',
-                  String(v.channels[0]?.sourceGroupId ?? ''),
-                  v.channels.map((c) => [String(c.sourceGroupId), `${c.channelName} (group ${String(c.sourceGroupId)})`] as const),
+                  firstChannel,
+                  channelOptions,
                 ),
               }),
               row({
                 label: 'Group',
                 id: 'add-group',
-                hint: 'The groups she has recorded messages in. For a group she has recorded nothing in yet, leave this unchosen and give its number under Advanced.',
+                hint: v.groups.known
+                  ? 'The groups this bot is in. One it is no longer in stands below them and cannot be chosen.'
+                  : 'She is not running, so the groups she is in could not be read. These are the ones messages were recorded from.',
                 control: field.select('destGroupId', '', [
                   ['', 'None chosen'],
-                  ...destGroups.rows.map((g) => [String(g.group_id), v.withId(Number(g.group_id))] as const),
+                  ...groupSelectOptions(v.groups),
                 ]),
               }),
+              choiceRow('add', true),
             ],
             advanced: [
               row({
                 label: 'Number of a group that is not in the list',
                 id: 'add-group-number',
-                hint: 'The number the chat program gives the group. Used only when no group is chosen above.',
+                hint: 'The number the chat program gives the group. Used only when no group is chosen above, for example while she is not running. A group she is not in is refused.',
                 control: numberOrEmpty('destGroupIdCustom', null, {
                   min: 1,
                   max: 2147483647,
@@ -797,59 +793,189 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                 }),
               }),
               ...rhythm('add', {
-                interval: DEFAULT_INTERVAL_MINUTES,
-                count: DEFAULT_MESSAGE_COUNT,
-                maxAge: DEFAULT_MAX_AGE_HOURS,
-                repeats: DEFAULT_MAX_REPEATS,
+                interval: NEW_PAIRING.intervalMinutes,
+                count: NEW_PAIRING.messageCount,
+                maxAge: NEW_PAIRING.maxAgeHours,
+                repeats: NEW_PAIRING.maxRepeats,
               }),
             ],
           });
 
-    const pending: { channel: string; post: Awaited<ReturnType<typeof pendingBridgePosts>>[number] }[] = [];
+    /** Each waiting post, and under it each group it goes to with its own turn. */
+    interface Waits {
+      channel: string;
+      post: BridgePostRow;
+      to: { mapping: BridgeMapping; when: string; can: boolean }[];
+    }
+    const now = new Date();
+    const running = status.botState === 'running';
+    const pending: Waits[] = [];
+    /** How many posts wait for each pairing, for its own "Bring it now". */
+    const waitingFor = new Map<number, number>();
     if (v.selectedBotId !== null) {
       for (const ch of v.channels) {
-        for (const post of await pendingBridgePosts(db, v.selectedBotId, ch.sourceGroupId)) {
-          pending.push({ channel: ch.channelName, post });
+        const posts = await pendingBridgePosts(db, v.selectedBotId, ch.sourceGroupId);
+        const pairs = v.mappings.filter((m) => m.sourceGroupId === ch.sourceGroupId);
+        const to = new Map<number, Waits['to']>(posts.map((p) => [p.id, []]));
+        for (const m of pairs) {
+          const siblings = pairs.filter((x) => x.id !== m.id && x.enabled);
+          const mine = await postsForPairing(db, m, siblings);
+          const turn = nextTurn(m, now, await memberMessagesSince(db, m.destGroupId, m.lastSentAt));
+          const gone = v.groups.known && v.groups.left.some((g) => g.groupId === m.destGroupId);
+          const stands = !m.enabled
+            ? 'not while this pairing is switched off'
+            : !v.enabledHere
+              ? 'not while the Channel Bridge is off for this bot'
+              : gone
+                ? 'never, because this bot is no longer in the group'
+                : null;
+          let live = 0;
+          for (const p of mine) {
+            // Said as it will be: a post that is too old by then is stopped and not brought.
+            const at = turn.due || turn.at === null ? now : turn.at;
+            const old = (at.getTime() - p.postedAt.getTime()) / 3_600_000 > m.maxAgeHours;
+            const can = stands === null && p.dismissedAt === null;
+            if (can) live++;
+            to.get(p.id)?.push({
+              mapping: m,
+              can,
+              when:
+                stands ??
+                (old
+                  ? `not by itself: it is older than ${String(m.maxAgeHours)} hours then, and is stopped`
+                  : `${turnWords(turn, now)}${running ? '' : ', once she is running again'}`),
+            });
+          }
+          waitingFor.set(m.id, live);
         }
+        for (const post of posts) pending.push({ channel: ch.channelName, post, to: to.get(post.id) ?? [] });
       }
     }
+    const pairings = v.mappings.map((m) => {
+      const ch = v.allChannels.find((c) => c.sourceGroupId === m.sourceGroupId);
+      const usable = v.channels.some((c) => c.sourceGroupId === m.sourceGroupId);
+      const channelName = ch?.channelName ?? `channel ${String(m.sourceGroupId)}`;
+      const title = `${channelName} into ${v.withId(m.destGroupId)}`;
+      const id = `pairing-${String(m.id)}`;
+      return section({
+        title,
+        id,
+        purpose: `A new post goes into the group ${rhythmWords(m)}. Last announced: ${m.lastSentAt ? fmtDate(m.lastSentAt.toISOString()) : 'never'}.`,
+        scope: 'bot',
+        botName: v.botName,
+        rows: [
+          v.groups.known && v.groups.left.some((g) => g.groupId === m.destGroupId)
+            ? row({
+                label: 'This bot is no longer in the group',
+                id: `${id}-group`,
+                wideText: true,
+                warn: 'So nothing can be announced there. If the bot joined the group again, pair the channel with it anew below, and remove this pairing.',
+              })
+            : null,
+          usable
+            ? null
+            : row({
+                label: 'Its channel is no longer usable',
+                id: `${id}-channel`,
+                wideText: true,
+                warn: 'This pairing reads from a record of the channel that can never receive a post again, so it brings nothing over. Join the channel again, pair the new record with the group, and remove this pairing.',
+                control: textLink(`${CHANNELS}${q}`, 'Channels'),
+              }),
+          row({
+            label: 'Bring posts over',
+            id: `${id}-on`,
+            hint: 'Off keeps this pairing, its rhythm and the record of what it brought over. It only stops announcing.',
+            control: inForm(
+              field.toggle('enabled', m.enabled, { value: 'on', label: `Bring posts over: ${title}` }),
+              `/bridge/mappings/${String(m.id)}/toggle`,
+              v.csrf,
+            ),
+          }),
+          choiceRow(id, m.intervalMinutes === AT_ONCE, `${id}-rhythm`),
+          row({
+            label: 'Bring it now',
+            id: `${id}-now`,
+            hint: `Announces what is waiting for this group without waiting for its turn. It counts as one.${
+              (waitingFor.get(m.id) ?? 0) > 0 ? '' : m.enabled ? ' Nothing can be brought right now.' : ' Nothing can be brought while the pairing is switched off.'
+            }`,
+            ...((waitingFor.get(m.id) ?? 0) === 0
+              ? {}
+              : {
+                  control: actionForm({ action: `/bridge/mappings/${String(m.id)}/now`, csrf: v.csrf, label: 'Bring it now', small: true }),
+                }),
+          }),
+          row({
+            label: 'Remove this pairing',
+            id: `${id}-remove`,
+            hint: 'Deletes the pairing together with the record of what it brought over. What was already announced in the group stays there.',
+            control: actionForm({
+              action: `/bridge/mappings/${String(m.id)}/delete`,
+              csrf: v.csrf,
+              label: 'Remove',
+              tone: 'danger',
+              small: true,
+              fields: { confirm: 'on' },
+              confirm: `Remove "${title}" and the record of what it brought over?`,
+            }),
+          }),
+        ],
+        advanced: rhythm(
+          id,
+          { interval: m.intervalMinutes, count: m.messageCount, maxAge: m.maxAgeHours, repeats: m.maxRepeats },
+          { id: `${id}-rhythm`, action: `/bridge/mappings/${String(m.id)}/cadence` },
+        ),
+      });
+    });
+
     const waiting = section({
       title: 'Waiting to be announced',
       id: 'waiting',
-      purpose: `Posts that arrived and have turns left. When several wait at one turn they go out as one announcement: the newest in full, up to ${String(DIGEST_SUMMARY_CAP)} older ones as one line each, and the rest counted. That form is fixed, because it is what keeps one announcement readable.`,
+      purpose: `Posts that arrived and have turns left, and when each one comes. When several wait at one turn they go out as one announcement: the newest in full, up to ${String(DIGEST_SUMMARY_CAP)} older ones as one line each, and the rest counted. "Bring it now" does not wait for the turn and counts as one.`,
       scope: 'bot',
       botName: v.botName,
       body:
         pending.length === 0
           ? html`<div class="cb mut">Nothing is waiting.</div>`
-          : table(
-              ['Post', 'Channel', 'Posted', 'Announced', ''],
-              pending.map(
-                ({ channel, post: p }) => html`<tr>
-                  <td>
-                    ${truncate(p.text, 120)}
-                    ${MEDIA_WORDS[p.mediaState] ? html`<div class="sm mut">${MEDIA_WORDS[p.mediaState]}</div>` : ''}
-                  </td>
-                  <td>${channel}</td>
-                  <td class="bk-nw">${fmtDate(p.postedAt.toISOString())}</td>
-                  <td class="bk-nw">${p.repeatsDone === 0 ? 'not yet' : p.repeatsDone === 1 ? 'once' : `${String(p.repeatsDone)} times`}</td>
-                  <td>
-                    ${p.dismissedAt !== null
-                      ? // The state, not a dead button (D-162): a dismissal takes effect at
-                        // the next run (one writer of endings), so between the press and the
-                        // run the row says what the press did.
-                        tag('dismissed, stops at the next run')
-                      : actionForm({
-                          action: `/bridge/posts/${String(p.id)}/dismiss`,
-                          csrf: v.csrf,
-                          label: 'Dismiss',
-                          small: true,
-                        })}
-                  </td>
-                </tr>`,
-              ),
-              720,
-            ),
+          : html`${pending.map(
+              ({ channel, post: p, to }) => html`<div class="rw bk-wait" data-waiting="${String(p.id)}">
+                <div class="rl rl-wide">
+                  <span class="rn">${truncate(p.text, 120)}</span>
+                  <span class="rh"
+                    >From ${channel}, posted
+                    ${fmtDate(p.postedAt.toISOString())}.${p.repeatsDone > 0
+                      ? ` Announced ${p.repeatsDone === 1 ? 'once' : `${String(p.repeatsDone)} times`} so far.`
+                      : ''}${MEDIA_WORDS[p.mediaState] ? ` (${MEDIA_WORDS[p.mediaState]})` : ''}</span
+                  >
+                </div>
+                ${p.dismissedAt !== null
+                  ? // The state, not a dead button (D-162): a dismissal takes effect at the next run
+                    // (one writer of endings), so until then the row says what the press did.
+                    html`<div class="rc rc-free">${tag('dismissed, stops at the next run')}</div>`
+                  : html`<div class="rc rc-free">
+                      ${actionForm({ action: `/bridge/posts/${String(p.id)}/dismiss`, csrf: v.csrf, label: 'Dismiss', small: true })}
+                    </div>`}
+                ${to.length === 0
+                  ? html`<div class="bk-to">
+                      <span class="rwn" data-when>It goes nowhere: this channel is not paired with a group. <a href="#add">Pair it with one</a>.</span>
+                    </div>`
+                  : p.dismissedAt !== null
+                    ? ''
+                    : to.map(
+                        (t) => html`<div class="bk-to">
+                          <span><strong>Into ${v.withId(t.mapping.destGroupId)}:</strong> <span data-when>${t.when}</span></span>
+                          ${t.can
+                            ? actionForm({
+                                action: `/bridge/mappings/${String(t.mapping.id)}/now`,
+                                csrf: v.csrf,
+                                label: 'Bring it now',
+                                small: true,
+                                fields: { postId: p.id },
+                              })
+                            : ''}
+                        </div>`,
+                      )}
+              </div>`,
+            )}`,
     });
 
     reply.type('text/html');
@@ -868,18 +994,29 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
   app.get<{ Querystring: BridgeQuery }>(LOG, async (req, reply) => {
     const v = await load(req);
 
+    // Both fields are filled in the browser's time and read in it.
+    const since = fromField(req.query.since ?? '');
+    const until = fromField(req.query.until ?? '');
     // The filter, straight off the address. The channel choices come from the record's own
     // origin values, which is the proof that field is fit for the website to filter by.
     const filter = {
       ...(req.query.channel ? { channelKey: req.query.channel } : {}),
       ...(req.query.dest ? { destGroupId: Number.parseInt(req.query.dest, 10) } : {}),
-      ...(req.query.since ? { since: new Date(req.query.since) } : {}),
-      ...(req.query.until ? { until: new Date(req.query.until) } : {}),
+      ...(since ? { since } : {}),
+      ...(until ? { until } : {}),
       limit: 50,
     };
     const forwards = await bridgeForwardLog(db, filter);
     const channelNames = new Map(forwards.map((f) => [f.origin.channelKey, f.origin.channelName]));
     const suppressions = await listBridgeSuppressions(db, 20);
+    // A filter looks back, so here a group she has left can be chosen like any other.
+    const everyGroup = await groupsOf(db, null);
+    const destOptions: SelectOption[] = [
+      ['', 'Every group'],
+      ...everyGroup.current.map((g) => [String(g.groupId), g.label] as const),
+      ...everyGroup.left.map((g) => [String(g.groupId), g.label, { group: everyGroup.known ? 'No longer in these groups' : 'Recorded before' }] as const),
+    ];
+    const names = new Map([...everyGroup.current, ...everyGroup.left].map((g) => [g.groupId, g.label]));
     const filtered = Boolean(req.query.channel || req.query.dest || req.query.since || req.query.until);
 
     const brought = section({
@@ -902,9 +1039,11 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
             ></label
           >
           <label
-            ><span>Number of the group</span
+            ><span>Group</span
             ><span class="fw"
-              ><input class="fd" type="number" name="dest" value="${req.query.dest ?? ''}" min="1" max="2147483647" /></span
+              ><select class="fd" name="dest">
+                ${optionList(destOptions, req.query.dest ?? '')}
+              </select></span
           ></label>
           <label
             ><span>From</span
@@ -928,7 +1067,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                   <td class="bk-nw">${fmtDate(f.sentAt.toISOString())}</td>
                   <td>${tag(KIND_WORDS[f.kind])}</td>
                   <td>${f.origin.channelName}</td>
-                  <td class="mut">${v.withId(f.destGroupId)}</td>
+                  <td class="mut">${names.get(f.destGroupId) ?? v.withId(f.destGroupId)}</td>
                   <td>${truncate(f.postText, 100)}</td>
                 </tr>`,
               ),
@@ -1557,6 +1696,9 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       return reply.redirect(back(MAPPINGS, req, `error=${encodeURIComponent('A channel and a group are both needed.')}`));
     }
 
+    const gone = refuseLeftGroup(captureRoomState().rooms, botProfileId, destGroupId);
+    if (gone !== null) return reply.redirect(back(MAPPINGS, req, `error=${encodeURIComponent(gone)}`));
+
     // ── THE LOOP REFUSAL (loop.ts) ──────────────────────────────────────────
     //
     // Checked here, at save time, over the KNOWN CHANNELS as the kind oracle:
@@ -1574,8 +1716,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       return reply.redirect(back(MAPPINGS, req, `error=${encodeURIComponent(refusalText(refusal))}`));
     }
 
-    const intervalMinutes = bodyInt(req.body, 'intervalMinutes');
-    const messageCount = bodyInt(req.body, 'messageCount');
+    const { intervalMinutes, messageCount } = rhythmOf(req.body);
     if (intervalMinutes === null && messageCount === null) {
       return reply.redirect(back(MAPPINGS, req, `error=${encodeURIComponent('A rhythm is needed: a number of minutes, a number of messages, or both.')}`));
     }
@@ -1623,8 +1764,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       const id = Number.parseInt(req.params.id, 10);
       const mapping = await getBridgeMapping(db, id);
       if (mapping === null) return reply.redirect(`${MAPPINGS}?error=${encodeURIComponent('That pairing no longer exists.')}`);
-      const intervalMinutes = bodyInt(req.body, 'intervalMinutes');
-      const messageCount = bodyInt(req.body, 'messageCount');
+      const { intervalMinutes, messageCount } = rhythmOf(req.body);
       if (intervalMinutes === null && messageCount === null) {
         return reply.redirect(
           to(
@@ -1660,6 +1800,29 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       await deleteBridgeMapping(db, id);
       await writeAudit(db, req.session?.username ?? 'unknown', 'bridge.mapping.delete', `mapping:${String(id)}`, {});
       return reply.redirect(to(MAPPINGS, mapping.botProfileId, 'saved=1'));
+    },
+  );
+
+  /** "Bring it now": one waiting post (`postId`), or everything that waits for this pairing. */
+  app.post<{ Params: { id: string }; Body: Record<string, unknown> }>(
+    '/bridge/mappings/:id/now',
+    async (req, reply) => {
+      const id = Number.parseInt(req.params.id, 10);
+      const postId = bodyInt(req.body, 'postId');
+      const mapping = await getBridgeMapping(db, id);
+      if (mapping === null) return reply.redirect(`${MAPPINGS}?error=${encodeURIComponent('That pairing no longer exists.')}`);
+      const refused = (why: string) => reply.redirect(to(MAPPINGS, mapping.botProfileId, `error=${encodeURIComponent(why)}`));
+      const gone = refuseLeftGroup(captureRoomState().rooms, mapping.botProfileId, mapping.destGroupId);
+      if (gone !== null) return refused('The bot is not in that group any more, so nothing can be brought there.');
+      const deps = bridgeJobDeps();
+      if (deps === null) return refused('She is not running, so nothing can be sent now.');
+      try {
+        await bringNow(deps, id, postId);
+      } catch (err) {
+        return refused(err instanceof NothingBroughtError ? err.message : reportActionFailure('bringing a post now', mapping.botProfileId, err));
+      }
+      await writeAudit(db, req.session?.username ?? 'unknown', 'bridge.mapping.now', `mapping:${String(id)}`, postId === null ? {} : { postId });
+      return reply.redirect(to(MAPPINGS, mapping.botProfileId, `notice=${encodeURIComponent('Brought. It is in the group now.')}`));
     },
   );
 

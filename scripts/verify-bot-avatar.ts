@@ -488,7 +488,7 @@ async function main(): Promise<void> {
     );
     check(
       '  and the Upload control is a plain button of the panel, which that rule reaches',
-      /<button type="submit" class="bt b2">Upload<\/button>/.test(page) &&
+      /<button type="submit" class="bt b2">(?:<svg[^>]*><path[^>]*><\/svg>)?Upload<\/button>/.test(page) &&
         !/\.bt[^{,]*\{[^}]*cursor:\s*pointer/.test(css) &&
         !/button[^{]*\{[^}]*cursor:\s*pointer/.test(pageCss),
     );

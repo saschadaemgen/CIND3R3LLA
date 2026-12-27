@@ -34,6 +34,7 @@ import {
   type AiRuntimeSnapshot,
 } from '../../interaction/ai-runtime.js';
 import { html, page, type SafeHtml } from '../html.js';
+import { fmtTime } from '../panel/clock.js';
 import type { ViewContext } from '../server.js';
 import { renderSlots } from '../panel/slots.js';
 import {
@@ -127,9 +128,7 @@ function refusalText(error: unknown): string {
 
 function displayTime(value: string | null): string {
   if (!value) return 'Not recorded';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return `${date.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
+  return fmtTime(value, true);
 }
 
 /** A length of time in the unit a person reads: milliseconds under a second, else seconds. */
@@ -600,7 +599,7 @@ function reasoningSection(): SafeHtml {
           ${mono(SORT_REASONING_FIELD)} with every request that sorts a message. That is a choice made in
           the code and not the model server's default: left alone, the model server lets a model that can
           think do so. It is ${REASONING_SOURCE}, so this page states it for certain.`,
-        control: html`<span data-reasoning-state>${tag('Off', 'on')}</span>`,
+        control: html`<span data-reasoning-state>${tag('Off', 'off')}</span>`,
       }),
       row({
         label: 'Why it cannot be switched on here',

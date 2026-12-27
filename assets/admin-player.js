@@ -102,7 +102,7 @@
     }
     ctl.appendChild(el('span', 'plr-pos', mmss(audio.currentTime || 0) + ' / ' + mmss(isFinite(audio.duration) ? audio.duration : null)));
     ctl.appendChild(el('span', 'plr-sp'));
-    var stop = el('button', 'plr-stop', 'Stop');
+    var stop = el('button', 'bt b2 bt-s', 'Stop');
     stop.type = 'button';
     stop.addEventListener('click', api.stop);
     ctl.appendChild(stop);

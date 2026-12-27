@@ -52,7 +52,7 @@ import { escapeHtml, html, page, raw, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
 import { STEP_UP_WINDOW_MS } from '../security/routes.js';
 import { needsStepUp } from '../security/stepup.js';
-import { factList, field, flash, fmtDate, pageHead, row, section, table, tag } from './ui.js';
+import { factList, field, flash, fmtDate, pageHead, row, section, table, tag, symbolFor } from './ui.js';
 
 const PAGE = '/system/security';
 
@@ -116,7 +116,7 @@ function sideButton(
     class="bt ${cls}${o.small ? ' bt-s' : ''}"
     ${o.confirm ? raw(`data-confirm="${escapeHtml(o.confirm)}"`) : ''}
   >
-    ${label}
+    ${symbolFor(label)}${label}
   </button>`;
 }
 
@@ -432,7 +432,6 @@ export function registerSecurity(app: FastifyInstance, ctx: ViewContext): void {
                 ${totpState === 'on'
                   ? sideButton('totp-disable', 'Switch off', {
                       small: true,
-                      tone: 'danger',
                       confirm: s.breakGlass.totpRequired
                         ? 'Switch the authenticator app off? A code is still asked for with the password, so the password could not sign anybody in afterwards.'
                         : 'Switch the authenticator app off?',

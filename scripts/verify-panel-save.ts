@@ -189,8 +189,10 @@ function candidates(form: Form): Change[] {
       }
       // A word added at the end: harmless for a sentence, and refused by a field that takes
       // a pattern, in which case the next candidate is tried.
-      const next = now === '' ? 'check' : `${now} x`;
-      out.push({ control: c, describe: `${name}: "${now.slice(0, 24)}" -> "${next.slice(0, 26)}"`, apply: setOne(name, indexOf(c), next) });
+      // The one text that has to be a colour (CCB-S6-042).
+      const next = name === 'panelAccentOwn' ? '#7FE0A0' : now === '' ? 'check' : `${now} x`;
+      const tied = name === 'panelAccentOwn' ? ' together with the choice "My own"' : '';
+      out.push({ control: c, describe: `${name}: "${now.slice(0, 24)}" -> "${next.slice(0, 26)}"${tied}`, apply: setOne(name, indexOf(c), next) });
     }
   }
   // Some settings only make sense together: a room to play into needs a rhythm to play in.

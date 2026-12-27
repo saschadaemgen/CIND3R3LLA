@@ -199,7 +199,7 @@ export function registerPublishingHow(app: FastifyInstance, ctx: ViewContext): v
             waiting > 0
               ? `${plural(waiting, 'request is', 'requests are')} waiting. Nothing of ${waiting === 1 ? 'it' : 'them'} is public until you decide.`
               : 'No request is waiting.',
-          control: waiting > 0 ? linkButton('/publishing/approvals', 'Decide', 'primary') : link('/publishing/approvals', 'Approvals'),
+          control: waiting > 0 ? linkButton('/publishing/approvals', 'Decide') : link('/publishing/approvals', 'Approvals'),
           ...(waiting > 0 ? { warn: 'A member is waiting for your answer.' } : {}),
         }),
         row({

@@ -1,6 +1,6 @@
 /* Admin Panel, page styles: bot-setup (CCB-S6-035). Only what the shared parts in panel.css do not
-   already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
-   for a warning. Used by Engine, Bot setup and by System, Bots. */
+   already give. Flat: no radius but for a switch and a picture, no shadow; the accent for what is
+   selected or active, amber for a warning. Used by Engine, Bot setup and by System, Bots. */
 
 /* ── A line of numbered steps: the wizard's, and a bot's three steps of connecting ───────── */
 
@@ -46,13 +46,13 @@
   box-shadow: none;
   color: var(--fg);
 }
-/* The one that is next: white. */
+/* The one that is next. */
 .stp li[data-state='now'] {
-  color: var(--fg);
+  color: var(--ac);
   font-weight: 600;
 }
 .stp li[data-state='now'] .stn {
-  background: var(--fg);
+  background: var(--ac);
   box-shadow: none;
   color: var(--bg);
 }
@@ -130,8 +130,8 @@ html:not(.js) .wz-js {
   cursor: pointer;
 }
 .bot-file:focus-within {
-  outline: 2px solid var(--fg);
-  outline-offset: 2px;
+  outline: 2px solid var(--ac);
+  outline-offset: 3px;
 }
 .bot-up-s {
   flex: 1 1 220px;
@@ -147,11 +147,11 @@ html:not(.js) .wz-js {
   align-items: flex-start;
   column-gap: 16px;
 }
-/* The bot being edited: a white bar at the left and a lighter ground. Its own class, because
+/* The bot being edited: a bar in the accent colour at the left and a lighter ground. Its own class, because
    the panel's "found" mark on a row is taken off again when another row is found. */
 .bot-now {
   background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 2px 0 0 var(--fg);
+  box-shadow: inset 2px 0 0 var(--ac);
 }
 .bot-row > .av {
   margin-top: 2px;
