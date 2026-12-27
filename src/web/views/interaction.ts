@@ -75,6 +75,7 @@ import { markersFromTemplates } from '../../interaction/protected-text.js';
 import { setAiRuntimeEnabled, testAiRuntimeConnection } from '../../interaction/ai-runtime.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
+import { provideSlot } from '../panel/slots.js';
 import {
   actionForm,
   field,
@@ -975,6 +976,14 @@ function logBody(head: readonly string[], rows: readonly SafeHtml[], empty: stri
 
 const KEPT = 'Only the newest are kept, and the list is empty again after a restart.';
 
+/**
+ * What stood here under this name stands elsewhere now. An address with its #name is not told to
+ * the server, so the page says where it went and the panel's script goes there.
+ */
+function movedTo(id: string, href: string): SafeHtml {
+  return html`<a hidden data-moved="${id}" href="${href}"></a>`;
+}
+
 /* ── What the handler needs to know about a request ──────────────────────── */
 
 /** The fields a form says it carries, or null when it says nothing: then it is the whole section. */
@@ -1015,18 +1024,13 @@ function landingOf(
     const unsure = carried !== null && carried.has('silenceOnUnknown');
     return { path: '/conversation/addressing', fragment: unsure ? 'when-unsure' : 'guards' };
   }
-  if (sec === 'reset') return { path: '/conversation/addressing', fragment: 'start-over' };
+  if (sec === 'reset') return { path: '/system/settings', fragment: 'start-over' };
   if (sec === 'followup') return { path: '/conversation/replies', fragment: 'follow-up' };
   if (sec === 'replies') {
     const limits = carried !== null && carried.has('replyLimitPerMember') && !carried.has('replyMode');
     return { path: '/conversation/replies', fragment: limits ? 'limits' : 'look' };
   }
-  if (sec === 'language') {
-    const onlyDefault = carried !== null && carried.size === 1 && carried.has('defaultLanguage');
-    return onlyDefault
-      ? { path: '/conversation/replies', fragment: 'language' }
-      : { path: '/character/language', fragment: 'language' };
-  }
+  if (sec === 'language') return { path: '/character/language', fragment: 'language' };
   if (sec === 'memory') return { path: '/conversation/memory', fragment: 'memory' };
   if (sec === 'nicknames') {
     return { path: '/conversation/nicknames', fragment: carried !== null && !carried.has('words') ? 'answering' : 'names' };
@@ -1321,7 +1325,20 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       ],
     });
 
-    const startOver = section({
+    return send(
+      reply,
+      v,
+      'conversation:addressing',
+      path,
+      'mixed',
+      html`${pageHead('conversation:addressing')}${flash(req.query)}${herName}${followForm}${speaking}${telling}${unsure}${movedTo('start-over', '/system/settings#start-over')}`,
+      'Addressing',
+    );
+  });
+
+  provideSlot(ctx, 'system:settings', 'start-over', 10, async (req) => {
+    const v = await loadView(ctx, req);
+    return section({
       title: 'Start over',
       id: 'start-over',
       scope: 'all',
@@ -1342,16 +1359,6 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
         }),
       ],
     });
-
-    return send(
-      reply,
-      v,
-      'conversation:addressing',
-      path,
-      'mixed',
-      html`${pageHead('conversation:addressing')}${flash(req.query)}${herName}${followForm}${speaking}${telling}${unsure}${startOver}`,
-      'Addressing',
-    );
   });
 
   /* ── Conversation, Replies and limits ──────────────────────────────────── */
@@ -1460,27 +1467,6 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       ],
     });
 
-    const language = section({
-      title: 'Language',
-      id: 'language',
-      scope: 'all',
-      purpose: html`The language she falls back on. When she follows the member's language is set under
-        <a href="/character/language">Character, Language</a>.`,
-      form: formSpec(v, 'language', 'all', ['defaultLanguage']),
-      rows: [
-        row({
-          label: 'Default language',
-          hint: 'Used when a message gives no clue. Offered are the languages she has her own sentences for.',
-          control: field.select(
-            'defaultLanguage',
-            sh.defaultLanguage,
-            [...new Set([...Object.keys(sh.persona).sort(), sh.defaultLanguage])].map((l) => [l, langLabel(l)] as const),
-            { def: D.defaultLanguage },
-          ),
-        }),
-      ],
-    });
-
     const botNameOf = (id: number | null | undefined): string =>
       id === null || id === undefined ? 'no bot' : (v.bots.find((b) => b.id === id)?.displayName ?? `bot ${String(id)}`);
     const stats = conversationSummary();
@@ -1529,7 +1515,7 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       'conversation:replies',
       '/conversation/replies',
       'shared',
-      html`${pageHead('conversation:replies')}${flash(req.query)}${look}${limits}${followUp}${language}${own}`,
+      html`${pageHead('conversation:replies')}${flash(req.query)}${look}${limits}${followUp}${movedTo('language', '/character/language#language')}${own}`,
       'Replies and limits',
     );
   });
@@ -2342,7 +2328,7 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       scope: 'all',
       purpose:
         'She can answer in every language she has her own sentences for, and in no other. Choosing wrong costs one answer in the wrong language and nothing else: it never changes consent or what a command does.',
-      form: formSpec(v, 'language', 'all', ['replyLanguageMode', 'rememberMemberLanguage']),
+      form: formSpec(v, 'language', 'all', ['replyLanguageMode', 'defaultLanguage', 'rememberMemberLanguage']),
       rows: [
         row({
           label: 'She answers in',
@@ -2355,17 +2341,21 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
           ),
         }),
         row({
+          label: 'Default language',
+          hint: 'Used when a message gives no clue. Offered are the languages she has her own sentences for.',
+          control: field.select(
+            'defaultLanguage',
+            sh.defaultLanguage,
+            [...new Set([...Object.keys(sh.persona).sort(), sh.defaultLanguage])].map((l) => [l, langLabel(l)] as const),
+            { def: D.defaultLanguage },
+          ),
+        }),
+        row({
           label: "Remember a member's language",
           hint: html`For as long as the member may go on without her name
             (<a href="/conversation/replies#follow-up">Replies and limits, Follow-up</a>), a message
             that gives no clue is answered in the language of their last one.`,
           control: field.toggle('rememberMemberLanguage', sh.rememberMemberLanguage, { def: D.rememberMemberLanguage }),
-        }),
-        row({
-          label: 'Default language',
-          id: 's-default-language-link',
-          hint: `Now: ${langLabel(sh.defaultLanguage)}. Languages she has sentences for: ${Object.keys(sh.persona).map(langLabel).join(', ')}.`,
-          control: textLink('/conversation/replies#language', 'Set under Replies and limits'),
         }),
       ],
       body: html`<div class="cb">

@@ -2240,8 +2240,6 @@ has the same problem in the other direction (it suggests video channels).
   asking, taking files, how it joins groups, the role check, switching on what it may do, steering it
   from the chat, keeping such changes. Their controls are gone and the values stay. Building any of
   them brings its control back.
-- **The default language stands under Replies and limits**, as the approved structure has it. Beside
-  "Which language she answers in" it would be found faster.
 - **Nothing on the server stops the operator from locking himself out**: removing the last passkey
   while the password is off, an address rule without his own address, a page policy that blocks the
   panel. The page warns; a refusal would be safer.

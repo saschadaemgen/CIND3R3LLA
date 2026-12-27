@@ -11,6 +11,7 @@ import { writeAudit } from '../../db/audit.js';
 import { SETTING_DEFS, liveSettingDefaults } from '../../settings/service.js';
 import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
+import { renderSlots } from '../panel/slots.js';
 import { factList, field, flash, pageHead, row, section, type Control } from './ui.js';
 
 const LOG_LEVELS = [
@@ -95,7 +96,7 @@ export function registerSettings(app: FastifyInstance, ctx: ViewContext): void {
       title: 'Settings',
       active: 'system:settings',
       csrfToken: csrf,
-      body: html`${pageHead('system:settings')}${flash(req.query)}${sections}${atStart}`,
+      body: html`${pageHead('system:settings')}${flash(req.query)}${sections}${await renderSlots(ctx, 'system:settings', req)}${atStart}`,
     });
   });
 

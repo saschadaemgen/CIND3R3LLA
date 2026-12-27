@@ -506,6 +506,15 @@ async function main(): Promise<void> {
   check('a setting is found by its name', byName?.href === '/system/settings#s-filetimeoutminutes', byName?.href ?? 'nothing');
   const byHint = searchEntries(index.entries, 'fetched from a relay');
   check('and by a word of its description', byHint.some((e) => e.href === '/system/settings#s-filetimeoutminutes'), byHint[0]?.href ?? 'nothing');
+  for (const [what, where] of [['Restore what she ships with', '/system/settings#'], ['Default language', '/character/language#']] as const) {
+    const hits = settings.filter((e) => e.label === what);
+    check(`"${what}" is found once, where it stands now`, hits.length === 1 && (hits[0]?.href ?? '').startsWith(where), hits.map((h) => h.href).join(' '));
+  }
+  each('what has moved within the panel says where to, and is there', [['/conversation/addressing', 'start-over'], ['/conversation/replies', 'language']] as const, ([page, name]) => {
+    const link = first(dom.get(page) as El, (e) => e.attrs['data-moved'] === name);
+    const [path, id] = (link?.attrs['href'] ?? '').split('#');
+    return link && !(fetched.get(page)?.body ?? '').includes(`id="${name}"`) && (fetched.get(path ?? '')?.body ?? '').includes(`id="${id ?? ''}"`) ? null : `${page}#${name}`;
+  });
   each('every hit leads to a page that is served, and to a row or section that is there', settings.filter((_, i) => i % 7 === 0), (e) => {
     const [path, id] = e.href.split('#') as [string, string | undefined];
     const body = fetched.get(path)?.body;

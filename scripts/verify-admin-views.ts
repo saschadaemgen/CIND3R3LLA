@@ -643,12 +643,10 @@ async function main(): Promise<void> {
   );
   check(
     'language says how the language is chosen, and leads to the default language',
-    // One place for one setting (CCB-S6-035): the default language is set under Replies and
-    // limits or here, never in both, so what is asserted is that the page reaches it.
+    // Together on one page since the operator's word of 2026-12-27, and nowhere else.
     sectionPages['language']!.includes('name="replyLanguageMode"') &&
-      (sectionPages['language']!.includes('name="defaultLanguage"') ||
-        (sectionPages['language']!.includes('href="/conversation/replies') &&
-          sectionPages['replies']!.includes('name="defaultLanguage"'))),
+      sectionPages['language']!.includes('name="defaultLanguage"') &&
+      !sectionPages['replies']!.includes('name="defaultLanguage"'),
   );
   check(
     'replies holds the reply mode and rate limits',
@@ -875,7 +873,7 @@ async function main(): Promise<void> {
   const resetRes = await post({ section: 'reset' });
   check(
     'reset returns to the page it stands on',
-    String(resetRes.headers['location'] ?? '').startsWith('/conversation/addressing?saved=1'),
+    String(resetRes.headers['location'] ?? '').startsWith('/system/settings?saved=1'),
     String(resetRes.headers['location'] ?? ''),
   );
   const iaReset = (await readIa()) as { wakeWord?: unknown; greetings?: unknown };

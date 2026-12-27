@@ -93,7 +93,12 @@
     var id = decodeURIComponent(location.hash.replace(/^#/, ''));
     if (!id || id === 'menu') return;
     var target = document.getElementById(id);
-    if (!target) return;
+    if (!target) {
+      // Something that stood here and has moved: the page says where to.
+      var moved = document.querySelector('a[data-moved="' + CSS.escape(id) + '"]');
+      if (moved) location.replace(moved.href);
+      return;
+    }
     // What is on the way opens at once and does not slide: a long part still growing would push
     // the thing that was looked for off the screen again while the page scrolls to it.
     var node = target.parentElement;

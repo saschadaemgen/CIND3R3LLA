@@ -4856,6 +4856,8 @@ play request to the music lane when the model did not, and to choose the track.
   (`backupProblem`), errors since the start. Each line carries the address where it is settled.
 - **Streams in use.** `noteVisit` in `web/front/embed.ts` writes the day a stream or its announcement
   block was opened, at most once a day for each; `EmbedInstance.lastVisitedOn` and `visitsSince`.
+- **Something that moved within the panel.** An old address is redirected on the server; an old #name
+  cannot be, so the page it stood on carries `a[data-moved]` and `panel.js` follows it.
 - **Sections from another file.** `web/panel/slots.ts`: a page can take a section another view owns,
   so a setting is written once and stands where it belongs.
 - **Files.** `web/asset-version.ts` puts the digest of each stylesheet and script behind its address,

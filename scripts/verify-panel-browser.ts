@@ -29,7 +29,7 @@ function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${detail ? `: ${detail}` : ''}`);
 }
 
-/** `--part pages` and `--part keys` can run at the same time, each with its own panel. */
+/** `--part pages` or `--part keys`: only that half. */
 const part = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : undefined;
 const PORT = part === 'keys' ? 8943 : 8942;
 const BASE = `http://127.0.0.1:${String(PORT)}`;
@@ -110,7 +110,7 @@ async function main(): Promise<void> {
   const pages = ALL_PAGES.flatMap((p) => (p.tabs ? p.tabs.map((t) => t.href) : [p.href])).filter((h) => only === undefined || h === only);
 
   // ── 1 ──────────────────────────────────────────────────────────────────────
-  // Three browsers at once: the widths have nothing to do with each other.
+  // One browser at a time: somebody works on this machine.
   const atWidth = async (width: number, chromePort: number): Promise<void> => {
     const said: (() => void)[] = [];
     const b = await launch({ width, height: width === 390 ? 844 : 900, port: chromePort, mobile: width === 390, extra: ['--force-prefers-reduced-motion'] });
@@ -155,7 +155,7 @@ async function main(): Promise<void> {
     }
     for (const line of said) line();
   };
-  if (part !== 'keys') await Promise.all([atWidth(390, 9942), atWidth(1280, 9946), atWidth(2560, 9947)]);
+  if (part !== 'keys') for (const [width, chromePort] of [[390, 9942], [1280, 9946], [2560, 9947]] as const) await atWidth(width, chromePort);
 
   if (only === undefined && part !== 'pages') {
     // ── 2 ────────────────────────────────────────────────────────────────────
@@ -266,6 +266,20 @@ async function main(): Promise<void> {
       b.close();
     }
     await sleep(400);
+
+    // ── 4b ───────────────────────────────────────────────────────────────────
+    console.log('\n4b. A #name of something that has moved leads on');
+    const moved = await launch({ width: 1280, height: 900, port: 9948 });
+    try {
+      await go(moved, '/preview-login');
+      for (const [from, to] of [['/conversation/addressing#start-over', '/system/settings#start-over'], ['/conversation/replies#language', '/character/language#language']] as const) {
+        await go(moved, from);
+        check(`${from} -> ${to}`, await until(moved, `location.pathname + location.hash === '${to}'`), await moved.run<string>(moved.page, 'location.pathname + location.hash'));
+        await go(moved, '/home');
+      }
+    } finally {
+      moved.close();
+    }
 
     // ── 5 ────────────────────────────────────────────────────────────────────
     console.log('\n5. Reduced motion: it works, and nothing moves');
