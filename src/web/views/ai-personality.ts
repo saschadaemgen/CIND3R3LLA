@@ -1,26 +1,23 @@
 /**
- * The Personality page (CCB-S4-029, D-133): who a bot is, and the four dials that
- * decide how it sounds.
- *
- * ── WHY THIS IS ITS OWN MODULE ───────────────────────────────────────────────
- *
- * Until this briefing the page was a `personalityBody()` inside `ai.ts` that rendered
- * a definition list whose own rows read "Permanent personality profile: Not configured"
- * beside a roadmap of unbuilt things. It is now an editor with a write path, and
- * `ai.ts` was already 2000 lines of read-only status. It keeps the AI section's chrome
- * by importing `renderAiPage` rather than by copying it.
+ * Character, Personality (CCB-S4-029, D-133; rebuilt in sections under CCB-S6-035): who a bot
+ * is, and the dials that decide how strongly it shows.
  *
  * ── WHAT THE OPERATOR CAN SEE HERE, AND WHY IT MATTERS ───────────────────────
  *
- * The page shows the actual voice lines the conversation prompt is built from, for the
- * SAVED values. That is deliberate: this whole briefing exists because a slider that
- * renders but does not change behaviour is the failure to avoid, and the cheapest
- * possible proof that a dial reaches the model is to show the operator the text the
- * model gets. When the dial moves, that block changes; if it ever did not, the page
- * would say so in plain sight.
+ * A slider that renders but does not change behaviour is the failure to avoid. Each dial
+ * therefore shows, under the thumb, the sentence the model is given at that value, read
+ * from the same table the prompt is built from. The whole text that results is one page
+ * on: "What she is told" assembles it for the saved values.
  *
- * The permissiveness ceiling is rendered too, and it is NOT a form control. It is not
- * editable here or anywhere, because it is not configuration.
+ * The fixed line under the permissiveness dial is rendered too, and it is NOT a control. It
+ * is not editable here, because it is not a setting of this page: the sentences are laws of
+ * the Book.
+ *
+ * ── ONE FORM, TWO SECTIONS ───────────────────────────────────────────────────
+ *
+ * The handler takes the texts and the five dials in ONE request, and a request without the
+ * dials would put them back to the middle. So both sections belong to one form: the first
+ * section holds it, the dials in the second name it with `form=`.
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -29,19 +26,16 @@ import {
   AXIS_MAX,
   AXIS_MIN,
   BASE_CHARACTER_MAX_CHARS,
+  DEFAULT_ORIGIN,
+  DEFAULT_PERSONALITY,
   ORIGIN_MAX_CHARS,
   PERSONALITY_AXES,
+  VERBOSITY_BUDGET_CHARS,
   bandFor,
-  conversationVoice,
   referenceFor,
-  type BotIdentity,
-  type BotPersonality,
-  type MusicPromptFacts,
+  replyCharBudget,
   type PersonalityAxis,
 } from '../../interaction/personality.js';
-import { previewMusicFacts } from '../music-facts.js';
-import { previewIdentityFor } from '../preview-personality.js';
-import { aiRuntimeSnapshot } from '../../interaction/ai-runtime.js';
 import {
   listBotOnboardingProfiles,
   updateBotPersonality,
@@ -50,15 +44,19 @@ import {
 import { invalidateBotPersonality } from '../../profiles/bot-personality.js';
 import { listPromptRules } from '../../db/prompt-rules.js';
 import { ceilingRuleTexts, type PromptRuleSet } from '../../interaction/prompt-rules.js';
-import { html, type SafeHtml } from '../html.js';
+import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
-import { card } from './ui.js';
-import { renderAiPage, type AiPageQuery } from './ai.js';
+import { field, flash, linkButton, notice, pageHead, row, section, textLink, type Control } from './ui.js';
 import { resolveSelectedBot } from '../selected-bot.js';
 
-interface PersonalityQuery extends AiPageQuery {
-  /** Which bot profile is being edited. Defaults to the runtime one. */
+/** The id the two sections share, so the dials belong to the form of the first one. */
+const FORM_ID = 'personality';
+
+interface PersonalityQuery {
+  /** Which bot profile is being edited. Defaults to the one chosen in the top bar. */
   bot?: string;
+  saved?: string;
+  error?: string;
 }
 
 function errorMessage(error: unknown): string {
@@ -69,336 +67,255 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
-
 /**
  * The profile the page is editing.
  *
  * The caller resolves it through `resolveSelectedBot` (CCB-S5-011), so this only has to turn
- * an id into a row and fall back to the first bot. It used to default to the PRIMARY, which
- * was the flag's last console role; the sidebar switcher replaced it and CCB-S5-019 removed
- * the reader.
+ * an id into a row and fall back to the first bot.
  */
 function selectedProfile(
   profiles: BotOnboardingProfile[],
-  requested: string | undefined,
+  requested: number | null,
 ): BotOnboardingProfile | null {
   if (profiles.length === 0) return null;
-  const id = Number.parseInt(requested ?? '', 10);
-  return profiles.find((profile) => profile.id === id) ?? profiles[0]!;
+  return profiles.find((profile) => profile.id === requested) ?? profiles[0]!;
 }
 
-function whichBotCard(
-  profiles: BotOnboardingProfile[],
-  active: BotOnboardingProfile,
-): SafeHtml {
-  return card(
-    'Bot being edited',
-    html`
-      <div class="flex flex-wrap items-center gap-3">
-        <span class="text-lg font-semibold text-slate-900">${active.displayName}</span>
-        <code class="text-xs text-slate-500">${active.slug}</code>
-      </div>
-      <p class="mt-2 text-sm text-slate-600">
-        Saving here changes how this bot sounds on its next reply, with no restart.
-      </p>
-      ${
-        // The picker went in CCB-S5-018 (two controls doing one job, one in the sidebar and
-        // one here) and the primary badge in CCB-S5-019. What is left is what the sidebar
-        // does not say: the slug, and that a save here needs no restart. A hidden CSRF
-        // input outlived the picker's form and sat here doing nothing; gone (CCB-S5-063).
-        null
-      }
-    `,
-  );
-}
-
-/** One dial: the range input, its live readout, and the guidance for the saved value. */
-function axisControl(axis: PersonalityAxis, value: number): SafeHtml {
+/**
+ * One dial: the slider, its value, and the sentence she is given at that value.
+ *
+ * The readout needs the same band text the prompt uses, so it is handed over as data rather
+ * than written a second time in the page script. One source, two readers.
+ */
+function dial(axis: PersonalityAxis, value: number): Control {
   const definition = AXIS_DEFINITIONS[axis];
-  // The client-side readout needs the same band text the prompt uses, so it is handed
-  // over as data rather than reimplemented in the asset. One source, two readers.
+  const def = DEFAULT_PERSONALITY[axis];
   const bands = JSON.stringify(definition.bands.map((band) => [band.upTo, band.guidance]));
+  const anchored = referenceFor(axis, value).at;
 
-  return html`<div class="personality-axis" data-personality-axis="${axis}">
-    <div class="personality-axis-head">
-      <label class="personality-axis-label" for="axis-${axis}">${definition.label}</label>
-      <output class="personality-axis-value" data-personality-value>${String(value)}</output>
-    </div>
-    <p class="personality-axis-summary">${definition.summary}</p>
-    <input
-      id="axis-${axis}"
-      class="personality-slider"
-      type="range"
-      name="${axis}"
-      min="${String(AXIS_MIN)}"
-      max="${String(AXIS_MAX)}"
-      step="1"
-      value="${String(value)}"
-      data-personality-bands="${bands}"
-    />
-    <div class="personality-axis-ends">
-      <span>${String(AXIS_MIN)} ${definition.lowLabel}</span>
-      <span>${definition.highLabel} ${String(AXIS_MAX)}</span>
-    </div>
-    <p class="personality-axis-guidance" data-personality-guidance>${bandFor(axis, value).guidance}</p>
-    <details class="personality-axis-references">
-      <summary>Calibration: ${definition.situation}</summary>
-      <ul>
-        ${definition.references.map(
-          (reference) =>
-            html`<li>
-              <strong>${String(reference.at)} of 10</strong>
-              <span
-                >"${reference.reply}"${reference.at === referenceFor(axis, value).at
-                  ? ' (anchored at the saved value)'
-                  : ''}</span
-              >
-            </li>`,
-        )}
-      </ul>
-    </details>
-  </div>`;
+  return {
+    name: axis,
+    wide: true,
+    changed: value !== def,
+    defaultText: `${String(def)} of ${String(AXIS_MAX)}`,
+    html: html`<div class="dial" data-personality-axis="${axis}">
+      <div class="dial-top">
+        <input
+          id="axis-${axis}"
+          class="dial-in"
+          type="range"
+          name="${axis}"
+          form="${FORM_ID}"
+          min="${String(AXIS_MIN)}"
+          max="${String(AXIS_MAX)}"
+          step="1"
+          value="${String(value)}"
+          data-default="${String(def)}"
+          data-ctl="${axis}"
+          aria-label="${definition.label}, ${String(AXIS_MIN)} to ${String(AXIS_MAX)}"
+          aria-describedby="axis-${axis}-told"
+          data-personality-bands="${bands}"
+        />
+        <span class="dial-num"
+          ><output class="dial-val" for="axis-${axis}" data-personality-value>${String(value)}</output
+          ><span class="un">of ${String(AXIS_MAX)}</span></span
+        >
+      </div>
+      <div class="dial-ends" aria-hidden="true">
+        <span>${String(AXIS_MIN)}: ${definition.lowLabel}</span>
+        <span>${String(AXIS_MAX)}: ${definition.highLabel}</span>
+      </div>
+      <p class="dial-told" id="axis-${axis}-told">
+        <span class="mut">She is told:</span>
+        <span data-personality-guidance>${bandFor(axis, value).guidance}</span>
+      </p>
+      <details class="dial-ex" data-dz>
+        <summary class="tb">
+          <span>How that sounds when ${definition.situation}</span>
+          <svg class="chv" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 8l4 4-4 4" /></svg>
+        </summary>
+        <div class="dzc">
+          <div>
+            <ul class="dial-refs">
+              ${definition.references.map(
+                (reference) =>
+                  html`<li>
+                    <span class="dial-at">At ${String(reference.at)}</span>
+                    <span
+                      >"${reference.reply}"${reference.at === anchored
+                        ? html` <span class="mut">(the example she is given at the saved value)</span>`
+                        : ''}</span
+                    >
+                  </li>`,
+              )}
+            </ul>
+          </div>
+        </div>
+      </details>
+    </div>`,
+  };
 }
 
-function editorCard(active: BotOnboardingProfile, csrf: string): SafeHtml {
-  const personality = active.personality;
-
-  return card(
-    'Character and voice',
-    html`<form method="post" action="/ai/personality" class="flex flex-col gap-5">
-      <input type="hidden" name="_csrf" value="${csrf}" />
-      <input type="hidden" name="id" value="${String(active.id)}" />
-
-      <label class="flex flex-col gap-1 text-sm">
-        <span class="font-medium text-slate-700">Base character</span>
-        <textarea
-          name="baseCharacter"
-          rows="5"
-          maxlength="${String(BASE_CHARACTER_MAX_CHARS)}"
-          placeholder="Who she is, in your own words. This outranks any generic idea of a chat assistant."
-          class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
-        >
-${personality.baseCharacter}</textarea
-        >
-        <span class="text-xs text-slate-500">
-          Up to ${String(BASE_CHARACTER_MAX_CHARS)} characters, sent at the top of every
-          conversation prompt. Leaving it empty is a valid choice and reads as not configured:
-          she then falls back to a plain cyberpunk framing and the dials alone.
-        </span>
-      </label>
-
-      <label class="flex flex-col gap-1 text-sm">
-        <span class="font-medium text-slate-700">Origin</span>
-        <textarea
-          name="origin"
-          rows="14"
-          maxlength="${String(ORIGIN_MAX_CHARS)}"
-          placeholder="What she is and where she came from. Left empty, she simply has no history to draw on."
-          class="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono text-xs leading-relaxed"
-        >
-${personality.origin}</textarea
-        >
-        <span class="text-xs text-slate-500">
-          Up to ${String(ORIGIN_MAX_CHARS)} characters. The base character above is
-          <strong>how she sounds</strong>; this is <strong>what she is and where she came
-          from</strong>. It is sent as background she may speak from when someone asks who or what
-          she is, never as a script: she is told not to recite it, not to quote it, and not to
-          raise it unprompted. She may not invent a past, so this is where a true one comes from.
-          Leaving it empty is a valid choice and means she has no history to draw on.
-        </span>
-      </label>
-
-      <div class="personality-axes">
-        ${PERSONALITY_AXES.map((axis) => axisControl(axis, personality[axis]))}
-      </div>
-      <p class="text-xs text-slate-500">
-        <strong>Verbosity buys length and nothing else.</strong> It raises the character
-        bound as well as telling her to be expansive, so the two agree instead of the cap
-        quietly truncating her. Everything above it is unchanged at every value: the
-        permissiveness ceiling, the blocked names, the placeholder and mention stripping.
-        Be honest with yourself about the room, though. A busy group and a setting of 9 is a
-        wall of text arriving every time somebody speaks to her, and the members who did not
-        ask are the ones who pay for it.
-      </p>
-
-      <button
-        type="submit"
-        class="self-start rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
-      >
-        Save personality
-      </button>
-    </form>`,
+/** What a dial's row says under its name. Verbosity is the one that also moves a limit. */
+function dialHint(axis: PersonalityAxis, value: number): string {
+  const summary = AXIS_DEFINITIONS[axis].summary;
+  if (axis !== 'verbosity') return summary;
+  const lowest = VERBOSITY_BUDGET_CHARS[0] ?? replyCharBudget(AXIS_MIN);
+  const highest = VERBOSITY_BUDGET_CHARS[VERBOSITY_BUDGET_CHARS.length - 1] ?? replyCharBudget(AXIS_MAX);
+  return (
+    `${summary} It also sets the longest reply she may write: from ${String(lowest)} characters at ` +
+    `${String(AXIS_MIN)} to ${String(highest)} at ${String(AXIS_MAX)}, and ${String(replyCharBudget(value))} at the saved value. ` +
+    'It changes nothing else. In a busy group a high value is a long message every time somebody speaks to her.'
   );
+}
+
+function characterSection(active: BotOnboardingProfile, csrf: string): SafeHtml {
+  const personality = active.personality;
+  return section({
+    title: 'Who she is',
+    id: 'character',
+    purpose:
+      'Her character and her history, in your own words. A change holds from her next reply, with no restart.',
+    scope: 'bot',
+    botName: active.displayName,
+    form: { action: '/ai/personality', csrf, hidden: { id: active.id }, id: FORM_ID, save: 'Save personality' },
+    rows: [
+      row({
+        label: 'Base character',
+        hint: html`How she sounds. Up to ${String(BASE_CHARACTER_MAX_CHARS)} characters, given to her at the top of
+          every conversation. Left empty she has no character of her own and speaks from the dials alone.`,
+        control: field.area('baseCharacter', personality.baseCharacter, {
+          rows: 5,
+          maxlength: BASE_CHARACTER_MAX_CHARS,
+          placeholder: 'Who she is, in your own words.',
+          def: DEFAULT_PERSONALITY.baseCharacter,
+          defText: 'empty',
+        }),
+      }),
+      row({
+        label: 'Origin',
+        hint: html`Up to ${String(ORIGIN_MAX_CHARS)} characters. The base character is how she sounds; this is what
+          she is and where she came from. She may speak from it when somebody asks who or what she is. She is told
+          not to recite it, not to quote it and not to bring it up herself. She may not invent a past, so this is
+          where a true one comes from. Left empty she has no history to draw on.`,
+        control: field.area('origin', personality.origin, {
+          rows: 14,
+          maxlength: ORIGIN_MAX_CHARS,
+          mono: true,
+          placeholder: 'What she is and where she came from.',
+          def: DEFAULT_ORIGIN,
+          defText: 'the history a new bot starts with',
+        }),
+      }),
+    ],
+  });
+}
+
+function dialsSection(active: BotOnboardingProfile): SafeHtml {
+  const personality = active.personality;
+  return section({
+    title: 'How strongly it shows',
+    id: 'dials',
+    purpose: html`${String(PERSONALITY_AXES.length)} dials from ${String(AXIS_MIN)} to ${String(AXIS_MAX)}. They shape
+      free conversation and her answers to a nickname. They do not reach the fixed replies: what she says when
+      somebody publishes, asks for a count or a price is worded on
+      <a href="/character/voice">Voice and texts</a>, and consent is never reworded by a dial.`,
+    scope: 'bot',
+    botName: active.displayName,
+    rows: PERSONALITY_AXES.map((axis) =>
+      row({
+        label: AXIS_DEFINITIONS[axis].label,
+        hint: dialHint(axis, personality[axis]),
+        control: dial(axis, personality[axis]),
+      }),
+    ),
+    body: html`<div class="sa sa-nojs">
+      <button type="submit" class="bt b1" form="${FORM_ID}">Save personality</button>
+    </div>`,
+  });
 }
 
 /**
  * The limit, stated where an operator dialling permissiveness to 10 will read it.
  *
  * Rendered from the same registry records the prompt is assembled from (CCB-S4-039), so
- * this card cannot drift into describing a boundary the code does not send. The count is
+ * this section cannot drift into describing a boundary the code does not send. The count is
  * read off the records rather than written into the copy, for the same reason.
  */
-function ceilingCard(rules: PromptRuleSet): SafeHtml {
+function ceilingSection(rules: PromptRuleSet): SafeHtml {
   const lines = ceilingRuleTexts(rules);
-  return card(
-    'The limit that is not a dial',
-    html`
-      <p class="text-sm text-slate-600">
-        Permissiveness scales how cheeky she is <strong>below</strong> a fixed line. It does not
-        move the line, and no value of it can. These ${String(lines.length)} sentences are sent on
-        every conversation prompt, at every dial value, and also when no personality is configured
-        at all.
-      </p>
-      <ul class="mt-3 space-y-2 text-sm text-slate-700">
+  return section({
+    title: 'The limit no dial moves',
+    id: 'limit',
+    purpose: html`Permissiveness scales how far she goes below a fixed line. It does not move the line, and no value
+      of it can. These ${String(lines.length)} sentences are given to her in every conversation, at every dial
+      value, and also when no character is written at all.`,
+    scope: 'all',
+    aside: textLink('/character/book?q=ceiling.', 'These laws in the Book'),
+    body: html`<div class="cb">
+      <ul class="limit-lines">
         ${lines.map((line) => html`<li>${line}</li>`)}
       </ul>
-    `,
-  );
+    </div>`,
+  });
 }
 
-/** What the model is actually told, for the SAVED values. The proof the dial reaches it. */
-
-function promptCard(
-  rules: PromptRuleSet,
-  personality: BotPersonality,
-  identity: BotIdentity,
-  music: MusicPromptFacts | undefined,
-): SafeHtml {
-  const voice = conversationVoice(rules, personality, identity, undefined, music).join('\n');
-  return card(
-    'What the model is told',
-    html`
-      <p class="text-sm text-slate-600">
-        The voice section of the prompt, built from the values saved above, including the origin
-        in full and the instructions that tell her to draw on it rather than recite it. Her name,
-        what she is, the links and the names she refuses all come from the
-        <a class="underline" href="/interaction/addressing">Interaction settings</a>, not from
-        here.
-        ${music === undefined
-          ? null
-          : html` The library lines are in it too, counted live from what this bot's
-              <a class="underline" href="/music">playlist assignments</a> reach, because that is
-              what she is told at reply time.`}
-      </p>
-      <p class="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-        <strong>The model she runs on is a GIVEN FACT, not prose.</strong> It is read live from
-        the <a class="underline" href="/ai/models">Models page</a> and rendered into the prompt
-        below, so changing the reply model changes what she says she is running with no restart
-        and no edit to her history. It used to be a sentence in her origin, and she went on
-        naming a nine-billion-parameter model long after the operator had moved off it. If the
-        line is absent below, no runtime is initialised and she is told nothing about a model
-        rather than being told a stale one.
-      </p>
-      <pre class="personality-prompt">${voice}</pre>
-    `,
-  );
-}
-
-function emptyBody(): SafeHtml {
-  return card(
-    'No bot profile yet',
-    html`
-      <p class="text-sm text-slate-600">
-        A personality belongs to a bot, and there is no bot profile to dial. Create one first, and
-        give it a base character while you are there.
-      </p>
-      <a
-        class="mt-3 inline-flex rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
-        href="/ai/onboarding"
-        >Open the bot setup</a
-      >
-    `,
-  );
-}
-
-function body(
-  profiles: BotOnboardingProfile[],
-  requested: string | undefined,
-  csrf: string,
-  identity: BotIdentity,
-  rules: PromptRuleSet,
-  music: MusicPromptFacts | undefined,
-): SafeHtml {
-  const active = selectedProfile(profiles, requested);
-  if (!active) return emptyBody();
-
-  return html`
-    ${card(
-      'What this page governs',
-      html`<p class="text-sm text-slate-600">
-          These settings shape <strong>free conversation</strong>, when a member is talking to
-          her and no command produced an answer, and <strong>nickname retorts</strong>, where the
-          operator's retort supplies the words and these dials supply the voice.
-        </p>
-        <p class="mt-3 text-sm text-slate-600">
-          They do <strong>not</strong> touch the deterministic replies. What she says when
-          someone publishes, when she reports a count or quotes a price is composed by the
-          application from the persona copy on the
-          <a class="underline" href="/interaction/voice">Voice page</a>, and the personality has
-          no reach into any of it. Consent stays deterministic in every direction.
-        </p>`,
-    )}
-    <div class="mt-4">${whichBotCard(profiles, active)}</div>
-    <div class="mt-4">${editorCard(active, csrf)}</div>
-    <div class="mt-4 grid gap-4 lg:grid-cols-2">
-      ${ceilingCard(rules)} ${promptCard(rules, active.personality, identity, music)}
-    </div>
-  `;
+function toldSection(active: BotOnboardingProfile, fromUrl: boolean): SafeHtml {
+  const href = `/character/told${fromUrl ? `?bot=${String(active.id)}` : ''}#voice`;
+  return section({
+    title: 'The text this makes',
+    id: 'told',
+    purpose:
+      'What the character, the origin and the dials above turn into when they are handed to the model. It is read on a page of its own and changed here.',
+    scope: 'bot',
+    botName: active.displayName,
+    rows: [
+      row({
+        label: 'What she is told',
+        hint: 'Her voice as the model is given it, built from the saved values: the character, the origin in full and the sentence of every dial.',
+        control: linkButton(href, 'Read it'),
+      }),
+    ],
+  });
 }
 
 export function registerAiPersonality(app: FastifyInstance, ctx: ViewContext): void {
-  app.get<{ Querystring: PersonalityQuery }>('/ai/personality', async (req, reply) => {
+  app.get<{ Querystring: PersonalityQuery }>('/character/personality', async (req, reply) => {
     const profiles = await listBotOnboardingProfiles(ctx.db);
     // Read here rather than from the cached service, so the page shows the registry as it is
-    // in the database it is looking at. The console previews the prompt; a preview built
-    // from a cache the harness never registered would be a preview of nothing.
+    // in the database it is looking at.
     const rules = await listPromptRules(ctx.db);
     const selection = resolveSelectedBot(
       profiles,
       req.query.bot,
       req.session?.selectedBotProfileId ?? null,
     );
-    // The DJ sheet, when the music plugin is on for this bot (D-220). The preview must
-    // show the prompt that is actually built, and since D-218 that prompt carries the
-    // library's numbers; a voice block without them was a prompt nobody receives.
-    const music = await previewMusicFacts(ctx, selection.selectedId);
+    const csrf = req.session?.csrfToken ?? '';
+    const active = selectedProfile(profiles, selection.selectedId);
     reply.type('text/html');
 
-    return renderAiPage(
-      'AI Personality',
-      // The dial count is DERIVED (CCB-S5-063): this subtitle said "the four dials" for
-      // the whole life of the verbosity axis, exactly as migration 035 predicted it would.
-      `Her base character and the ${String(Object.keys(AXIS_DEFINITIONS).length)} dials that decide how she sounds when she is talking rather than executing.`,
-      'ai:personality',
-      req.session?.csrfToken ?? '',
-      req.query,
-      aiRuntimeSnapshot(),
-      // Her name, label, links and refused names all come from the Interaction
-      // settings, not from this page, and the preview must show the prompt that is
-      // actually built or it would be a second implementation of it that can quietly
-      // disagree (CCB-S4-030, CCB-S4-031).
-      body(
-        profiles,
-        selection.selectedId === null ? undefined : String(selection.selectedId),
-        req.session?.csrfToken ?? '',
-        // The live reply model, so the preview is the prompt (CCB-S4-042). A preview that
-        // omitted it would be a second description of the prompt rather than the prompt.
-        // The SELECTED bot's effective record, from the rows (CCB-S5-063): wake words are
-        // per bot since CCB-S5-006, and this read the shared one, so the preview named the
-        // wrong bot on a multi-bot deployment.
-        await previewIdentityFor(ctx.db, ctx.interaction.get(), selection.selectedId),
-        rules,
-        music,
-      ),
-      html`<script src="/assets/admin-personality.js" defer></script>`,
-      // ── THE SIDEBAR SWITCHER, REPLACING THIS PAGE'S OWN (CCB-S5-011) ──
-      //
-      // This page had a dropdown of its own, in a card, which is one of the four separate
-      // controls the operator was reading as four consoles. It resolves through the same
-      // function every settings page uses now, so a switch made here holds on the
-      // Interaction page and the Book, and the session remembers it.
-      { ...selection, returnTo: '/ai/personality' },
-    );
+    const body = active
+      ? html`${characterSection(active, csrf)}${dialsSection(active)}${ceilingSection(rules)}${toldSection(
+          active,
+          selection.fromUrl,
+        )}`
+      : notice(
+          'warn',
+          'There is no bot yet',
+          'A personality belongs to a bot. Create one first, and give it a base character while you are there.',
+          linkButton('/engine/bot-setup?new=1', 'Create a bot', 'primary'),
+        );
+
+    return page({
+      title: 'Personality',
+      active: 'character:personality',
+      csrfToken: csrf,
+      head: html`<script src="/assets/admin-personality.js" defer></script>`,
+      // The top bar names the bot and switches it (CCB-S5-011): one control for one choice,
+      // the same on every page, and the session remembers it.
+      botSwitcher: { ...selection, returnTo: '/character/personality' },
+      body: html`${pageHead('character:personality')}${flash(req.query)}${body}`,
+    });
   });
 
   app.post<{ Body: Record<string, unknown> }>('/ai/personality', async (req, reply) => {
@@ -411,7 +328,7 @@ export function registerAiPersonality(app: FastifyInstance, ctx: ViewContext): v
       await updateBotPersonality(
         ctx.db,
         id,
-        // The four axes arrive as strings from range inputs. `updateBotPersonality`
+        // The axes arrive as strings from range inputs. `updateBotPersonality`
         // normalizes and clamps, so a tampered value is bounded rather than fatal, and
         // the DDL refuses anything that somehow gets past that.
         {
@@ -430,10 +347,10 @@ export function registerAiPersonality(app: FastifyInstance, ctx: ViewContext): v
       // an operator would move a slider, talk to her, and hear the old voice.
       invalidateBotPersonality();
 
-      return reply.redirect(`/ai/personality${back}${back ? '&' : '?'}saved=1`);
+      return reply.redirect(`/character/personality${back}${back ? '&' : '?'}saved=1`);
     } catch (error) {
       return reply.redirect(
-        `/ai/personality${back}${back ? '&' : '?'}error=` +
+        `/character/personality${back}${back ? '&' : '?'}error=` +
           encodeURIComponent(errorMessage(error)),
       );
     }

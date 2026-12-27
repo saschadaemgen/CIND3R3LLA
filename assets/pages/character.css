@@ -1,3 +1,338 @@
 /* Admin Panel, page styles: character (CCB-S6-035). Only what the shared parts in panel.css do not
    already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
    for a warning. */
+
+/* ── Personality: one dial ─────────────────────────────────────────────── */
+
+.dial {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.dial-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+/* The slider: a thin rule and a square white handle. A real range input, so the arrow keys,
+   Home and End move it and it submits with the form. */
+.app input[type='range'].dial-in {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.dial-in::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--rule-2);
+}
+.dial-in::-moz-range-track {
+  height: 2px;
+  background: var(--rule-2);
+}
+.dial-in::-moz-range-progress {
+  height: 2px;
+  background: var(--fg);
+}
+.dial-in::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 22px;
+  margin-top: -10px;
+  border: 0;
+  border-radius: 0;
+  background: var(--fg);
+}
+.dial-in::-moz-range-thumb {
+  width: 14px;
+  height: 22px;
+  border: 0;
+  border-radius: 0;
+  background: var(--fg);
+}
+.dial-in:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.dial-num {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 68px;
+  justify-content: flex-end;
+}
+.dial-val {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 22px;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.dial-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  /* The labels end where the slider ends, not under the number beside it. */
+  padding-right: 84px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mute);
+}
+.dial-ends > :last-child {
+  text-align: right;
+}
+.dial-told {
+  margin: 6px 0 0;
+  color: var(--fg-2);
+}
+.dial-ex > summary {
+  cursor: pointer;
+}
+.dial-refs {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+  padding: 4px 0 8px;
+  list-style: none;
+  color: var(--fg-3);
+}
+.dial-refs > li {
+  display: contents;
+}
+.dial-at {
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+.limit-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--fg-2);
+}
+
+/* ── The Book: one law in a list ───────────────────────────────────────── */
+
+.rw.law {
+  align-items: flex-start;
+}
+.law .rl {
+  gap: 6px;
+}
+.law-id {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.law-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+/* The text of a law is the thing to read: full strength, at a measure a sentence can hold. */
+.law-text {
+  display: block;
+  max-width: 760px;
+  margin: 0;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.law-text-lead {
+  margin-top: 12px;
+  font-size: 16px;
+  line-height: 26px;
+  color: var(--fg);
+}
+.law-go {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-left: auto;
+}
+.alarm-laws {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.alarm-law {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.book-search {
+  flex: 1 1 320px;
+}
+.book-search .fw {
+  flex: 1 1 200px;
+  width: auto;
+  max-width: 420px;
+}
+details.shipped {
+  display: block;
+}
+details.shipped > summary {
+  cursor: pointer;
+}
+
+/* ── Two texts side by side: now and after, was and now ────────────────── */
+
+.cmp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  background: var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.cmp > div {
+  min-width: 0;
+  padding: 16px var(--px);
+  background: var(--bg);
+}
+.cmp-in {
+  margin: 12px 0 4px;
+  border: 1px solid var(--rule);
+}
+.cmp-in > div {
+  padding: 12px 14px;
+}
+.cmp-h {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+@media (min-width: 1100px) {
+  .cmp {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+/* What she is told is prose in a fixed-width face: it wraps, and it keeps a readable measure. */
+.told-text {
+  max-width: 760px;
+  margin: 0;
+}
+
+/* ── History: one change ───────────────────────────────────────────────── */
+
+.chg-item > p {
+  margin: 8px 0 0;
+  color: var(--fg-2);
+}
+.chg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.chg-when {
+  margin-left: auto;
+}
+.chg-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 10px;
+}
+
+/* ── What she is told: one kind of reply, closed until asked for ───────── */
+
+.told-kind > summary {
+  cursor: pointer;
+  flex-wrap: nowrap;
+}
+.told-size {
+  flex: none;
+  margin-left: auto;
+}
+
+/* ── The Recital ───────────────────────────────────────────────────────── */
+
+.beats {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.beat {
+  display: flex;
+  gap: 16px;
+}
+.beat-n {
+  flex: none;
+  width: 20px;
+  padding-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.beat-t {
+  font-weight: 600;
+  margin-right: 8px;
+}
+.beat-laws {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  max-width: 760px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.beat-laws a {
+  color: var(--fg-3);
+  text-decoration: none;
+}
+.beat-laws a:hover {
+  color: var(--fg);
+}
+.chap-pic {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.chap-has,
+.chap-up {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.chap-img {
+  display: block;
+  height: 96px;
+  width: auto;
+  max-width: 100%;
+}
+
+/* A note under the rows of a section: quieter than a setting, and its paragraphs apart. */
+.notes p {
+  color: var(--fg-3);
+}
+.notes p + p {
+  margin-top: 10px;
+}
+.notes strong {
+  color: var(--fg);
+}
+

@@ -1,19 +1,20 @@
 /**
- * The Recital page (CCB-S4-047, D-149): the Book as a performance.
+ * The Recital page (CCB-S4-047, D-149): the Book as a performance. Rebuilt in sections under
+ * CCB-S6-035, at Character, The Recital.
  *
  * ── WHAT THIS PAGE IS FOR ────────────────────────────────────────────────────
  *
- * The Book page answers "what are her rules". This one answers "what does a member actually
+ * The Book page answers "what are her laws". This one answers "what does a member actually
  * hear when they ask for them", which is a different question with a different failure mode.
  * Every check on the recital can be green while the reading is wrong: chapters in an order
  * that makes no sense, an image nobody assigned, a bound that quietly drops two chapters, or
  * a law sitting in no chapter at all and therefore never read.
  *
- * So the page shows the PLAN, not the configuration: the beats in order, what each one holds,
- * how many rules it leaves unread, and, loudly, which nameable rules no chapter claims. That
- * last one exists because of D-105. A rule a later migration adds lands in a family's chapter
- * automatically; a rule in a NEW family lands nowhere, the recital keeps working, and nothing
- * would say a law had stopped being read out.
+ * So the page shows the PLAN, not the configuration: the messages in order, what each one
+ * holds, how many laws it leaves unread, and, loudly, which quotable laws no chapter claims.
+ * That last one exists because of D-105. A law a later migration adds lands in a family's
+ * chapter automatically; a law in a NEW family lands nowhere, the recital keeps working, and
+ * nothing would say a law had stopped being read out.
  *
  * ── AND WHY THE IMAGE ARRIVES AS BASE64 ──────────────────────────────────────
  *
@@ -40,6 +41,7 @@ import {
 import { FOLLOW_UP_MAX_RULES } from '../../interaction/rule-overview.js';
 import { countRuleInvocations, listRecentRuleInvocations } from '../../db/rule-invocations.js';
 import {
+  DEFAULT_RECITAL_SETTINGS,
   RECITAL_MAX_MESSAGES,
   RECITAL_MAX_PACING_MS,
   RECITAL_MIN_MESSAGES,
@@ -49,475 +51,438 @@ import {
   unassignedRules,
   type RecitalChapter,
 } from '../../interaction/recital.js';
+import { DEFAULT_INTERACTION } from '../../interaction/settings.js';
 import { log } from '../../log.js';
-import { html, page, raw, type SafeHtml } from '../html.js';
+import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
-import { badge, card, fmtDate, pageHeader } from './ui.js';
+import {
+  actionForm,
+  factList,
+  field,
+  flash,
+  fmtDate,
+  pageHead,
+  row,
+  section,
+  table,
+  tag,
+} from './ui.js';
+
+/** Where the page is read. Its forms still post to `/book/recital/...`. */
+const RECITAL = '/character/recital';
 
 function bodyString(body: unknown, key: string): string {
   const value = (body as Record<string, unknown> | null)?.[key];
   return typeof value === 'string' ? value : '';
 }
 
-const INPUT_CLS =
-  'w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm focus:border-slate-400 focus:outline-none';
+function plural(n: number, one: string, many: string): string {
+  return `${String(n)} ${n === 1 ? one : many}`;
+}
 
-function chapterCard(
+/** What the record calls the two decisions it holds, in words. */
+const DECISIONS: Record<string, string> = {
+  'pre-search': 'A lookup refused before any search',
+  disclosure: 'Refused to say which laws are withheld',
+  moderation: 'A moderation decision',
+};
+
+function chapterSection(
   chapter: RecitalChapter,
   claimed: number,
   read: number,
   csrf: string,
 ): SafeHtml {
-  return card(
-    `${String(chapter.ord)}. ${chapter.titleEn}`,
-    html`
-      <div class="mb-3 flex flex-wrap items-center gap-2">
-        ${chapter.enabled ? badge('in the reading', 'green') : badge('skipped', 'slate')}
-        ${chapter.imagePath ? badge('image', 'blue') : badge('text only', 'slate')}
-        <span class="text-xs text-slate-500">
-          ${String(read)} of ${String(claimed)} rules read
-        </span>
-      </div>
-      <form method="post" action="/book/recital/chapter/${chapter.id}" class="grid gap-3">
-        <input type="hidden" name="_csrf" value="${csrf}" />
-        <div class="grid gap-3 sm:grid-cols-2">
-          <label class="flex flex-col gap-1 text-sm">
-            <span class="font-medium text-slate-700">Title (English)</span>
-            <input name="titleEn" value="${chapter.titleEn}" class="${INPUT_CLS}" />
-          </label>
-          <label class="flex flex-col gap-1 text-sm">
-            <span class="font-medium text-slate-700">Title (German)</span>
-            <input name="titleDe" value="${chapter.titleDe}" class="${INPUT_CLS}" />
-          </label>
-        </div>
-        <label class="flex flex-col gap-1 text-sm">
-          <span class="font-medium text-slate-700">Rules in this chapter</span>
-          <input name="rulePrefixes" value="${chapter.rulePrefixes.join(', ')}" class="${INPUT_CLS}" />
-          <span class="text-xs text-slate-500">
-            Rule id prefixes, comma separated. The LONGEST match wins across all chapters, so
-            <code>prompt.</code> can be split by giving another chapter
-            <code>prompt.person-name-guard.</code>. A rule a later migration adds to a family
-            already listed here needs no action; one in a new family appears under "claimed by
-            no chapter" below.
-          </span>
-        </label>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <label class="flex flex-col gap-1 text-sm">
-            <span class="font-medium text-slate-700">If the model says nothing usable (English)</span>
-            <input name="fallbackEn" value="${chapter.fallbackEn}" class="${INPUT_CLS}" />
-          </label>
-          <label class="flex flex-col gap-1 text-sm">
-            <span class="font-medium text-slate-700">If the model says nothing usable (German)</span>
-            <input name="fallbackDe" value="${chapter.fallbackDe}" class="${INPUT_CLS}" />
-          </label>
-        </div>
-        <p class="text-xs text-slate-500">
-          The fallback is what she reads when the model fails. It is never empty, because the
-          chapter ships either way: a model failure costs the flourish, never the law.
-        </p>
-        <label class="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="enabled" ${chapter.enabled ? raw('checked') : ''} class="rounded" />
-          <span>Read this chapter</span>
-        </label>
-        <div>
-          <button
-            type="submit"
-            class="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
-          >
-            Save chapter
-          </button>
-        </div>
-      </form>
-
-      <div class="mt-4 border-t border-slate-200 pt-4">
-        <p class="text-sm font-medium text-slate-700">Image</p>
-        ${chapter.imagePath
-          ? html`<div class="mt-2 flex flex-wrap items-center gap-3">
-              <img
-                src="/book/recital/chapter/${chapter.id}/image"
-                alt="Chapter illustration"
-                class="h-24 rounded-lg border border-slate-200"
-              />
-              <form method="post" action="/book/recital/chapter/${chapter.id}/image/clear">
-                <input type="hidden" name="_csrf" value="${csrf}" />
-                <button
-                  type="submit"
-                  class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-                >
-                  Remove
-                </button>
-              </form>
-            </div>`
-          : html`<p class="mt-1 text-xs text-slate-500">
-              No image. This chapter ships as text, which is a normal state: a missing image
-              never blocks a chapter.
-            </p>`}
-        <form
-          method="post"
-          action="/book/recital/chapter/${chapter.id}/image"
-          data-image-upload
-          class="mt-3 flex flex-wrap items-center gap-2"
-        >
-          <input type="hidden" name="_csrf" value="${csrf}" />
-          <input type="hidden" name="imageData" value="" />
-          <input type="file" accept="image/*" class="text-sm" />
-          <button
-            type="submit"
-            class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-          >
-            Upload
-          </button>
-          <span data-image-upload-status class="text-xs text-slate-500"></span>
-        </form>
-      </div>
-    `,
-  );
+  const formId = `chapter-form-${chapter.id}`;
+  const at = `chapter-${chapter.id}`;
+  return section({
+    title: `Chapter ${String(chapter.ord)}: ${chapter.titleEn}`,
+    id: at,
+    purpose: html`One chapter of the reading: its title, the laws it claims and the picture sent with it. At the
+      present length ${String(read)} of its ${plural(claimed, 'law is', 'laws are')} read.`,
+    scope: 'all',
+    aside: html`${chapter.enabled ? tag('in the reading', 'on') : tag('skipped', 'off')}
+    ${chapter.imagePath ? tag('with a picture') : tag('text only', 'off')}`,
+    rows: [
+      row({
+        label: 'Title, English',
+        id: `${at}-title-en`,
+        hint: 'What the chapter is called when she reads to an English speaking group.',
+        control: field.text('titleEn', chapter.titleEn, { form: formId }),
+      }),
+      row({
+        label: 'Title, German',
+        id: `${at}-title-de`,
+        hint: 'What the chapter is called when she reads to a German speaking group.',
+        control: field.text('titleDe', chapter.titleDe, { form: formId }),
+      }),
+      row({
+        label: 'Read this chapter',
+        id: `${at}-enabled`,
+        hint: 'Off: the chapter is skipped, and its laws are not read out by any other chapter.',
+        control: field.toggle('enabled', chapter.enabled, { form: formId, label: 'Read this chapter' }),
+      }),
+      row({
+        label: 'Picture',
+        id: `${at}-picture`,
+        hint: html`Sent with the chapter's message. Without one the chapter is sent as text, which is a normal
+          state: a missing picture never holds a chapter back. The server re-encodes what you upload.
+          <noscript>Uploading a picture needs scripts switched on in this browser.</noscript>`,
+        control: html`<div class="chap-pic">
+          ${chapter.imagePath
+            ? html`<div class="chap-has">
+                <img src="/book/recital/chapter/${chapter.id}/image" alt="The picture of this chapter" class="chap-img" />
+                ${actionForm({
+                  action: `/book/recital/chapter/${chapter.id}/image/clear`,
+                  csrf,
+                  label: 'Remove the picture',
+                  small: true,
+                })}
+              </div>`
+            : null}
+          <form method="post" action="/book/recital/chapter/${chapter.id}/image" data-image-upload class="chap-up">
+            <input type="hidden" name="_csrf" value="${csrf}" />
+            <input type="hidden" name="imageData" value="" />
+            <input type="file" accept="image/*" aria-label="A picture for chapter ${String(chapter.ord)}" />
+            <button type="submit" class="bt b2 bt-s">${chapter.imagePath ? 'Replace' : 'Upload'}</button>
+            <span data-image-upload-status class="mut sm">Choose a picture first.</span>
+          </form>
+        </div>`,
+      }),
+    ],
+    advanced: [
+      row({
+        label: 'Laws in this chapter',
+        id: `${at}-prefixes`,
+        hint: html`The beginnings of law ids, separated by commas. The longest match wins across all chapters, so
+          <code>prompt.</code> can be split by giving another chapter <code>prompt.person-name-guard.</code>. A new
+          law in a family listed here needs nothing done; one in a new family shows on this page as claimed by no
+          chapter.`,
+        control: field.text('rulePrefixes', chapter.rulePrefixes.join(', '), { form: formId, mono: true }),
+      }),
+      row({
+        label: 'Line if the model says nothing usable, English',
+        id: `${at}-fallback-en`,
+        hint: 'What she reads to lead into the chapter when the model fails. Never empty: a model failure costs the flourish, never the law.',
+        control: field.text('fallbackEn', chapter.fallbackEn, { form: formId }),
+      }),
+      row({
+        label: 'Line if the model says nothing usable, German',
+        id: `${at}-fallback-de`,
+        hint: 'The same line for a German speaking group. Never empty.',
+        control: field.text('fallbackDe', chapter.fallbackDe, { form: formId }),
+      }),
+    ],
+    // The settings of this chapter belong to this form by its id. They cannot sit INSIDE it:
+    // the picture has two forms of its own in the rows above, and a form may not hold a form.
+    body: html`<form method="post" action="/book/recital/chapter/${chapter.id}" id="${formId}" data-save>
+      <input type="hidden" name="_csrf" value="${csrf}" />
+      <div class="sa sa-nojs"><button type="submit" class="bt b1">Save chapter ${String(chapter.ord)}</button></div>
+    </form>`,
+  });
 }
 
 export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
-  app.get<{ Querystring: { saved?: string; error?: string } }>(
-    '/book/recital',
-    async (req, reply) => {
-      const csrf = req.session?.csrfToken ?? '';
-      const chapters = await listRecitalChapters(ctx.db);
-      const rules = await listPromptRules(ctx.db);
-      const s = ctx.interaction.get().recital;
-      const plan = planRecital(chapters, rules, { lang: 'en', maxMessages: s.maxMessages });
-      const orphans = unassignedRules(chapters, rules);
-      const scene = ctx.interaction.get().bookScene;
-      const record = ctx.interaction.get().invocationRecord;
-      const invocations = record.enabled ? await listRecentRuleInvocations(ctx.db, 100) : [];
-      // The COUNT is the table's, not the page's (CCB-S5-063): "N recorded decisions" used
-      // to be the length of this 100-row fetch, silently understating past 100.
-      const invocationTotal = record.enabled ? await countRuleInvocations(ctx.db) : 0;
+  app.get<{ Querystring: { saved?: string; error?: string } }>(RECITAL, async (req, reply) => {
+    const csrf = req.session?.csrfToken ?? '';
+    const chapters = await listRecitalChapters(ctx.db);
+    const rules = await listPromptRules(ctx.db);
+    const s = ctx.interaction.get().recital;
+    const plan = planRecital(chapters, rules, { lang: 'en', maxMessages: s.maxMessages });
+    const orphans = unassignedRules(chapters, rules);
+    const scene = ctx.interaction.get().bookScene;
+    const record = ctx.interaction.get().invocationRecord;
+    const invocations = record.enabled ? await listRecentRuleInvocations(ctx.db, 100) : [];
+    // The COUNT is the table's, not the page's (CCB-S5-063): "N recorded decisions" used
+    // to be the length of this 100-row fetch, silently understating past 100.
+    const invocationTotal = record.enabled ? await countRuleInvocations(ctx.db) : 0;
 
-      // What each chapter HOLDS against what the plan actually reads, so a bound that quietly
-      // drops laws is visible as a number rather than as a surprise in a group.
-      const held = new Map<string, number>();
-      for (const chapter of chapters) {
-        held.set(
-          chapter.id,
-          planRecital([chapter], rules, { lang: 'en', maxMessages: RECITAL_MAX_MESSAGES }).beats
-            .slice(1)
-            .reduce((n, b) => n + b.rules.length + b.omitted, 0),
-        );
-      }
-      const readPer = new Map<string, number>();
-      for (const beat of plan.beats) {
-        if (!beat.chapterId) continue;
-        readPer.set(beat.chapterId, (readPer.get(beat.chapterId) ?? 0) + beat.rules.length);
-      }
+    // What each chapter HOLDS against what the plan actually reads, so a bound that quietly
+    // drops laws is visible as a number rather than as a surprise in a group.
+    const held = new Map<string, number>();
+    for (const chapter of chapters) {
+      held.set(
+        chapter.id,
+        planRecital([chapter], rules, { lang: 'en', maxMessages: RECITAL_MAX_MESSAGES }).beats
+          .slice(1)
+          .reduce((n, b) => n + b.rules.length + b.omitted, 0),
+      );
+    }
+    const readPer = new Map<string, number>();
+    for (const beat of plan.beats) {
+      if (!beat.chapterId) continue;
+      readPer.set(beat.chapterId, (readPer.get(beat.chapterId) ?? 0) + beat.rules.length);
+    }
+    const lawsRead = plan.beats.slice(1).reduce((n, b) => n + b.rules.length, 0);
+    const readsAtAll = s.mode === 'asked' || s.mode === 'always';
 
-      reply.type('text/html');
-      return page({
-        title: 'The Recital | The Book of Eli',
-        active: 'book:recital',
-        csrfToken: csrf,
-        body: html`
-          ${pageHeader('The Recital', 'What a member hears when they ask for the Book.')}
-          ${req.query.saved
-            ? html`<div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-                Saved.
-              </div>`
-            : null}
-          ${req.query.error
-            ? html`<div class="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
-                ${req.query.error}
-              </div>`
-            : null}
+    const answers = section({
+      title: 'How she answers a question about her rules',
+      id: 'answers',
+      purpose:
+        'What a member gets who asks about her rules or laws: a short overview, a few laws quoted straight away, or the Book read out chapter by chapter.',
+      scope: 'all',
+      form: { action: '/book/recital/settings', csrf, save: 'Save' },
+      rows: [
+        row({
+          label: 'Answer',
+          hint: html`<strong>Overview</strong>: she says how many laws she has, what they broadly cover, that some
+            are withheld and why, and asks what the member wants to know. Laws are quoted on the follow-up, at most
+            ${String(FOLLOW_UP_MAX_RULES)} at a time. <strong>Quote a few laws straight away</strong> reads in a
+            busy group as a block of text nobody finishes. The two readings send the Book as several messages,
+            which is pleasant in a quiet group and a lot of messages in a busy one.`,
+          // Said only when it is true: with the answer below switched on, a member who names
+          // the Book is told what the Book holds before a reading is considered at all, so
+          // this choice never reads anything out.
+          ...(s.mode === 'asked' && scene.enabled
+            ? {
+                warn: 'With this choice nothing is read out at present: "Say what the Book holds", in the section "Asked for the Book by name" below, is on and answers first. Switch that off to have the Book read out to a member who names it.',
+              }
+            : {}),
+          control: field.select(
+            'mode',
+            s.mode,
+            [
+              ['overview', 'Overview, then answer the follow-up'],
+              ['brief', 'Quote a few laws straight away'],
+              ['asked', 'Overview, and the Book read out when asked for it by name'],
+              ['always', 'The Book read out for any question about her rules'],
+            ],
+            { def: DEFAULT_RECITAL_SETTINGS.mode },
+          ),
+        }),
+      ],
+      advanced: [
+        row({
+          label: 'Messages in one reading',
+          hint: `The opening counts as one. A larger number reads more of each chapter; a smaller one drops chapters from the middle and always keeps the ending. Between ${String(RECITAL_MIN_MESSAGES)} and ${String(RECITAL_MAX_MESSAGES)}, held in code as well as here, because this is the only setting standing between a question and a group full of messages.`,
+          control: field.number('maxMessages', s.maxMessages, {
+            min: RECITAL_MIN_MESSAGES,
+            max: RECITAL_MAX_MESSAGES,
+            unit: 'messages',
+            def: DEFAULT_RECITAL_SETTINGS.maxMessages,
+          }),
+        }),
+        row({
+          label: 'Pause between two messages',
+          hint: `Messages with no gap between them read as a dump. They are queued, so a long pause costs nothing and survives a restart. Between ${String(RECITAL_MIN_PACING_MS)} and ${String(RECITAL_MAX_PACING_MS)} thousandths of a second.`,
+          control: field.number('pacingMs', s.pacingMs, {
+            min: RECITAL_MIN_PACING_MS,
+            max: RECITAL_MAX_PACING_MS,
+            step: 500,
+            unit: 'ms',
+            def: DEFAULT_RECITAL_SETTINGS.pacingMs,
+          }),
+        }),
+      ],
+      body: html`<div class="cb notes">
+        <p>
+          <strong>What a reading costs, and how often one can happen.</strong> A reading has its own allowance,
+          taken whole before the first word: <strong>one per member and two per chat, per minute</strong>, fixed in
+          code. If it is spent she gives the short answer instead. It also takes one ordinary reply allowance,
+          because it is still her speaking.
+        </p>
+        <p>
+          It is not counted as ${String(plan.beats.length)} replies. The reply allowance is
+          ${String(ctx.interaction.get().replyLimitPerMember)} per member per minute, so counted that way no reading
+          could ever start. At the present length the most one group can receive is
+          <strong>${String(plan.beats.length * 2)} messages in a minute</strong>, and only if two different members
+          ask inside the same minute.
+        </p>
+      </div>`,
+    });
 
-          ${card(
-            'How she answers a question about her rules',
-            html`
-              <form method="post" action="/book/recital/settings" class="grid gap-3">
-                <input type="hidden" name="_csrf" value="${csrf}" />
-                <label class="flex flex-col gap-1 text-sm">
-                  <span class="font-medium text-slate-700">Mode</span>
-                  <select name="mode" class="${INPUT_CLS}">
-                    <option value="overview" ${s.mode === 'overview' ? raw('selected') : ''}>
-                      Overview, then answer the follow-up (recommended)
-                    </option>
-                    <option value="brief" ${s.mode === 'brief' ? raw('selected') : ''}>
-                      Quote a few rules straight away
-                    </option>
-                    <option value="asked" ${s.mode === 'asked' ? raw('selected') : ''}>
-                      Overview, and the full recital when asked for the Book by name
-                    </option>
-                    <option value="always" ${s.mode === 'always' ? raw('selected') : ''}>
-                      Recite for any question about her rules
-                    </option>
-                  </select>
-                  <span class="text-xs text-slate-500">
-                    <strong>Overview</strong> is the default, and it changed in CCB-S4-048
-                    after production testing. She says how many laws she has, what they broadly
-                    cover, that some are withheld and why, and asks what you want to know. The
-                    quoting happens on your follow-up, at most
-                    ${String(FOLLOW_UP_MAX_RULES)} rules at a time, where it answers something
-                    you actually asked.
-                  </span>
-                  <span class="text-xs text-slate-500">
-                    <strong>Quote a few rules straight away</strong> is what "brief" used to
-                    mean and is kept for an operator who prefers it. In a live group it reads
-                    as a block of text nobody finishes.
-                    <strong>Asked</strong> adds the full recital on top, for somebody who names
-                    the Book. <strong>Always</strong> performs for every rules question, which
-                    is pleasant in a quiet group and a lot of messages in a busy one.
-                  </span>
-                </label>
-                <div class="grid gap-3 sm:grid-cols-2">
-                  <label class="flex flex-col gap-1 text-sm">
-                    <span class="font-medium text-slate-700">Messages per recital</span>
-                    <input
-                      name="maxMessages"
-                      type="number"
-                      min="${String(RECITAL_MIN_MESSAGES)}"
-                      max="${String(RECITAL_MAX_MESSAGES)}"
-                      value="${String(s.maxMessages)}"
-                      class="${INPUT_CLS} sm:w-40"
-                    />
-                    <span class="text-xs text-slate-500">
-                      The opening counts as one. A bigger bound reads MORE of each chapter
-                      rather than a longer first chapter; a smaller one drops chapters from the
-                      middle and always keeps the ending. Clamped to
-                      ${String(RECITAL_MIN_MESSAGES)} to ${String(RECITAL_MAX_MESSAGES)} in code
-                      as well as here, because this is the only setting standing between a
-                      question and a group full of messages.
-                    </span>
-                  </label>
-                  <label class="flex flex-col gap-1 text-sm">
-                    <span class="font-medium text-slate-700">Pause between messages (ms)</span>
-                    <input
-                      name="pacingMs"
-                      type="number"
-                      min="${String(RECITAL_MIN_PACING_MS)}"
-                      max="${String(RECITAL_MAX_PACING_MS)}"
-                      step="500"
-                      value="${String(s.pacingMs)}"
-                      class="${INPUT_CLS} sm:w-40"
-                    />
-                    <span class="text-xs text-slate-500">
-                      Consecutive messages with no gap read as a dump. The beats are queued
-                      rather than held in the reply path, so a long pause costs nothing and
-                      survives a restart.
-                    </span>
-                  </label>
-                </div>
-                <div>
-                  <button
-                    type="submit"
-                    class="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
-                  >
-                    Save
-                  </button>
-                </div>
-              </form>
-
-              <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                <p class="font-medium">What a recital costs, and how often one can happen</p>
-                <p class="mt-1">
-                  A recital has its OWN allowance, taken whole before the first word:
-                  <strong>one per member and two per chat, per minute</strong>, fixed in code.
-                  If it is spent she gives the short answer instead. It also takes one ordinary
-                  reply allowance, because it is still her speaking.
-                </p>
-                <p class="mt-1">
-                  It is not charged as ${String(plan.beats.length)} replies, and that was a
-                  correction rather than a preference: the reply budget ships at
-                  ${String(ctx.interaction.get().replyLimitPerMember)} per member per minute, so
-                  charging a reading against it meant no recital could ever start and every
-                  check on the feature stayed green. A recital is one performance, not
-                  ${String(plan.beats.length)} conversational turns.
-                </p>
-                <p class="mt-1">
-                  At this setting the most this group can produce is
-                  <strong>${String(plan.beats.length * 2)} messages in a minute</strong>, and
-                  only if two different members ask inside the same one.
-                </p>
-              </div>
-            `,
-          )}
-
-          ${card(
-            'The reading, as it stands',
-            html`
-              <p class="text-sm text-slate-600">
-                ${String(plan.beats.length)} messages ·
-                ${String(plan.beats.slice(1).reduce((n, b) => n + b.rules.length, 0))} rules read
-                · ${String(plan.omitted)} held back by the bound ·
-                ${String(plan.withheld)} withheld from members entirely
-                ${plan.truncated
-                  ? raw(' · <span class="font-medium text-amber-700">cut short by the message bound</span>')
-                  : null}
-              </p>
-              <ol class="mt-3 space-y-2 text-sm">
-                ${plan.beats.map(
-                  (beat) => html`<li class="rounded-lg border border-slate-200 px-3 py-2">
-                    <span class="font-medium">${beat.title ?? 'Opening'}</span>
-                    ${beat.imagePath ? badge('image', 'blue') : null}
-                    <span class="text-xs text-slate-500">
-                      ${beat.rules.length > 0
-                        ? html`${String(beat.rules.length)} rules${beat.omitted > 0
-                            ? html`, ${String(beat.omitted)} not read`
-                            : null}`
-                        : html`her voice only`}
-                    </span>
-                    ${beat.rules.length > 0
-                      ? html`<ul class="mt-1 space-y-0.5 text-xs text-slate-500">
-                          ${beat.rules.map((rule) => html`<li><code>${rule.id}</code></li>`)}
-                        </ul>`
-                      : null}
-                  </li>`,
-                )}
-              </ol>
-              <p class="mt-3 text-xs text-slate-500">
-                The closing is appended by the application, not written by the model, because it
-                is a promise rather than a flourish: <em>${recitalClosing(plan, false)}</em>
-              </p>
-            `,
-          )}
-
-          ${card(
-            'Asked for the Book by name',
-            html`
-              <form method="post" action="/book/recital/story" class="grid gap-3">
-                <input type="hidden" name="_csrf" value="${csrf}" />
-                <label class="flex items-center gap-2 text-sm">
-                  <input type="checkbox" name="storyEnabled" ${scene.enabled ? raw('checked') : ''} class="rounded" />
-                  <span>Say what the Book holds when somebody asks for it by name</span>
-                </label>
-                <p class="text-xs text-slate-500">
-                  <strong>When it triggers.</strong> Only a question that names the Book:
-                  "show me the Book of Eli", "read me your book". A question about her RULES or
-                  LAWS is unaffected and still gets the overview with its counts, then the
-                  follow-up with quoted rules. The Book is the artefact; the rules are the
-                  content, and they are different questions.
-                </p>
-                <p class="text-xs text-slate-500">
-                  <strong>What she says.</strong> How many laws the Book holds, how many of them
-                  she may read out, and how to ask for one. No law is quoted. The wording is the
-                  "Asked for the Book by name" line on the Interaction page.
-                </p>
-                <p class="text-xs text-slate-500">
-                  <strong>Asking for a law.</strong> By number, on a subject, or any of them. The
-                  application picks and prints it. A pick nobody chose is never one of the four
-                  hard limits; those stay readable by number and by subject. Switched off, a
-                  question naming the Book falls back to the overview.
-                </p>
-                <div>
-                  <button
-                    type="submit"
-                    class="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
-                  >
-                    Save
-                  </button>
-                </div>
-              </form>
-            `,
-          )}
-
-          ${card(
-            'The record: when a law was invoked',
-            html`
-              <form method="post" action="/book/recital/record" class="grid gap-3">
-                <input type="hidden" name="_csrf" value="${csrf}" />
-                <label class="flex items-center gap-2 text-sm">
-                  <input type="checkbox" name="recordEnabled" ${record.enabled ? raw('checked') : ''} class="rounded" />
-                  <span>Record when a rule decides something</span>
-                </label>
-                <div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                  <p class="font-medium">What this can and cannot say</p>
-                  <p class="mt-1">
-                    It records the moments a rule actually DECIDED something, which in this
-                    product means the deterministic gates: a lookup refused before any provider
-                    was contacted, and a refusal to confirm or deny which rules are withheld.
-                    Those are the places the application knows which law it was holding.
-                  </p>
-                  <p class="mt-1">
-                    <strong>It says nothing about the model's own judgement.</strong> When she
-                    declines something herself, no rule fired in a way this can attribute: the
-                    ceiling is in her prompt and so are ninety-nine others, and which one she was
-                    weighing is not knowable from outside. Those refusals leave no row rather
-                    than a guessed one. That silence is what makes the rest of it worth reading.
-                  </p>
-                </div>
-                <label class="flex flex-col gap-1 text-sm">
-                  <span class="font-medium text-slate-700">Keep rows for (days)</span>
-                  <input
-                    name="recordRetention"
-                    type="number"
-                    min="0"
-                    max="3650"
-                    value="${String(record.retentionDays)}"
-                    class="${INPUT_CLS} sm:w-40"
-                  />
-                  <span class="text-xs text-slate-500">
-                    90 by default: long enough to answer "has this been happening", short enough
-                    that nobody accumulates rows forever. 0 keeps everything. Nothing
-                    member-written is stored, so this is a size choice rather than a privacy one.
-                  </span>
-                </label>
-                <div>
-                  <button
-                    type="submit"
-                    class="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
-                  >
-                    Save
-                  </button>
-                </div>
-              </form>
-
-              <div class="mt-4 border-t border-slate-200 pt-4">
-                <p class="text-sm font-medium text-slate-700">
-                  ${String(invocationTotal)} recorded decisions${invocationTotal >
-                  invocations.length
-                    ? ` (most recent ${String(invocations.length)} shown)`
-                    : ''}
-                </p>
-                ${invocations.length === 0
-                  ? html`<p class="mt-1 text-xs text-slate-500">
-                      Nothing yet. A row appears the first time a gate refuses something.
-                    </p>`
-                  : html`<ul class="mt-2 space-y-1 text-xs text-slate-600">
-                      ${invocations.slice(0, 25).map(
-                        (row) => html`<li>
-                          <code>${row.ruleId}</code>
-                          <span class="text-slate-400">${row.kind}</span>
-                          ${row.category ? html`<span class="text-slate-400">${row.category}</span>` : null}
-                          <span class="text-slate-400">${fmtDate(row.occurredAt.toISOString())}</span>
-                        </li>`,
+    const reading = section({
+      title: 'The reading, as it stands',
+      id: 'reading',
+      purpose: readsAtAll
+        ? 'What a member receives when the Book is read out: the messages in order, and the laws each one holds.'
+        : 'What a member would receive if the Book were read out: the messages in order, and the laws each one holds. With the answer chosen above, nothing is read out.',
+      scope: 'all',
+      body: html`${factList([
+          ['Messages', String(plan.beats.length)],
+          ['Laws read', String(lawsRead)],
+          [
+            'Left out by the length',
+            html`${String(plan.omitted)}${plan.truncated
+              ? html` <span class="rwn">The reading is cut short by "Messages in one reading".</span>`
+              : null}`,
+          ],
+          ['Withheld from members', `${String(plan.withheld)}. These are never read out.`],
+        ])}
+        <ol class="beats">
+          ${plan.beats.map(
+            (beat, i) => html`<li class="cb beat">
+              <span class="beat-n mut sm">${String(i + 1)}</span>
+              <div>
+                <span class="beat-t">${beat.title ?? 'Opening'}</span>
+                ${beat.imagePath ? tag('with a picture') : null}
+                <span class="mut sm">
+                  ${beat.rules.length > 0
+                    ? html`${plural(beat.rules.length, 'law', 'laws')}${beat.omitted > 0
+                        ? html`, ${String(beat.omitted)} not read`
+                        : null}`
+                    : html`her voice only`}
+                </span>
+                ${beat.rules.length > 0
+                  ? html`<span class="beat-laws">
+                      ${beat.rules.map(
+                        (rule) =>
+                          html`<a href="/character/book/law/${encodeURIComponent(rule.id)}"><code>${rule.id}</code></a> `,
                       )}
-                    </ul>`}
+                    </span>`
+                  : null}
               </div>
-            `,
+            </li>`,
           )}
+        </ol>
+        <div class="cb">
+          <p>
+            The closing line is appended by the application and not written by the model, because it is a promise
+            and not a flourish: <em>${recitalClosing(plan, false)}</em>
+          </p>
+        </div>`,
+    });
 
-          ${orphans.length > 0
-            ? card(
-                `${String(orphans.length)} rules she may name are claimed by no chapter`,
-                html`
-                  <p class="text-sm text-slate-600">
-                    These are never recited. That is a choice if you made it and a defect if you
-                    did not: a rule in a family no chapter lists appears here rather than
-                    vanishing quietly from the reading. Add its prefix to a chapter above.
-                  </p>
-                  <ul class="mt-2 space-y-0.5 text-xs text-slate-600">
-                    ${orphans.map((rule) => html`<li><code>${rule.id}</code></li>`)}
-                  </ul>
-                `,
-              )
-            : null}
+    const byName = section({
+      title: 'Asked for the Book by name',
+      id: 'by-name',
+      purpose:
+        'What she answers to "show me the Book of Eli" or "read me your book". A question about her rules or laws is not this: it gets the answer chosen at the top of the page.',
+      scope: 'all',
+      form: { action: '/book/recital/story', csrf, save: 'Save' },
+      rows: [
+        row({
+          label: 'Say what the Book holds',
+          hint: html`On: she says how many laws the Book holds, how many of them she may read out, and how to ask for
+            one. No law is quoted. The words are the line "Asked for the Book by name" on
+            <a href="/character/voice">Voice and texts</a>. Off: a question naming the Book gets the answer chosen at
+            the top of the page.`,
+          control: field.toggle('storyEnabled', scene.enabled, {
+            def: DEFAULT_INTERACTION.bookScene.enabled,
+            label: 'Say what the Book holds',
+          }),
+        }),
+      ],
+      body: html`<div class="cb notes">
+        <p>
+          <strong>Asking for one law</strong> works either way: by its number, on a subject, or any of them. The
+          application picks the law and prints it under her words. A law nobody chose is never one of the hard
+          limits; those stay readable by number and by subject.
+        </p>
+      </div>`,
+    });
 
-          <div class="mt-5 grid gap-4">
-            ${chapters.map((chapter) =>
-              chapterCard(chapter, held.get(chapter.id) ?? 0, readPer.get(chapter.id) ?? 0, csrf),
-            )}
-          </div>
+    const recordSection = section({
+      title: 'Record of laws applied',
+      id: 'record',
+      purpose:
+        'A list of the moments the application itself applied a law: which law, in which chat, when. It holds nothing a member wrote.',
+      scope: 'all',
+      form: { action: '/book/recital/record', csrf, save: 'Save' },
+      rows: [
+        row({
+          label: 'Keep the record',
+          hint: 'On: each such moment is written down, and she may tell a member how often a law she quotes was applied. Off: nothing new is written and this page lists nothing.',
+          control: field.toggle('recordEnabled', record.enabled, {
+            def: DEFAULT_INTERACTION.invocationRecord.enabled,
+            label: 'Keep the record',
+          }),
+        }),
+      ],
+      advanced: [
+        row({
+          label: 'Keep entries for',
+          hint: 'Older entries are removed. 0 keeps them all. Nothing a member wrote is stored, so this is a question of size and not of privacy.',
+          control: field.number('recordRetention', record.retentionDays, {
+            min: 0,
+            max: 3650,
+            unit: 'days',
+            def: DEFAULT_INTERACTION.invocationRecord.retentionDays,
+          }),
+        }),
+      ],
+      body: html`<div class="cb notes">
+          <p>
+            <strong>What it can say.</strong> The moments a law decided something by itself, which are two: a lookup
+            refused before any search provider was contacted, and a refusal to confirm or deny which laws are
+            withheld. Those are the places where the application knows which law it was holding.
+          </p>
+          <p>
+            <strong>What it cannot say.</strong> Anything about the model's own judgement. When she declines
+            something herself, no single law can be named for it: every law is in what she is told, and which one
+            she weighed cannot be known from outside. Those refusals leave no entry, and not a guessed one.
+          </p>
+        </div>
+        <div class="cb">
+          <p>
+            <strong>${plural(invocationTotal, 'entry', 'entries')}</strong>${record.enabled
+              ? invocationTotal > 25
+                ? ', the newest 25 below.'
+                : invocations.length === 0
+                  ? '. One appears the first time the application refuses something by a law.'
+                  : '.'
+              : '. The record is switched off.'}
+          </p>
+        </div>
+        ${invocations.length > 0
+          ? table(
+              ['Law', 'What was decided', 'When'],
+              invocations.slice(0, 25).map(
+                (entry) => html`<tr>
+                  <td>
+                    <a href="/character/book/law/${encodeURIComponent(entry.ruleId)}"><code>${entry.ruleId}</code></a>
+                  </td>
+                  <td>
+                    ${DECISIONS[entry.kind] ?? entry.kind}${entry.category
+                      ? html` <span class="mut">(${entry.category})</span>`
+                      : null}
+                  </td>
+                  <td class="mut">${fmtDate(entry.occurredAt.toISOString())}</td>
+                </tr>`,
+              ),
+              520,
+            )
+          : null}`,
+    });
 
-          <script src="/assets/admin-image-upload.js" defer></script>
-        `,
-      });
-    },
-  );
+    const unclaimed =
+      orphans.length > 0
+        ? section({
+            title: 'Laws no chapter reads',
+            id: 'unclaimed',
+            purpose: `${plural(orphans.length, 'law she may quote is', 'laws she may quote are')} claimed by no chapter, and so never read out. That is a choice if you made it and a fault if you did not.`,
+            scope: 'all',
+            body: html`<div class="cb">
+              <p>
+                To have one read out, add the beginning of its id to "Laws in this chapter" under the Advanced of a
+                chapter below.
+              </p>
+              <p class="beat-laws">
+                ${orphans.map(
+                  (rule) =>
+                    html`<a href="/character/book/law/${encodeURIComponent(rule.id)}"><code>${rule.id}</code></a> `,
+                )}
+              </p>
+            </div>`,
+          })
+        : null;
+
+    reply.type('text/html');
+    return page({
+      title: 'The Recital',
+      active: 'character:recital',
+      csrfToken: csrf,
+      head: html`<script src="/assets/admin-image-upload.js" defer></script>`,
+      body: html`
+        ${pageHead('character:recital')} ${flash(req.query)} ${answers} ${reading} ${byName} ${recordSection}
+        ${unclaimed}
+        ${chapters.map((chapter) =>
+          chapterSection(chapter, held.get(chapter.id) ?? 0, readPer.get(chapter.id) ?? 0, csrf),
+        )}
+      `,
+    });
+  });
 
   app.post<{ Body: Record<string, unknown> }>('/book/recital/settings', async (req, reply) => {
     // The clamping is `normalizeRecitalSettings`'s, not this route's. One place decides what a
@@ -534,7 +499,7 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
       },
       actor,
     );
-    return reply.redirect('/book/recital?saved=1');
+    return reply.redirect(`${RECITAL}?saved=1#answers`);
   });
 
   app.post<{ Body: Record<string, unknown> }>('/book/recital/story', async (req, reply) => {
@@ -546,7 +511,7 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
       },
       actor,
     );
-    return reply.redirect('/book/recital?saved=1');
+    return reply.redirect(`${RECITAL}?saved=1#by-name`);
   });
 
   app.post<{ Body: Record<string, unknown> }>('/book/recital/record', async (req, reply) => {
@@ -561,29 +526,31 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
       },
       actor,
     );
-    return reply.redirect('/book/recital?saved=1');
+    return reply.redirect(`${RECITAL}?saved=1#record`);
   });
 
   app.post<{ Params: { id: string }; Body: Record<string, unknown> }>(
     '/book/recital/chapter/:id',
     async (req, reply) => {
+      const at = `#chapter-${encodeURIComponent(req.params.id)}`;
       const titleEn = bodyString(req.body, 'titleEn').trim();
       const titleDe = bodyString(req.body, 'titleDe').trim();
       const fallbackEn = bodyString(req.body, 'fallbackEn').trim();
       const fallbackDe = bodyString(req.body, 'fallbackDe').trim();
       if (!titleEn || !titleDe) {
         return reply.redirect(
-          '/book/recital?error=' + encodeURIComponent('A chapter needs a title in both languages.'),
+          `${RECITAL}?error=` + encodeURIComponent('A chapter needs a title in both languages.') + at,
         );
       }
       if (!fallbackEn || !fallbackDe) {
         // Refused rather than defaulted. An empty fallback is a chapter that reads as a bare
         // list of rules the day the model is down, which is the failure this field exists for.
         return reply.redirect(
-          '/book/recital?error=' +
+          `${RECITAL}?error=` +
             encodeURIComponent(
               'A chapter needs its fallback line in both languages. It is what she reads when the model fails.',
-            ),
+            ) +
+            at,
         );
       }
       const ok = await updateRecitalChapter(ctx.db, req.params.id, {
@@ -598,9 +565,9 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
         enabled: 'enabled' in req.body,
       });
       if (!ok) {
-        return reply.redirect('/book/recital?error=' + encodeURIComponent('No such chapter.'));
+        return reply.redirect(`${RECITAL}?error=` + encodeURIComponent('No such chapter.'));
       }
-      return reply.redirect('/book/recital?saved=1');
+      return reply.redirect(`${RECITAL}?saved=1${at}`);
     },
   );
 
@@ -613,16 +580,17 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
       bodyLimit: Math.ceil(ASSET_MAX_BYTES * 1.4) + 4096,
     },
     async (req, reply) => {
+      const at = `#chapter-${encodeURIComponent(req.params.id)}`;
       const encoded = bodyString(req.body, 'imageData');
       if (!encoded) {
         return reply.redirect(
-          '/book/recital?error=' + encodeURIComponent('No file arrived. Choose one and try again.'),
+          `${RECITAL}?error=` + encodeURIComponent('No file arrived. Choose one and try again.') + at,
         );
       }
       try {
         const stored = await storeChapterImage(ctx.cfg.assetRoot, Buffer.from(encoded, 'base64'));
         await setRecitalChapterImage(ctx.db, req.params.id, stored.relativePath);
-        return reply.redirect('/book/recital?saved=1');
+        return reply.redirect(`${RECITAL}?saved=1${at}`);
       } catch (err) {
         // An AssetError is the operator's problem to see and fix (not an image, too big);
         // anything else is ours, and is logged as well as shown.
@@ -632,8 +600,7 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
           );
         }
         return reply.redirect(
-          '/book/recital?error=' +
-            encodeURIComponent(err instanceof Error ? err.message : String(err)),
+          `${RECITAL}?error=` + encodeURIComponent(err instanceof Error ? err.message : String(err)) + at,
         );
       }
     },
@@ -646,7 +613,7 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
       // operation on this page, and an operator who clears an image by accident would rather
       // re-assign it than re-find it. Asset files are operator-supplied and few.
       await setRecitalChapterImage(ctx.db, req.params.id, null);
-      return reply.redirect('/book/recital?saved=1');
+      return reply.redirect(`${RECITAL}?saved=1#chapter-${encodeURIComponent(req.params.id)}`);
     },
   );
 

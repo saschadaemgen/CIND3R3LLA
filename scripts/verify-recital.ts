@@ -528,7 +528,9 @@ async function main(): Promise<void> {
     .map((c) => c.split(';')[0])
     .join('; ');
 
-  const pageRes = await app.inject({ method: 'GET', url: '/book/recital', headers: { cookie } });
+  // The page is Character, The Recital since CCB-S6-035. Its forms still post to
+  // /book/recital/..., and the picture is still served from there, so nothing below moved.
+  const pageRes = await app.inject({ method: 'GET', url: '/character/recital', headers: { cookie } });
   check('the Recital page renders', pageRes.statusCode === 200, String(pageRes.statusCode));
   const csrf = /name="_csrf" value="([^"]+)"/.exec(pageRes.body)?.[1] ?? '';
   check('it shows the beats in order', pageRes.body.includes('What I keep back'));
@@ -619,6 +621,14 @@ async function main(): Promise<void> {
     headers: { cookie },
   });
   check('the console serves it by CHAPTER id, never by path', served.statusCode === 200);
+  check(
+    'the upload lands back on its own chapter, and the page shows the picture there',
+    String(upload.headers['location'] ?? '') === '/character/recital?saved=1#chapter-who-i-am' &&
+      (await app.inject({ method: 'GET', url: '/character/recital', headers: { cookie } })).body.includes(
+        '<img src="/book/recital/chapter/who-i-am/image"',
+      ),
+    String(upload.headers['location'] ?? ''),
+  );
 
   const notAnImage = await app.inject({
     ...form(`imageData=${encodeURIComponent(Buffer.from('#!/bin/sh').toString('base64'))}`),

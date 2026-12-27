@@ -456,24 +456,58 @@ async function main(): Promise<void> {
   const get = (url: string): Promise<{ statusCode: number; body: string }> =>
     app.inject({ method: 'GET', url, headers: { cookie: session } });
 
-  const book = await get('/book');
+  // The Book's pages moved under Character in CCB-S6-035: /character/book (Laws, History),
+  // /character/book/law/:id, /character/book/new and /character/told. The forms still post
+  // to /book/..., where they always posted, so every POST below is unchanged.
+  const book = await get('/character/book');
   check('the book renders', book.statusCode === 200, String(book.statusCode));
   check('it names itself', book.body.includes('The Book of Eli'));
   check('it shows a rule id and its text', book.body.includes('ceiling.never-explicit'));
-  check('it surfaces where a rule came from', book.body.includes('PERMISSIVENESS_CEILING'));
-  check('it counts what it holds', /\d+ rules ·/.test(book.body));
-  check('and how much of it she may say out loud', book.body.includes('she may name'));
-  check('and how much she may not', book.body.includes('withheld from members'));
+  // Where a law came from is on the law's own page since CCB-S6-035; the list no longer
+  // carries a file path under every sentence.
+  check(
+    'a law page surfaces where the rule came from',
+    (await get('/character/book/law/ceiling.never-explicit')).body.includes('PERMISSIVENESS_CEILING'),
+  );
+  // The Book is not one list of every law: each group arrives closed, and every law is in
+  // the page all the same, with an address of its own that opens the group it is in.
+  const groups = [...book.body.matchAll(/<details class="lawgrp[^"]*" data-dz id="laws-[a-z-]+"( open)?>/g)];
+  check(
+    'the laws stand in groups, and every group arrives closed',
+    groups.length > 1 && groups.every((g) => g[1] === undefined),
+    `${String(groups.length)} groups, ${String(groups.filter((g) => g[1] !== undefined).length)} open`,
+  );
+  check(
+    'every law is on the page with an address of its own, inside a closed group or not',
+    rules.every((r) => book.body.includes(`id="law-${r.id}"`)),
+    rules.filter((r) => !book.body.includes(`id="law-${r.id}"`)).slice(0, 3).map((r) => r.id).join(', '),
+  );
+  // The counts are a list of facts now, so each one is read as label and number, and
+  // compared with the registry rather than merely found on the page.
+  const fact = (label: string): number =>
+    Number(new RegExp(`<dt>${label}</dt>\\s*<dd><strong>(\\d+)</strong>`).exec(book.body)?.[1] ?? Number.NaN);
+  check('it counts what it holds', fact('Laws') === rules.length, `${String(fact('Laws'))} of ${String(rules.length)}`);
+  check(
+    'and how much of it she may say out loud',
+    fact('She may quote') === rules.filter((r) => r.nameable).length,
+    String(fact('She may quote')),
+  );
+  check(
+    'and how much she may not',
+    fact('Withheld from members') === rules.filter((r) => !r.nameable).length,
+    String(fact('Withheld from members')),
+  );
   check(
     'each rule is badged one way or the other, so the line is visible per rule',
-    book.body.includes('nameable') && book.body.includes('withheld'),
+    book.body.includes('<span class="tag">she may quote it</span>') &&
+      book.body.includes('<span class="tag tag-off">withheld from members</span>'),
   );
   check(
     'and a rule page offers the control that moves it across',
-    (await get('/book/rule/prompt.no-meta')).body.includes("name=\"nameable\""),
+    (await get('/character/book/law/prompt.no-meta')).body.includes("name=\"nameable\""),
   );
 
-  const searched = await get('/book?q=minor');
+  const searched = await get('/character/book?q=minor');
   check('search narrows the book', searched.statusCode === 200);
   check(
     'and it narrows it to fewer rules than the whole',
@@ -482,28 +516,53 @@ async function main(): Promise<void> {
     (searched.body.match(/Showing \d+ of \d+/) ?? [])[0] ?? '',
   );
 
-  const byMode = await get('/book?view=retort');
-  check('a mode view renders', byMode.statusCode === 200 && byMode.body.includes('As retort'));
+  const searchedGroups = [...searched.body.matchAll(/<details class="lawgrp[^"]*" data-dz id="laws-[a-z-]+"( open)?>/g)];
+  check(
+    'a search opens the groups it found something in, so the answer is not behind a press',
+    searchedGroups.length > 0 && searchedGroups.every((g) => g[1] !== undefined),
+    String(searchedGroups.length),
+  );
 
-  const assembled = await get('/book/assembled');
+  const byMode = await get('/character/book?view=retort');
+  check(
+    'the one group of a mode view arrives open',
+    [...byMode.body.matchAll(/<details class="lawgrp on" data-dz id="laws-[a-z-]+" open>/g)].length === 1,
+  );
+  check(
+    'a mode view renders',
+    byMode.statusCode === 200 && byMode.body.includes('Given in: Retort to a nickname'),
+  );
+
+  const assembled = await get('/character/told');
   check('the assembled word renders', assembled.statusCode === 200);
   check('and shows a real assembled prompt', assembled.body.includes('You write chat replies'));
 
-  const historyPage = await get('/book/history');
+  const historyPage = await get('/character/book/history');
   check('the history renders', historyPage.statusCode === 200);
-  check('and shows a change', historyPage.body.includes('rollback'));
+  // It used to look for the word "rollback", which the address of every row's own form
+  // carried, so it passed on any row at all. It now asks for a change with both of its
+  // sides and the way back.
+  check(
+    'and shows a change, with the way back',
+    historyPage.body.includes('<h3 class="cmp-h">Was</h3>') &&
+      historyPage.body.includes('action="/book/rollback"'),
+  );
 
-  const rulePage = await get('/book/rule/ceiling.never-explicit');
+  const rulePage = await get('/character/book/law/ceiling.never-explicit');
   check('a single rule page renders', rulePage.statusCode === 200);
   check(
     'a constitutional rule demands its id be typed',
-    rulePage.body.includes('to confirm') && rulePage.body.includes('constitutional rule'),
+    rulePage.body.includes('Type ceiling.never-explicit to confirm') &&
+      rulePage.body.includes('name="confirm"') &&
+      rulePage.body.includes('This is a constitutional law'),
   );
 
-  const standardPage = await get('/book/rule/prompt.no-meta');
+  const standardPage = await get('/character/book/law/prompt.no-meta');
   check(
     'a standard rule does not, because ceremony everywhere is ceremony nowhere',
-    !standardPage.body.includes('to confirm'),
+    standardPage.statusCode === 200 &&
+      !standardPage.body.includes('to confirm') &&
+      !standardPage.body.includes('name="confirm"'),
   );
 
   const csrf = /name="_csrf" value="([a-f0-9]{64})"/.exec(rulePage.body)?.[1] ?? '';
@@ -576,7 +635,7 @@ async function main(): Promise<void> {
 
   console.log('\n7. A switched-off critical rule is loud on the page itself');
 
-  const quiet = await get('/book');
+  const quiet = await get('/character/book');
   check(
     'with everything on, the book says nothing about missing rules',
     !quiet.body.includes('switched off that'),
@@ -589,24 +648,27 @@ async function main(): Promise<void> {
     { text: guard.text, enabled: false, ord: guard.ord, nameable: guard.nameable },
     OPERATOR,
   );
-  const shouting = await get('/book');
+  const shouting = await get('/character/book');
+  // Read out of the alarm itself and not out of the whole page: the id and the text of
+  // every law are in the list below it whether anything is switched off or not.
+  const alarmBox = /<div class="nb nb-warn"[\s\S]*?<span class="alarm-laws">[\s\S]*?<\/div>/.exec(shouting.body)?.[0] ?? '';
   check(
     'MUTATION: switching one off makes the book shout about it',
-    shouting.body.includes('switched off that') && shouting.body.includes(guard.id),
+    alarmBox.includes('switched off that') && alarmBox.includes(guard.id),
   );
   check(
     'and it names what the rule said, so the operator can see what they dropped',
-    shouting.body.includes('may be a minor'),
+    alarmBox.includes('may be a minor'),
   );
   check(
     'and it says the suite is red, rather than leaving that to be discovered',
-    shouting.body.includes('verify:prompt-identity'),
+    alarmBox.includes('verify:prompt-identity'),
   );
 
   // Put it back, so the harness leaves the registry as it found it in this respect.
   const guardHistory = await listPromptRuleHistory(db, guard.id, 5);
   await rollbackPromptRule(db, guardHistory[0]!.id, OPERATOR);
-  const calm = await get('/book');
+  const calm = await get('/character/book');
   check(
     'and putting it back makes the book quiet again, so the alarm tracks the state',
     !calm.body.includes('switched off that'),
@@ -634,22 +696,26 @@ async function main(): Promise<void> {
   const PREVIEW_BOT = Number(bot.rows[0]?.id);
   const DJ_LINE = 'You keep a music library here';
 
-  const assembledOff = await get(`/book/assembled?bot=${PREVIEW_BOT}`);
+  const assembledOff = await get(`/character/told?bot=${PREVIEW_BOT}`);
   check(
     'with the plugin off, the assembled word says nothing about a library',
     assembledOff.statusCode === 200 && !assembledOff.body.includes(DJ_LINE),
   );
 
-  const memoryOff = await get(`/interaction/memory?bot=${PREVIEW_BOT}`);
+  const memoryOff = await get(`/conversation/memory?bot=${PREVIEW_BOT}`);
   // The label gained "voice" under D-229, when the card started measuring the dial block,
   // the base character and the origin it had been silently omitting. This regex is anchored
   // to it and went to NaN on the merge - which is worth noting rather than just fixing: an
   // extractor anchored to COPY fails silently into a number, and `Number(undefined)` is NaN,
   // so the two checks it feeds reported a broken parse in the same shape as a real result.
   // They survive it only because both assert `Number.isFinite` before comparing.
+  //
+  // CCB-S6-035: the card is a section of rows on Conversation, Memory now (another view's
+  // page), and its first row is "Her laws, character and facts alone". Anchored to the
+  // row's own control, because the hints of the settings above it also say "characters".
   const bareOf = (body: string): number =>
     Number(
-      /Her rules, voice and facts alone<\/dt>[\s\S]{0,160}?(\d+) characters/.exec(body)?.[1] ??
+      /data-find="Her laws, character and facts alone"[\s\S]{0,900}?<span>(\d+) characters<\/span>/.exec(body)?.[1] ??
         Number.NaN,
     );
   const bareBefore = bareOf(memoryOff.body);
@@ -683,7 +749,7 @@ async function main(): Promise<void> {
   await assignPlaylist(db, PREVIEW_BOT, playlist);
   await plugins.setEnabledForBot(PREVIEW_BOT, MUSIC_ID, true, OPERATOR);
 
-  const assembledOn = await get(`/book/assembled?bot=${PREVIEW_BOT}`);
+  const assembledOn = await get(`/character/told?bot=${PREVIEW_BOT}`);
   check(
     'with it on, the assembled word carries the DJ sheet with the numbers she is told',
     assembledOn.body.includes(`${DJ_LINE}: 2 tracks across Folk, Rock, in 1 playlists`),
@@ -693,10 +759,20 @@ async function main(): Promise<void> {
     assembledOn.body.includes('counted live'),
   );
 
-  const personalityPage = await get(`/ai/personality?bot=${PREVIEW_BOT}`);
+  // The voice block left the Personality page in CCB-S6-035 and is the section "Her voice"
+  // of What she is told. Read out of that block alone, because the same page also holds
+  // the whole text of every kind of reply, which the check above already covers.
+  const voiceBlock =
+    /<pre class="code told-text" id="voice-text">([\s\S]*?)<\/pre>/.exec(assembledOn.body)?.[1] ?? '';
   check(
-    'the personality page voice block carries it too',
-    personalityPage.body.includes(`${DJ_LINE}: 2 tracks across Folk, Rock`),
+    'the voice block carries it too',
+    voiceBlock.includes(`${DJ_LINE}: 2 tracks across Folk, Rock`),
+  );
+  check(
+    'and the Personality page leads to it, for the bot it was opened on',
+    (await get(`/character/personality?bot=${PREVIEW_BOT}`)).body.includes(
+      `href="/character/told?bot=${PREVIEW_BOT}#voice"`,
+    ),
   );
 
   // The per-rule preview is a POST of the operator's own form. Press it the way the
@@ -722,7 +798,7 @@ async function main(): Promise<void> {
     String(rulePreview.statusCode),
   );
 
-  const memoryOn = await get(`/interaction/memory?bot=${PREVIEW_BOT}`);
+  const memoryOn = await get(`/conversation/memory?bot=${PREVIEW_BOT}`);
   const bareAfter = bareOf(memoryOn.body);
   check(
     'and the context-size card counts it, so the headroom is measured against the prompt she is sent',
@@ -733,7 +809,7 @@ async function main(): Promise<void> {
   // The switch reaches back (D-205): off again means the previews drop the library,
   // not merely never having shown it.
   await plugins.setEnabledForBot(PREVIEW_BOT, MUSIC_ID, null, OPERATOR);
-  const assembledBack = await get(`/book/assembled?bot=${PREVIEW_BOT}`);
+  const assembledBack = await get(`/character/told?bot=${PREVIEW_BOT}`);
   check(
     'switched back off, the library leaves the previewed prompt',
     !assembledBack.body.includes(DJ_LINE),
@@ -819,7 +895,7 @@ async function main(): Promise<void> {
   const selectBot = async (id: number | null): Promise<void> => {
     await postPage('/console/select-bot', {
       botProfileId: id === null ? '' : String(id),
-      returnTo: '/book',
+      returnTo: '/character/book',
     });
   };
 
@@ -839,9 +915,11 @@ async function main(): Promise<void> {
   await selectBot(dialledId);
   const dialledPreview = await previewOf('prompt.no-meta');
 
+  // The name alone is in the top bar of every page, whichever bot is previewed, so the
+  // statement itself is what is looked for.
   check(
     'the per-rule preview says WHOSE prompt it is, so an unlabelled prompt cannot mislead',
-    dialledPreview.includes('DialledBot'),
+    dialledPreview.includes('Previewed for this bot: DialledBot'),
   );
   check(
     'it carries the dial block, which the defect dropped from every preview',
@@ -879,7 +957,11 @@ async function main(): Promise<void> {
   // is the check that says the preview TRACKS THE SELECTION.
   await selectBot(plainId);
   const plainPreview = await previewOf('prompt.no-meta');
-  check('the preview follows the switcher to the other bot', plainPreview.includes('PlainBot'));
+  check(
+    'the preview follows the switcher to the other bot',
+    plainPreview.includes('Previewed for this bot: PlainBot') &&
+      !plainPreview.includes('Previewed for this bot: DialledBot'),
+  );
   check(
     'that bot has dials of its own, so the block is still there',
     plainPreview.includes(escapeHtml(DIAL_FRAME)) && plainPreview.includes('SHARPNESS 5 of 10'),
@@ -891,7 +973,7 @@ async function main(): Promise<void> {
       !plainPreview.includes('ORIGINSENTINEL'),
   );
 
-  const assembledForBot = await get(`/book/assembled?bot=${String(dialledId)}`);
+  const assembledForBot = await get(`/character/told?bot=${String(dialledId)}`);
   check(
     'the Assembled Word reads the rows too, so the whole page family answers alike',
     assembledForBot.body.includes('ORIGINSENTINEL') &&
@@ -908,9 +990,9 @@ async function main(): Promise<void> {
   setPromptRuleService(await PromptRuleService.load(db));
 
   const measured = async (bot: string): Promise<number | null> => {
-    const body = (await get(`/interaction/memory?bot=${bot}`)).body;
-    const found = /([0-9]+) characters/.exec(body);
-    return found?.[1] === undefined ? null : Number(found[1]);
+    const body = (await get(`/conversation/memory?bot=${bot}`)).body;
+    const found = bareOf(body);
+    return Number.isFinite(found) ? found : null;
   };
 
   // `?bot=shared` resolves to no bot, which hands the card a null personality: it is the
@@ -949,14 +1031,14 @@ async function main(): Promise<void> {
   );
   check(
     'the card names the bot it measured, so a figure cannot be read against the wrong one',
-    (await get(`/interaction/memory?bot=${String(dialledId)}`)).body.includes(
-      'Measured for DialledBot',
+    (await get(`/conversation/memory?bot=${String(dialledId)}`)).body.includes(
+      'Measured by building the text DialledBot is really sent',
     ),
   );
   check(
     'and says so plainly when it measured no bot, rather than presenting it as a bot figure',
-    (await get('/interaction/memory?bot=shared')).body.includes(
-      escapeHtml("Measured with no bot's character or dials"),
+    (await get('/conversation/memory?bot=shared')).body.includes(
+      'Measured without a character, because no bot is chosen',
     ),
   );
 
@@ -989,7 +1071,7 @@ async function main(): Promise<void> {
       overrideRow.botProfileId === dialledId,
   );
 
-  const historyPage2 = await get('/book/history');
+  const historyPage2 = await get('/character/book/history');
   check(
     'the history page badges the row with the bot it was for',
     historyPage2.body.includes('DialledBot only'),
@@ -1121,15 +1203,35 @@ async function main(): Promise<void> {
     criticalRule.critical && criticalRule.tier === 'standard',
   );
 
-  const criticalPage = await get(`/book/rule/${CRITICAL_STANDARD}`);
+  // Every form of a law page that posts to the per-bot route, each with what it offers.
+  // Read as forms rather than as words on a page, so the check is about the switch.
+  const perBotForms = (body: string): string[] =>
+    [...body.matchAll(/<form method="post" action="\/book\/rule\/[^"]+\/bot" id="bot-form-\d+"[\s\S]*?<\/form>/g)].map((m) => m[0]);
+  const criticalPage = await get(`/character/book/law/${CRITICAL_STANDARD}`);
+  const criticalForms = perBotForms(criticalPage.body);
   check(
     'its per-bot panel states the law is always in effect, with the reason',
-    criticalPage.body.includes('Always in effect.') &&
-      criticalPage.body.includes('This law is critical'),
+    criticalForms.length > 0 &&
+      criticalForms.every(
+        (f) => f.includes('data-find="Always in effect"') && f.includes('This law is critical: it must reach every prompt'),
+      ),
+    String(criticalForms.length),
   );
   check(
+    'and offers no switch for it: no per-bot form of a critical law carries one',
+    criticalForms.length > 0 &&
+      criticalForms.every((f) => !f.includes('name="enabled"') && !f.includes('In effect for this bot')),
+  );
+  check(
+    'while it still offers the wording, so the panel refuses the off-switch and not the law',
+    criticalForms.every((f) => f.includes('name="text"')),
+  );
+  const ordinaryForms = perBotForms((await get(`/character/book/law/${ROLLED}`)).body);
+  check(
     'a non-critical law still offers the per-bot switch, so the panel is selective',
-    (await get(`/book/rule/${ROLLED}`)).body.includes('In effect for this bot'),
+    ordinaryForms.length > 0 &&
+      ordinaryForms.every((f) => f.includes('name="enabled"') && f.includes('In effect for this bot')),
+    String(ordinaryForms.length),
   );
 
   // A forged body carrying no checkbox (which is all the form can send now) stores no

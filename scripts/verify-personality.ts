@@ -1483,14 +1483,32 @@ async function main(): Promise<void> {
   });
   const session = cookieOf(login.headers['set-cookie'], 'cinderella_session') ?? '';
 
+  // The page is Character, Personality since CCB-S6-035, and its form still posts to
+  // /ai/personality. What the dials turn into ("what the model is told") left this page for
+  // Character, What she is told, so the assertions about that text read it there, out of
+  // the block that holds her voice.
   const page = await app.inject({
     method: 'GET',
-    url: '/ai/personality',
+    url: '/character/personality',
     headers: { cookie: session },
   });
+  const toldFor = async (bot: number): Promise<{ status: number; voice: string }> => {
+    const res = await app.inject({
+      method: 'GET',
+      url: `/character/told?bot=${String(bot)}`,
+      headers: { cookie: session },
+    });
+    return {
+      status: res.statusCode,
+      voice: /<pre class="code told-text" id="voice-text">([\s\S]*?)<\/pre>/.exec(res.body)?.[1] ?? '',
+    };
+  };
 
   check('the personality page renders', page.statusCode === 200);
-  check('it says which bot is being edited', page.body.includes('Cinderella'));
+  check(
+    'it says which bot is being edited',
+    /<span class="sc" data-scope="bot">This bot: Cinderella[^<]*<\/span>/.test(page.body),
+  );
   const sliders = (page.body.match(/type="range"/g) ?? []).length;
   // Five since CCB-S4-038 added verbosity. Rewritten rather than relaxed: the count is
   // still worth asserting, it is just a different count now.
@@ -1502,7 +1520,15 @@ async function main(): Promise<void> {
     if (!page.body.includes(AXIS_DEFINITIONS[axis].highLabel)) allAxesRendered = false;
   }
   check('every axis has a control and both end labels', allAxesRendered);
-  check('the saved values are the rendered values', page.body.includes('value="9"'));
+  check(
+    'the saved values are the rendered values',
+    /name="sharpness"[^>]*value="9"/.test(flatten(page.body)),
+  );
+  check(
+    'every slider belongs to the form that saves it, and that form posts where it always did',
+    PERSONALITY_AXES.every((axis) => new RegExp(`name="${axis}"[^>]*form="personality"`).test(flatten(page.body))) &&
+      /<form[^>]*action="\/ai\/personality"[^>]*id="personality"[^>]*data-save/.test(flatten(page.body)),
+  );
   check('the base character is editable', page.body.includes('name="baseCharacter"'));
   check('the origin is editable', page.body.includes('name="origin"'));
   check(
@@ -1523,17 +1549,21 @@ async function main(): Promise<void> {
     'the ceiling is shown to whoever is turning the dial',
     page.body.includes('Never write explicit sexual content'),
   );
+  const toldBefore = await toldFor(botId);
   check(
-    'the page shows the operator what the model is actually told',
-    page.body.includes('SHARPNESS 9 of 10'),
+    'the page leads to what the model is actually told, and that page shows it',
+    page.body.includes('href="/character/told#voice"') &&
+      toldBefore.status === 200 &&
+      toldBefore.voice.includes('SHARPNESS 9 of 10'),
+    String(toldBefore.status),
   );
   // The briefing's requirement that the preview not differ from what is sent. The preview
   // renders `conversationVoice` rather than a second description of it, so this asserts
   // both the history and the instructions that govern it are visible to the operator.
   check(
     'the prompt preview shows the history and the draw-on-not-recite rule',
-    page.body.includes('The following is your actual history') &&
-      page.body.includes('Never bring your history up on your own'),
+    toldBefore.voice.includes('The following is your actual history') &&
+      toldBefore.voice.includes('Never bring your history up on your own'),
   );
 
   const pageCsrf = /name="_csrf" value="([a-f0-9]{64})"/.exec(page.body)?.[1] ?? '';
@@ -1552,7 +1582,12 @@ async function main(): Promise<void> {
     },
     headers: { cookie: session },
   });
-  check('saving redirects', save.statusCode === 302);
+  check(
+    'saving redirects, back to the page of the bot that was saved',
+    save.statusCode === 302 &&
+      String(save.headers['location'] ?? '') === `/character/personality?bot=${String(botId)}&saved=1`,
+    String(save.headers['location'] ?? ''),
+  );
 
   stored = (await listBotOnboardingProfiles(db)).find((p) => p.id === botId);
   check(
@@ -1571,17 +1606,25 @@ async function main(): Promise<void> {
 
   const after = await app.inject({
     method: 'GET',
-    url: `/ai/personality?bot=${botId}`,
+    url: `/character/personality?bot=${botId}`,
     headers: { cookie: session },
   });
+  const toldAfter = await toldFor(botId);
   check(
     'the page redraws with the new values, so the dial is visibly not dead',
-    after.body.includes('PERMISSIVENESS 10 of 10') && after.body.includes('SHARPNESS 3 of 10'),
+    /name="permissiveness"[^>]*value="10"/.test(flatten(after.body)) &&
+      /name="sharpness"[^>]*value="3"/.test(flatten(after.body)) &&
+      toldAfter.voice.includes('PERMISSIVENESS 10 of 10') &&
+      toldAfter.voice.includes('SHARPNESS 3 of 10'),
   );
   check(
     'the preview redraws with the rewritten history, not the shipped one',
-    after.body.includes('she was switched on in a room with one graphics card') &&
-      !after.body.includes('The Fairytale Team was convened'),
+    toldAfter.voice.includes('she was switched on in a room with one graphics card') &&
+      !toldAfter.voice.includes('The Fairytale Team was convened'),
+  );
+  check(
+    'opened for one bot, the page leads to that bot\'s text and not to the standing selection\'s',
+    after.body.includes(`href="/character/told?bot=${String(botId)}#voice"`),
   );
   check(
     'the ceiling is still shown at permissiveness 10',
@@ -1608,15 +1651,11 @@ async function main(): Promise<void> {
   check('clearing the origin from the console redirects', cleared.statusCode === 302);
   stored = (await listBotOnboardingProfiles(db)).find((p) => p.id === botId);
   check('the cleared origin stayed cleared', stored?.personality.origin === '');
-  const afterClear = await app.inject({
-    method: 'GET',
-    url: `/ai/personality?bot=${botId}`,
-    headers: { cookie: session },
-  });
+  const afterClear = await toldFor(botId);
   check(
     'and the preview then says nothing about a history at all',
-    !afterClear.body.includes('The following is your actual history') &&
-      afterClear.body.includes('SHARPNESS 3 of 10'),
+    !afterClear.voice.includes('The following is your actual history') &&
+      afterClear.voice.includes('SHARPNESS 3 of 10'),
   );
 
   /* ── 9b. The console tells the truth about itself (gaps 2, 4 and 0) ─────── */
@@ -1628,40 +1667,49 @@ async function main(): Promise<void> {
 
   check(
     'the Personality page says what it governs and what it does not',
-    flat(after.body).includes('nickname retorts') &&
-      flat(after.body).includes('href="/interaction/voice"') &&
-      flat(after.body).includes('do <strong>not</strong> touch the deterministic replies'),
+    flat(after.body).includes('They shape free conversation and her answers to a nickname') &&
+      flat(after.body).includes('href="/character/voice"') &&
+      flat(after.body).includes('They do not reach the fixed replies') &&
+      flat(after.body).includes('consent is never reworded by a dial'),
   );
 
   const voicePage = await app.inject({
     method: 'GET',
-    url: '/interaction/voice',
+    url: '/character/voice',
     headers: { cookie: session },
   });
   check(
     'the Voice page names itself the deterministic voice and points at the other one',
-    flat(voicePage.body).includes('This page is her deterministic voice') &&
-      flat(voicePage.body).includes('href="/ai/personality"'),
+    // Another view's page, rewritten in CCB-S6-035: the same statement in its new words.
+    flat(voicePage.body).includes('These are the sentences she says when the panel has decided the answer') &&
+      flat(voicePage.body).includes('href="/character/personality"'),
   );
 
   const guardsPage = await app.inject({
     method: 'GET',
-    url: '/interaction/guards',
+    url: '/conversation/addressing',
     headers: { cookie: session },
   });
   check(
     'the Guards page no longer claims the switches decide whether she answers',
-    flat(guardsPage.body).includes('longer decide whether she <em>answers</em>') &&
-      flat(guardsPage.body).includes('Stay silent when the model cannot speak'),
+    // Another view's page, rewritten in CCB-S6-035: the same statement in its new words.
+    flat(guardsPage.body).includes('It does not decide whether she talks.') &&
+      // The switch is pinned by its field and by what its hint says it is for, not by its
+      // name, which that page reworded twice while this check was being moved.
+      /name="silenceOnUnknown"/.test(guardsPage.body) &&
+      flat(guardsPage.body).includes('Only matters when the model could not answer'),
   );
   check(
     'the guard help does not nest a label inside a label',
-    !/<label[^>]*>(?:(?!<\/label>)[\s\S])*<label/.test(guardsPage.body),
+    // The closing tag is matched with the whitespace a template may leave inside it
+    // (`</label\n>`). Without that the pattern did not see a switch's label close, ran on
+    // into the next one and reported a nesting the page does not have.
+    !/<label[^>]*>(?:(?!<\/label\s*>)[\s\S])*<label/.test(guardsPage.body),
   );
 
   const nicknamesPage = await app.inject({
     method: 'GET',
-    url: '/interaction/nicknames',
+    url: '/conversation/nicknames',
     headers: { cookie: session },
   });
   check(
@@ -1672,17 +1720,21 @@ async function main(): Promise<void> {
 
   const diagnosticsPage = await app.inject({
     method: 'GET',
-    url: '/interaction/diagnostics',
+    // The panel this looks for left Diagnostics in CCB-S6-035: it is the section "Answers in
+    // her own words since the restart" of Conversation, Replies now. (The old address
+    // /interaction/diagnostics leads to /conversation/checks, which does not hold it.)
+    url: '/conversation/replies',
     headers: { cookie: session },
   });
   check(
     'Diagnostics has a free-conversation panel',
-    flat(diagnosticsPage.body).includes('Free conversation') &&
-      flat(diagnosticsPage.body).includes('Average model latency'),
+    // Another view's page, rewritten in CCB-S6-035: the same panel under its new names.
+    flat(diagnosticsPage.body).includes('Answers in her own words since the restart') &&
+      flat(diagnosticsPage.body).includes('Time the model took, on average'),
   );
   check(
     'it says plainly that it keeps no content',
-    flat(diagnosticsPage.body).includes('no member text and no generated reply is kept here'),
+    flat(diagnosticsPage.body).includes('no member text and no answer is kept here'),
   );
 
   const tampered = await app.inject({

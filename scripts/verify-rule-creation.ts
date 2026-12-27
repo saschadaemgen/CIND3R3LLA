@@ -298,13 +298,14 @@ async function main(): Promise<void> {
   const raw = login.headers['set-cookie'];
   const cookie = (Array.isArray(raw) ? raw : [String(raw ?? '')]).map((c) => c.split(';')[0]).join('; ');
 
-  const form = await app.inject({ method: 'GET', url: '/book/new', headers: { cookie } });
+  // The form is at /character/book/new since CCB-S6-035. It still posts to /book/new.
+  const form = await app.inject({ method: 'GET', url: '/character/book/new', headers: { cookie } });
   check('the form renders', form.statusCode === 200, String(form.statusCode));
   const csrf = /name="_csrf" value="([^"]+)"/.exec(form.body)?.[1] ?? '';
-  check('it asks for every field', ['name="id"', 'name="text"', 'name="tier"', 'name="lane"', 'name="appliesWhen"', 'name="ord"', 'name="nameable"', 'name="critical"'].every((f) => form.body.includes(f)));
+  check('it asks for every field', ['name="id"', 'name="text"', 'name="tier"', 'name="lane"', 'name="appliesWhen"', 'name="ord"', 'name="nameable"', 'name="critical"', 'name="enabled"', 'name="confirm"'].every((f) => form.body.includes(f)));
   check('it explains that later carries more weight', form.body.includes('Later carries more weight'));
   check('it names the families in use', form.body.includes('ceiling.'));
-  check('and the Book links to it', (await app.inject({ method: 'GET', url: '/book', headers: { cookie } })).body.includes('Enact a new law'));
+  check('and the Book links to it', (await app.inject({ method: 'GET', url: '/character/book', headers: { cookie } })).body.includes('<a class="bt b1 bt-s" href="/character/book/new" data-index="Enact a law">Enact a new law</a>'));
 
   const post = (payload: string): Parameters<typeof app.inject>[0] => ({
     method: 'POST',
@@ -334,6 +335,19 @@ async function main(): Promise<void> {
   check('the preview renders without writing anything', preview.statusCode === 200);
   check('and says nothing has been written', preview.body.includes('Nothing has been written'));
   check('and names the chapter it would land in', preview.body.includes('Who I am'));
+  // The way back used to carry the id and the text only, so everything else on the form
+  // went back to its first choice. It carries the whole form now, and the form shows it.
+  const backHref = (/<a class="bt b2" href="([^"]+)">Back to the form<\/a>/.exec(preview.body)?.[1] ?? '').replace(/&amp;/g, '&');
+  const backForm = await app.inject({ method: 'GET', url: backHref || '/missing', headers: { cookie } });
+  check(
+    'the way back from the preview keeps everything that was on the form',
+    backForm.statusCode === 200 &&
+      backForm.body.includes('<option value="dialled" selected>') &&
+      backForm.body.includes(`name="ord"\n            value="${String(last)}"`) &&
+      backForm.body.includes('value="identity.swearing"') &&
+      /name="nameable"\s+value="on"\s+checked/.test(backForm.body),
+    backHref.slice(0, 80),
+  );
   check(
     'and the law is genuinely still absent',
     !(await listPromptRules(db)).some((r) => r.id === 'identity.swearing'),
@@ -353,7 +367,7 @@ async function main(): Promise<void> {
   const confirmed = await app.inject(post(body({ tier: 'constitutional', confirm: 'identity.swearing' })));
   check(
     'and enacted with it',
-    String(confirmed.headers['location'] ?? '').includes('/book/rule/identity.swearing'),
+    String(confirmed.headers['location'] ?? '') === '/character/book/law/identity.swearing?saved=1',
     String(confirmed.headers['location'] ?? ''),
   );
   const enacted = (await listPromptRules(db)).find((r) => r.id === 'identity.swearing');
