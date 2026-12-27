@@ -94,9 +94,21 @@
     if (!id || id === 'menu') return;
     var target = document.getElementById(id);
     if (!target) return;
+    // What is on the way opens at once and does not slide: a long part still growing would push
+    // the thing that was looked for off the screen again while the page scrolls to it.
     var node = target.parentElement;
     while (node) {
-      if (node.tagName === 'DETAILS' && node.hasAttribute('data-dz')) openDz(node);
+      if (node.tagName === 'DETAILS' && node.hasAttribute('data-dz') && !(node.open && node.classList.contains('on'))) {
+        node.classList.add('now');
+        openDz(node);
+        setTimeout(
+          function (d) {
+            d.classList.remove('now');
+          },
+          MOVE,
+          node,
+        );
+      }
       node = node.parentElement;
     }
     all('.rw.sel').forEach(function (row) {
@@ -113,6 +125,11 @@
     );
   }
   window.addEventListener('hashchange', reveal);
+  // The same link pressed again changes no address, and what it leads to may be closed by now.
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest ? event.target.closest('a[href*="#"]') : null;
+    if (link && link.hash.length > 1 && link.href === location.href) reveal();
+  });
   if (location.hash) reveal();
 
   /* ── The menu on a narrow screen ───────────────────────────────────────── */
@@ -445,6 +462,19 @@
       event.preventDefault();
       event.returnValue = '';
     });
+  }
+
+  // "Saved" and "Not saved" in the address belong to the request that led here. Taken out of it
+  // once shown, or the next save would reload the page with the old answer beside the new one.
+  try {
+    var here = new URL(location.href);
+    if (here.searchParams.has('saved') || here.searchParams.has('error')) {
+      here.searchParams.delete('saved');
+      here.searchParams.delete('error');
+      history.replaceState(history.state, '', here.pathname + here.search + here.hash);
+    }
+  } catch (e) {
+    /* the address stays as it is */
   }
 
   // The line after a save: said once, then it slides away.

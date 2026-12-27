@@ -207,16 +207,19 @@ async function main(): Promise<void> {
     .map((c) => c.split(';')[0])
     .join('; ');
 
-  const get = async (url: string): Promise<string> =>
-    (await app.inject({ method: 'GET', url, headers: { cookie } })).body.replace(/\s+/g, ' ');
+  const get = async (url: string): Promise<string> => {
+    const r = await app.inject({ method: 'GET', url, headers: { cookie } });
+    if (r.statusCode !== 200) throw new Error(`${url} answered ${String(r.statusCode)}`);
+    return r.body.replace(/\s+/g, ' ');
+  };
   const csrfOf = (body: string): string => /name="_csrf" value="([^"]+)"/.exec(body)?.[1] ?? '';
 
   const PAGES = [
-    ['/interaction/addressing', 'Interaction'],
-    ['/interaction/nicknames', 'Interaction nicknames'],
-    ['/ai/personality', 'Personality'],
-    ['/book/assembled', 'The Assembled Word'],
-    ['/ai/onboarding', 'AI Bot Setup'],
+    ['/conversation/addressing', 'How she is called'],
+    ['/conversation/nicknames', 'Nicknames'],
+    ['/character/personality', 'Personality'],
+    ['/character/told', 'What she is told'],
+    ['/engine/bot-setup', 'Bot setup'],
   ] as const;
 
   for (const [url, name] of PAGES) {
@@ -225,7 +228,7 @@ async function main(): Promise<void> {
   }
   check(
     'and it names both bots, so switching is possible rather than merely displayed',
-    (await get('/interaction/addressing')).includes('SANCH3Z'),
+    (await get('/conversation/addressing')).includes('SANCH3Z'),
   );
   // ── SCOPE IS STATED, NOT IMPLIED (re-pointed under CCB-S5-036, D-194) ────
   //
@@ -246,27 +249,33 @@ async function main(): Promise<void> {
   // tells you in one particular sentence.
   check(
     'a per-bot page names the bot it is editing',
-    (await get('/interaction/addressing')).includes('Editing bot'),
+    (await get('/conversation/addressing')).includes('Editing bot'),
   );
   check(
     '  and offers the other bot, so switching is possible rather than merely displayed',
-    (await get('/interaction/addressing')).includes('admin-botpicker-option'),
+    (await get('/conversation/addressing')).includes('name="botProfileId"'),
   );
+  // Re-pointed again under CCB-S6-035 (D-300): the top bar names the bot on EVERY page now,
+  // because the operator asked for it, so a page that holds for all bots says so in the
+  // switcher and in every one of its sections rather than by taking the switcher away.
   check(
-    'CONTROL: a deployment-wide page SAYS so rather than leaving a blank (D-155)',
-    (await get('/settings')).includes('Deployment-wide'),
+    'CONTROL: a page that holds for all bots SAYS so in the switcher (D-155)',
+    (await get('/system/settings')).includes('This page holds for all bots'),
   );
-  check(
-    '  and offers no bot to choose, since choosing one would be meaningless there',
-    !(await get('/settings')).includes('admin-botpicker-option'),
-  );
+  {
+    const page = await get('/system/settings');
+    const scopes = [...page.matchAll(/data-scope="([^"]+)"/g)].map((m) => m[1]);
+    check('  and in every one of its sections', scopes.length >= 3 && scopes.every((s) => s === 'all'), scopes.join(', '));
+    const own = await get('/conversation/addressing');
+    check('  CONTROL: a page of one bot does not claim it', !own.includes('This page holds for all bots') && own.includes('data-scope="bot"'));
+  }
 
   /* ── 3 ─────────────────────────────────────────────────────────────────── */
 
   section('3. Switching holds, and no page edits a bot other than the selected one');
 
   {
-    const before = await get('/interaction/addressing');
+    const before = await get('/conversation/addressing');
     check(
       'before switching, the page shows the FIRST bot',
       before.includes('value="Cinderella"'),
@@ -277,30 +286,30 @@ async function main(): Promise<void> {
       method: 'POST',
       url: '/console/select-bot',
       headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: `botProfileId=${String(botB)}&returnTo=%2Finteraction%2Faddressing&_csrf=${encodeURIComponent(csrfOf(before))}`,
+      payload: `botProfileId=${String(botB)}&returnTo=%2Fconversation%2Faddressing&_csrf=${encodeURIComponent(csrfOf(before))}`,
     });
     check(
       'switching redirects back to where the operator was',
-      String(switched.headers['location'] ?? '') === '/interaction/addressing',
+      String(switched.headers['location'] ?? '') === '/conversation/addressing',
       String(switched.headers['location'] ?? ''),
     );
 
     check(
       'the SAME page now shows the other bot',
-      (await get('/interaction/addressing')).includes('value="Sanchez"'),
+      (await get('/conversation/addressing')).includes('value="Sanchez"'),
     );
     // THE POINT OF THE BRIEFING: it holds across pages, without a `?bot=` anywhere.
     check(
       'and so does a DIFFERENT page, with no bot in the URL',
-      (await get('/ai/personality')).includes('SANCH3Z'),
+      (await get('/character/personality')).includes('SANCH3Z'),
     );
     check(
       '  and the Book previews that bot too',
-      (await get('/book/assembled')).includes('SANCH3Z'),
+      (await get('/character/told')).includes('SANCH3Z'),
     );
     check(
       '  and AI Bot Setup opens on it',
-      (await get('/ai/onboarding')).includes('SANCH3Z'),
+      (await get('/engine/bot-setup')).includes('SANCH3Z'),
     );
 
     // THE LOAD-BEARING CHECK. A save must reach the SELECTED bot and no other.
@@ -318,7 +327,7 @@ async function main(): Promise<void> {
       (await listSettingOverridesForBot(db, id)).find((o) => o.key === 'wakeWord')?.value;
     const botABefore = await wakeBefore(botA);
 
-    const page = await get('/interaction/addressing');
+    const page = await get('/conversation/addressing');
     await app.inject({
       method: 'POST',
       url: '/interaction',
@@ -338,7 +347,7 @@ async function main(): Promise<void> {
     );
     check(
       "  and bot A still reads the shared wake word rather than bot B's new one",
-      (await get(`/interaction/addressing?bot=${String(botA)}`)).includes('value="Cinderella"'),
+      (await get(`/conversation/addressing?bot=${String(botA)}`)).includes('value="Cinderella"'),
     );
 
     // Put it back, so the sections after this one read the state they were written for.
@@ -348,17 +357,17 @@ async function main(): Promise<void> {
       headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
       payload:
         `section=addressing&botProfileId=${String(botB)}&wakeWord=Sanchez&greetings=hey` +
-        `&naturalAddressing=on&_csrf=${encodeURIComponent(csrfOf(await get('/interaction/addressing')))}`,
+        `&naturalAddressing=on&_csrf=${encodeURIComponent(csrfOf(await get('/conversation/addressing')))}`,
     });
   }
 
   {
     // `?bot=` is a ONE-OFF view and must not move the standing choice, or a shared link would
     // silently re-point the recipient's whole session.
-    await get(`/interaction/addressing?bot=${String(botA)}`);
+    await get(`/conversation/addressing?bot=${String(botA)}`);
     check(
       'following a ?bot= link does not change the remembered selection',
-      (await get('/interaction/addressing')).includes('value="Sanchez"'),
+      (await get('/conversation/addressing')).includes('value="Sanchez"'),
     );
   }
 
@@ -370,11 +379,11 @@ async function main(): Promise<void> {
         method: 'POST',
         url: '/console/select-bot',
         headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
-        payload: `botProfileId=${String(botA)}&returnTo=${encodeURIComponent(bad)}&_csrf=${encodeURIComponent(csrfOf(await get('/interaction/addressing')))}`,
+        payload: `botProfileId=${String(botA)}&returnTo=${encodeURIComponent(bad)}&_csrf=${encodeURIComponent(csrfOf(await get('/conversation/addressing')))}`,
       });
       check(
         `an off-site return path is refused: ${bad}`,
-        String(r.headers['location'] ?? '') === '/dashboard',
+        String(r.headers['location'] ?? '') === '/home',
         String(r.headers['location'] ?? ''),
       );
     }

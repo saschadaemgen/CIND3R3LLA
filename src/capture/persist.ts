@@ -234,7 +234,7 @@ export function makePersistenceHooks(cfg: Config): CaptureHooks {
           const q = enqErr instanceof Error ? enqErr.message : String(enqErr);
           status.error(
             `In-group deletion for group ${groupId} message(s) ${ids} FAILED and could not even be ` +
-              `queued (${q}). Remove those messages by hand on the Messages page.`,
+              `queued (${q}). Remove those messages by hand under Publishing, Archive.`,
           );
         }
       }

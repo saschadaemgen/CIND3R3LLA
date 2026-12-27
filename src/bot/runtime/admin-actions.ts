@@ -607,7 +607,7 @@ export async function connectBotToChannel(
           `so nothing was joined and nothing needed to be.`
         : `"${displayName}" already holds a record of "${knownName}"${where} and ` +
           `its membership is not current (${String(knownStatus ?? 'unknown')}), so nothing was ` +
-          `joined. That record is what blocks a fresh attempt: clear it on the Capture page, ` +
+          `joined. That record is what blocks a fresh attempt: clear it under Publishing, Archive, Rooms and bots, ` +
           `then press Join again.`;
       return { plan: planText, connected: false, note };
     }
@@ -700,7 +700,7 @@ export async function connectBotToChannel(
         throw new NotAChannelLinkError(
           `That is a group link${named ? ` for "${named}"` : ''}, not a channel link, so ` +
             `nothing was joined. The channel bridge only joins channels. A group is joined ` +
-            `by invitation on the Foundation page.`,
+            `by invitation, under Engine, Bot setup.`,
           named ?? null,
         );
       }

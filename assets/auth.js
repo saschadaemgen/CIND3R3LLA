@@ -112,7 +112,7 @@
           form.dataset.stepupDone = '1';
           form.submit();
         } catch (e) {
-          alert((e && e.message ? e.message : 'Re-verification failed') + ' — action cancelled.');
+          alert((e && e.message ? e.message : 'Re-verification failed') + '. Nothing was changed.');
         }
       },
       true,

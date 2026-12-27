@@ -603,6 +603,16 @@ in one database and broken in the one beside it is not a promise.
   `plugins/`, because long-term per-member memory is the same machinery over different
   material; the plugin surface is `plugins/knowledge-base/`),
   `db/`, `web/` (server, auth, session, views), `index.ts`.
+  **The Admin Panel is seven groups and Home since CCB-S6-035** (D-300), and
+  `web/panel/structure.ts` is the only place a page is declared: the sidebar, the page head, the
+  search and the redirects from old addresses are read from it. `web/views/ui.ts` is the whole
+  vocabulary (`section`, `row`, `field.*`, `actionForm`), `assets/panel.css` the look,
+  `assets/panel.js` the behaviour. A new page is a row there plus a view that passes
+  `active: 'group:page'`; a new setting is a `row` in a `section` that says whom it holds for, with
+  a name, one line, its unit and `def` for its default. POST addresses and field names did not move
+  with the pages and must not: every protection and every audit entry hangs off them. A form that
+  carries part of a stored section names its fields (`_fields` on `/interaction`), because a box
+  that is not sent reads as "off".
 - `src/capture/rooms.ts` is **what a real room is and which record captures it** (CCB-S5-033,
   D-190): a member's wire id is scoped to the ROOM, so two `groups` records are one room exactly
   when their member sets intersect, measured at 941/830/**1** within rooms and **0** across. The
@@ -810,8 +820,10 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **096**, a stream ticks its channels (D-299: `channel_post`
-  marks the one row of a channel's post beside her announcements of it), so the next is 097;
+  (the highest on disk is currently **097**, the day a stream was last opened (D-300: one day per
+  stream for the operator's list, nothing about a visitor), so the next is 098;
+  096 a stream ticks its channels (D-299: `channel_post`
+  marks the one row of a channel's post beside her announcements of it);
   095 cleaned voice messages and documents (D-298: the public route serves a cleaned copy or
   nothing, so **a new file format is published only once it has a cleaner**);
   this line said "currently 088" in a way that could be read either way). Stated
@@ -1119,6 +1131,15 @@ the real engine with a model that calls one of them conversation, plus slips, pl
 positions, asking when several fit and offers when none does),
 `verify:consent-talk` (CCB-S6-015: a full consent exchange in both languages is never public,
 not even before she answers, with every category switch on; an ordinary "yes" still is),
+`verify:panel`, `verify:panel-inventory`, `verify:panel-save` (CCB-S6-035, D-300: the Admin
+Panel's structure, old addresses, protections, sections, search and look over EVERY page; every
+field, switch and action of the panel before against the panel now, a difference needing a written
+reason; one change saved, read back and put back in every form, with the other bot's page beside
+it. They replaced `verify:admin-navigation-shell`, `verify:admin-mega-navigation`,
+`verify:admin-brand-fx`, `verify:sidebar`, `verify:ai-navigation` and `verify:layout`.
+`npm run verify:panel-browser` opens every page in a REAL Chrome at three widths, signs in and saves
+by keyboard alone, and works without scripts; it needs Chrome and is not in the offline set.
+`npx tsx scripts/panel-shots.ts` takes the pictures somebody has to LOOK at),
 `verify:teaser` (CCB-S6-014: every post identical in the teaser and the framed stream, the
 same scripts but filters and "listen along", and what an open teaser is told),
 `verify:group-size` (CCB-S6-032, D-297: who is counted, small groups, a role held by one, streams of
@@ -1294,6 +1315,10 @@ proves it fails on a violation), `verify:adapter-fake` (the seam driven with no 
 `verify:screening` (encryption at rest + the hash-screening seam; the fixture
 provider proves the quarantine path with no real material).
 `scripts/admin-preview.ts` boots a seeded local admin console for browser checks.
+**A check makes its temp folders with `tempDir` from `scripts/lib/temp.ts`, never with `mkdtemp`**: they
+are removed when the process ends, however it ends. 3300 left-over folders and Chrome profiles had
+been filling the operator's disk. Run the browser checks one after another; several at once overload
+a machine without a graphics card and turn red for that reason alone.
 
 **The marketing site is not in this repository** (D-089). It lives in
 [`cind3r3lla-site`](https://github.com/saschadaemgen/cind3r3lla-site) with its own

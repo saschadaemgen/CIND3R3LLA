@@ -166,7 +166,7 @@ export async function buildPreviewApp(PORT: number, quiet = false): Promise<Prev
     6,
     A,
     'text',
-    'Posted before Alice opted in — stays unpublished.',
+    'Posted before Alice opted in, so it stays unpublished.',
     '2026-07-08T09:00:00Z',
   );
 
@@ -646,6 +646,12 @@ export async function buildPreviewApp(PORT: number, quiet = false): Promise<Prev
   const previewInstance = await createEmbedInstance(db, 'Preview archive');
   // A stream with every state a channel can be in (CCB-S6-038): in order, neither carried nor
   // public, ticked as a group and never joined, and left over.
+  // Alice's picture, so that the archive shows one instead of a broken frame.
+  mkdirSync(join(cfg.mediaRoot, '2026/07'), { recursive: true });
+  writeFileSync(
+    join(cfg.mediaRoot, '2026/07/4-placeholder.jpg'),
+    await sharp({ create: { width: 640, height: 480, channels: 3, background: '#6b5b4a' } }).jpeg().toBuffer(),
+  );
   const previewPicture = join(cfg.mediaRoot, 'preview-channel-poster.jpg');
   mkdirSync(cfg.mediaRoot, { recursive: true });
   writeFileSync(

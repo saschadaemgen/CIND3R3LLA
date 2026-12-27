@@ -193,7 +193,7 @@ export async function startRuntimeHost(
   if (configured.length === 0) {
     throw new Error(
       'Runtime host: no bot is enabled, so there is nothing to host. Enable at least one ' +
-        'on the AI bots page.',
+        'under Engine, Bot setup.',
     );
   }
 

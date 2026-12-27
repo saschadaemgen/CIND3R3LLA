@@ -747,10 +747,12 @@ details.on > summary .chd {
   text-transform: uppercase;
   color: var(--fg-2);
 }
+/* Whom a section holds for. As bright as the heading beside it: it decides who a change is for. */
 .sc {
   font-size: 12px;
   line-height: 16px;
-  color: var(--mute);
+  font-weight: 500;
+  color: var(--fg-2);
 }
 .bx {
   margin-left: auto;
@@ -899,8 +901,23 @@ details.on > summary .chd {
   visibility: inherit;
   transition-delay: 0s;
 }
-.df {
+/* The line about the default takes no room until there is something to say, and then slides
+   open: a row that only reserved the room looked as if something were missing from it. */
+.df,
+.df.on {
+  display: block;
+  max-width: none;
+  white-space: normal;
   letter-spacing: 0;
+}
+.df {
+  max-height: 0;
+  transition:
+    max-height var(--mv) var(--ez),
+    visibility 0s linear var(--mv);
+}
+.df.on {
+  max-height: 64px;
 }
 .chg {
   letter-spacing: 0.06em;
@@ -1074,10 +1091,8 @@ details.on > summary .chd {
 .sw:has(input:checked) + .sww::after {
   content: attr(data-on);
 }
-
 .bt,
-.app button.bg-slate-900,
-.admin-action-button {
+.app button.bg-slate-900 {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -1089,39 +1104,33 @@ details.on > summary .chd {
   font-weight: 600;
   text-decoration: none;
   transition:
-    transform 200ms var(--ez),
-    background-color 200ms var(--ez);
+    transform var(--mv) var(--ez),
+    background-color var(--mv) var(--ez);
 }
 .bt:active {
   transform: scale(0.97);
 }
-.b1,
-.admin-action-primary {
+.b1 {
   background: var(--fg);
   color: var(--bg);
 }
-.b1:hover,
-.admin-action-primary:hover {
+.b1:hover {
   background: #fff;
   color: var(--bg);
 }
-.b2,
-.admin-action-quiet {
+.b2 {
   background: #232327;
   color: var(--fg);
 }
-.b2:hover,
-.admin-action-quiet:hover {
+.b2:hover {
   background: #2e2e33;
 }
-.b3,
-.admin-action-danger {
+.b3 {
   background: transparent;
   color: var(--amber-fg);
   box-shadow: inset 0 0 0 1px rgba(242, 162, 58, 0.5);
 }
-.b3:hover,
-.admin-action-danger:hover {
+.b3:hover {
   background: var(--amber-bg);
   color: var(--amber-fg);
 }
@@ -1140,22 +1149,19 @@ details.on > summary .chd {
   color: var(--fg-3);
   font-weight: 600;
   text-decoration: none;
-  transition: color 200ms var(--ez);
+  transition: color var(--mv) var(--ez);
 }
 .tb:hover {
   color: var(--fg);
 }
-.tl,
-.admin-tiles {
+.tl {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
   background: var(--rule);
   border-bottom: 1px solid var(--rule);
 }
-.tc,
-.admin-tile,
-.admin-stat {
+.tc {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1163,24 +1169,19 @@ details.on > summary .chd {
   background: var(--bg);
   min-width: 0;
 }
-.tcl,
-.admin-tile-label,
-.admin-stat-label {
+.tcl {
   font-size: 12px;
   line-height: 16px;
   color: var(--mute);
 }
-.tcv,
-.admin-tile-value,
-.admin-stat-value {
+.tcv {
   font-family: var(--display);
   font-weight: 600;
   font-size: 22px;
   line-height: 28px;
   overflow-wrap: anywhere;
 }
-.tcn,
-.admin-tile-note {
+.tcn {
   font-size: 12px;
   line-height: 16px;
   color: var(--fg-3);
@@ -1323,14 +1324,7 @@ a.nt:hover {
   font-size: 12px;
   line-height: 16px;
 }
-.pp {
-  padding-left: var(--px);
-  padding-right: var(--px);
-}
-.pv {
-  padding-top: 16px;
-  padding-bottom: 16px;
-}
+
 .prose {
   max-width: 760px;
 }
@@ -1351,46 +1345,38 @@ a.nt:hover {
 .cb li {
   max-width: 760px;
 }
-.kv,
-.admin-facts {
+.kv {
   display: grid;
   grid-template-columns: minmax(140px, 240px) minmax(0, 1fr);
   margin: 0;
 }
-.kv > div,
-.admin-fact {
+.kv > div {
   display: contents;
 }
 .kv dt,
-.kv dd,
-.admin-fact-label,
-.admin-fact-value {
+.kv dd {
   margin: 0;
   padding: 12px 0;
   border-bottom: 1px solid var(--rule);
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.kv dt,
-.admin-fact-label {
+.kv dt {
   padding-left: var(--px);
   padding-right: 16px;
   color: var(--mute);
 }
-.kv dd,
-.admin-fact-value {
-  padding-right: var(--px);
+.kv dd {
+  /* The rule runs across, the text does not. */
+  padding-right: max(var(--px), calc(100% - 760px));
 }
-.cb .kv dt,
-.cb .admin-fact-label {
+.cb .kv dt {
   padding-left: 0;
 }
-.cb .kv dd,
-.cb .admin-fact-value {
-  padding-right: 0;
+.cb .kv dd {
+  padding-right: max(0px, calc(100% - 760px));
 }
-.cb .kv > div:last-child > *,
-.cb .admin-fact:last-child > * {
+.cb .kv > div:last-child > * {
   border-bottom: 0;
 }
 .code {
@@ -1510,116 +1496,8 @@ a.nt:hover {
 
 /* A view not yet rewritten in rows and bands keeps its markup. Tailwind's palette is turned
    into the panel's greys in the theme; these rules take away what the theme cannot reach. */
-.sl > :where(div, p, form, ul, ol, dl, details, h2, h3, nav, article):not(
-    .ph,
-    .tabs,
-    .bn,
-    .rw,
-    .tl,
-    .nt,
-    .nts,
-    .nb,
-    .sv,
-    .sec,
-    .sp,
-    .cb,
-    .tw,
-    .sa,
-    .kv,
-    .bleed,
-    .admin-card,
-    .admin-tiles
-  ) {
+.sl > :where(div, p, form, ul, ol, dl, details, h2, h3, nav, article):not(.ph, .tabs, .bn, .rw, .tl, .nt, .nts, .nb, .sv, .sec, .sp, .cb, .tw, .sa, .kv, .bleed) {
   margin: 16px var(--px);
-}
-.admin-card {
-  display: block;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.admin-card > .admin-card-title {
-  display: flex;
-  align-items: center;
-  min-height: 48px;
-  margin: 0;
-  padding: 2px var(--px);
-  background: var(--band);
-  border-bottom: 1px solid var(--rule);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--fg-2);
-}
-.admin-card > :not(.admin-card-title, .rw, .bn, .sp, .tl, .tw, .kv, .cb, .sa, details.adv, .bleed) {
-  margin: 16px var(--px);
-  max-width: 100%;
-}
-.admin-page-header {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0 !important;
-  padding: 34px var(--px) 26px;
-  border-bottom: 1px solid var(--rule);
-}
-.admin-page-title {
-  margin: 0;
-  font-family: var(--display);
-  font-weight: 600;
-  font-size: 30px;
-  line-height: 36px;
-}
-.admin-page-subtitle {
-  margin: 0;
-  max-width: 760px;
-  color: var(--mute);
-}
-.admin-section-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-.admin-section-eyebrow {
-  font-size: 12px;
-  line-height: 16px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--mute);
-}
-.admin-section-title {
-  margin: 0;
-  font-size: 16px;
-  line-height: 22px;
-  font-weight: 600;
-}
-.admin-section-blurb {
-  margin: 2px 0 0;
-  max-width: 760px;
-  color: var(--mute);
-}
-.admin-action-form {
-  display: inline-flex;
-  margin: 0;
-}
-.admin-stack > * + * {
-  margin-top: 16px;
-}
-.app .rounded,
-.app .rounded-sm,
-.app .rounded-md,
-.app .rounded-lg,
-.app .rounded-xl,
-.app .rounded-2xl,
-.app .rounded-3xl,
-.app .rounded-full {
-  border-radius: 0;
 }
 .app [class*='shadow'] {
   box-shadow: none;
@@ -1738,8 +1616,7 @@ html:active-view-transition-type(back)::view-transition-new(page) {
   }
 }
 @media (max-width: 1099px) {
-  .tl,
-  .admin-tiles {
+.tl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1817,17 +1694,14 @@ html:active-view-transition-type(back)::view-transition-new(page) {
     padding: 0 4px 0 8px;
     gap: 4px;
   }
-  .kv,
-  .admin-facts {
+.kv {
     grid-template-columns: minmax(0, 1fr);
   }
-  .kv dt,
-  .admin-fact-label {
+.kv dt {
     padding: 12px var(--px) 0;
     border-bottom: 0;
   }
-  .kv dd,
-  .admin-fact-value {
+.kv dd {
     padding: 2px var(--px) 12px;
   }
   .side {
@@ -1835,12 +1709,16 @@ html:active-view-transition-type(back)::view-transition-new(page) {
   }
 }
 @media (max-width: 519px) {
-  .tl,
-  .admin-tiles {
+  /* A heading whose button goes under it needs room above and below. */
+  .bn {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    row-gap: 10px;
+  }
+.tl {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ph h1,
-  .admin-page-title {
+.ph h1 {
     font-size: 26px;
     line-height: 32px;
   }
@@ -1850,13 +1728,62 @@ html:active-view-transition-type(back)::view-transition-new(page) {
 }
 
 /* No movement for anybody who asked for none; everything still opens, closes and saves. */
+/* ── A long list in closed groups (the laws of the Book, her sentences) ─── */
+
+.lawgrp > summary {
+  cursor: pointer;
+  flex-wrap: nowrap;
+}
+.lawgrp-n {
+  flex: none;
+  margin-left: auto;
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* What an open group holds stands a shade apart from the row that opened it. */
+.lawgrp > .dzc > div {
+  background: #0c0c0e;
+}
+@media (max-width: 720px) {
+  /* The count goes under the name: beside it, it left the name a column four letters wide. */
+  .lawgrp > summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 16px;
+  }
+  .lawgrp > summary > .rl {
+    grid-column: 1;
+    max-width: none;
+  }
+  .lawgrp > summary > .lawgrp-n {
+    grid-column: 1;
+    grid-row: 2;
+    margin-left: 0;
+    white-space: normal;
+  }
+  .lawgrp > summary > .chv {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+}
+
+/* A part that opens because something in it was looked for. The browser's own correction of the
+   scroll position is off inside it: it would hold on to what stood there before. */
+details[data-dz].now > .dzc {
+  transition: none;
+}
+details[data-dz] {
+  overflow-anchor: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    transition-duration: 0.01ms !important;
-    transition-delay: 0s !important;
-    animation-duration: 0.01ms !important;
+    transition: none !important;
+    animation: none !important;
     scroll-behavior: auto !important;
   }
   @view-transition {

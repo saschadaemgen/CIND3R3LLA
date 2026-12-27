@@ -896,7 +896,9 @@ connect-src 'self'; base-uri 'none'; form-action 'self'` — but **non-embeddabl
   The admin dashboard moved off `/` to `/dashboard`; the operator login is a discreet link
   to the unchanged, hardened admin. `robots.txt` is now `Allow: /` with explicit
   `Disallow:` for every admin surface (`/login`, `/dashboard`, `/messages`, `/consent`,
-  `/settings`, `/security`, `/embeds`, `/website`, `/reports`, `/webauthn/`, `/healthz`).
+  `/settings`, `/security`, `/embeds`, `/website`, `/reports`, `/webauthn/`, `/healthz`), and
+  since CCB-S6-035 for the panel's new addresses too (`/home`, `/search`, and one line for each
+  group). The old ones stay in the list because they still answer, with a redirect after sign-in.
 - **Public-surface exemptions.** `isPublicSitePath` (root, `/<lang>*`, the site sitemap)
   is checked alongside `isPublicFront` in the three server hooks, so the site is exempt
   from the admin auth guard, CSRF, IP allow/deny, and the admin rate limit (it has no
@@ -2024,3 +2026,20 @@ rules, the recorded answers of production's model, and the worst that model coul
   gap: after the channel's record was cleared on the Capture page, a deletion of an older post that
   arrives through a new membership finds nothing to match, and the post stays until it is removed on
   the Messages page or the channel is made not public.
+
+## The Admin Panel's new frame (CCB-S6-035, D-300)
+
+- **Nothing that changes something was moved.** Every POST keeps its address and its handler, so
+  session, step-up, CSRF, IP rules, rate limits and audit entries are unchanged. `verify:panel`
+  asserts them over every page: no page without a session, `script-src 'self'` and no inline script,
+  a CSRF token in every form, `no-store`, no framing.
+- **The save bar adds no way in.** It sends the page's own forms with the page's own token to the
+  addresses the forms name, and asks for the passkey again where the server demands it.
+- **The search shows what its asker may open.** The index is rendered with their session and from
+  their address, holds names and descriptions of settings and never a value, and is answered with a
+  redirect to the sign-in page to anybody else. What is typed stays in the browser; only the page for
+  a browser without scripts sends it.
+- **One day per stream is recorded** (`embed_instances.last_visited_on`, migration 097): the last day
+  somebody opened it. No address, no browser, no count and no time of day; the browser's name is read
+  to leave search engines out and is not kept.
+- **A redirect from an old address says nothing before sign-in**: the session is checked first.

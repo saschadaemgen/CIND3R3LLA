@@ -364,7 +364,7 @@ async function validateCreation(db: Queryable, wakeWord: unknown, displayName: s
         (taken.shared ? ', which is on the shared default' : '') +
         `. Two bots waking on one word in one group both answer the same sentence, and a ` +
         `member cannot reach either on purpose. Choose another, or rename ` +
-        `${taken.displayName} first on the Addressing page.`,
+        `${taken.displayName} first under Conversation, Addressing.`,
     );
   }
 

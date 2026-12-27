@@ -14,6 +14,7 @@ import { html, page, type SafeHtml } from '../html.js';
 import { readAttention } from '../panel/attention.js';
 import { status } from '../status.js';
 import type { ViewContext } from '../server.js';
+import { auditTarget, auditWords } from '../panel/audit-words.js';
 import { fmtDate, linkButton, pageHead, row, section, statusTile, statusTiles, table, tag, truncate } from './ui.js';
 
 function stateTag(): SafeHtml {
@@ -181,8 +182,8 @@ export function registerHome(app: FastifyInstance, ctx: ViewContext): void {
               audit.map(
                 (a) => html`<tr>
                   <td style="white-space:nowrap">${fmtDate(a.at)}</td>
-                  <td>${a.action}</td>
-                  <td class="mut">${a.target ?? ''}</td>
+                  <td title="${a.action}">${auditWords(a.action)}</td>
+                  <td class="mut" title="${a.target ?? ''}">${auditTarget(a.target)}</td>
                   <td class="mut">${a.actor}</td>
                 </tr>`,
               ),

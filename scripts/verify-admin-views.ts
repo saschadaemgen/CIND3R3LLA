@@ -57,7 +57,7 @@ function cookieOf(setCookie: string | string[] | undefined, name: string): strin
 const PASSWORD = 'correct-horse-battery-staple';
 const DB_PASSWORD_SECRET = 'supersecret_db_password_9x'; // must never leak into HTML
 const SESSION_SECRET = 'x'.repeat(48);
-const ADMIN_CSS = readFileSync(new URL('../assets/app.css', import.meta.url), 'utf8'); // must never leak into HTML
+const ADMIN_CSS = readFileSync(new URL('../assets/panel.css', import.meta.url), 'utf8'); // must never leak into HTML
 
 async function main(): Promise<void> {
   // Plugin secrets are encrypted with a key derived from SESSION_SECRET, which
@@ -165,7 +165,12 @@ async function main(): Promise<void> {
   const authed = { cookie: session };
 
   async function getPage(url: string): Promise<{ code: number; body: string }> {
-    const res = await app.inject({ method: 'GET', url, headers: authed });
+    // The old addresses are used on purpose (CCB-S6-035): each of them leads to the new place
+    // of the same page, so every page asserted here is reached the way an old bookmark reaches it.
+    let res = await app.inject({ method: 'GET', url, headers: authed });
+    for (let i = 0; i < 2 && res.statusCode === 302; i++) {
+      res = await app.inject({ method: 'GET', url: String(res.headers.location).split('#')[0] as string, headers: authed });
+    }
     return { code: res.statusCode, body: res.body };
   }
   function csrfFrom(body: string): string {
@@ -177,21 +182,21 @@ async function main(): Promise<void> {
   check('dashboard renders', dash.code === 200);
   check(
     'dashboard shows counts from PostgreSQL',
-    dash.body.includes('Messages') && dash.body.includes('Opted-in members'),
+    /Messages recorded/.test(dash.body) && dash.body.includes('Members who agreed'),
   );
   check(
     'dashboard shows the failed-file-receipt indicator',
-    dash.body.includes('Failed / at-risk file receipts') || dash.body.includes('failed'),
-    'seeded media_error should trigger the red banner',
+    dash.body.includes('data-attention="files"') && /1 file was not received/.test(dash.body),
+    'a seeded media_error is one of the lines under "Needs you"',
   );
   check(
     'dashboard uses the shared responsive administration shell',
     dash.body.includes('name="viewport"') &&
-      dash.body.includes('data-admin-shell') &&
-      dash.body.includes('data-admin-header') &&
-      dash.body.includes('admin-mobile-menu-wrap') &&
-      ADMIN_CSS.includes('@media (max-width: 900px)') &&
-      ADMIN_CSS.includes('@media (max-width: 520px)'),
+      dash.body.includes('data-app') &&
+      dash.body.includes('data-top') &&
+      dash.body.includes('data-menu-open') &&
+      ADMIN_CSS.includes('@media (max-width: 979px)') &&
+      ADMIN_CSS.includes('@media (max-width: 519px)'),
   );
 
   // --- 2) Messages browser ---
@@ -388,7 +393,7 @@ async function main(): Promise<void> {
     headers: authed,
   });
   const embedLoc = createRes.headers.location ?? '';
-  const embedId = /\/embeds\/([A-Za-z0-9_-]+)$/.exec(String(embedLoc))?.[1] ?? '';
+  const embedId = /\/publishing\/streams\/([A-Za-z0-9_-]+)/.exec(String(embedLoc))?.[1] ?? '';
   check(
     'embed instance created (redirects to editor)',
     createRes.statusCode === 302 && embedId !== '',
@@ -487,11 +492,8 @@ async function main(): Promise<void> {
   const everyView = [dash.body, msgs.body, consentPage.body, settingsPage.body, editorPage.body];
   check(
     'the shared shell owns responsive behavior for every administration view',
-    dash.body.includes('data-admin-shell') &&
-      settingsPage.body.includes('data-admin-shell') &&
-      embedsPage.body.includes('data-admin-shell') &&
-      ADMIN_CSS.includes('.admin-mobile-menu-wrap') &&
-      ADMIN_CSS.includes('@media (max-width: 900px)'),
+    everyView.every((body) => body.includes('data-app') && body.includes('name="viewport"') && body.includes('data-menu-open')) &&
+      ADMIN_CSS.includes('@media (max-width: 979px)'),
   );
 
   // --- 9) Content reporting: bar + queue + actions + audit + placeholder (CCB-S2-009) ---
@@ -506,9 +508,7 @@ async function main(): Promise<void> {
   const dashBar = await getPage('/dashboard');
   check(
     'reports: notification bar shows "2 items awaiting review" on the dashboard',
-    dashBar.body.includes('awaiting review') &&
-      dashBar.body.includes('/reports') &&
-      dashBar.body.includes('2 item'),
+    dashBar.body.includes('2 reports await review') && dashBar.body.includes('href="/publishing/reports"'),
   );
   const settingsBar = await getPage('/settings');
   check(
@@ -579,11 +579,11 @@ async function main(): Promise<void> {
     !barGone.body.includes('awaiting review'),
   );
 
+  // It asserted a placeholder labelled "coming later". What is planned and not built is not
+  // shown any more (CCB-S6-035, point 16), so its absence is what is asserted now.
   check(
-    'reports: Settings external-alerting placeholder is present, labelled coming-later, and disabled/inert',
-    settingsBar.body.includes('External alerting') &&
-      settingsBar.body.includes('coming later') &&
-      settingsBar.body.includes('disabled'),
+    'settings: nothing is offered that is not built',
+    !/coming later|External alerting/i.test(settingsBar.body),
   );
 
   // --- 11) Interaction console, split into sub-sections (CCB-S3-015 Stage 1) ---
@@ -594,20 +594,21 @@ async function main(): Promise<void> {
     (await app.inject({ method: 'GET', url: '/interaction', headers: authed })).statusCode === 302,
   );
   check(
-    'the addressing section carries the sub-section submenu',
-    [
-      '/interaction/guards',
-      '/interaction/followup',
-      '/interaction/voice',
-      '/interaction/diagnostics',
-    ].every((h) => iaPage.body.includes(`href="${h}"`)),
+    'the page carries the other pages of its group in the sidebar',
+    ['/conversation/replies', '/conversation/memory', '/conversation/nicknames', '/conversation/ignored'].every((h) =>
+      iaPage.body.includes(`href="${h}"`),
+    ),
   );
   check(
     'addressing holds ONLY its own settings',
-    iaPage.body.includes('value="Cinderella"') &&
-      iaPage.body.includes('name="wakeWord"') &&
+    // No bot exists in this harness, and a name belongs to a bot: the page says what has to be
+    // done first instead of offering a field that would save nowhere (point 8c). That a name
+    // is shown and saved for the bot that is chosen is `verify:bot-switcher`'s subject.
+    iaPage.body.includes('There is no bot yet') &&
+      iaPage.body.includes('name="naturalAddressing"') &&
+      iaPage.body.includes('name="confidenceThreshold"') &&
       !iaPage.body.includes('name="followUpSeconds"') &&
-      !iaPage.body.includes('name="confidenceThreshold"'),
+      !iaPage.body.includes('name="replyLimitPerMember"'),
   );
   const iaCsrf = csrfFrom(iaPage.body);
 
@@ -641,9 +642,13 @@ async function main(): Promise<void> {
       sectionPages['followup']!.includes('name="carryOverStopWords"'),
   );
   check(
-    'language holds the default language',
-    sectionPages['language']!.includes('name="defaultLanguage"') &&
-      sectionPages['language']!.includes('name="replyLanguageMode"'),
+    'language says how the language is chosen, and leads to the default language',
+    // One place for one setting (CCB-S6-035): the default language is set under Replies and
+    // limits or here, never in both, so what is asserted is that the page reaches it.
+    sectionPages['language']!.includes('name="replyLanguageMode"') &&
+      (sectionPages['language']!.includes('name="defaultLanguage"') ||
+        (sectionPages['language']!.includes('href="/conversation/replies') &&
+          sectionPages['replies']!.includes('name="defaultLanguage"'))),
   );
   check(
     'replies holds the reply mode and rate limits',
@@ -651,9 +656,10 @@ async function main(): Promise<void> {
       sectionPages['replies']!.includes('name="replyLimitPerMember"'),
   );
   check(
-    'nicknames holds the retorts too',
+    'nicknames holds the words and leads to the retorts, which stand with her other sentences',
     sectionPages['nicknames']!.includes('name="words"') &&
-      sectionPages['nicknames']!.includes('Retorts —'),
+      /href="\/character\/voice[^"]*retort/.test(sectionPages['nicknames']!) &&
+      /id="[^"]*retort/.test(sectionPages['voice']!),
   );
   check(
     'consent holds affirmations, declines and the undo window',
@@ -661,31 +667,27 @@ async function main(): Promise<void> {
       sectionPages['consent']!.includes('name="undoWindowSeconds"'),
   );
   check(
-    'voice holds both persona languages and the help links',
-    sectionPages['voice']!.includes('Her voice — English') &&
-      sectionPages['voice']!.includes('Her voice — Deutsch') &&
-      sectionPages['voice']!.includes('name="archiveUrl"'),
+    'voice holds both languages, and the addresses her help gives stand under About herself',
+    sectionPages['voice']!.includes('>English<') &&
+      sectionPages['voice']!.includes('>Deutsch<') &&
+      (await getPage('/character/about')).body.includes('name="archiveUrl"'),
   );
   check(
-    'diagnostics holds the near-miss log and the AI runtime',
-    sectionPages['diagnostics']!.includes('Recently ignored') &&
-      sectionPages['diagnostics']!.includes('AI runtime') &&
-      sectionPages['diagnostics']!.includes('Active resolver') &&
-      sectionPages['diagnostics']!.includes('Environment permission') &&
-      sectionPages['diagnostics']!.includes('Safety overrides'),
+    'the messages she ignored have their page, and what runs the model has its own',
+    (await getPage('/conversation/ignored')).body.includes('Recently ignored') &&
+      /Language model or fixed rules/i.test((await getPage('/engine/runtime')).body),
   );
 
   /* ── Her own messages in the archive (CCB-S3-007), now on the archiving section ── */
   check(
     'archiving section offers the bot-message switches',
-    sectionPages['archiving']!.includes('Her own messages in the archive') &&
+    sectionPages['archiving']!.includes('Her own messages') &&
       sectionPages['archiving']!.includes('cat:price') &&
       !sectionPages['archiving']!.includes('cat:consent'),
   );
   check(
     'and says plainly that no consent record is involved',
-    sectionPages['archiving']!.includes('has no') &&
-      sectionPages['archiving']!.includes('consent record'),
+    sectionPages['archiving']!.includes('She is not a member and gives no consent'),
   );
 
   const post = (payload: Record<string, string>) =>
@@ -716,7 +718,7 @@ async function main(): Promise<void> {
   check(
     'archive settings save',
     archiveSave.statusCode === 302 &&
-      String(archiveSave.headers['location'] ?? '').includes('/interaction/archiving?saved=1'),
+      String(archiveSave.headers['location'] ?? '').includes('/publishing/archive/recorded?saved=1'),
   );
   const archiveRow = await pg.query<{
     value: {
@@ -750,7 +752,7 @@ async function main(): Promise<void> {
   });
   check(
     'addressing save returns to its section',
-    String(r1.headers['location'] ?? '').includes('/interaction/addressing?saved=1'),
+    String(r1.headers['location'] ?? '').includes('/conversation/addressing?saved=1'),
   );
   await post({
     section: 'guards',
@@ -863,19 +865,26 @@ async function main(): Promise<void> {
   );
   check(
     'voice: and the page shows the shipped default for the blanked one',
-    (await getPage('/interaction/voice?bot=shared')).body.includes(
-      DEFAULT_INTERACTION.persona['en']!.publishConfirm.slice(0, 40).replace(/'/g, '&#39;'),
-    ),
+    // In the field itself (behind the tag's own end), one language at a time.
+    (await getPage('/character/voice?bot=shared&lang=en')).body
+      .replace(/&#39;/g, "'")
+      .includes(`>\n${DEFAULT_INTERACTION.persona['en']!.publishConfirm.slice(0, 40)}`),
   );
 
-  // Reset returns to diagnostics and restores the shipped wake word.
+  // Reset restores what she ships with.
   const resetRes = await post({ section: 'reset' });
   check(
-    'reset redirects to diagnostics',
-    String(resetRes.headers['location'] ?? '').includes('/interaction/diagnostics?saved=1'),
+    'reset returns to the page it stands on',
+    String(resetRes.headers['location'] ?? '').startsWith('/conversation/addressing?saved=1'),
+    String(resetRes.headers['location'] ?? ''),
   );
-  const iaReset = await getPage('/interaction/addressing');
-  check('reset restores the shipped wake word', iaReset.body.includes('value="Cinderella"'));
+  const iaReset = (await readIa()) as { wakeWord?: unknown; greetings?: unknown };
+  check(
+    'reset restores the shipped name and greetings',
+    iaReset.wakeWord === DEFAULT_INTERACTION.wakeWord &&
+      JSON.stringify(iaReset.greetings) === JSON.stringify(DEFAULT_INTERACTION.greetings),
+    `${String(iaReset.wakeWord)} / ${JSON.stringify(iaReset.greetings).slice(0, 60)}`,
+  );
   check(
     'interaction edits are audited',
     ((
@@ -889,27 +898,23 @@ async function main(): Promise<void> {
   const pluginsPage = await getPage('/plugins');
   check('plugins page renders', pluginsPage.code === 200);
   check(
-    // The page states enablement PER BOT since CCB-S5-021, so the old assertion on the
-    // word "Enabled" is asserting copy that deliberately no longer exists. What it was
-    // really checking is that the plugin appears with its state readable, which is what
-    // this asserts against the wording the page actually serves.
-    'it lists the Crypto Prices plugin with its state for the selected bot',
-    pluginsPage.body.includes('Crypto Prices') &&
-      (pluginsPage.body.includes('on for this bot') ||
-        pluginsPage.body.includes('off for this bot')),
+    // A switch belongs to a bot (CCB-S5-021), and no bot exists here, so the page says that
+    // first. The switch of one bot is driven in `verify:plugin-scope`.
+    'it lists Crypto Prices, and says that a bot has to exist before it can be switched for one',
+    pluginsPage.body.includes('data-find="Crypto Prices"') && pluginsPage.body.includes('No bot exists yet'),
   );
   check(
     'and says what the deployment-wide default is, separately from the bot',
-    pluginsPage.body.includes('Deployment-wide default'),
+    pluginsPage.body.includes('data-section="For all bots"'),
   );
   check(
-    'and explains that disabling removes its intents',
-    pluginsPage.body.includes('removes the intents it contributes'),
+    'and says for how many bots a switch for all bots holds',
+    /of 0 bot\(s\) follow this/.test(pluginsPage.body),
   );
   check(
-    'the sidebar carries a Plugins entry with a submenu',
-    pluginsPage.body.includes('href="/plugins"') &&
-      pluginsPage.body.includes('href="/plugins/crypto-prices"'),
+    'the sidebar carries the abilities, each with its page',
+    pluginsPage.body.includes('href="/abilities"') &&
+      pluginsPage.body.includes('href="/abilities/crypto-prices"'),
   );
 
   const cpPage = await getPage('/plugins/crypto-prices');
@@ -919,7 +924,7 @@ async function main(): Promise<void> {
     cpPage.body.includes('name="chain"') &&
       cpPage.body.includes('name="providers.coinmarketcap.apiKeyInput"') &&
       cpPage.body.includes('name="cacheTtlSeconds"') &&
-      cpPage.body.includes('Pinned assets'),
+      cpPage.body.includes('Pinned coins'),
   );
   check(
     'the API key field is a password input with NO value rendered',
@@ -936,13 +941,13 @@ async function main(): Promise<void> {
     'the licence notes are shown next to the chain',
     cpFlat.includes('Powered by CoinGecko') &&
       cpFlat.includes('may need a paid plan') &&
-      cpFlat.includes('Dexscreener</strong> requires no attribution'),
+      cpFlat.includes('Asks for no credit and needs no key'),
   );
   check(
     'every setting carries an explanation',
-    cpPage.body.includes('never displayed or logged') &&
-      cpPage.body.includes('crossed through it') &&
-      cpPage.body.includes('never touched by automatic resolution'),
+    cpPage.body.includes('never shown or written to a log') &&
+      cpPage.body.includes('worked out through it') &&
+      cpPage.body.includes('never changed by a lookup'),
   );
 
   const cpCsrf = csrfFrom(cpPage.body);
@@ -1035,7 +1040,7 @@ async function main(): Promise<void> {
   );
   check('and the state persists', stateRow.rows[0]?.value['crypto-prices']?.enabled === false);
   const offPage = await getPage('/plugins/crypto-prices');
-  check('the page says so plainly', offPage.body.includes('not in the intent catalog at all'));
+  check('the page says so plainly', /Off for every bot that has no setting of its own/.test(offPage.body));
   await app.inject({
     method: 'POST',
     url: '/plugins/crypto-prices/toggle',
@@ -1073,7 +1078,7 @@ async function main(): Promise<void> {
   check('backup: renders without a status file', bkEmpty.code === 200);
   check(
     'backup: says plainly that no result is recorded',
-    bkEmpty.body.includes('no result recorded'),
+    bkEmpty.body.includes('No backup has recorded a result yet'),
   );
   check(
     'backup: invents no archive figures when it cannot see any',
@@ -1101,7 +1106,7 @@ async function main(): Promise<void> {
   );
   const bkFailed = await getPage('/backup');
   check('backup: a FAILED run is representable, not only a successful one',
-    bkFailed.body.includes('FAILED'));
+    bkFailed.body.includes('data-backup-verdict="failed"') && />failed</.test(bkFailed.body));
   check('backup: shows the stage the failure reached', bkFailed.body.includes('database'));
   check('backup: surfaces the run warning', bkFailed.body.includes('nothing quarantined'));
   check('backup: shows the real generation count from the record',
@@ -1113,7 +1118,8 @@ async function main(): Promise<void> {
   check('backup: ships no schedule/retention editor',
     !bkFailed.body.includes('name="onCalendar"') && !bkFailed.body.includes('name="retain"'));
   check('backup: states that schedule and retention live in the unit',
-    bkFailed.body.includes('set in the systemd unit'));
+    // Where it can be read moved to "Retention", with everything else that is kept for a time.
+    /systemd/.test((await getPage('/publishing/retention/backups')).body) && bkFailed.body.includes('href="/publishing/retention/backups"'));
 
   // (d) The run-now POST is CSRF-protected like every other admin mutation.
   const bkRunNoCsrf = await app.inject({
@@ -1134,8 +1140,8 @@ async function main(): Promise<void> {
   // fix at the level the defect lived: the class actually in the markup.
 
   check(
-    'backup: run-now uses the console button system, both classes',
-    bkFailed.body.includes('class="setup-button setup-button-quiet"'),
+    'backup: run-now uses the panel\'s button',
+    /<button[^>]*class="bt b[12][^"]*"[^>]*>\s*Request a backup/.test(bkFailed.body),
   );
   check(
     'backup: no invented cinder colour survives anywhere on the page',
@@ -1219,14 +1225,14 @@ requested-by=harness
   check('backup: shows the run as running', bkRunning.body.includes('Backup running'));
   check(
     'backup: the bar reports the real stage from the progress file',
-    bkRunning.body.includes('Quarantine') && bkRunning.body.includes('2 of 5 stages'),
+    /quarantine/i.test(bkRunning.body) && /2 of 5/.test(bkRunning.body),
   );
   check(
     // Matched on the BUTTON markup, not on the words "Backup running", which also appear
     // as the progress card's title: the looser version passed even with the button left
     // enabled, which the mutation proof caught.
     'backup: the button does not invite a second concurrent run',
-    /<button[^>]*class="setup-button setup-button-quiet"[^>]*disabled/.test(bkRunning.body),
+    !/<button(?![^>]*\bdisabled)[^>]*>\s*Request a backup/.test(bkRunning.body),
   );
   check(
     'backup: no result is claimed while the run is still going',
@@ -1286,7 +1292,7 @@ requested-by=harness
   );
   check(
     'backup: and the stage bar is indeterminate rather than a made-up width',
-    bkIndet.body.includes('animate-pulse') && !bkIndet.body.includes('of 0 B'),
+    bkIndet.body.includes('data-total-unknown') && !bkIndet.body.includes('of 0 B'),
   );
 
   // The encryption pass is visible, so a long encrypt does not look like a freeze.
@@ -1310,11 +1316,11 @@ requested-by=harness
   const bkDone = await getPage('/backup');
   check(
     'backup: a finished run announces itself rather than the bar just vanishing',
-    bkDone.body.includes('Backup FAILED') || bkDone.body.includes('Backup complete'),
+    /data-backup-verdict="(failed|ok)"/.test(bkDone.body),
   );
   check(
     'backup: the completion notice names the stage on a failure',
-    bkDone.body.includes('Backup FAILED') && bkDone.body.includes('database'),
+    bkDone.body.includes('data-backup-verdict="failed"') && bkDone.body.includes('database'),
   );
 
   // A progress file nobody has touched for a long time is a run that died without its

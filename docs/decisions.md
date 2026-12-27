@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 298 decisions</strong> — newest first. Highest allocated: <strong>D-299</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 299 decisions</strong> — newest first. Highest allocated: <strong>D-300</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-300 | The Admin Panel is seven groups by what the operator wants to do, and one table declares it | IMPLEMENTED |
 | D-299 | A stream ticks its channels, and shows a channel's post once, not its announcements | IMPLEMENTED |
 | D-298 | A voice message or a document is published as a cleaned copy, or not at all | IMPLEMENTED |
 | D-297 | The size of the group is the app's own count, switched on by the operator | IMPLEMENTED |
@@ -327,6 +328,39 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-300 - The Admin Panel is seven groups by what the operator wants to do, and one table declares it
+
+**Status: IMPLEMENTED** (CCB-S6-035, migration 097). The panel had grown by feature: one job was
+spread over several pages, some pages were one long list, and a setting was named the way the code
+names it.
+
+- **Seven groups and Home**: Character, Conversation, Abilities, Publishing, Moderation, Engine,
+  System. `src/web/panel/structure.ts` is the only place a page is declared; the sidebar, the page
+  head, the search and the redirects are read from it, so a page cannot be in one and missing from
+  another. This replaces the navigation tree of D-225, D-246 and D-259.
+- **Only the reading side moved.** Every old address answers with a redirect to the new place of the
+  same thing. Every request that CHANGES something keeps its address, its field names and its
+  handler, so sign-in, step-up, CSRF, address rules and audit entries are the ones that were there.
+- **What was there is counted, not remembered.** `scripts/panel-inventory.ts` walks the panel and
+  lists every field, switch and action; the list from before is a fixture and
+  `verify:panel-inventory` compares. A difference needs a written reason.
+- **A section says whom it holds for**, this bot or all bots, and a page may hold both. The page
+  that asked "this bot or shared?" for all of its settings at once is gone.
+- **"Advanced" belongs to a section**, is closed, and says how many settings it holds and whether one
+  differs from its default. A changed setting says what the default is.
+- **Changes gather in one bar.** Each form is still its own request; the bar sends the changed ones.
+  Without JavaScript each section has its own Save button.
+- **The search reads the pages.** Its index is made by rendering every page as the person asking, so
+  a setting cannot be missing from it and nobody finds what they may not open.
+- **"Strip metadata" is no longer a setting.** It changed no file since D-288 and D-298 and hid the
+  words "Metadata removed" beside files that had been cleaned. A stored "off" is read as on.
+- **A stream knows the last day it was opened** (migration 097), because the list has to say which
+  ones are in use and nothing recorded it. One day per stream: no count, nothing about a visitor. A
+  program that names itself as one is not counted; the operator's own opening is.
+- **The look has no cards, no colour but amber for warnings, and one movement**: 560 ms along one
+  curve, for everything that opens, closes or changes page, and none under reduced motion. The page
+  change is the browser's own view transition; a browser without it shows the page at once.
 
 ### D-299 - A stream ticks its channels, and shows a channel's post once, not its announcements
 

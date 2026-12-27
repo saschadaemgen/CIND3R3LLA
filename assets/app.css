@@ -1,6 +1,5 @@
 @import 'tailwindcss';
 @import './panel.css';
-@import './panel-pages.css';
 /* Page styles, one file per group of pages. */
 @import './pages/character.css';
 @import './pages/conversation.css';
@@ -13,10 +12,12 @@
 @import './pages/bot-setup.css';
 @import './pages/system.css';
 
+/* The word stands in a sentence somewhere under src/, and Tailwind reads sentences too. */
+@source not inline("rounded");
+
 /*
  * The Admin Panel's stylesheet (CCB-S6-035, D-300).
  *
- * The look and the motion are in panel.css. panel-pages.css holds the pages that keep a
  * layout of their own. This file only turns Tailwind's palette into the panel's:
  *
  *   - the neutral scale is the panel's greys, and INVERTED, because the utility classes in

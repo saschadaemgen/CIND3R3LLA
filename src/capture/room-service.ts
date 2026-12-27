@@ -276,7 +276,7 @@ function reportConflicts(conflicts: readonly CaptureDecision[], source: RoomSour
       `${nameOf(c.botProfileId ?? -1)} is capturing it, chosen automatically because nobody ` +
       `assigned one, so the archive keeps ONE copy. ${others.join(' and ')} ` +
       `${others.length === 1 ? 'is' : 'are'} in the room and not capturing. Choose which bot ` +
-      `should capture it on the Capture page.`;
+      `should capture it under Publishing, Archive, Rooms and bots.`;
     log.error('capture: more than one bot can capture a room', {
       room: c.displayName,
       capturing: nameOf(c.botProfileId ?? -1),

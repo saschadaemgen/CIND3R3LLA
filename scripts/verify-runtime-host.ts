@@ -468,7 +468,7 @@ section('The reconciliation: a bot that would be renamed in front of its group')
   check('the refusal quotes the name its members see', message.includes(`"${ENV}"`));
   check('and the name in the record', message.includes('"Renamed In The Console"'));
   check('and names the env var, so the second remedy is actionable', message.includes('BOT_DISPLAY_NAME'));
-  check('and names the page, so the first one is', message.includes('AI Bot Setup'));
+  check('and names the page, so the first one is', message.includes('under Engine, Bot setup'));
   check('and says nothing was changed', /nothing has been changed/i.test(message));
 
   // ── BOUNDED. These must all still boot ────────────────────────────────────

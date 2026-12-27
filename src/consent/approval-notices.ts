@@ -117,7 +117,7 @@ async function tellOperator(deps: NoticeDeps, waiting: PublicationRequest[]): Pr
   } catch (err) {
     status.error(
       `You could not be told about ${waiting.length} waiting publication request(s) by message: ` +
-        `${err instanceof Error ? err.message : String(err)}. They are on the Approvals page.`,
+        `${err instanceof Error ? err.message : String(err)}. They are under Publishing, Approvals.`,
     );
   }
 }

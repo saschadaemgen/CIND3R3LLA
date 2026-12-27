@@ -80,7 +80,7 @@ export interface FaceDeps {
 export function avatarFault(displayName: string): string {
   return (
     `The avatar configured for "${displayName}" could not be read, so its profile was left ` +
-    `as it was. Upload the image again on the AI bot page.`
+    `as it was. Upload the image again under Engine, Bot setup.`
   );
 }
 

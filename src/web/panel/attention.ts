@@ -60,6 +60,24 @@ export function backupProblem(backup: BackupStatusResult, now: number): string |
   return null;
 }
 
+/**
+ * The pages with something waiting that can be known without asking the database: for the dots in
+ * the sidebar, which every page draws.
+ */
+export async function waitingPages(backupStatusPath: string, now = Date.now()): Promise<string[]> {
+  const pages: string[] = [];
+  if (conflictsOf(captureRoomState().decisions).length > 0) pages.push('publishing:archive');
+  if (recentMediaFailures(1).length > 0) pages.push('publishing:media-safety');
+  if (backupProblem(await readBackupStatus(backupStatusPath), now) !== null) pages.push('system:backups');
+  return pages;
+}
+
+/** The beginning of a failure, cut between words and marked as cut. The whole text is below. */
+function firstWords(message: string): string {
+  if (message.length <= 160) return message;
+  return `${message.slice(0, 160).replace(/\s+\S*$/, '')} ...`;
+}
+
 export async function readAttention(
   db: Queryable,
   opts: { fileAlertHours: number; backupStatusPath: string; now?: number },
@@ -159,7 +177,7 @@ export async function readAttention(
   if (backupSays !== null) {
     lines.push({
       id: 'backup',
-      title: 'The backup did not run',
+      title: backup.problem === 'never-run' ? 'No backup has run yet' : 'The last backup did not go well',
       text: backupSays,
       href: '/system/backups',
       action: 'Open backups',
@@ -170,7 +188,7 @@ export async function readAttention(
     lines.push({
       id: 'errors',
       title: `${plural(status.recentErrors.length, 'failure', 'failures')} since she started`,
-      text: newest ? newest.message.slice(0, 200) : '',
+      text: newest ? firstWords(newest.message) : '',
       href: '/home#failures',
       action: 'Read them',
     });

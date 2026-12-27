@@ -251,7 +251,7 @@ export async function sweepBridgeMedia(deps: {
       );
       status.error(
         `Bridge retention: one stored media path lies outside the bridge media root and ` +
-          `was not touched. See post ${String(row.id)} on the Bridge pages.`,
+          `was not touched. See post ${String(row.id)} under Abilities, Channel Bridge.`,
       );
       continue;
     }

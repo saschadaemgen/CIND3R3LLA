@@ -205,7 +205,7 @@ async function reportGroups(host: RuntimeHost, cfg: Config): Promise<void> {
         ended === 0
           ? ''
           : ` (${String(ended)} record(s) of memberships that have ENDED are not listed; ` +
-            `clear them on the Capture page)`;
+            `clear them under Publishing, Archive, Rooms and bots)`;
       if (groups.length === 0) {
         log.warn(
           `Bot "${bot.config.displayName}" is not a member of any group yet${endedNote}. ` +
@@ -1591,7 +1591,7 @@ async function runBootSelfChecks(
         );
         status.error(
           `Provider API key(s) stored but UNDECRYPTABLE: ${dead.join(', ')} (was SESSION_SECRET rotated?). ` +
-            `They cannot authenticate; re-enter or clear them on the Plugins page.`,
+            `They cannot authenticate; re-enter or clear them under Abilities, on the page of the ability.`,
         );
       }
     }

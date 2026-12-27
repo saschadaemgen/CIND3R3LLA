@@ -2222,8 +2222,7 @@ has the same problem in the other direction (it suggests video channels).
 - **No voice message recorded on a real phone was seen.** Production held none.
 - **A refused PDF is not looked at again** when the cleaner improves; a migration would clear
   its mark.
-- **The stripping switch on the Interaction page changes no file.** It only withholds the label.
-  Found while reading, not changed.
+- [x] **The stripping switch changed no file.** Removed with the panel's new frame (D-300).
 
 ## A stream's channels (CCB-S6-038, D-299): what it leaves
 
@@ -2234,3 +2233,18 @@ has the same problem in the other direction (it suggests video channels).
 - **Joining a channel again from the stream's page** is a link to the Channels page, not a button.
 - **Posts carried before migration 096 whose announcing is finished** get their row on the first tick
   after the update, except where the channel's record had been cleared.
+
+## The Admin Panel's new frame (CCB-S6-035, D-300): what it leaves
+
+- **Seven settings of a bot are stored and read by nothing**: accepting contact requests without
+  asking, taking files, how it joins groups, the role check, switching on what it may do, steering it
+  from the chat, keeping such changes. Their controls are gone and the values stay. Building any of
+  them brings its control back.
+- **The default language stands under Replies and limits**, as the approved structure has it. Beside
+  "Which language she answers in" it would be found faster.
+- **Nothing on the server stops the operator from locking himself out**: removing the last passkey
+  while the password is off, an address rule without his own address, a page policy that blocks the
+  panel. The page warns; a refusal would be safer.
+- **A held item shows its text on Evidence holds**, quarantined ones included, as before.
+- **A browser that has no page transitions between documents** (Firefox at the time of writing) slides
+  the new page in and does not carry the old one out.

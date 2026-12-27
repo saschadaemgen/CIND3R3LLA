@@ -258,7 +258,7 @@ export function registerContactRequestListener(
       log.warn('onboarding: contact request event without an id, ignored', { ev });
       status.error(
         'A SimpleX contact request arrived that could not be recorded (the event carried ' +
-          'no request id), so it will not appear on the AI Bot Setup page.',
+          'no request id), so it will not appear under Engine, Bot setup.',
       );
       return;
     }

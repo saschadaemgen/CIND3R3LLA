@@ -233,7 +233,7 @@ export function registerGroupInvitationListener(
       log.warn('onboarding: group invitation event without a group id, ignored', { ev });
       status.error(
         'A SimpleX group invitation arrived that could not be recorded (the event carried ' +
-          'no group id), so it will not appear on the AI Bot Setup page.',
+          'no group id), so it will not appear under Engine, Bot setup.',
       );
       return;
     }

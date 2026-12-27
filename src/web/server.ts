@@ -39,6 +39,8 @@ import { legacyTarget, withQuery } from './panel/structure.js';
 import { resolveSelectedBot } from './selected-bot.js';
 import { listBotOnboardingProfiles } from '../profiles/bot-onboarding.js';
 import { registerPanelSearch, forgetSearchIndex } from './panel/search.js';
+import { waitingPages } from './panel/attention.js';
+import { assetStamper } from './asset-version.js';
 import { applySecurityHeaders } from './security/headers.js';
 import { ipAllowed } from './security/access.js';
 import { ChallengeStore } from './security/webauthn.js';
@@ -170,6 +172,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   void app.register(fastifyCookie, { secret: adminCfg.sessionSecret });
   void app.register(fastifyFormbody);
 
+  const stampAssets = assetStamper(join(projectRoot, 'public', 'assets'));
   void app.register(fastifyStatic, {
     root: join(projectRoot, 'public', 'assets'),
     prefix: '/assets/',
@@ -210,6 +213,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       return payload;
     }
     applySecurityHeaders(reply, security.get());
+    if (typeof payload === 'string' && String(reply.getHeader('content-type') ?? '').startsWith('text/html')) {
+      payload = stampAssets(payload);
+    }
     // Inject the open-report notification bar into authed admin HTML shells
     // (CCB-S2-009). The placeholder is a stable comment (not fragile class-string
     // surgery), replaced request-scoped here so every admin page shows the bar with
@@ -223,13 +229,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const waiting = await countPendingRequests(db);
       const reports = await countOpenReports(db);
       let out = payload.replace(REPORT_BAR_MARKER, approvalBarHtml(waiting) + reportBarHtml(reports));
-      // The same two counts light the dot beside the page that settles them, and beside its
-      // group, so what is waiting can be seen from any page without opening Home.
+      // What waits lights the dot beside the page that settles it, and beside its group, so what is waiting can be seen from any page without opening Home.
       const lit: string[] = [];
       if (waiting > 0) lit.push('publishing:approvals');
       if (reports > 0) lit.push('publishing:reports');
-      if (lit.length > 0) lit.push('publishing');
-      for (const id of lit) {
+      if (cfg?.backupStatusPath) lit.push(...(await waitingPages(cfg.backupStatusPath)));
+      for (const id of new Set([...lit, ...lit.map((page) => page.split(':')[0] as string)])) {
         out = out.replace(`data-wd="${id}"`, `data-wd="${id}" data-on`);
       }
       // The bot being edited, for every page whose view did not resolve one itself

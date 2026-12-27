@@ -62,7 +62,7 @@ export function renameRefusal(bot: BotNaming): string {
     `Runtime host: the bot currently named "${bot.liveName}" in SimpleX has "${bot.recordName}" in ` +
     `its record, and from CCB-S5-019 every bot is named from its record. Booting would rename it ` +
     `in front of its group. Decide which is right and make the two agree: set this bot's name to ` +
-    `"${bot.liveName}" on the AI Bot Setup page to keep the name its members already see, or set ` +
+    `"${bot.liveName}" under Engine, Bot setup, to keep the name its members already see, or set ` +
     `BOT_DISPLAY_NAME to "${bot.recordName}" if the record is the correct one. Nothing has been ` +
     `changed.`
   );

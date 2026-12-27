@@ -4397,28 +4397,10 @@ history read was non-empty, and 18 runs against the production model produced ze
 `src/interaction/member-claim-log.ts`, two cards on Interaction -> Diagnostics, and
 `verify:member-claims`.
 
-## 59. The contextual sidebar, and the check that holds it (D-225, D-246, D-259)
+## 59. The contextual sidebar (superseded by section 92)
 
-**The rule.** The sidebar shows the sub-pages of what is open, never the menu above it.
-`deepestSectionFor` in `web/html.ts` implements it generically: it returns the deepest OPENED
-nav node that has children, and the sidebar renders that node's children. A page whose node
-has no children therefore cannot be that node, so the sidebar falls back to an ancestor and
-shows the menu above the page.
-
-**Which means it is decided by DATA.** Two sections were built by adding the data and serving
-one route per row: the Music Library (D-225) and the Channel Bridge (D-246), the latter
-declared in `PLUGIN_SUB_PAGES` in `web/server.ts` - a table rather than a `plugin.id ===`
-ternary, so a third section is a row. Both times the row was missing first, the mechanism was
-correct throughout, and the operator found it himself.
-
-**So the data is checked** (`verify:sidebar`, D-259). Every `active` key any view sets is
-scraped from the source and resolved through the real resolver against the real registered
-tree; each must reach a section that contains it. A second pass compares every sub-page a
-section SERVES, read from that section's own route table, against what the sidebar OFFERS, so
-a page that gains a route without a nav row goes red instead of being reachable only by URL.
-`navItemsSnapshot` and `sidebarSectionFor` are exported from `html.ts` for it. Two exemptions,
-both narrow and both printed rather than hidden: a standalone top-level page with no children
-(Dashboard), and `plugin:<id>`, which is how a single-page plugin names itself.
+The navigation tree of D-225, D-246 and D-259, with its sub-menus and `verify:sidebar`, is gone
+since CCB-S6-035. Section 92 describes what stands in its place.
 
 ## 60. Which record captures which room (CCB-S5-033, D-190)
 
@@ -4810,7 +4792,7 @@ play request to the music lane when the model did not, and to choose the track.
   is there within 400 ms and asks every twenty seconds while it is looked at.
 - `web/front/group-size.ts`: the line, and the number that rolls to the next.
 - Admin Panel: "Size of the group" on the instance's page, which also says what would be shown now.
-  `data-needs` (`admin-effects.js`) keeps a box locked until another one is ticked.
+  `data-needs` (`panel.js`) keeps a box locked until another one is ticked.
 
 ## 90. Voice messages and documents are cleaned (CCB-S6-034, D-298)
 
@@ -4849,3 +4831,37 @@ play request to the music lane when the model did not, and to choose the track.
   and publishes; `moveToChannels` corrects a channel stored as a group. The form's first button is a
   hidden plain Save, because Enter presses the first one and a step can make a channel public.
 - **Stream client.** `fillIn` inserts a post that belongs between two that are on the page.
+
+## 92. The Admin Panel (CCB-S6-035, D-300)
+
+- **Structure.** `web/panel/structure.ts`: `GROUPS`, `ALL_PAGES`, tabs, purposes, and
+  `LEGACY_ADDRESSES` with `legacyTarget`. A view passes `active: 'group:page'` and calls
+  `pageHead(id, { tab })`. An `onRequest` hook sends an old GET address on once its new route is
+  registered. POST routes were not moved.
+- **Vocabulary.** `web/views/ui.ts`: `section` (title, purpose, scope, rows, `advanced`), `row`
+  (name, line, control, `blocked`, `warn`), `field.*` (carry the default), `actionForm`,
+  `factList`, `table`, `notice`. A section with a form becomes one `form[data-save]`; a form that
+  uploads or acts at once is not one.
+- **Shell.** `web/html.ts`: sidebar, top bar (search, the bot being edited), page layer, save bar.
+  `assets/panel.js` holds the behaviour, `panel-early.js` the direction of the page change (it runs
+  before the first paint). `assets/panel.css` is the look, `assets/pages/*.css` what one page group
+  needs beyond it, `panel-pages.css` older parts still in use.
+- **Save bar.** Sends each changed form by itself, in order, to the address the form names. A refusal
+  keeps the change on the page and says why; a step-up is asked for once and the form sent again.
+- **Search.** `web/panel/search.ts`: `GET /search/index.json` renders every page through the app with
+  the asker's session and reads rows off the markup (`data-section`, `data-find`, `data-hint`).
+  Kept until the next request that changes something. `GET /search?q=` is the same without a script.
+- **Home.** `web/panel/attention.ts`: requests waiting, reports, files not received, rooms without a
+  capturing record, things left out, a backup that failed or is more than 36 hours old
+  (`backupProblem`), errors since the start. Each line carries the address where it is settled.
+- **Streams in use.** `noteVisit` in `web/front/embed.ts` writes the day a stream or its announcement
+  block was opened, at most once a day for each; `EmbedInstance.lastVisitedOn` and `visitsSince`.
+- **Sections from another file.** `web/panel/slots.ts`: a page can take a section another view owns,
+  so a setting is written once and stands where it belongs.
+- **Files.** `web/asset-version.ts` puts the digest of each stylesheet and script behind its address,
+  because they are cached for a day and an update would have shown the new pages in the old look.
+- **Record in words.** `web/panel/audit-words.ts`; the code stays in the entry's title.
+- **Checks.** `verify:panel` (structure, old addresses, protections, sections, rows, search, Home,
+  look), `verify:panel-inventory`, `verify:panel-save` (every form: one change, read back, the other
+  bot, put back), `verify:panel-browser` (Chrome; three widths, keyboard alone, second press,
+  leaving, reduced motion, no script). `scripts/panel-shots.ts` takes pictures.

@@ -197,7 +197,7 @@ export class KnowledgeService {
       log.error('knowledge: ingest failed', { documentId, detail });
       status.error(
         `Ingesting the document "${doc.title}" failed: ${detail}. It is not retrievable, and ` +
-          `it is marked failed on the Knowledge Base page rather than silently doing nothing.`,
+          `it is marked failed under Abilities, Knowledge, rather than silently doing nothing.`,
       );
       throw error;
     }
