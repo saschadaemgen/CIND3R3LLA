@@ -17,6 +17,20 @@
  * A page doing neither is UNCLASSIFIABLE and is reported as such rather than guessed at -
  * which usually means it reads settings from somewhere this inventory does not cover, and
  * that is itself the finding.
+ *
+ * ── THE NEW PANEL SAYS IT IN ITS SECTIONS (CCB-S6-035) ──────────────────────
+ *
+ * A page of the new structure states its scope per SECTION and not in a sentence of its
+ * own: `section({ scope: 'bot', botName })` prints "This bot: <name>" in the section's band
+ * and `section({ scope: 'all' })` prints "All bots" (`scopeText` in views/ui.ts). Both are
+ * recognised here, and a form now names its bot through the section's `hidden` fields, so
+ * `botProfileId:` in an object is an edit signal beside the old `name="botProfileId"`.
+ * `scope: 'bot'` only counts with a `botName` beside it: a band saying "This bot" and no
+ * name is the D-211 defect in the new vocabulary.
+ *
+ * This is a sweep of the SOURCE and prints a table; it asserts nothing about what a page
+ * renders. `verify:panel` asserts on the rendered pages that every section says whether it
+ * holds for this bot or for all bots.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,8 +40,26 @@ const DIR = join('src', 'web', 'views');
 // because a diagnostics table DISPLAYS which bot a session belonged to - a page that
 // shows data about bots is not a page that edits one. A form field posting the id is
 // an edit; a property read is not.
-const PER_BOT = [/listPluginOverridesForBot/, /listSettingOverridesForBot/, /setPluginOverride/, /resolveSelectedBot/, /name="botProfileId"/];
-const SHARED = [/plugins\.getStates/, /setPluginState/, /writeSetting/, /updateSettings/, /setAiRuntimeEnabled/];
+const PER_BOT = [
+  /listPluginOverridesForBot/,
+  /listSettingOverridesForBot/,
+  /setPluginOverride/,
+  /resolveSelectedBot/,
+  /name="botProfileId"/,
+  /\{\s*botProfileId:/,
+];
+const SHARED = [
+  /plugins\.getStates/,
+  /setPluginState/,
+  /writeSetting/,
+  /updateSettings/,
+  /setAiRuntimeEnabled/,
+  /botScope:\s*'shared'/,
+  /interaction\.save\(/,
+  /archive\.save\(/,
+  // The Consent page shows the consent words, a form for all bots that interaction.ts builds.
+  /consentWordsForm\(/,
+];
 /**
  * Names a bot in its own copy: an interpolated selected name, or - the capture.ts
  * false positive this sweep shipped with - copy that explicitly frames itself as a
@@ -35,8 +67,17 @@ const SHARED = [/plugins\.getStates/, /setPluginState/, /writeSetting/, /updateS
  * bot names. A comparison page has no single bot to name, and demanding one produced
  * a work list with a page on it that was already right.
  */
-const NAMES_BOT = [/selectedName/, /\$\{botName\}/, /selection\.selectedName/, /botNames?\.get\(/, /which bot/i];
-const SAYS_SHARED = [/deployment-wide/i, /every bot/i, /reaches every/i, /shared/i];
+const NAMES_BOT = [
+  /selectedName/,
+  /\$\{botName\}/,
+  /selection\.selectedName/,
+  /botNames?\.get\(/,
+  /which bot/i,
+  // A section band that reads "This bot: <name>".
+  /scope:\s*'bot',\s*botName\b/,
+];
+// `scope: 'all'` is the section band "All bots".
+const SAYS_SHARED = [/deployment-wide/i, /every bot/i, /reaches every/i, /shared/i, /scope:\s*'all'/, /all bots/i];
 
 const rows: { file: string; scope: string; says: string; verdict: string }[] = [];
 for (const f of readdirSync(DIR).filter((n) => n.endsWith('.ts') && n !== 'index.ts')) {

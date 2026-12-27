@@ -1,3 +1,102 @@
 /* Admin Panel, page styles: conversation (CCB-S6-035). Only what the shared parts in panel.css do not
    already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
    for a warning. */
+
+/* One choice out of a few, as radio buttons: Welcome's "Where it goes". */
+.cv-opts {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rule-2);
+}
+.cv-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: background var(--mv) var(--ez);
+}
+.cv-opt + .cv-opt {
+  border-top: 1px solid var(--rule);
+}
+.cv-opt:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.cv-opt > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cv-opt-l {
+  font-weight: 600;
+}
+.cv-opt-n {
+  color: var(--mute);
+  font-size: 13px;
+}
+
+/* A small heading inside a section's free content, and the lists under it. */
+.cv-h {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.cv-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px 40px;
+}
+.cv-notes ul,
+.cv-ol {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--fg-2);
+}
+.cv-notes ul {
+  list-style: disc;
+}
+.cv-ol {
+  list-style: decimal;
+}
+.cv-notes li + li,
+.cv-ol li + li {
+  margin-top: 6px;
+}
+
+/* Voice and texts: the way to each group of sentences. */
+.cv-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
+/* Voice and texts: a group of sentences, closed until asked for. The closing and its look are
+   the Book's group of laws (.lawgrp, character.css); only what a group of SETTINGS needs on
+   top of that is here. */
+.cv-grp-h {
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--fg);
+}
+.cv-grp form {
+  display: block;
+  margin: 0;
+}
+.cv-grp > summary .sc {
+  font-weight: 400;
+}
+/* The line a group is reached by (#prices) stands directly under its band, so a jump to it
+   leaves room for the bar at the top and for the band. */
+.cv-grp .sp[id] {
+  scroll-margin-top: 168px;
+}
+@media (max-width: 720px) {
+  .cv-grp .sp[id] {
+    scroll-margin-top: 232px;
+  }
+}

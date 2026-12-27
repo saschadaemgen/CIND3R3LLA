@@ -1,258 +1,285 @@
 /**
- * The Welcome page (CCB-S5-041, D-206).
+ * Conversation, Welcome (CCB-S5-041, D-206; the page of the new structure, CCB-S6-035).
  *
  * The words, where they go, and a record of every greeting that did or did not happen.
  *
- * ── WHY THE DIAGNOSTICS ARE HALF THE PAGE ───────────────────────────────────
+ * ── WHY THE RECORD IS HALF THE PAGE ─────────────────────────────────────────
  *
  * A greeting is invisible to the operator by construction: it goes to somebody else, once,
- * possibly in private, possibly not at all. Every other control in this console can be tested
+ * possibly in private, possibly not at all. Every other control in this panel can be tested
  * by pressing it; this one cannot. So the record of what happened is not a debugging extra,
- * it is the only way the operator ever learns whether the feature works - and a suppression
- * with no reason would leave him exactly where the clear button and the bridge tick left him,
- * looking at a control that appears to do nothing.
+ * it is the only way the operator ever learns whether the feature works, and a greeting that
+ * was not sent with no reason beside it would leave him looking at a control that appears to
+ * do nothing.
+ *
+ * ── ONE BOT, AND THE PAGE SAYS WHICH (D-211) ────────────────────────────────
+ *
+ * Everything here belongs to one bot. The page once named none, and the operator set one
+ * bot's greeting believing it was shared. Every section therefore carries the bot's name.
+ *
+ * Whether greeting is on at all is the bot's "Welcome" ability and is switched under All
+ * abilities, with every other ability. This page shows that state and links there, so the
+ * switch stands in one place.
  */
 
 import type { FastifyInstance } from 'fastify';
 import type { ViewContext } from '../server.js';
-import { html, page } from '../html.js';
-import { interactionSectionsNav } from './interaction.js';
-import { badge, card, fmtDate, pageHeader } from './ui.js';
+import { html, page, raw, type SafeHtml } from '../html.js';
+import { field, flash, fmtDate, pageHead, row, section, table, tag, textLink, type Control } from './ui.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
 import { resolveSelectedBot } from '../selected-bot.js';
+import { switchOnStep, switchReturnTo } from './plugins.js';
 import { listPluginOverridesForBot, setPluginOverride } from '../../db/plugin-overrides.js';
 import { WELCOME_ID } from '../../plugins/welcome/plugin.js';
+import { resolveWelcomeSettings } from '../../plugins/welcome/settings.js';
 import { listGreetings } from '../../plugins/welcome/store.js';
 import type { Destination, Fallback, SuppressionReason } from '../../plugins/welcome/greeting.js';
 import { writeAudit } from '../../db/audit.js';
+
+const PATH = '/conversation/welcome';
 
 function bodyStr(body: unknown, key: string): string {
   const v = (body as Record<string, unknown> | null)?.[key];
   return typeof v === 'string' ? v.trim() : '';
 }
 
-/** One line each, in the operator's terms rather than the field's. */
-const WHY_SUPPRESSED: Record<SuppressionReason, string> = {
-  disabled: 'The capability is off for this bot.',
-  'no-text': 'No greeting has been written for this case.',
-  'already-greeted': 'This person had already been greeted, so nothing was sent again.',
-  'predates-bot': 'They were already in the room when this bot arrived.',
-  'no-contact': 'There is no direct connection to this member, so no private route exists.',
-  prohibited: 'The group does not permit direct messages from this bot’s role.',
-  'send-failed': 'Something went wrong sending it. This one is a fault.',
+/** Why a greeting was not sent. One line each, in the operator's words. */
+const WHY_NOT_SENT: Record<SuppressionReason, string> = {
+  disabled: 'Welcome is switched off for this bot.',
+  'no-text': 'No greeting is written for this case.',
+  'already-greeted': 'This person had been greeted before, so nothing was sent again.',
+  'predates-bot': 'They were already in the group when this bot arrived.',
+  'no-contact': 'There is no direct connection to this member, so there is no private way to reach them.',
+  prohibited: "The group does not allow direct messages from this bot's role.",
+  'send-failed': 'Sending it went wrong. This one is a fault.',
 };
 
 const DESTINATIONS: { value: Destination; label: string; note: string }[] = [
   {
     value: 'group',
-    label: 'In the group, publicly',
-    note: 'Always works. Noisy: twenty joins in a day is twenty greetings everybody reads.',
+    label: 'In the group, for everybody to read',
+    note: 'Always works. Twenty people joining in a day is twenty greetings everybody reads.',
   },
   {
     value: 'support',
-    label: 'In the private support thread',
-    note: 'Private, and needs no direct-message permission because it never leaves the group.',
+    label: 'In the private support thread of the member',
+    note: 'Private, and needs no permission for direct messages because it never leaves the group.',
   },
   {
     value: 'direct',
     label: 'As a direct message',
-    note: 'Needs a direct connection to the member, which the group’s rules may not permit.',
+    note: "Needs a direct connection to the member, which the group's rules may not allow.",
   },
 ];
+
+const FALLBACKS: { value: Fallback; label: string }[] = [
+  { value: 'group', label: 'Greet in the group instead' },
+  { value: 'none', label: 'Do not greet at all' },
+];
+
+const ROUTE_LABEL: Record<string, string> = {
+  group: 'Sent in the group',
+  support: 'Sent in the private support thread',
+  direct: 'Sent as a direct message',
+};
+
+/** One choice out of a few, as radio buttons, so it works with no script. */
+function choice(
+  name: string,
+  current: string,
+  options: readonly { value: string; label: string; note?: string }[],
+  label: string,
+): Control {
+  return {
+    name,
+    wide: true,
+    changed: false,
+    html: html`<div class="cv-opts" role="radiogroup" aria-label="${label}">
+      ${options.map(
+        (o) =>
+          html`<label class="cv-opt"
+            ><input type="radio" name="${name}" value="${o.value}" data-ctl="${name}" ${o.value === current
+              ? raw('checked')
+              : ''} /><span
+              ><span class="cv-opt-l">${o.label}</span>${o.note
+                ? html`<span class="cv-opt-n">${o.note}</span>`
+                : ''}</span
+            ></label
+          >`,
+      )}
+    </div>`,
+  };
+}
 
 export function registerWelcomePage(app: FastifyInstance, ctx: ViewContext): void {
   const { db } = ctx;
 
-  // Inside the Interaction section's own table (D-228): the static route wins over
-  // the /interaction/:section parameter, so this page renders with the section's
-  // submenu while its markup stays with its plugin.
-  app.get('/welcome', async (_req, reply) => reply.redirect('/interaction/welcome'));
+  app.get<{ Querystring: { bot?: string; saved?: string; error?: string; ok?: string } }>(PATH, async (req, reply) => {
+    const csrf = req.session?.csrfToken ?? '';
+    const profiles = await listBotOnboardingProfiles(db);
+    // The bot chosen at the top, not the first one (D-211): this once read the first bot
+    // whatever was chosen, so every save went to the same bot.
+    const selection = resolveSelectedBot(profiles, req.query.bot, req.session?.selectedBotProfileId ?? null);
+    const selected = selection.selectedId;
+    const botName = selected === null ? null : (profiles.find((p) => p.id === selected)?.displayName ?? null);
 
-  app.get<{ Querystring: { bot?: string; saved?: string; error?: string } }>(
-    '/interaction/welcome',
-    async (req, reply) => {
-      const csrf = req.session?.csrfToken ?? '';
-      const profiles = await listBotOnboardingProfiles(db);
-      // ── THE SIDEBAR'S BOT, NOT THE FIRST ONE (CCB-S5-041, D-211) ────────
-      //
-      // This read `req.query.bot ?? profiles[0].id`, using neither the session nor the sidebar
-      // switcher that every other bot-scoped page goes through. So switching bot in the
-      // sidebar and opening this page still showed - and SAVED - the FIRST bot's settings.
-      //
-      // The operator reported "the same greeting for both bots though the settings are per
-      // bot". He was not seeing one text shared by two bots; he was seeing ONE BOT TWICE, and
-      // every save he made went to bot 10 whichever bot he thought he was editing. The
-      // resolver was right all along: it reads the greeting bot's own overrides.
-      const selection = resolveSelectedBot(
-        profiles,
-        req.query.bot,
-        req.session?.selectedBotProfileId ?? null,
-      );
-      const selected = selection.selectedId ?? undefined;
-      const overrides =
-        selected === undefined ? [] : await listPluginOverridesForBot(db, selected);
-      const val = (key: string): unknown =>
-        overrides.find((o) => o.pluginId === WELCOME_ID && o.key === key)?.value;
-      const str = (key: string): string => (typeof val(key) === 'string' ? String(val(key)) : '');
-      const greetings = selected === undefined ? [] : await listGreetings(db, selected, 50);
-      // WHOSE greeting this is. Named, because the page said nothing and read as deployment
-      // -wide; see the header note below.
-      const botName =
-        profiles.find((p) => p.id === selected)?.displayName ?? 'no bot selected';
-
-      reply.type('text/html');
-      return page({
-        title: 'Welcome',
-        active: 'interaction:welcome',
-        csrfToken: csrf,
-        // ── A PER-BOT PAGE MUST CARRY THE PICKER (CCB-S5-041, D-211) ────────
-        //
-        // Without this the sidebar renders "Deployment-wide", which is not a blank - it is a
-        // CLAIM, and on this page a false one. The operator was editing one bot's greeting
-        // with no way to see or change which bot, which is how every save went to bot 10.
-        // 96b2211 taught the page to honour the switcher; this is the other half.
-        botSwitcher: { ...selection, returnTo: '/interaction/welcome' },
-        body: html`
-          ${/*
-            ── THE SCOPE STATEMENT WAS MISSING, AND SILENCE READ AS "SHARED" (D-211) ──
-
-            This page said "What she says to somebody who has just joined" and named no bot.
-            The picker was in the sidebar and working; the COPY contradicted it. So the
-            operator edited one specific bot believing he was setting something shared, every
-            value went to whichever bot was selected, and he found out only when both bots
-            greeted identically.
-
-            That is D-155's scope visibility failing on a page that HAS the picker: a control
-            that says which bot, beside words that imply none, and the words win because they
-            are what he is reading while he types.
-
-            The lesson is not "add a label". It is that operating a control proves it works and
-            proves nothing about whether the words beside it are true. Every per-bot page owes
-            this sentence, and it must name the bot rather than gesture at one.
-          */ ''}
-          ${pageHeader(
-            `Interaction — Welcome: ${botName}`,
-            `Everything on this page belongs to ${botName} alone. Nothing here is shared with ` +
-              `your other bots: each one has its own greeting, its own destination, and its ` +
-              `own record below. Switch bots in the sidebar to edit another.`,
-          )}
-          ${interactionSectionsNav('welcome')}
-          ${req.query.saved
-            ? html`<div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Saved.</div>`
-            : ''}
-          ${req.query.error
-            ? html`<div class="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">${req.query.error}</div>`
-            : ''}
-
-          ${card(
-            'The greeting',
-            html`<form method="post" action="/welcome/save" class="space-y-4">
-              <input type="hidden" name="_csrf" value="${csrf}" />
-              <input type="hidden" name="botProfileId" value="${String(selected ?? '')}" />
-
-              <div>
-                <label class="block text-sm font-medium">What she says</label>
-                <p class="mb-1 text-xs text-slate-500">
-                  Use <code>{{member}}</code> for their name and <code>{{group}}</code> for the
-                  room. She does not write this and never sees it: the words are yours exactly.
-                </p>
-                <textarea name="text" rows="4" class="w-full rounded-lg border border-slate-300 p-2 text-sm">${str('text')}</textarea>
-              </div>
-
-              <div>
-                <label class="flex items-center gap-2 text-sm">
-                  <input type="checkbox" name="separateReturning" value="yes"
-                    ${val('separateReturning') === true ? 'checked' : ''} />
-                  Different words for somebody coming back
-                </label>
-                <p class="mb-1 text-xs text-slate-500">
-                  Off, one greeting serves everybody. On, a member whose messages are already in
-                  the archive but who has never been greeted gets the second text instead.
-                </p>
-                <textarea name="returningText" rows="3" class="w-full rounded-lg border border-slate-300 p-2 text-sm">${str('returningText')}</textarea>
-              </div>
-
-              <div>
-                <label class="block text-sm font-medium">Where it goes</label>
-                ${DESTINATIONS.map(
-                  (d) => html`<label class="mt-1 flex items-start gap-2 text-sm">
-                    <input type="radio" name="destination" value="${d.value}" class="mt-1"
-                      ${(str('destination') || 'group') === d.value ? 'checked' : ''} />
-                    <span><strong>${d.label}.</strong> <span class="text-slate-500">${d.note}</span></span>
-                  </label>`,
-                )}
-              </div>
-
-              <div>
-                <label class="block text-sm font-medium">If the private route is unavailable</label>
-                <label class="mt-1 flex items-center gap-2 text-sm">
-                  <input type="radio" name="fallback" value="group"
-                    ${(str('fallback') || 'group') === 'group' ? 'checked' : ''} />
-                  Greet in the group instead
-                </label>
-                <label class="flex items-center gap-2 text-sm">
-                  <input type="radio" name="fallback" value="none"
-                    ${str('fallback') === 'none' ? 'checked' : ''} />
-                  Do not greet at all
-                </label>
-                <p class="mt-1 text-xs text-slate-500">
-                  A real send failure is never quietly turned into a group greeting: that would
-                  hide a fault behind a success. This covers the two settled cases, where no
-                  private route exists or the group does not permit one.
-                </p>
-              </div>
-
-              <button type="submit" class="rounded-lg bg-slate-800 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700">
-                Save
-              </button>
-            </form>`,
-          )}
-
-          ${card(
-            'What happened',
-            greetings.length === 0
-              ? html`<p class="text-sm text-slate-500">
-                  Nobody has joined a room this bot is in since the greeting was switched on.
-                </p>`
-              : html`<table class="w-full text-left text-sm">
-                  <thead>
-                    <tr class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                      <th class="py-1 pr-3">When</th><th class="py-1 pr-3">Who</th>
-                      <th class="py-1 pr-3">Room</th><th class="py-1 pr-3">Route</th>
-                      <th class="py-1">Why not</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${greetings.map(
-                      (g) => html`<tr class="border-b border-slate-100">
-                        <td class="py-1 pr-3 text-slate-500">${fmtDate(g.greetedAt.toISOString())}</td>
-                        <td class="py-1 pr-3">
-                          ${g.memberName}
-                          ${g.isReturning ? badge('returning', 'slate') : ''}
-                        </td>
-                        <td class="py-1 pr-3">${g.groupName}</td>
-                        <td class="py-1 pr-3">
-                          ${g.route === 'suppressed'
-                            ? badge('not sent', 'amber')
-                            : badge(g.route, 'green')}
-                        </td>
-                        <td class="py-1 text-slate-500">
-                          ${g.reason === null ? '' : (WHY_SUPPRESSED[g.reason] ?? g.reason)}
-                        </td>
-                      </tr>`,
-                    )}
-                  </tbody>
-                </table>`,
-          )}
-        `,
+    let body: SafeHtml;
+    if (selected === null) {
+      body = section({
+        title: 'The greeting',
+        id: 'greeting',
+        scope: 'Each bot has its own',
+        purpose: 'Every bot has its own greeting, its own place to send it and its own record.',
+        rows: [
+          row({
+            label: 'What she says',
+            blocked:
+              profiles.length === 0
+                ? html`There is no bot yet. <a href="/engine/bot-setup?new=1">Create one</a> first.`
+                : 'Choose a bot at the top to write its greeting.',
+          }),
+        ],
       });
-    },
-  );
+    } else {
+      // Read from this bot's own rows, as the greeting itself is.
+      const overrides = await listPluginOverridesForBot(db, selected);
+      const val = (key: string): unknown => overrides.find((o) => o.pluginId === WELCOME_ID && o.key === key)?.value;
+      const str = (key: string): string => (typeof val(key) === 'string' ? String(val(key)) : '');
+      const resolved = await resolveWelcomeSettings(db, ctx.plugins.getStates(), selected);
+      const greetings = await listGreetings(db, selected, 50);
+      const who = botName ?? 'this bot';
+      const abilities = `/abilities?bot=${String(selected)}#ability-${WELCOME_ID}`;
+
+      const state = section({
+        title: 'Whether she greets',
+        id: 'state',
+        scope: 'bot',
+        botName,
+        purpose: 'A member is greeted once, when they join a group this bot is in.',
+        rows: [
+          row({
+            label: `Welcome for ${who}`,
+            id: 's-welcome-state',
+            hint: 'Switched on and off with the other abilities.',
+            // While it is off the row carries the step that switches it on, so a greeting
+            // written here can be made to work here. The switch itself stays on All abilities.
+            control: html`${tag(resolved.enabled ? 'On' : 'Off', resolved.enabled ? 'on' : 'off')}
+            ${resolved.enabled
+              ? ''
+              : switchOnStep({
+                  pluginId: WELCOME_ID,
+                  botId: selected,
+                  botName: who,
+                  csrf,
+                  returnTo: switchReturnTo(selection, PATH, 'state'),
+                })}
+            ${textLink(abilities, resolved.enabled ? 'Change under All abilities' : 'All abilities')}`,
+            free: true,
+            ...(resolved.enabled && resolved.text === ''
+              ? { warn: 'It is on and no greeting is written, so nobody is greeted. Write one below.' }
+              : !resolved.enabled && resolved.text !== ''
+                ? {
+                    warn: `A greeting is written and Welcome is off for ${who}, so nobody is greeted until it is switched on.`,
+                  }
+                : {}),
+          }),
+        ],
+      });
+
+      const greeting = section({
+        title: 'The greeting',
+        id: 'greeting',
+        scope: 'bot',
+        botName,
+        purpose: `What ${who} says to somebody who has just joined, and where. Your other bots each have their own.`,
+        form: { action: '/welcome/save', csrf, hidden: { botProfileId: selected } },
+        rows: [
+          row({
+            label: 'What she says',
+            hint: html`<code>{{member}}</code> stands for their name and <code>{{group}}</code> for the
+              group. The model does not write this and never sees it: the words go out exactly as
+              you wrote them. Empty means nobody is greeted.`,
+            control: field.area('text', str('text'), { rows: 4 }),
+          }),
+          row({
+            label: 'Where it goes',
+            id: 's-destination',
+            hint: 'One greeting goes to one place.',
+            control: choice('destination', resolved.destination, DESTINATIONS, 'Where it goes'),
+          }),
+          row({
+            label: 'If the private way is not open',
+            id: 's-fallback',
+            hint: 'For the two private places above, when there is no connection to the member or the group does not allow one. A send that fails is never turned into a group greeting: that would hide a fault.',
+            control: choice('fallback', resolved.fallback, FALLBACKS, 'If the private way is not open'),
+          }),
+        ],
+        advanced: [
+          row({
+            label: 'Different words for somebody coming back',
+            hint: 'Off, one greeting is for everybody. On, a member whose messages are already in the archive and who was never greeted gets the second text.',
+            control: field.toggle('separateReturning', val('separateReturning') === true, { value: 'yes', def: false }),
+          }),
+          row({
+            label: 'What she says to somebody coming back',
+            hint: 'Only used when the switch above is on. The same two placeholders work.',
+            control: field.area('returningText', str('returningText'), { rows: 3 }),
+          }),
+        ],
+      });
+
+      const happened = section({
+        title: 'What happened',
+        id: 'what-happened',
+        scope: 'bot',
+        botName,
+        purpose:
+          'Every time somebody joined: whether they were greeted, where, and if not, why not. The newest 50.',
+        body:
+          greetings.length === 0
+            ? html`<div class="cb mut">
+                ${resolved.enabled && resolved.text.trim() !== ''
+                  ? `Nobody has joined a group ${who} is in since it began to greet.`
+                  : `Nothing yet. A join is written down only while Welcome is switched on for ${who} and a greeting is written.`}
+              </div>`
+            : table(
+                ['When', 'Who', 'Group', 'What happened', 'Why not'],
+                greetings.map(
+                  (g) => html`<tr>
+                    <td style="white-space:nowrap">${fmtDate(g.greetedAt.toISOString())}</td>
+                    <td>${g.memberName} ${g.isReturning ? tag('Coming back') : ''}</td>
+                    <td>${g.groupName}</td>
+                    <td>
+                      ${g.route === 'suppressed'
+                        ? tag('Not sent', g.reason === 'send-failed' ? 'warn' : 'off')
+                        : tag(ROUTE_LABEL[g.route] ?? g.route, 'on')}
+                    </td>
+                    <td>${g.reason === null ? '' : (WHY_NOT_SENT[g.reason] ?? g.reason)}</td>
+                  </tr>`,
+                ),
+                680,
+              ),
+      });
+
+      body = html`${state}${greeting}${happened}`;
+    }
+
+    reply.type('text/html');
+    return page({
+      title: 'Welcome',
+      active: 'conversation:welcome',
+      csrfToken: csrf,
+      // A page for one bot must carry the bot choice (D-211): without it the panel says the
+      // page holds for all bots, which here is false.
+      botSwitcher: { ...selection, returnTo: PATH },
+      body: html`${pageHead('conversation:welcome')}${flash(req.query)}${body}`,
+    });
+  });
 
   app.post<{ Body: Record<string, unknown> }>('/welcome/save', async (req, reply) => {
     const botProfileId = Number.parseInt(bodyStr(req.body, 'botProfileId'), 10);
     if (!Number.isFinite(botProfileId)) {
-      return reply.redirect('/interaction/welcome?error=Pick+a+bot+first.');
+      return reply.redirect(`${PATH}?error=${encodeURIComponent('Choose a bot first.')}`);
     }
     const destination = bodyStr(req.body, 'destination');
     const fallback = bodyStr(req.body, 'fallback');
@@ -283,10 +310,10 @@ export function registerWelcomePage(app: FastifyInstance, ctx: ViewContext): voi
         `bot:${String(botProfileId)}`,
         { destination, fallback },
       );
-      return reply.redirect(`/interaction/welcome?bot=${String(botProfileId)}&saved=1`);
+      return reply.redirect(`${PATH}?bot=${String(botProfileId)}&saved=1#greeting`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return reply.redirect(`/interaction/welcome?bot=${String(botProfileId)}&error=${encodeURIComponent(message)}`);
+      return reply.redirect(`${PATH}?bot=${String(botProfileId)}&error=${encodeURIComponent(message)}#greeting`);
     }
   });
 }

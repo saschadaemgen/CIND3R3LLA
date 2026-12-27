@@ -221,7 +221,9 @@ async function main(): Promise<void> {
   await hint('fay', fourth.item);
   check('never to a member whose reactions count', sent.length === 2);
   check('still nothing written about the member who never opted in', (await db.query(`SELECT 1 FROM consent WHERE member_id = $1`, [STRANGER])).rows.length === 0);
-  const consentPage = await app.inject({ method: 'GET', url: '/consent' });
+  // The Consent page moved to Publishing (CCB-S6-035). The old address only redirects, so
+  // asking it would pass whatever the page itself did.
+  const consentPage = await app.inject({ method: 'GET', url: '/publishing/consent' });
   check('the console page is behind sign-in', consentPage.statusCode !== 200);
 
   await app.close();
