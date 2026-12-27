@@ -109,7 +109,7 @@ export const ENFORCEMENT_ACTION_NAMES: Readonly<
 > = Object.freeze({
   none: Object.freeze({
     name: 'Does nothing',
-    whatItDoes: 'The rung is inert and is skipped; a higher rung still applies.',
+    whatItDoes: 'Nothing: the step is skipped, and a higher step still applies.',
   }),
   warn: Object.freeze({
     name: 'Warning',
@@ -128,12 +128,12 @@ export const ENFORCEMENT_ACTION_NAMES: Readonly<
     name: 'Block',
     whatItDoes:
       'The member’s messages are hidden from everyone; they stay in the group. Not ' +
-      'liftable from this console. Recorded only, until enforcement is armed.',
+      'liftable from this panel. Recorded only, until enforcement is armed.',
   }),
   remove: Object.freeze({
     name: 'Removal',
     whatItDoes:
-      'The member is removed from the group. Not reversible from this console. Recorded ' +
+      'The member is removed from the group. Not reversible from this panel. Recorded ' +
       'only, until enforcement is armed.',
   }),
 });
@@ -583,6 +583,6 @@ export function describeRule(
 ): string {
   const minutes = Math.round(windowSeconds / 60);
   const window = minutes >= 1 ? `${minutes} minute(s)` : `${windowSeconds} second(s)`;
-  const rung = rungThreshold === null ? 'no rung' : `rung at ${rungThreshold}`;
+  const rung = rungThreshold === null ? 'no step' : `step at ${rungThreshold}`;
   return `${type}: ${count} in ${window}, ${rung}`;
 }

@@ -77,7 +77,7 @@ async function main(): Promise<void> {
     'utf8',
   );
   const accessControlCss = await readFile(join(root, 'assets', 'app.css'), 'utf8');
-  const assetCopier = await readFile(join(root, 'scripts', 'copy-assets.mjs'), 'utf8');
+  const accessControlPageCss = await readFile(join(root, 'assets', 'pages', 'moderation.css'), 'utf8');
 
   const pg = new PGlite({ extensions: { vector } });
   const db: Queryable = {
@@ -315,84 +315,145 @@ async function main(): Promise<void> {
   const session = cookieOf(login.headers['set-cookie'], 'cinderella_session') ?? '';
   const headers = { cookie: session };
 
+  // ── THE PAGE MOVED AND WAS REBUILT (CCB-S6-035) ──────────────────────────────
+  //
+  // It is "Who may use her" at /moderation/access now, in sections, with every form a real
+  // form in the page. What was re-pinned below is addresses, markup and copy. What was NOT
+  // loosened: the CSRF refusal, the audit count, "no form accepts a group link", and the
+  // constraints of sections 1 and 2.
   const page = await app.inject({
     method: 'GET',
-    url: `/ai/profiles?profile=${profileId}`,
+    url: `/moderation/access?profile=${profileId}`,
     headers,
   });
+  // What a person reads: the page without the attributes a row writes for the search.
+  const read = page.body.replace(/\s+/g, ' ').replace(/ data-(?:find|hint)="[^"]*"/g, '');
 
-  check('profiles page renders', page.statusCode === 200);
+  check('the page renders at its new address', page.statusCode === 200);
   check(
-    'sidebar exposes Access Control',
-    page.body.includes('href="/ai/profiles"') && page.body.includes('Access Control'),
+    'the sidebar leads to it, under Moderation',
+    page.body.includes('href="/moderation/access"') && read.includes('Who may use her'),
+  );
+
+  const old = await app.inject({ method: 'GET', url: `/ai/profiles?profile=${profileId}`, headers });
+  check(
+    'the old address leads to the new page and keeps the chosen list',
+    old.statusCode >= 301 &&
+      old.statusCode <= 308 &&
+      String(old.headers.location ?? '').startsWith('/moderation/access') &&
+      String(old.headers.location ?? '').includes(`profile=${profileId}`),
+    `${old.statusCode} ${String(old.headers.location ?? '')}`,
+  );
+
+  check(
+    // This asserted the OPPOSITE until CCB-S6-035: the form was hidden and the page sent the
+    // operator to AI Bot Setup, which never creates an access list (a list is not a bot), so a
+    // deployment without one had no way to make one. The form is on the page that owns it.
+    'a list can be created here, and nothing sends the operator to Bot setup for it',
+    page.body.includes('name="action" value="create-profile"') &&
+      page.body.includes('name="displayName"') &&
+      page.body.includes('name="slug"') &&
+      !read.includes('Open AI Bot Setup'),
   );
   check(
-    'duplicate profile creation is hidden from the normal workflow',
-    !page.body.includes('name="action" value="create-profile"') &&
-      page.body.includes('Open AI Bot Setup'),
+    'the lists are offered by real links, and only the chosen one is shown in full',
+    page.body.includes('href="/moderation/access?profile=') &&
+      page.body.includes('data-access-list-item') &&
+      (page.body.match(/data-section="List: /g) ?? []).length === 1,
   );
   check(
-    'master detail Access Control workspace is visible',
-    page.body.includes('access-control-master-detail') &&
-      page.body.includes('data-access-workspace') &&
-      page.body.includes('Selected AI bot'),
+    'groups, members and people responsible are sections of the page',
+    page.body.includes('data-section="Groups"') &&
+      page.body.includes('data-section="Group: Cinderella Team"') &&
+      page.body.includes('data-section="Group: Community"') &&
+      page.body.includes('data-section="People responsible for this list"'),
   );
   check(
-    'only the selected AI bot detail is rendered',
-    page.body.includes('href="/ai/profiles?profile=') &&
-      page.body.includes('data-access-list-item'),
+    // They were <dialog>s a script had to open. A form that needs a script to be reached
+    // cannot be used without one, which the panel no longer allows.
+    'every changing form is a real form in the page, none in a dialog',
+    !page.body.includes('<dialog') &&
+      page.body.includes('name="action" value="add-group"') &&
+      page.body.includes('name="action" value="set-group-authority"') &&
+      page.body.includes('name="action" value="set-profile-authority"') &&
+      page.body.includes('name="action" value="toggle-group"') &&
+      page.body.includes('name="action" value="toggle-profile"'),
+  );
+  {
+    // Every POST form of the page carries the token. Counted, not sampled.
+    const forms = page.body.match(/<form[^>]*method="post"[\s\S]*?<\/form>/g) ?? [];
+    const ours = forms.filter((form) => form.includes('action="/ai/profiles"'));
+    check(
+      'every form that posts to /ai/profiles carries the CSRF token',
+      ours.length >= 8 && ours.every((form) => /name="_csrf" value="[a-f0-9]{64}"/.test(form)),
+      `${ours.length} form(s)`,
+    );
+  }
+  check(
+    // The handler's field names and choices, unchanged: a request the old page sent is a
+    // request this page sends.
+    'the forms keep the field names and every choice the handler accepts',
+    ['profileId', 'returnProfileId', 'simplexGroupId', 'localDisplayName', 'kind', 'groupId',
+      'simplexMemberId', 'displayLabel', 'role', 'identityType', 'simplexId', 'enabled']
+      .every((name) => page.body.includes(`name="${name}"`)) &&
+      ['team', 'member', 'test', 'user', 'contact', 'owner', 'administrator', 'auditor',
+        'moderator', 'team_member', 'blocked']
+        .every((value) => page.body.includes(`<option value="${value}"`)),
   );
   check(
-    'authorities and groups use compact sections',
-    page.body.includes('data-access-panel="authorities"') &&
-      page.body.includes('data-access-panel="groups"') &&
-      page.body.includes('access-control-group-card'),
+    'the page script is a convenience under the strict page policy, and it is published',
+    /<script src="\/assets\/admin-access-control\.js(\?v=[0-9a-f]+)?" defer><\/script>/.test(page.body) &&
+      !accessControlClient.includes('showModal') &&
+      accessControlClient.includes('data-access-form') &&
+      // No inline script and no inline handler anywhere in the page.
+      !/<script(?![^>]*\bsrc=)[^>]*>/.test(page.body) &&
+      !/\son[a-z]+="/.test(page.body) &&
+      // Asserts the PUBLISHED FILE rather than a line in the copier (CCB-S5-024). The copier
+      // globs `assets/*.js` now, and a check on its source would have gone red for a change
+      // that made forgetting a script impossible.
+      existsSync(new URL('../public/assets/admin-access-control.js', import.meta.url)) &&
+      // The page's own styles are in the sheet the panel builds from. This looked for a
+      // marker in assets/app.css, which has held only imports since the panel was rebuilt.
+      accessControlCss.includes("@import './pages/moderation.css'") &&
+      accessControlPageCss.includes('.acf'),
   );
   check(
-    'mutating forms are presented in dialogs',
-    page.body.includes('data-access-dialog') &&
-      page.body.includes('data-access-open') &&
-      page.body.includes('Assign authority') &&
-      page.body.includes('Add group assignment'),
+    'the list and its groups are visible',
+    read.includes('Cinderella Main') && read.includes('Cinderella Team') && read.includes('Community'),
   );
   check(
-    'Access Control client supports dialogs, tabs, and search',
-    accessControlClient.includes('showModal()') &&
-      accessControlClient.includes('data-access-tab') &&
-      accessControlClient.includes('data-access-search'),
+    'members are shown by their name here and their SimpleX member id',
+    read.includes('Blocked Member') &&
+      page.body.includes('title="member-community-004"') &&
+      read.includes('Mausi') &&
+      read.includes('Member id'),
   );
   check(
-    'Access Control styles and asset publishing exist',
-    accessControlCss.includes('CIND3R3LLA access control workspace') &&
-// Asserts the PUBLISHED FILE rather than a line in the copier (CCB-S5-024). The copier
-// globs `assets/*.js` now, and a check on its source would have gone red for a change
-// that made forgetting a script impossible.
-      existsSync(new URL('../public/assets/admin-access-control.js', import.meta.url)),
+    // TRUE COPY, and the reverse of what stood here. The page said "foundation only" and
+    // "runtime: not active" while src/index.ts was already refusing interactions on exactly
+    // these three records (profiles/runtime-policy.ts). It now says what each one does, and
+    // says of everything else that it is a record.
+    'the page says what stops her answering, and what is only a record',
+    read.includes('to make her answer nobody in this group') &&
+      read.includes('to make her answer nobody in all 2 group(s) of this list at once') &&
+      read.includes('she does not answer that member in this group') &&
+      read.includes('Every other role is kept as a record') &&
+      read.includes('nothing she does reads it today') &&
+      !read.includes('foundation only') &&
+      !read.includes('not active'),
   );
   check(
-    'profile and groups are visible',
-    page.body.includes('Cinderella Main') &&
-      page.body.includes('Cinderella Team') &&
-      page.body.includes('Community'),
-  );
-  check(
-    'technical trust model is visible',
-    page.body.includes('SimpleX IDs define trust') &&
-      page.body.includes('Profile authorities') &&
-      page.body.includes('SimpleX member ID'),
-  );
-  check(
-    'unsupported connection actions are honest',
-    page.body.includes('Invitation links') &&
-      page.body.includes('not stored') &&
-      page.body.includes('Join group action') &&
-      page.body.includes('not implemented') &&
-      page.body.includes('Remote commands') &&
-      page.body.includes('disabled') &&
-      page.body.includes('Policy enforcement') &&
-      page.body.includes('foundation only'),
+    'what the page does not do is said plainly',
+    read.includes('It joins no group and stores no invitation link') &&
+      read.includes('No role lets a member command her'),
   );
   check('group links are not accepted by a form', !page.body.includes('name="groupLink"'));
+  check(
+    'no dash a member-facing rule forbids, and no metadata or public-name control',
+    !/[\u2014\u2013\u2015]/.test(page.body) &&
+      !read.includes('Strip metadata') &&
+      !read.includes('Public Names'),
+  );
 
   const csrf = /name="_csrf" value="([a-f0-9]{64})"/.exec(page.body)?.[1] ?? '';
   check('profiles page embeds CSRF token', csrf !== '');
@@ -408,11 +469,86 @@ async function main(): Promise<void> {
     },
     headers,
   });
+  const made = (await listCinderellaProfiles(db)).find((p) => p.slug === 'cinderella-support');
 
   check(
-    'profile creation works through admin',
+    // The same request as before; only where it lands changed: the new page, on the list
+    // that was just made, so the next step (add a group) is in front of the operator.
+    'profile creation works through admin and lands on the new list',
     createViaWeb.statusCode === 302 &&
-      createViaWeb.headers.location === '/ai/profiles?saved=create-profile',
+      made !== undefined &&
+      createViaWeb.headers.location === `/moderation/access?saved=create-profile&profile=${made.id}`,
+    String(createViaWeb.headers.location ?? ''),
+  );
+
+  // ── OPERATED, AND READ BACK (D-178) ──────────────────────────────────────────
+  //
+  // The requests the page's own buttons send, taken from its markup rather than retyped.
+  const blockButton =
+    /<form[^>]*action="\/ai\/profiles"[^>]*>(?:(?!<\/form>)[\s\S])*name="simplexMemberId" value="member-team-001"(?:(?!<\/form>)[\s\S])*<\/form>/.exec(
+      page.body,
+    )?.[0] ?? '';
+  const sent: Record<string, string> = {};
+  for (const m of blockButton.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)) {
+    sent[m[1] as string] = m[2] as string;
+  }
+  check(
+    'the Block button of a member sends the handler\'s own request for that member',
+    sent['action'] === 'set-group-authority' &&
+      sent['groupId'] === String(teamGroupId) &&
+      sent['role'] === 'blocked' &&
+      sent['displayLabel'] === 'Mausi',
+    JSON.stringify({ ...sent, _csrf: sent['_csrf'] ? 'present' : 'MISSING' }),
+  );
+  const blocked = await app.inject({ method: 'POST', url: '/ai/profiles', payload: sent, headers });
+  const afterBlock = (await listCinderellaProfiles(db))
+    .find((p) => p.id === profileId)
+    ?.groups.find((g) => g.id === teamGroupId)
+    ?.authorities.find((m) => m.simplexMemberId === 'member-team-001');
+  check(
+    'pressing it blocks that member, and the page comes back at that group',
+    blocked.statusCode === 302 &&
+      String(blocked.headers.location ?? '').startsWith('/moderation/access?saved=set-group-authority') &&
+      String(blocked.headers.location ?? '').endsWith(`#group-${teamGroupId}`) &&
+      afterBlock?.role === 'blocked' &&
+      afterBlock.enabled,
+    String(blocked.headers.location ?? ''),
+  );
+
+  const groupOff = await app.inject({
+    method: 'POST',
+    url: '/ai/profiles',
+    payload: { _csrf: csrf, action: 'toggle-group', groupId: String(memberGroupId), enabled: 'false', returnProfileId: String(profileId) },
+    headers,
+  });
+  const pageAfter = await app.inject({
+    method: 'GET',
+    url: String(groupOff.headers.location ?? '/moderation/access'),
+    headers,
+  });
+  const readAfter = pageAfter.body.replace(/\s+/g, ' ');
+  check(
+    'switching a group off is stored, and the page that comes back says so',
+    groupOff.statusCode === 302 &&
+      (await listCinderellaProfiles(db)).find((p) => p.id === profileId)?.groups.find((g) => g.id === memberGroupId)
+        ?.enabled === false &&
+      readAfter.includes('Off: she answers nobody in this group') &&
+      readAfter.includes('Saved'),
+  );
+
+  const refused = await app.inject({
+    method: 'POST',
+    url: '/ai/profiles',
+    payload: { _csrf: csrf, action: 'add-group', profileId: String(profileId), simplexGroupId: '7002', localDisplayName: 'Twice', kind: 'member', returnProfileId: String(profileId) },
+    headers,
+  });
+  const refusedPage = await app.inject({ method: 'GET', url: String(refused.headers.location ?? ''), headers });
+  check(
+    'a refusal comes back to the page and is shown, not swallowed',
+    refused.statusCode === 302 &&
+      String(refused.headers.location ?? '').startsWith('/moderation/access?error=') &&
+      refusedPage.body.includes('Not saved'),
+    String(refused.headers.location ?? '').slice(0, 120),
   );
 
   const withoutCsrf = await app.inject({
@@ -427,6 +563,17 @@ async function main(): Promise<void> {
   });
 
   check('profile mutation without CSRF is refused', withoutCsrf.statusCode === 403);
+  check(
+    'and nothing was created by it',
+    !(await listCinderellaProfiles(db)).some((p) => p.slug === 'unsafe-profile'),
+  );
+
+  const signedOut = await app.inject({ method: 'GET', url: '/moderation/access' });
+  check(
+    'the page is not served without a session',
+    signedOut.statusCode !== 200 && !signedOut.body.includes('Cinderella Main'),
+    String(signedOut.statusCode),
+  );
 
   const audit = await pg.query<{ n: number }>(
     `SELECT count(*)::int AS n
@@ -434,7 +581,9 @@ async function main(): Promise<void> {
       WHERE action LIKE 'cinderella.%'`,
   );
 
-  check('all profile and role mutations are audited', (audit.rows[0]?.n ?? 0) >= 8);
+  // Eight from the seeding above, and the three made through the page since: a list, a
+  // blocked member, a group switched off. The refused ones write none.
+  check('all profile and role mutations are audited', (audit.rows[0]?.n ?? 0) >= 11, String(audit.rows[0]?.n ?? 0));
 
   await app.close();
   resetAiRuntimeForTests();
@@ -452,7 +601,10 @@ async function main(): Promise<void> {
   console.log('InvitationLinksStored: false');
   console.log('SimpleXGroupJoined: false');
   console.log('RemoteCommandsEnabled: false');
-  console.log('PolicyEnforcementActive: false');
+  // Not "PolicyEnforcementActive: false", which this printed until CCB-S6-035: the three
+  // refusals ARE live in the running bot (profiles/runtime-policy.ts, wired in src/index.ts).
+  // This check drives the console and the store, never the bot, and says only that.
+  console.log('PolicyEnforcementExercisedByThisCheck: false');
   console.log('NetworkUsed: false');
   console.log('SimpleXMessageSent: false');
   console.log('ConsentExecuted: false');

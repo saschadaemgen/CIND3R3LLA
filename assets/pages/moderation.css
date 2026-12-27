@@ -1,3 +1,99 @@
 /* Admin Panel, page styles: moderation (CCB-S6-035). Only what the shared parts in panel.css do not
    already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
    for a warning. */
+
+/* A step of a ladder: several controls that are one setting, read as one sentence
+   ("from 5 violations, then Mute, a mute lasts 600 seconds"). They wrap as whole parts. */
+.mst {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  min-width: 0;
+}
+.mst-f {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.mst-sel .fw {
+  width: 240px;
+  max-width: 100%;
+}
+/* One role of "She never acts against": a tick and its word, pressable as a whole. */
+.mck {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+/* The typed word that arms enforcement, and its button. */
+.mod-arm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 0;
+}
+.mod-nw {
+  white-space: nowrap;
+}
+/* Why a step that was attempted did not apply. A failure needs the operator: amber. */
+.mod-err {
+  padding-top: 4px;
+  color: var(--amber-fg);
+}
+.mod-lh {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+/* A mute past its end that was never lifted. */
+tr[data-overdue] {
+  background: var(--amber-bg);
+}
+/* A table cell that holds an action keeps the button on one line. */
+.t td .admin-action-form {
+  white-space: nowrap;
+}
+/* The state of a list or a group, beside the button that changes it. */
+.rc .tag + .admin-action-form {
+  margin-left: 6px;
+}
+
+/* "Who may use her": a form that opens in its place. The row that opens it looks like the
+   panel's own "Advanced" row; what it holds is rows and one button. */
+.acf > summary {
+  flex-wrap: nowrap;
+  gap: 12px;
+  min-height: 52px;
+  color: var(--fg-3);
+  font-weight: 600;
+}
+.acf > summary:hover {
+  color: var(--fg);
+}
+.acf > summary > span {
+  flex: 1;
+  min-width: 0;
+}
+.acf > .dzc > div {
+  background: #0c0c0e;
+}
+.acf form {
+  margin: 0;
+}
+
+/* A step takes the whole width under its name, so it reads as one line. */
+.rc-wide:has(> .mst) {
+  max-width: none;
+}
+.mst .fw-num {
+  width: 104px;
+}
+/* A member's id in the Log: whole, so it can be copied, and allowed to break. */
+.mod-id {
+  overflow-wrap: anywhere;
+  user-select: all;
+}

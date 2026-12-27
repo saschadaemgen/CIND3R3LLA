@@ -769,6 +769,10 @@ async function main(): Promise<void> {
   });
   const session = cookieOf(login.headers['set-cookie'], 'cinderella_session') ?? '';
   const flat = (body: string): string => body.replace(/\s+/g, ' ');
+  // What a person READS: the page without its attributes (CCB-S6-035). A row of the panel
+  // also writes its one line into `data-hint` for the search, so a sentence counted in the
+  // raw markup is counted twice.
+  const read = (body: string): string => flat(body).replace(/ data-(?:find|hint)="[^"]*"/g, '');
 
   const rulesPage = await app.inject({
     method: 'GET',
@@ -779,8 +783,10 @@ async function main(): Promise<void> {
   check('the navigation exposes Moderation', flat(rulesPage.body).includes('>Moderation<'));
   check(
     'both ladders are on it',
-    flat(rulesPage.body).includes('Ladder A: how sharply she answers') &&
-      flat(rulesPage.body).includes('Ladder B: what would happen'),
+    // The two sections of the rebuilt page (CCB-S6-035). The second one's name follows the
+    // mode: "would happen" while observing, which is what this deployment is.
+    flat(rulesPage.body).includes('data-section="How sharply she answers"') &&
+      flat(rulesPage.body).includes('data-section="What would happen to the member"'),
   );
   check(
     'every rung of both ladders is editable',
@@ -805,25 +811,34 @@ async function main(): Promise<void> {
   );
   check(
     'the verbal rungs say they sharpen, not that they sanction',
-    (flat(rulesPage.body).match(/sharpens her tone by \+\d/g) ?? []).length === 4,
+    (read(rulesPage.body).match(/sharpens her tone by \+\d/g) ?? []).length === 4,
   );
   check(
     'the action legend states what each action does, including the irreversible two',
     flat(rulesPage.body).includes('What each action does') &&
       flat(rulesPage.body).includes('role changes to Observer') &&
-      flat(rulesPage.body).includes('Not reversible from this console'),
+      // The sentence is the moderation module's; the page shows its "this console" as
+      // "this panel", which is what the place is called since CCB-S6-035.
+      flat(rulesPage.body).includes('Not reversible from this panel') &&
+      !read(rulesPage.body).includes('this console'),
   );
   check(
     'and the first-live-rung-warns invariant is stated where the ladder is edited',
-    flat(rulesPage.body).includes('The first live rung must be a Warning'),
+    // "rung" became "step" on the page (CCB-S6-035); the invariant is stated as before.
+    flat(rulesPage.body).includes('The first step that does something must be a Warning') &&
+      flat(rulesPage.body).includes('refused when it is saved, and again when enforcing is switched on'),
   );
   // CCB-S4-035 changed what is correct here, and these are rewritten rather than
   // "fixed": before arming, the right behaviour was a disabled control and a sentence
   // saying why. Now it is a working control that states the consequences and demands a
   // typed word. Asserting the old shape would be asserting that the briefing did not land.
   check(
-    'the mode card says which mode is live, and it is observing until somebody arms it',
-    flat(rulesPage.body).includes('Mode: observing'),
+    'the mode section says which mode is live, and it is observing until somebody arms it',
+    // The mode is a labelled fact with the stored value beside it, and the sentence that says
+    // what observing means for a member (CCB-S6-035).
+    flat(rulesPage.body).includes('data-mode="observe"') &&
+      !flat(rulesPage.body).includes('data-mode="enforce"') &&
+      flat(rulesPage.body).includes('nothing is done to anybody'),
   );
   // SHIPPED LOCKED (ground rule 5). The arm control is written and checked, and it is not
   // rendered, because enforcement has not been proven against a real group with a real
@@ -832,7 +847,10 @@ async function main(): Promise<void> {
   check(
     'the arm control is not offered while enforcement is unproven',
     !flat(rulesPage.body).includes('Arm enforcement') &&
-      !flat(rulesPage.body).includes(`name="confirm"`),
+      !flat(rulesPage.body).includes(`name="confirm"`) &&
+      // And nothing on the page can ask for the mode at all while it is locked: no form
+      // posts to the route that arms (CCB-S6-035).
+      !flat(rulesPage.body).includes('action="/moderation/mode"'),
   );
   check(
     'and the page says exactly what is still owed before it can be',
@@ -846,7 +864,8 @@ async function main(): Promise<void> {
   );
   check(
     'the page distinguishes the ladders from the anti-spam limit',
-    flat(rulesPage.body).includes('This is not the nickname anti-spam limit'),
+    flat(rulesPage.body).includes('This is not the limit on the Nicknames page') &&
+      flat(rulesPage.body).includes('href="/conversation/nicknames"'),
   );
   check('both windows are editable', flat(rulesPage.body).includes('name="verbalWindowSeconds"') &&
     flat(rulesPage.body).includes('name="enforcementWindowSeconds"'));
@@ -944,11 +963,11 @@ async function main(): Promise<void> {
   check(
     'the warning count is an editable control',
     flat(rulesPage.body).includes('name="warningCount"') &&
-      flat(rulesPage.body).includes('Warnings before escalating'),
+      flat(rulesPage.body).includes('Warnings before the next step'),
   );
   check(
     'the repeat behaviour is stated in one sentence',
-    flat(rulesPage.body).includes('She warns on every violation while the warning rung applies'),
+    flat(rulesPage.body).includes('She warns on every violation while the warning step applies'),
   );
   // The sentence that replaced "speech is live, action stays observed" once action stopped
   // being observed. What has to survive arming is the guarantee underneath it: the count
@@ -960,7 +979,11 @@ async function main(): Promise<void> {
   );
   check(
     'the derived threshold is shown but not editable',
-    flat(rulesPage.body).includes('>derived<') &&
+    // Shown, disabled and without a name, so it is seen and cannot be sent; and the row says
+    // where the number comes from (CCB-S6-035 re-pinned the markup, not the property).
+    (rulesPage.body.match(/<input[^>]*\bdata-derived\b[^>]*>/g) ?? []).length === 1 &&
+      /<input(?=[^>]*\bdata-derived\b)(?=[^>]*\bdisabled\b)(?![^>]*\bname=)[^>]*>/.test(rulesPage.body) &&
+      /data-blocked>Its count is not typed here/.test(flat(rulesPage.body)) &&
       (rulesPage.body.match(/name="enforcement\.\d\.threshold"/g) ?? []).length === 3,
   );
 
@@ -1044,7 +1067,10 @@ async function main(): Promise<void> {
   });
   check(
     'the Log separates what happened from what was heard',
-    flat(logPage2.body).includes('Outcome / heard') && flat(logPage2.body).includes('not said'),
+    // Two questions, two columns: they were one column under one heading until CCB-S6-035.
+    flat(logPage2.body).includes('>Outcome</th>') &&
+      flat(logPage2.body).includes('>Said in the chat</th>') &&
+      flat(logPage2.body).includes('not said'),
   );
 
   /* ── 7. ARMING (CCB-S4-035, D-139) ──────────────────────────────────────── */

@@ -1,8 +1,34 @@
 /**
- * AI bot access profile, group, and technical identity administration.
+ * Moderation, "Who may use her": the groups where she answers nobody, and the members she
+ * does not answer. Before CCB-S6-035 this was AI Control, Access Control, at `/ai/profiles`.
  *
- * This is the persistent policy foundation. It does not join SimpleX groups,
- * accept invitation links, or activate remote command execution.
+ * ── WHAT THIS PAGE HOLDS, AND WHAT IT IS NOT ─────────────────────────────────
+ *
+ * An ACCESS LIST (`cinderella_profiles`) is the operator's own record: a named set of groups,
+ * the members he labelled in them, and the people he wrote down as responsible. It is NOT a
+ * bot. A bot is a `cinderella_bot_profiles` row; the two tables share a word and nothing else,
+ * and nothing links one to the other. So the bot in the top bar does not choose what this page
+ * shows, and Bot setup does not create a list: this page does.
+ *
+ * ── WHAT ACTUALLY HAPPENS BECAUSE OF IT (read from `profiles/runtime-policy.ts`) ──
+ *
+ * Every group message is looked up by its SimpleX GROUP NUMBER ALONE, whichever bot heard it.
+ * Three things stop her answering, and nothing else on this page changes what she does:
+ *
+ *   the list is switched off      she answers nobody in any of its groups
+ *   the group is switched off     she answers nobody in that group
+ *   the member's role is blocked  she does not answer that member in that group
+ *
+ * A group that is not listed is answered as usual. Recording is not touched, and neither are
+ * `/publish` and `/unpublish`, which are handled before the interaction layer is asked.
+ *
+ * Every other role, the kind of a group, and the people responsible are STORED and written
+ * into the decision that is kept for each message. Nothing reads them to decide anything. The
+ * page says so beside each, because a label that reads like a permission and grants none is
+ * the D-162 defect: this page said "runtime enforcement remains inactive" for months after
+ * the three refusals above went live.
+ *
+ * It does not join SimpleX groups, accept invitation links, or let a member give her commands.
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -15,13 +41,17 @@ import {
   upsertCinderellaGroupAuthority,
   upsertCinderellaProfileAuthority,
   type CinderellaGroup,
+  type CinderellaGroupAuthority,
+  type CinderellaGroupKind,
   type CinderellaGroupRole,
   type CinderellaProfile,
   type CinderellaProfileRole,
 } from '../../profiles/service.js';
-import { html, page, raw, type SafeHtml } from '../html.js';
+import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
-import { badge, stat } from './ui.js';
+import { actionForm, field, notice, pageHead, row, section, table, tag, textLink } from './ui.js';
+
+const PAGE = '/moderation/access';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -52,6 +82,7 @@ function checked(value: unknown): boolean {
   return value === 'true' || value === '1' || value === 'on';
 }
 
+/** A long id, shortened for reading. The whole of it stays in the `title`. */
 function fingerprint(value: string | number): string {
   const source = String(value);
 
@@ -59,668 +90,537 @@ function fingerprint(value: string | number): string {
   return `${source.slice(0, 7)}...${source.slice(-4)}`;
 }
 
-function profileRoleOptions(current = ''): SafeHtml {
-  const roles: CinderellaProfileRole[] = ['owner', 'administrator', 'auditor'];
-
-  return html`${roles.map(
-    (role) =>
-      html`<option value="${role}" ${role === current ? raw('selected') : ''}>${role}</option>`,
-  )}`;
+/** A sentence written over several lines of source, as the one line it is on the page. */
+function one(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
 }
 
-function groupRoleOptions(current = ''): SafeHtml {
-  const roles: CinderellaGroupRole[] = [
-    'owner',
-    'administrator',
-    'moderator',
-    'team_member',
-    'member',
-    'auditor',
-    'blocked',
-  ];
+/* ── The stored words, as a person reads them ──────────────────────────── */
 
-  return html`${roles.map(
-    (role) =>
-      html`<option value="${role}" ${role === current ? raw('selected') : ''}>${role}</option>`,
-  )}`;
+/**
+ * `blocked` first, because it is the one role that changes what she does, and it is what the
+ * form is opened for. Every role the handler accepts is still offered.
+ */
+const GROUP_ROLES: readonly (readonly [CinderellaGroupRole, string])[] = [
+  ['blocked', 'Blocked: she does not answer them'],
+  ['member', 'Member'],
+  ['team_member', 'Team member'],
+  ['moderator', 'Moderator'],
+  ['administrator', 'Administrator'],
+  ['owner', 'Owner'],
+  ['auditor', 'Auditor'],
+];
+
+const GROUP_ROLE_NAMES: Record<CinderellaGroupRole, string> = {
+  blocked: 'Blocked',
+  member: 'Member',
+  team_member: 'Team member',
+  moderator: 'Moderator',
+  administrator: 'Administrator',
+  owner: 'Owner',
+  auditor: 'Auditor',
+};
+
+const PROFILE_ROLES: readonly (readonly [CinderellaProfileRole, string])[] = [
+  ['owner', 'Owner'],
+  ['administrator', 'Administrator'],
+  ['auditor', 'Auditor'],
+];
+
+const KINDS: readonly (readonly [CinderellaGroupKind, string])[] = [
+  ['member', "Members' group"],
+  ['team', 'Team group'],
+  ['test', 'Test group'],
+];
+
+function kindName(kind: CinderellaGroupKind): string {
+  return KINDS.find(([value]) => value === kind)?.[1] ?? kind;
 }
 
-function profileStatusTone(profile: CinderellaProfile): 'ready' | 'warning' {
-  return profile.enabled ? 'ready' : 'warning';
+function profileRoleName(role: CinderellaProfileRole): string {
+  return PROFILE_ROLES.find(([value]) => value === role)?.[1] ?? role;
 }
 
-function profileListItem(profile: CinderellaProfile, selected: boolean): SafeHtml {
-  const authorityCount = profile.authorities.length;
-  const groupCount = profile.groups.length;
+/* ── A form that opens in its place ────────────────────────────────────── */
 
-  return html`<a
-    href="/ai/profiles?profile=${profile.id}"
-    class="setup-list-item"
-    data-access-list-item
-    data-search-value="${profile.displayName} ${profile.slug}"
-    ${selected ? raw('aria-current="page"') : ''}
-  >
-    <span class="setup-list-avatar">${profile.displayName.slice(0, 1).toUpperCase()}</span>
-    <span class="setup-list-copy">
-      <strong>${profile.displayName}</strong>
-      <small>${groupCount} groups, ${authorityCount} authorities</small>
-    </span>
-    <span class="setup-list-status" data-tone="${profileStatusTone(profile)}">
-      ${profile.enabled ? 'enabled' : 'paused'}
-    </span>
-  </a>`;
-}
-
-function authorityRows(profile: CinderellaProfile): SafeHtml {
-  if (profile.authorities.length === 0) {
-    return html`<tr>
-      <td colspan="4" class="access-control-empty-row">No profile authorities assigned yet.</td>
-    </tr>`;
-  }
-
-  return html`${profile.authorities.map(
-    (authority) =>
-      html`<tr>
-        <td>
-          <span class="access-control-identity">
-            <strong>${authority.displayLabel}</strong>
-            <small>${authority.identityType}:${fingerprint(authority.simplexId)}</small>
-          </span>
-        </td>
-        <td>${authority.identityType === 'user' ? 'SimpleX user' : 'SimpleX contact'}</td>
-        <td>${badge(authority.role, authority.role === 'owner' ? 'green' : 'blue')}</td>
-        <td>
-          ${badge(authority.enabled ? 'enabled' : 'disabled', authority.enabled ? 'green' : 'slate')}
-        </td>
-      </tr>`,
-  )}`;
-}
-
-function groupAuthorityRows(group: CinderellaGroup): SafeHtml {
-  if (group.authorities.length === 0) {
-    return html`<tr>
-      <td colspan="3" class="access-control-empty-row">No member roles assigned yet.</td>
-    </tr>`;
-  }
-
-  return html`${group.authorities.map(
-    (authority) =>
-      html`<tr>
-        <td>
-          <span class="access-control-identity">
-            <strong>${authority.displayLabel}</strong>
-            <small>${fingerprint(authority.simplexMemberId)}</small>
-          </span>
-        </td>
-        <td>${badge(authority.role, authority.role === 'blocked' ? 'red' : 'blue')}</td>
-        <td>
-          ${badge(authority.enabled ? 'enabled' : 'disabled', authority.enabled ? 'green' : 'slate')}
-        </td>
-      </tr>`,
-  )}`;
-}
-
-function profileAuthorityDialog(profile: CinderellaProfile, csrf: string): SafeHtml {
-  const id = `access-authority-${profile.id}`;
-
-  return html`<dialog id="${id}" class="access-control-dialog" data-access-dialog>
-    <form method="post" action="/ai/profiles">
-      <input type="hidden" name="_csrf" value="${csrf}" />
-      <input type="hidden" name="action" value="set-profile-authority" />
-      <input type="hidden" name="profileId" value="${profile.id}" />
-      <input type="hidden" name="returnProfileId" value="${profile.id}" />
-
-      <header class="access-control-dialog-header">
-        <div>
-          <span class="setup-eyebrow">Access Control</span>
-          <h2>Assign authority</h2>
-          <p>Add a SimpleX identity to ${profile.displayName}.</p>
-        </div>
-        <button
-          type="button"
-          class="access-control-dialog-close"
-          data-access-close="${id}"
-          aria-label="Close dialog"
-        >
-          ×
-        </button>
-      </header>
-
-      <div class="access-control-dialog-body">
-        <label class="access-control-field">
-          <span>Display label</span>
-          <input name="displayLabel" required maxlength="120" />
-        </label>
-
-        <label class="access-control-field">
-          <span>Identity type</span>
-          <select name="identityType">
-            <option value="user">SimpleX user</option>
-            <option value="contact">SimpleX contact</option>
-          </select>
-        </label>
-
-        <label class="access-control-field">
-          <span>SimpleX numeric ID</span>
-          <input name="simplexId" type="number" min="1" required />
-        </label>
-
-        <label class="access-control-field">
-          <span>Profile role</span>
-          <select name="role">
-            ${profileRoleOptions()}
-          </select>
-        </label>
+/**
+ * A form for adding one thing, closed until it is wanted.
+ *
+ * A `<details>`, so it opens and posts with no script at all; the panel's script adds the
+ * slide and this page's own adds the cursor. It is an ACTION and not a set of settings: no
+ * `data-save`, its own button, and it stays out of the save bar.
+ */
+function addForm(o: {
+  id: string;
+  summary: string;
+  csrf: string;
+  hidden: Record<string, string | number>;
+  rows: SafeHtml[];
+  submit: string;
+}): SafeHtml {
+  return html`<details class="acf" data-dz data-access-form id="${o.id}">
+    <summary class="rw">
+      <span>${o.summary}</span>
+      <svg class="chv" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 8l4 4-4 4" /></svg>
+    </summary>
+    <div class="dzc">
+      <div>
+        <form method="post" action="/ai/profiles">
+          <input type="hidden" name="_csrf" value="${o.csrf}" />
+          ${Object.entries(o.hidden).map(
+            ([name, value]) => html`<input type="hidden" name="${name}" value="${String(value)}" />`,
+          )}
+          ${o.rows}
+          <div class="sa"><button type="submit" class="bt b1">${o.submit}</button></div>
+        </form>
       </div>
-
-      <footer class="access-control-dialog-footer">
-        <button type="button" class="setup-button setup-button-quiet" data-access-close="${id}">
-          Cancel
-        </button>
-        <button type="submit" class="setup-button setup-button-primary">Assign authority</button>
-      </footer>
-    </form>
-  </dialog>`;
+    </div>
+  </details>`;
 }
 
-function addGroupDialog(profile: CinderellaProfile, csrf: string): SafeHtml {
-  const id = `access-group-${profile.id}`;
+/* ── One list ──────────────────────────────────────────────────────────── */
 
-  return html`<dialog id="${id}" class="access-control-dialog" data-access-dialog>
-    <form method="post" action="/ai/profiles">
-      <input type="hidden" name="_csrf" value="${csrf}" />
-      <input type="hidden" name="action" value="add-group" />
-      <input type="hidden" name="profileId" value="${profile.id}" />
-      <input type="hidden" name="returnProfileId" value="${profile.id}" />
-
-      <header class="access-control-dialog-header">
-        <div>
-          <span class="setup-eyebrow">Access Control</span>
-          <h2>Add group assignment</h2>
-          <p>Link one SimpleX group to ${profile.displayName}.</p>
-        </div>
-        <button
-          type="button"
-          class="access-control-dialog-close"
-          data-access-close="${id}"
-          aria-label="Close dialog"
-        >
-          ×
-        </button>
-      </header>
-
-      <div class="access-control-dialog-body">
-        <label class="access-control-field">
-          <span>Local display name</span>
-          <input name="localDisplayName" required maxlength="120" />
-        </label>
-
-        <label class="access-control-field">
-          <span>SimpleX group ID</span>
-          <input name="simplexGroupId" type="number" min="1" required />
-        </label>
-
-        <label class="access-control-field">
-          <span>Group kind</span>
-          <select name="kind">
-            <option value="member">Member</option>
-            <option value="team">Team</option>
-            <option value="test">Test</option>
-          </select>
-        </label>
-      </div>
-
-      <footer class="access-control-dialog-footer">
-        <button type="button" class="setup-button setup-button-quiet" data-access-close="${id}">
-          Cancel
-        </button>
-        <button type="submit" class="setup-button setup-button-primary">Add group</button>
-      </footer>
-    </form>
-  </dialog>`;
+function listChooser(profiles: CinderellaProfile[], selected: CinderellaProfile): SafeHtml {
+  return section({
+    title: 'Access lists',
+    id: 'lists',
+    scope: 'all',
+    purpose: one(`A list is a set of groups that can be switched off together. The page below shows
+      one list at a time.`),
+    rows: profiles.map((profile) =>
+      row({
+        label: profile.displayName,
+        id: `list-${String(profile.id)}`,
+        hint:
+          profile.groups.length === 0
+            ? 'No group yet, so it changes nothing.'
+            : `${String(profile.groups.length)} group(s). ${
+                profile.enabled ? 'She answers in them.' : 'Switched off: she answers nobody in them.'
+              }`,
+        control:
+          profile.id === selected.id
+            ? html`${tag('shown below', 'on')}`
+            : html`${profile.enabled ? '' : tag('off', 'off')}<a
+                  class="tb"
+                  href="${PAGE}?profile=${String(profile.id)}"
+                  data-access-list-item
+                  >Show</a
+                >`,
+      }),
+    ),
+  });
 }
 
-function groupAuthorityDialog(
+function listSection(profile: CinderellaProfile, csrf: string): SafeHtml {
+  const groups = profile.groups.length;
+  return section({
+    title: `List: ${profile.displayName}`,
+    id: 'list',
+    scope: 'all',
+    purpose: one(`Holds for whichever bot hears a message in one of this list's groups. Its short key
+      in the record of changes is "${profile.slug}".`),
+    rows: [
+      row({
+        label: 'She answers in the groups of this list',
+        id: 'list-state',
+        hint: profile.enabled
+          ? one(`On. Switch it off to make her answer nobody in all ${String(groups)} group(s) of this
+              list at once. Recording goes on, and /publish and /unpublish still work.`)
+          : one(`Off: she answers nobody in the ${String(groups)} group(s) of this list, whatever each
+              group says below. Recording goes on, and /publish and /unpublish still work.`),
+        control: html`${tag(profile.enabled ? 'On' : 'Off', profile.enabled ? 'on' : 'off')}${actionForm({
+          action: '/ai/profiles',
+          csrf,
+          label: profile.enabled ? 'Switch off' : 'Switch on',
+          tone: profile.enabled ? 'danger' : 'quiet',
+          fields: {
+            action: 'toggle-profile',
+            profileId: profile.id,
+            returnProfileId: profile.id,
+            enabled: profile.enabled ? 'false' : 'true',
+          },
+          ...(profile.enabled
+            ? {
+                confirm: `She will answer nobody in the ${String(groups)} group(s) of "${profile.displayName}". Switch off?`,
+              }
+            : {}),
+        })}`,
+      }),
+    ],
+  });
+}
+
+function groupsSection(profile: CinderellaProfile, csrf: string): SafeHtml {
+  return section({
+    title: 'Groups',
+    id: 'groups',
+    scope: 'all',
+    purpose: html`A group listed here can be switched off, and a member in it can be blocked. She
+      answers in a group that is not listed as usual. A group is found by its SimpleX number alone,
+      whichever bot hears the message. Each bot's own SimpleX profile hands out these numbers, so
+      with more than one bot the same number can mean two different groups, and this page cannot tell
+      them apart. The numbers stand on
+      <a href="/publishing/archive/rooms">Rooms and bots</a>.`,
+    rows:
+      profile.groups.length === 0
+        ? [
+            row({
+              label: 'No group in this list yet',
+              id: 'groups-none',
+              hint: 'Until a group is added, this list changes nothing: she answers everywhere.',
+            }),
+          ]
+        : [],
+    body: addForm({
+      id: 'add-group',
+      summary: 'Add a group',
+      csrf,
+      hidden: { action: 'add-group', profileId: profile.id, returnProfileId: profile.id },
+      submit: 'Add group',
+      rows: [
+        row({
+          label: 'SimpleX group number',
+          id: 'add-group-number',
+          hint: 'The number the bot knows the group by. A group can stand in one list only.',
+          control: field.text('simplexGroupId', '', { type: 'number', required: true }),
+        }),
+        row({
+          label: 'Name of the group on this page',
+          id: 'add-group-name',
+          hint: 'For you to read here. It is not sent anywhere and need not be the real name.',
+          control: field.text('localDisplayName', '', { maxlength: 120, required: true }),
+        }),
+        row({
+          label: 'Kind of group',
+          id: 'add-group-kind',
+          hint: 'Kept as a record. It changes nothing she does today. A list can hold one team group.',
+          control: field.select('kind', 'member', KINDS),
+        }),
+      ],
+    }),
+  });
+}
+
+function memberRow(
   profile: CinderellaProfile,
   group: CinderellaGroup,
+  member: CinderellaGroupAuthority,
   csrf: string,
 ): SafeHtml {
-  const id = `access-group-authority-${group.id}`;
+  const blocked = member.role === 'blocked';
+  // The same request the form below sends, with the member already filled in: the handler
+  // writes the role for this member id in this group, which is both blocking and unblocking.
+  const change = actionForm({
+    action: '/ai/profiles',
+    csrf,
+    label: blocked ? 'Unblock' : 'Block',
+    small: true,
+    tone: blocked ? 'quiet' : 'danger',
+    fields: {
+      action: 'set-group-authority',
+      groupId: group.id,
+      returnProfileId: profile.id,
+      simplexMemberId: member.simplexMemberId,
+      displayLabel: member.displayLabel,
+      role: blocked ? 'member' : 'blocked',
+    },
+    ...(blocked
+      ? {}
+      : { confirm: `She will stop answering ${member.displayLabel} in "${group.localDisplayName}". Block?` }),
+  });
 
-  return html`<dialog id="${id}" class="access-control-dialog" data-access-dialog>
-    <form method="post" action="/ai/profiles">
-      <input type="hidden" name="_csrf" value="${csrf}" />
-      <input type="hidden" name="action" value="set-group-authority" />
-      <input type="hidden" name="groupId" value="${group.id}" />
-      <input type="hidden" name="returnProfileId" value="${profile.id}" />
-
-      <header class="access-control-dialog-header">
-        <div>
-          <span class="setup-eyebrow">Group access</span>
-          <h2>Assign member role</h2>
-          <p>Add a stable SimpleX member identity to ${group.localDisplayName}.</p>
-        </div>
-        <button
-          type="button"
-          class="access-control-dialog-close"
-          data-access-close="${id}"
-          aria-label="Close dialog"
-        >
-          ×
-        </button>
-      </header>
-
-      <div class="access-control-dialog-body">
-        <label class="access-control-field">
-          <span>Display label</span>
-          <input name="displayLabel" required maxlength="120" />
-        </label>
-
-        <label class="access-control-field">
-          <span>SimpleX member ID</span>
-          <input name="simplexMemberId" required maxlength="240" />
-        </label>
-
-        <label class="access-control-field">
-          <span>Group role</span>
-          <select name="role">
-            ${groupRoleOptions()}
-          </select>
-        </label>
-      </div>
-
-      <footer class="access-control-dialog-footer">
-        <button type="button" class="setup-button setup-button-quiet" data-access-close="${id}">
-          Cancel
-        </button>
-        <button type="submit" class="setup-button setup-button-primary">Assign member role</button>
-      </footer>
-    </form>
-  </dialog>`;
+  return html`<tr>
+    <td>${member.displayLabel}</td>
+    <td><code title="${member.simplexMemberId}">${fingerprint(member.simplexMemberId)}</code></td>
+    <td>
+      ${tag(GROUP_ROLE_NAMES[member.role] ?? member.role, blocked && member.enabled ? 'on' : 'plain')}
+      ${member.enabled ? '' : tag('not in force', 'off')}
+    </td>
+    <td>${change}</td>
+  </tr>`;
 }
 
-function groupCard(profile: CinderellaProfile, group: CinderellaGroup, csrf: string): SafeHtml {
-  const dialogId = `access-group-authority-${group.id}`;
+function groupSection(profile: CinderellaProfile, group: CinderellaGroup, csrf: string): SafeHtml {
+  const blocked = group.authorities.filter((m) => m.role === 'blocked' && m.enabled).length;
+  const formId = `add-member-${String(group.id)}`;
 
-  return html`<article class="access-control-group-card">
-    <header class="access-control-group-header">
-      <div>
-        <div class="access-control-group-title-row">
-          <h4>${group.localDisplayName}</h4>
-          ${badge(group.kind, group.kind === 'team' ? 'blue' : 'slate')}
-        </div>
-        <p>SimpleX group ${fingerprint(group.simplexGroupId)}</p>
-      </div>
-      ${badge(group.enabled ? 'enabled' : 'paused', group.enabled ? 'green' : 'amber')}
-    </header>
-
-    <dl class="access-control-group-stats">
-      <div>
-        <dt>Member roles</dt>
-        <dd>${group.authorities.length}</dd>
-      </div>
-      <div>
-        <dt>Policy source</dt>
-        <dd>${group.inheritProfile ? 'profile' : 'custom'}</dd>
-      </div>
-    </dl>
-
-    <div class="access-control-group-table-wrap">
-      <table class="access-control-table access-control-group-table">
-        <thead>
-          <tr>
-            <th>Member</th>
-            <th>Role</th>
-            <th>State</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${groupAuthorityRows(group)}
-        </tbody>
-      </table>
-    </div>
-
-    <footer class="access-control-group-actions">
-      <button
-        type="button"
-        class="setup-button setup-button-secondary"
-        data-access-open="${dialogId}"
-      >
-        Assign member role
-      </button>
-
-      <form method="post" action="/ai/profiles">
-        <input type="hidden" name="_csrf" value="${csrf}" />
-        <input type="hidden" name="action" value="toggle-group" />
-        <input type="hidden" name="groupId" value="${group.id}" />
-        <input type="hidden" name="returnProfileId" value="${profile.id}" />
-        <input type="hidden" name="enabled" value="${group.enabled ? 'false' : 'true'}" />
-        <button type="submit" class="setup-button setup-button-quiet">
-          ${group.enabled ? 'Pause group policy' : 'Enable group policy'}
-        </button>
-      </form>
-    </footer>
-
-    ${groupAuthorityDialog(profile, group, csrf)}
-  </article>`;
+  return section({
+    title: `Group: ${group.localDisplayName}`,
+    id: `group-${String(group.id)}`,
+    scope: `SimpleX group ${String(group.simplexGroupId)}, all bots`,
+    purpose: `${kindName(group.kind)}. ${String(group.authorities.length)} member(s) written down, ${String(blocked)} blocked.`,
+    rows: [
+      row({
+        label: 'She answers in this group',
+        id: `group-${String(group.id)}-state`,
+        hint: group.enabled
+          ? profile.enabled
+            ? 'On. Switch it off to make her answer nobody in this group.'
+            : 'On, but the whole list is switched off above, so she answers nobody here either.'
+          : 'Off: she answers nobody in this group. Recording goes on, and /publish and /unpublish still work.',
+        control: html`${tag(group.enabled ? 'On' : 'Off', group.enabled ? 'on' : 'off')}${actionForm({
+          action: '/ai/profiles',
+          csrf,
+          label: group.enabled ? 'Switch off' : 'Switch on',
+          tone: group.enabled ? 'danger' : 'quiet',
+          fields: {
+            action: 'toggle-group',
+            groupId: group.id,
+            returnProfileId: profile.id,
+            enabled: group.enabled ? 'false' : 'true',
+          },
+          ...(group.enabled
+            ? { confirm: `She will answer nobody in "${group.localDisplayName}". Switch off?` }
+            : {}),
+        })}`,
+      }),
+    ],
+    body: html`${group.authorities.length === 0
+      ? html`<div class="cb"><p class="mut">No member of this group is written down. She answers everybody in it.</p></div>`
+      : html`${table(
+            ['Member', 'Member id', 'Role', ''],
+            group.authorities.map((member) => memberRow(profile, group, member, csrf)),
+            520,
+          )}
+          <div class="cb">
+            <p class="mut">
+              Only "Blocked" changes what she does: she does not answer that member in this group. Every
+              other role is kept as a record.
+            </p>
+          </div>`}
+    ${addForm({
+      id: formId,
+      summary: 'Block or write down a member',
+      csrf,
+      hidden: { action: 'set-group-authority', groupId: group.id, returnProfileId: profile.id },
+      submit: 'Save member',
+      rows: [
+        row({
+          label: 'Member id',
+          id: `${formId}-id`,
+          hint: html`The long id SimpleX gives the member in this group; a member has another one in
+            every group. It stands beside the name in the
+            <a href="/moderation/log#violations">Log</a>, once the member has been counted there.
+            Saving an id that is already written down changes that entry.`,
+          control: field.text('simplexMemberId', '', { maxlength: 240, required: true, mono: true }),
+        }),
+        row({
+          label: 'Name of the member on this page',
+          id: `${formId}-name`,
+          hint: 'For you to read here. It is not sent anywhere.',
+          control: field.text('displayLabel', '', { maxlength: 120, required: true }),
+        }),
+        row({
+          label: 'Role',
+          id: `${formId}-role`,
+          hint: 'Blocked: she does not answer this member in this group. Every other role is kept as a record and changes nothing she does today.',
+          control: field.select('role', 'blocked', GROUP_ROLES),
+        }),
+      ],
+    })}`,
+  });
 }
 
-function selectedProfileDetail(profile: CinderellaProfile, csrf: string): SafeHtml {
-  const authorityDialogId = `access-authority-${profile.id}`;
-  const groupDialogId = `access-group-${profile.id}`;
-  const teamGroup = profile.groups.find((group) => group.kind === 'team');
-
-  return html`<section class="access-control-detail" data-access-workspace>
-    <header class="setup-detail-header">
-      <div>
-        <span class="setup-eyebrow">Selected AI bot</span>
-        <h2>${profile.displayName}</h2>
-        <p>Access policy and technical trust assignments.</p>
-      </div>
-      <a href="/ai/onboarding" class="setup-button setup-button-secondary">Edit AI Bot</a>
-    </header>
-
-    <nav class="access-control-tabs" aria-label="Access Control sections">
-      <button
-        type="button"
-        class="access-control-tab"
-        data-access-tab="overview"
-        aria-selected="true"
-      >
-        Overview
-      </button>
-      <button
-        type="button"
-        class="access-control-tab"
-        data-access-tab="authorities"
-        aria-selected="false"
-      >
-        Authorities
-      </button>
-      <button
-        type="button"
-        class="access-control-tab"
-        data-access-tab="groups"
-        aria-selected="false"
-      >
-        Groups
-      </button>
-    </nav>
-
-    <section data-access-panel="overview">
-      <div class="setup-status-grid">
-        ${stat('Policy state', profile.enabled ? 'enabled' : 'paused')}
-        ${stat('Groups', profile.groups.length)} ${stat('Authorities', profile.authorities.length)}
-        ${stat('Privacy', profile.localOnly ? 'local only' : 'custom')}
-      </div>
-
-      <div class="setup-chip-row">
-        ${badge(profile.enabled ? 'profile enabled' : 'profile paused', profile.enabled ? 'green' : 'amber')}
-        ${badge(profile.cloudAllowed ? 'cloud allowed' : 'cloud blocked', profile.cloudAllowed ? 'amber' : 'green')}
-        ${badge('policy foundation', 'slate')}
-      </div>
-
-      <section class="access-control-overview-note">
-        <span class="setup-eyebrow">Current boundary</span>
-        <h3>Stored access policy only</h3>
-        <p>
-          SimpleX IDs define trust. Invitation handling, group joining, command execution, and
-          runtime enforcement remain inactive.
-        </p>
-      </section>
-
-      <details class="setup-technical">
-        <summary>Technical details</summary>
-        <div class="setup-technical-content">
-          <dl class="setup-technical-grid">
-            <div>
-              <dt>Profile slug</dt>
-              <dd>${profile.slug}</dd>
-            </div>
-            <div>
-              <dt>Team group</dt>
-              <dd>${teamGroup?.simplexGroupId ?? 'not assigned'}</dd>
-            </div>
-            <div>
-              <dt>Cloud</dt>
-              <dd>${profile.cloudAllowed ? 'allowed' : 'blocked'}</dd>
-            </div>
-            <div>
-              <dt>Personality</dt>
-              <dd>${profile.personalityProfile}</dd>
-            </div>
-            <div>
-              <dt>Runtime</dt>
-              <dd>not active</dd>
-            </div>
-            <div>
-              <dt>Enforcement</dt>
-              <dd>foundation only</dd>
-            </div>
-          </dl>
-        </div>
-      </details>
-
-      <form method="post" action="/ai/profiles" class="access-control-profile-action">
-        <input type="hidden" name="_csrf" value="${csrf}" />
-        <input type="hidden" name="action" value="toggle-profile" />
-        <input type="hidden" name="profileId" value="${profile.id}" />
-        <input type="hidden" name="returnProfileId" value="${profile.id}" />
-        <input type="hidden" name="enabled" value="${profile.enabled ? 'false' : 'true'}" />
-        <button
-          type="submit"
-          class="setup-button ${profile.enabled ? 'setup-button-danger' : 'setup-button-secondary'}"
-        >
-          ${profile.enabled ? 'Pause access policy' : 'Enable access policy'}
-        </button>
-      </form>
-    </section>
-
-    <section data-access-panel="authorities" hidden>
-      <section class="access-control-section">
-        <header class="access-control-section-header">
-          <div>
-            <h3>Profile authorities</h3>
-            <p>Technical SimpleX identities with profile level permissions.</p>
-          </div>
-          <button
-            type="button"
-            class="setup-button setup-button-secondary"
-            data-access-open="${authorityDialogId}"
-          >
-            Assign authority
-          </button>
-        </header>
-
-        <div class="access-control-table-wrap">
-          <table class="access-control-table">
-            <thead>
-              <tr>
-                <th>Label</th>
-                <th>Identity</th>
-                <th>Role</th>
-                <th>State</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${authorityRows(profile)}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      ${profileAuthorityDialog(profile, csrf)}
-    </section>
-
-    <section data-access-panel="groups" hidden>
-      <section class="access-control-section">
-        <header class="access-control-section-header">
-          <div>
-            <h3>Group access</h3>
-            <p>Group assignments and member roles for this AI bot.</p>
-          </div>
-          <button
-            type="button"
-            class="setup-button setup-button-secondary"
-            data-access-open="${groupDialogId}"
-          >
-            Add group
-          </button>
-        </header>
-
-        ${
-          profile.groups.length > 0
-            ? html`<div class="access-control-groups">
-                ${profile.groups.map((group) => groupCard(profile, group, csrf))}
-              </div>`
-            : html`<div class="access-control-empty-panel">
-                No SimpleX groups are assigned to this AI bot yet.
-              </div>`
-        }
-      </section>
-      ${addGroupDialog(profile, csrf)}
-    </section>
-  </section>`;
+function responsibleSection(profile: CinderellaProfile, csrf: string): SafeHtml {
+  return section({
+    title: 'People responsible for this list',
+    id: 'responsible',
+    scope: 'all',
+    purpose: one(`SimpleX identities written down as owner, administrator or auditor of this list. A
+      record for you: nothing she does reads it today, and it gives nobody a way to command her.`),
+    body: html`${profile.authorities.length === 0
+      ? html`<div class="cb"><p class="mut">Nobody is written down.</p></div>`
+      : table(
+          ['Name', 'Identity', 'Role'],
+          profile.authorities.map(
+            (person) => html`<tr>
+              <td>${person.displayLabel}</td>
+              <td class="mut">
+                ${person.identityType === 'user' ? 'SimpleX user' : 'SimpleX contact'}
+                ${fingerprint(person.simplexId)}
+              </td>
+              <td>${tag(profileRoleName(person.role))} ${person.enabled ? '' : tag('not in force', 'off')}</td>
+            </tr>`,
+          ),
+          420,
+        )}
+    ${addForm({
+      id: 'add-person',
+      summary: 'Write down a person',
+      csrf,
+      hidden: { action: 'set-profile-authority', profileId: profile.id, returnProfileId: profile.id },
+      submit: 'Save person',
+      rows: [
+        row({
+          label: 'Name of the person on this page',
+          id: 'add-person-name',
+          hint: 'For you to read here. It is not sent anywhere.',
+          control: field.text('displayLabel', '', { maxlength: 120, required: true }),
+        }),
+        row({
+          label: 'Kind of identity',
+          id: 'add-person-kind',
+          hint: 'Whether the number below is a SimpleX user of this installation or one of its contacts.',
+          control: field.select('identityType', 'user', [
+            ['user', 'SimpleX user'],
+            ['contact', 'SimpleX contact'],
+          ]),
+        }),
+        row({
+          label: 'SimpleX number',
+          id: 'add-person-number',
+          hint: 'The number SimpleX knows the user or the contact by. Saving a number that is already written down changes that entry.',
+          control: field.text('simplexId', '', { type: 'number', required: true }),
+        }),
+        row({
+          label: 'Role',
+          id: 'add-person-role',
+          hint: 'A list can have one owner.',
+          control: field.select('role', 'owner', PROFILE_ROLES),
+        }),
+      ],
+    })}`,
+  });
 }
+
+function newListSection(csrf: string, first: boolean): SafeHtml {
+  return section({
+    title: first ? 'Make the first access list' : 'New access list',
+    id: 'new-list',
+    scope: 'all',
+    purpose: one(`A list by itself changes nothing. It is the place a group is added to, and what is
+      switched off or blocked afterwards is what counts.`),
+    form: {
+      action: '/ai/profiles',
+      csrf,
+      hidden: { action: 'create-profile' },
+      save: 'Create list',
+      action_only: true,
+    },
+    rows: [
+      row({
+        label: 'Name of the list',
+        id: 'new-list-name',
+        hint: 'For you to read here, up to 80 characters.',
+        control: field.text('displayName', '', { maxlength: 80, required: true }),
+      }),
+      row({
+        label: 'Short key',
+        id: 'new-list-key',
+        hint: 'Names the list in the record of changes. 2 to 63 small letters, digits or hyphens, starting with a letter or a digit. It cannot be changed afterwards.',
+        control: field.text('slug', '', { maxlength: 63, required: true, placeholder: 'main-groups', mono: true }),
+      }),
+    ],
+  });
+}
+
+function limitsSection(): SafeHtml {
+  return section({
+    title: 'What this page does not do',
+    id: 'limits',
+    scope: 'all',
+    purpose: 'So that nothing here is taken for more than it is.',
+    rows: [
+      row({
+        label: 'It does not choose her abilities',
+        id: 'limits-abilities',
+        wideText: true,
+        hint: 'Which abilities a bot has is switched per bot, and holds for everybody she answers.',
+        control: textLink('/abilities', 'All abilities'),
+      }),
+      row({
+        label: 'It joins no group and stores no invitation link',
+        id: 'limits-join',
+        wideText: true,
+        hint: 'A group is written down here by its number after a bot is already in it.',
+      }),
+      row({
+        label: 'No role lets a member command her',
+        id: 'limits-commands',
+        wideText: true,
+        hint: 'No role on this page lets a member change her settings or give her orders through the chat.',
+      }),
+      row({
+        label: 'It is not the moderation ladder',
+        id: 'limits-rules',
+        wideText: true,
+        hint: 'Blocking here is your own decision about one member, and it only stops her answering them. What follows by itself from repeated violations is on Rules.',
+        control: textLink('/moderation/rules', 'Rules'),
+      }),
+    ],
+  });
+}
+
+const SAVED: Record<string, string> = {
+  'create-profile': 'The list was created. Add a group to it next.',
+  'toggle-profile': 'Done. It holds from the next message on.',
+  'add-group': 'The group was added. She goes on answering in it until it is switched off or a member is blocked.',
+  'toggle-group': 'Done. It holds from the next message on.',
+  'set-profile-authority': 'The person was written down.',
+  'set-group-authority': 'The member was saved. It holds from the next message on.',
+};
+
+/** The section a request acted on, so the page that comes back opens there. */
+const SECTION_OF: Record<string, string> = {
+  'toggle-profile': '#list',
+  'add-group': '#groups',
+  'set-profile-authority': '#responsible',
+};
 
 export function registerAiProfiles(app: FastifyInstance, ctx: ViewContext): void {
-  app.get<{ Querystring: { profile?: string; saved?: string; error?: string } }>(
-    '/ai/profiles',
-    async (req, reply) => {
-      const profiles = await listCinderellaProfiles(ctx.db);
-      const csrf = req.session?.csrfToken ?? '';
-      const requestedProfileId = optionalPositiveId(req.query.profile);
-      const selectedProfile =
-        profiles.find((profile) => profile.id === requestedProfileId) ?? profiles[0] ?? null;
+  app.get<{ Querystring: { profile?: string; saved?: string; error?: string } }>(PAGE, async (req, reply) => {
+    const profiles = await listCinderellaProfiles(ctx.db);
+    const csrf = req.session?.csrfToken ?? '';
+    const requestedProfileId = optionalPositiveId(req.query.profile);
+    const selected = profiles.find((profile) => profile.id === requestedProfileId) ?? profiles[0] ?? null;
 
-      reply.type('text/html');
+    const said = req.query.error
+      ? notice('warn', 'Not saved', req.query.error)
+      : req.query.saved
+        ? notice('ok', 'Saved', SAVED[req.query.saved] ?? '')
+        : html``;
 
-      return page({
-        title: 'Access Control',
-        active: 'ai:profiles',
-        csrfToken: csrf,
-        head: html`<script src="/assets/admin-access-control.js" defer></script>`,
-        body: html`<section class="setup-page access-control-page">
-          <header class="setup-page-header">
-            <div>
-              <span class="setup-eyebrow">Access Control</span>
-              <h1>Access Control</h1>
-              <p>Manage groups, roles, and technical trust assignments for configured AI bots.</p>
-            </div>
-            <a href="/ai/onboarding" class="setup-button setup-button-primary setup-create-button">
-              Open AI Bot Setup
-            </a>
-          </header>
+    const body =
+      selected === null
+        ? html`${notice(
+            'plain',
+            'There is no access list yet',
+            one(`So she answers in every group she is in, and answers every member. To switch her off
+              in one group or to block a member, make a list below, then add the group to it.`),
+          )}${newListSection(csrf, true)}`
+        : html`${profiles.length > 1 ? listChooser(profiles, selected) : ''}${listSection(selected, csrf)}${groupsSection(
+            selected,
+            csrf,
+          )}${selected.groups.map((group) => groupSection(selected, group, csrf))}${responsibleSection(
+            selected,
+            csrf,
+          )}${newListSection(csrf, false)}`;
 
-          ${
-            req.query.saved
-              ? html`<div class="setup-alert" data-tone="success">
-                  Profile and group configuration saved.
-                </div>`
-              : null
-          }
-          ${
-            req.query.error
-              ? html`<div class="setup-alert" data-tone="danger">${req.query.error}</div>`
-              : null
-          }
+    reply.type('text/html');
 
-          <div class="setup-toolbar">
-            <label class="setup-search">
-              <span class="setup-search-icon" aria-hidden="true">⌕</span>
-              <input
-                type="search"
-                placeholder="Search AI bots"
-                aria-label="Search AI bots"
-                data-access-search
-              />
-            </label>
-            <div class="setup-toolbar-summary">
-              <strong>${profiles.length}</strong>
-              <span>${profiles.length === 1 ? 'AI Bot' : 'AI Bots'}</span>
-            </div>
-          </div>
-
-          ${
-            profiles.length > 0 && selectedProfile
-              ? html`<div class="access-control-master-detail">
-                  <aside class="setup-list-panel">
-                    <div class="setup-list-heading">
-                      <span>AI Bots</span>
-                      <strong>${profiles.length}</strong>
-                    </div>
-                    <nav class="setup-list" aria-label="Configured AI bots">
-                      ${profiles.map((profile) =>
-                        profileListItem(profile, profile.id === selectedProfile.id),
-                      )}
-                      <p class="setup-list-empty" data-access-list-empty hidden>
-                        No AI bots found.
-                      </p>
-                    </nav>
-                  </aside>
-
-                  ${selectedProfileDetail(selectedProfile, csrf)}
-                </div>`
-              : html`<section class="setup-empty">
-                  <span class="setup-eyebrow">No access policy configured</span>
-                  <h2>Complete AI Bot Setup first</h2>
-                  <p>
-                    Access policy will be connected after identity, group, and role verification.
-                  </p>
-                  <a href="/ai/onboarding" class="setup-button setup-button-primary">
-                    Open AI Bot Setup
-                  </a>
-                </section>`
-          }
-
-          <details class="setup-reference">
-            <summary>Trust model and connection boundary</summary>
-            <div class="setup-reference-body">
-              <div class="setup-reference-intro">
-                <div>
-                  <span class="setup-eyebrow">Technical reference</span>
-                  <h2>Access policy foundation</h2>
-                  <p>
-                    SimpleX IDs define trust. Invitation handling and runtime enforcement remain
-                    separate phases.
-                  </p>
-                </div>
-              </div>
-
-              <div class="access-control-boundary-grid">
-                <div>
-                  <span>Invitation links</span>
-                  <strong>not stored</strong>
-                </div>
-                <div>
-                  <span>Join group action</span>
-                  <strong>not implemented</strong>
-                </div>
-                <div>
-                  <span>Remote commands</span>
-                  <strong>disabled</strong>
-                </div>
-                <div>
-                  <span>Policy enforcement</span>
-                  <strong>foundation only</strong>
-                </div>
-              </div>
-            </div>
-          </details>
-        </section>`,
-      });
-    },
-  );
+    return page({
+      title: 'Who may use her',
+      active: 'moderation:access',
+      csrfToken: csrf,
+      head: html`<script src="/assets/admin-access-control.js" defer></script>`,
+      body: html`${pageHead('moderation:access', {
+        purpose: 'Groups where she answers nobody, and members she does not answer. Everywhere else she answers as usual.',
+      })}${said}${body}${limitsSection()}`,
+    });
+  });
 
   app.post('/ai/profiles', async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const action = text(body['action']);
     const actor = req.session?.username ?? 'unknown';
-    const returnProfileId = optionalPositiveId(body['returnProfileId']);
+    let returnProfileId = optionalPositiveId(body['returnProfileId']);
+    let hash = SECTION_OF[action] ?? '';
 
     try {
       switch (action) {
         case 'create-profile':
-          await createCinderellaProfile(
+          // The new list is the one the page comes back to: it is what the operator made.
+          returnProfileId = await createCinderellaProfile(
             ctx.db,
             {
               slug: text(body['slug']),
@@ -759,6 +659,7 @@ export function registerAiProfiles(app: FastifyInstance, ctx: ViewContext): void
             checked(body['enabled']),
             actor,
           );
+          hash = `#group-${String(positiveId(body['groupId'], 'Group ID'))}`;
           break;
 
         case 'set-profile-authority':
@@ -786,19 +687,18 @@ export function registerAiProfiles(app: FastifyInstance, ctx: ViewContext): void
             },
             actor,
           );
+          hash = `#group-${String(positiveId(body['groupId'], 'Group ID'))}`;
           break;
 
         default:
           throw new Error('Unknown profile or group action.');
       }
 
-      const query = new URLSearchParams({ saved: action });
-      if (returnProfileId !== null) query.set('profile', String(returnProfileId));
-      return reply.redirect(`/ai/profiles?${query.toString()}`);
+      const list = returnProfileId !== null ? `&profile=${String(returnProfileId)}` : '';
+      return reply.redirect(`${PAGE}?saved=${encodeURIComponent(action)}${list}${hash}`);
     } catch (error) {
-      const query = new URLSearchParams({ error: errorMessage(error) });
-      if (returnProfileId !== null) query.set('profile', String(returnProfileId));
-      return reply.redirect(`/ai/profiles?${query.toString()}`);
+      const list = returnProfileId !== null ? `&profile=${String(returnProfileId)}` : '';
+      return reply.redirect(`${PAGE}?error=${encodeURIComponent(errorMessage(error))}${list}`);
     }
   });
 }

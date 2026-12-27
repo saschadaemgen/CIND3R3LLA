@@ -734,9 +734,9 @@ export async function updateModerationRules(
     const first = rules.enforcement.find((rung) => rung.action !== 'none');
     throw new Error(
       `This ladder would ${first?.action ?? 'escalate'} a member without ever warning them. ` +
-        `The first rung that does anything must be a warning. Either make rung ${
+        `The first step that does anything must be a warning. Either make step ${
           rules.enforcement.findIndex((rung) => rung.action !== 'none') + 1
-        } a warning, or set the warning count to 0 if you deliberately want no warnings.`,
+        } a warning, or set "Warnings before the next step" to 0 if you deliberately want no warnings.`,
     );
   }
 
