@@ -1989,3 +1989,12 @@ rules, the recorded answers of production's model, and the worst that model coul
 - `/state` takes the ids a page holds, at most one page window of whole numbers, bound as a
   parameter. It confirms only posts of this instance's own stream, so an id of another group or of
   an unpublished post is answered like one that does not exist.
+
+## The size of the group (CCB-S6-032, D-297)
+
+- Public are at most three numbers, and only while the operator has switched them on. The answer holds
+  no id, no name and no picture, and the archive stores nothing for it.
+- Members in it need not have agreed to anything: the number says how many they are, not who. That is
+  why it stops below five, and why a role held by one person is not shown.
+- What remains, and cannot be taken out of a count: whoever watches it sees that somebody came or
+  went, and when. In a small group, somebody who is in it can often tell who.

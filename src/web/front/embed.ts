@@ -17,6 +17,7 @@
  */
 
 import { filterKinds } from './filters.js';
+import { groupSize, shownSize, type ShownSize } from '../../capture/group-size.js';
 import { buildShowStart, buildViewItem, renderViewPage, VIEW_TOKEN } from './full-view.js';
 import { getMemberPicture } from '../../db/member-pictures.js';
 import { open, stat } from 'node:fs/promises';
@@ -359,6 +360,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       lang: (req.query as { lang?: string }).lang === 'de' ? 'de' : 'en',
       kinds: filterKinds(s.media),
       sort: sortOffered(s),
+      ...(s.groupSize.show && view !== 'teaser' ? { size: await sizeNow(s) } : {}),
       listenAlong: s.listenAlong && view !== 'teaser',
       ...(s.slideshow.enabled && view !== 'teaser'
         ? { slideshow: (await buildShowStart(viewRequest(s, basePath, req.query))) !== null }
@@ -761,6 +763,24 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       return item ?? gone();
     },
   );
+
+  // --- How many members the group has (CCB-S6-032, D-297). Numbers, and only while switched on ---
+  //
+  // `size` is null where there is nothing to show; a 503 means "not known right now", and a page
+  // that shows a number keeps it then.
+  app.get<{ Params: { id: string } }>('/embed/:id/members', async (req, reply) => {
+    if (!pollAllowed(reply, req.ip)) return { error: 'rate_limited' };
+    reply.header('cache-control', 'no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.type('application/json; charset=utf-8');
+    const s = (await getEmbedInstance(ctx.db, req.params.id))?.settings;
+    if (!s?.groupSize.show) return reply.code(404).send({ error: 'not_found' });
+    try {
+      return { size: shownSize(await groupSize(s.groupIds), s.groupSize.roles) };
+    } catch {
+      return reply.code(503).send({ error: 'not_known_now' });
+    }
+  });
 
   // --- The slideshow (CCB-S6-027, D-289): where it begins, and its song ---
   app.get<{ Params: { id: string }; Querystring: EmbedQuery }>(
@@ -1319,6 +1339,16 @@ async function mp3AudioSpan(path: string, size: number): Promise<{ start: number
  * Shared by the page, state, and fragment routes so all three read the IDENTICAL
  * consent-gated view — the poll's ids/hash always match what the page renders.
  */
+/** The size for a page being built. A page never waits long for a number: it asks again itself. */
+async function sizeNow(s: EmbedSettings): Promise<ShownSize | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), 400)));
+  // A failure was reported where it happened.
+  const size = await Promise.race([groupSize(s.groupIds).catch(() => null), late]);
+  clearTimeout(timer);
+  return shownSize(size, s.groupSize.roles);
+}
+
 /** The values of `sort=`. Anything else is the ordinary order. */
 const RATED_SORTS: Partial<Record<string, RatedPeriod>> = { 'top-today': 'today', 'top-week': 'week', 'top-all': 'all' };
 

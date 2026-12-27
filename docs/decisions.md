@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 295 decisions</strong> — newest first. Highest allocated: <strong>D-296</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 296 decisions</strong> — newest first. Highest allocated: <strong>D-297</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-297 | The size of the group is the app's own count, switched on by the operator | IMPLEMENTED |
 | D-296 | Top rated is another order of the same stream, and an open page is never reshuffled | IMPLEMENTED |
 | D-295 | Whose consent is meant is read from the member's own words, last of all | IMPLEMENTED |
 | D-294 | One cut for every change of picture, a living light behind it, and one instrument | IMPLEMENTED |
@@ -323,6 +324,28 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-297 - The size of the group is the app's own count, switched on by the operator
+
+**Status: IMPLEMENTED** (CCB-S6-032).
+
+- **The number is counted as the SimpleX app counts:** everybody in the group's list except who left
+  or was removed, and oneself. That includes who was invited and has not come yet. The core's own
+  `currentMembers` leaves those out, so it was not used. The rule was read in the source of both
+  clients (7.1.10); in the demo group both ways give the same number today.
+- **It is her list.** Every device keeps its own, so in a large group two phones can differ by a
+  few, and so can she.
+- **Exactly one group.** A stream of several groups, or of all, has no one size, and people who are
+  in two of them cannot be told apart by it. A channel has subscribers and is not counted.
+- **Only while she is in the group.** The core keeps the list of a group she left. Its number would
+  be the one of that day, so nothing is shown.
+- **Nothing that stands for one person:** a group of fewer than five is not shown at all, and a role
+  only when at least two hold it. One and none look the same.
+- **Off by default, both switches.** The second is stored only together with the first.
+- **Read when somebody looks,** from the core's store on the same machine, at most once in ten
+  seconds. "Not known right now" is an answer of its own and changes nothing on an open page.
+
 ---
 
 ### D-296 - Top rated is another order of the same stream, and an open page is never reshuffled

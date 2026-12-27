@@ -40,6 +40,11 @@ export interface EmbedSettings {
   };
   /** Show the profile pictures of members who agreed to it (CCB-S6-008). */
   memberPictures: boolean;
+  /**
+   * The size of the stream's group above it (CCB-S6-032). Off by default: a new public figure
+   * is switched on and never arrives with an update. `roles` only together with `show`.
+   */
+  groupSize: { show: boolean; roles: boolean };
   /** Show reaction totals under published posts (CCB-S6-011). */
   showReactions: boolean;
   /**
@@ -173,6 +178,7 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
   slideshow: { enabled: true, seconds: SLIDESHOW_SECONDS.default, trackId: null },
   memberPictures: true,
   showReactions: true,
+  groupSize: { show: false, roles: false },
   groupIds: [],
   filters: { byType: true, byTime: true, search: true, byRating: true },
   media: { text: true, image: true, video: true, voice: true, file: true, link: true },
@@ -393,6 +399,12 @@ function normalizeVideo(
 }
 
 /** Whole positive numbers only; anything else is dropped (CCB-S6-001). */
+function normalizeGroupSize(v: unknown): EmbedSettings['groupSize'] {
+  const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+  const show = bool(o['show'], false);
+  return { show, roles: show && bool(o['roles'], false) };
+}
+
 function normalizeGroupIds(input: unknown): number[] {
   if (!Array.isArray(input)) return [];
   const ids = (input as unknown[])
@@ -446,6 +458,7 @@ export function normalizeEmbedSettings(input: unknown): EmbedSettings {
     slideshow: normalizeSlideshow(o['slideshow'], d.slideshow),
     memberPictures: bool(o['memberPictures'], d.memberPictures),
     showReactions: bool(o['showReactions'], d.showReactions),
+    groupSize: normalizeGroupSize(o['groupSize']),
     groupIds: normalizeGroupIds(o['groupIds']),
     filters: {
       byType: bool(filters['byType'], d.filters.byType),

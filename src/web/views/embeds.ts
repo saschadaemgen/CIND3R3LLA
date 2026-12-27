@@ -24,6 +24,7 @@ import { getPlayableTrack, listPlayableTracks, type Track } from '../../plugins/
 import type { ViewContext } from '../server.js';
 import { badge, card, fmtDate, pageHeader } from './ui.js';
 import { captureRoomState } from '../../capture/room-service.js';
+import { FEWEST_IN_ROLE, groupSize, onlyRoom, SMALLEST_SHOWN } from '../../capture/group-size.js';
 import { groupChoices, groupsCard } from './embed-groups.js';
 
 /** Builds the ready-to-paste host-page snippet for an instance. */
@@ -58,6 +59,7 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
     },
     memberPictures: s('memberPictures') === 'on',
     showReactions: s('showReactions') === 'on',
+    groupSize: { show: s('size_show') === 'on', roles: s('size_roles') === 'on' },
     // One checkbox per group, each carrying every record id of that group. Several ticked
     // arrive as an array, one as a string, none at all as nothing, which means every group.
     groupIds: [s('groups')]
@@ -186,11 +188,39 @@ function textField(name: string, label: string, value: string, placeholder = '')
   </label>`;
 }
 
-function checkbox(name: string, label: string, checked: boolean): SafeHtml {
+/** `needs`: the box that has to be ticked before this one can be (`admin-effects.js`). */
+function checkbox(name: string, label: string, checked: boolean, needs?: { name: string; met: boolean }): SafeHtml {
   return html`<label class="flex items-center gap-2 text-sm">
-    <input type="checkbox" name="${name}" ${checked ? raw('checked') : ''} class="rounded" />
+    <input type="checkbox" name="${name}" ${checked ? raw('checked') : ''} ${needs ? html`data-needs="${needs.name}" ${needs.met ? null : raw('disabled')}` : null} class="rounded" />
     ${label}
   </label>`;
+}
+
+/** The two switches, and what they would show at this moment. */
+async function groupSizeFields(s: EmbedSettings): Promise<SafeHtml> {
+  const room = onlyRoom(s.groupIds, captureRoomState().rooms);
+  const size = room ? await groupSize(s.groupIds).catch(() => 'unknown' as const) : null;
+  const plural = (n: number, one: string, many: string): string => `${String(n)} ${n === 1 ? one : many}`;
+  const now = !room
+    ? s.groupIds.length === 0
+      ? 'This stream shows every group, so there is no one size to show. Choose a single group under "Groups in this stream" first.'
+      : 'This works for a stream of exactly one group that a bot is in. Check "Groups in this stream".'
+    : size === 'unknown'
+      ? `The size of "${room.displayName}" cannot be read right now. Reload this page in a moment.`
+      : size === null
+        ? `No bot is a member of "${room.displayName}" at the moment, or it is a channel, so nothing is shown.`
+        : `"${room.displayName}" has ${plural(size.members, 'member', 'members')} now, with ${plural(size.administrators, 'administrator', 'administrators')} and ${plural(size.moderators, 'moderator', 'moderators')}.`;
+  return html`<div class="flex flex-col gap-2">
+    ${checkbox('size_show', 'Show the number of members', s.groupSize.show)}
+    ${checkbox('size_roles', 'Show administrators and moderators', s.groupSize.roles, { name: 'size_show', met: s.groupSize.show })}
+    <p class="text-sm font-medium text-slate-700">${now}</p>
+    <p class="text-sm text-slate-500">
+      Above the stream, for every visitor, and it changes with the group. Numbers only, counted as the
+      SimpleX app counts: everybody except who left or was removed, CIND3R3LLA included. Owners count as
+      administrators. A group of fewer than ${String(SMALLEST_SHOWN)} is not shown at all, and a role only when at least
+      ${String(FEWEST_IN_ROLE)} hold it, so that no number stands for one person.
+    </p>
+  </div>`;
 }
 
 function colorField(name: string, label: string, value: string): SafeHtml {
@@ -410,6 +440,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
               </p>
             </div>`,
           )}
+          ${card('Size of the group', await groupSizeFields(s))}
           ${card(
             'Enabled filters (visitor-facing)',
             html`<div class="flex flex-col gap-2 sm:flex-row sm:gap-6">

@@ -41,6 +41,7 @@ import type { BridgeDeps } from './plugins/channel-bridge/service.js';
 import { CHANNEL_BRIDGE_ID } from './plugins/channel-bridge/plugin.js';
 import { CAPTURE_ID } from './plugins/capture/plugin.js';
 import { refreshCaptureRooms, setRoomRefresher, shouldCapture } from './capture/room-service.js';
+import { setGroupSizeSource } from './capture/group-size.js';
 import { watchArrivals } from './plugins/welcome/trigger.js';
 import { resolveWelcomeSettings } from './plugins/welcome/settings.js';
 import { botGroupSummaries, membershipIsCurrent } from './capture/room-service.js';
@@ -1383,6 +1384,7 @@ async function reconcileMemberships(host: RuntimeHost, how: MembershipHow): Prom
 function watchMemberships(host: RuntimeHost, plugins: PluginService): void {
   // Console actions that end a membership refresh through this too (D-201).
   setRoomRefresher(() => refreshRooms(host, plugins));
+  setGroupSizeSource(host.runtime);
 
   // ── SHE GREETS WHOEVER ARRIVES (CCB-S5-041, D-206) ────────────────────────
   //

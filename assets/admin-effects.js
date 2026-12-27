@@ -98,3 +98,17 @@
   rebuildStarfield();
   window.addEventListener('resize', rebuildStarfield, { passive: true });
 })();
+
+/* A box that needs another one ticked first: data-needs="name of that one". */
+(() => {
+  'use strict';
+  document.querySelectorAll('input[data-needs]').forEach((box) => {
+    const first = box.form && box.form.elements.namedItem(box.dataset.needs);
+    if (!(first instanceof HTMLInputElement)) return;
+    const follow = () => {
+      box.disabled = !first.checked;
+    };
+    first.addEventListener('change', follow);
+    follow();
+  });
+})();

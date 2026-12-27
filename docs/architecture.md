@@ -4798,3 +4798,16 @@ play request to the music lane when the model did not, and to choose the track.
   keeps "Listen along" going by when a song came.
 - Offered only where the instance has "Sort by rating" on (`filters.byRating`, on by default) and
   shows reactions.
+
+## 89. The size of the group (CCB-S6-032, D-297)
+
+- `capture/group-size.ts`: `countAsTheAppDoes` and `shownSize` are pure; `onlyRoom` says whether an
+  instance's archive ids are one group, over the room index; `groupSize` asks the core
+  (`listGroups` for her own state and role, `listMembers` for the rest). The runtime is bound late,
+  beside the room refresher.
+- `GET /embed/:id/members` -> `{"size": {"members", "administrators"?, "moderators"?} | null}`, 404
+  while switched off, 503 while the core cannot be asked. The page is built with the number if it
+  is there within 400 ms and asks every twenty seconds while it is looked at.
+- `web/front/group-size.ts`: the line, and the number that rolls to the next.
+- Admin Panel: "Size of the group" on the instance's page, which also says what would be shown now.
+  `data-needs` (`admin-effects.js`) keeps a box locked until another one is ticked.

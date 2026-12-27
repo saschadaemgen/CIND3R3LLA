@@ -37,6 +37,7 @@ import {
 import { FONT_FACE_CSS } from './fonts.js';
 import { FOOT_CSS } from './message-text.js';
 import { MOTION_CSS, MOTION_HEAD, MOTION_SCRIPT } from './motion.js';
+import { SIZE_SCRIPT, sizeLine } from './group-size.js';
 import { LISTEN_SCRIPT, PLAYER_SCRIPT, listenBar } from './player.js';
 
 export const TEASER_SIZE = 5;
@@ -300,6 +301,7 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
           ${raw(MOTION_HEAD)};
         </script>
         <div id="stream-top-mark" aria-hidden="true" data-seamless></div>
+        ${ctx.size === undefined ? null : sizeLine(ctx.basePath, ctx.lang, ctx.size)}
         ${!teaser && ctx.listenAlong ? listenBar(ctx.basePath, new Date().toISOString()) : null}
         <script nonce="${ctx.nonce}">
           ${raw(FILTER_HEAD)}
@@ -312,6 +314,11 @@ export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): stri
         <script nonce="${ctx.nonce}">
           ${raw(SEAMLESS_HEIGHT_SCRIPT)};
         </script>
+        ${ctx.size === undefined
+          ? null
+          : html`<script nonce="${ctx.nonce}">
+              ${raw(SIZE_SCRIPT)};
+            </script>`}
         <script nonce="${ctx.nonce}">
           ${raw(PLAYER_SCRIPT)};
         </script>

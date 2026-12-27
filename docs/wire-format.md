@@ -1003,3 +1003,13 @@ No message is new and none has changed. A slideshow may now stand on a post that
 token is made like every other (`m` and the post's number); the stream answers `Where` with the
 rectangle of that post's text and hides the text while the slide stands for it. A host that passes
 the messages on as the contract says needs no change.
+
+## Who the group's list holds (CCB-S6-032, D-297)
+
+Read from the core's store and the source at 7.1.10. Roles: `relay`, `observer`, `author`, `member`,
+`moderator`, `admin`, `owner`. `apiListMembers` returns everybody but oneself, in every state: also
+`left`, `removed`, `invited`, `unknown`. Both clients show the count of those who are neither `left`
+nor `removed`, plus one. `groupSummary.currentMembers` counts another set (from `introduced` to
+`creator`, oneself included), kept by triggers in the store. For a channel the clients show
+`publicMemberCount`, which the relays report. A group she was removed from keeps its list as it was.
+No message between the website and the frames is new or changed.

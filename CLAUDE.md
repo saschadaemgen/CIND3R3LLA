@@ -1109,6 +1109,10 @@ positions, asking when several fit and offers when none does),
 not even before she answers, with every category switch on; an ordinary "yes" still is),
 `verify:teaser` (CCB-S6-014: every post identical in the teaser and the framed stream, the
 same scripts but filters and "listen along", and what an open teaser is told),
+`verify:group-size` (CCB-S6-032, D-297: who is counted, small groups, a role held by one, streams of
+several groups, a group she left, a core that cannot say, both switches. Seventeen guards were
+removed one at a time, each turning it or its companion `verify:group-size-browser` red, which
+needs Chrome and Node 22. That the number is the one the app shows, only a running app can say),
 `verify:rating` (CCB-S6-031, D-296: the order for each period worked out by hand, page two after
 page one, a reaction taken back, the full view's neighbours, what an open page is told. Sixteen
 guards were removed one at a time, each turning it or its companion red. `npm run

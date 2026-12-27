@@ -177,6 +177,8 @@
     "verify:listen-along": "tsx scripts/verify-listen-along.ts",
     "verify:reactions": "tsx scripts/verify-reactions.ts",
     "verify:filters": "tsx scripts/verify-filters.ts",
+    "verify:group-size": "tsx scripts/verify-group-size.ts",
+    "verify:group-size-browser": "tsx scripts/verify-group-size-browser.ts",
     "verify:rating": "tsx scripts/verify-rating.ts",
     "verify:rating-browser": "tsx scripts/verify-rating-browser.ts",
     "verify:arrive": "tsx scripts/verify-arrive.ts",

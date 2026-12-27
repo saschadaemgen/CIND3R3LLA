@@ -34,6 +34,8 @@ import type {
 } from '../../db/public-archive.js';
 import { COPY_ICON, COPY_OK_ICON, SHARE_ICONS, SHARE_LABELS, shareUrl } from '../share.js';
 import type { SeoHead } from './seo.js';
+import { SIZE_CSS, SIZE_SCRIPT, sizeLine } from './group-size.js';
+import type { ShownSize } from '../../capture/group-size.js';
 import { LISTEN_SCRIPT, PLAYER_CSS, PLAYER_SCRIPT, listenBar } from './player.js';
 
 /** Per-card share-bar config (CCB-S3-025), constant across an instance's cards. */
@@ -98,6 +100,8 @@ export interface RenderContext {
   lang?: string | undefined;
   /** The kinds offered as filter tags. */
   kinds?: readonly string[] | undefined;
+  /** The size of the stream's group (CCB-S6-032). Undefined: the instance does not show it. */
+  size?: ShownSize | null | undefined;
   /** The visitor may choose the order (CCB-S6-031). */
   sort?: boolean | undefined;
   presentation: PresentationConfig;
@@ -992,6 +996,7 @@ const MEDIA_CSS = `.item .song{margin-top:8px;max-width:300px;border-radius:14px
 ${PLAYER_CSS}
 ${ARRIVE_CSS}
 ${FILTER_CSS}
+${SIZE_CSS}
 .item .reactions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .item .reactions span{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 9px;border:1px solid var(--border);border-radius:3px;font-size:15px;line-height:1}
 .item .reactions b{font:500 13px 'JetBrains Mono',ui-monospace,monospace}
@@ -1090,6 +1095,7 @@ export function renderEmbedPage(ctx: RenderContext): string {
               ${raw(THEME_TOGGLE)}
             </div>
           </header>
+          ${ctx.size === undefined ? null : sizeLine(ctx.basePath, ctx.lang, ctx.size)}
           ${ctx.listenAlong ? listenBar(ctx.basePath, new Date().toISOString()) : null}
           <script nonce="${ctx.nonce}">
             ${raw(FILTER_HEAD)}
@@ -1149,6 +1155,11 @@ export function renderEmbedPage(ctx: RenderContext): string {
         <script nonce="${ctx.nonce}">
           ${raw(FILTER_SCRIPT)};
         </script>
+        ${ctx.size === undefined
+          ? null
+          : html`<script nonce="${ctx.nonce}">
+              ${raw(SIZE_SCRIPT)};
+            </script>`}
         <script nonce="${ctx.nonce}">
           ${raw(COPY_SCRIPT)};
         </script>
