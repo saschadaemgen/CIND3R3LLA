@@ -26,8 +26,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import * as argon2 from 'argon2';
-import { mkdtemp, writeFile, readFile, access } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, readFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { Queryable } from '../src/db/pool.js';
@@ -63,6 +62,7 @@ import {
   sweepableCount,
   tombstoneCount,
 } from '../src/archive/retention.js';
+import { tempDir } from './lib/temp.js';
 
 const OPERATOR = 'operator';
 const PASSWORD = 'retention-test-password';
@@ -111,7 +111,7 @@ async function main(): Promise<void> {
     }
   };
 
-  const mediaRoot = await mkdtemp(join(tmpdir(), 'cind-retention-'));
+  const mediaRoot = tempDir('cind-retention-');
 
   /* ── the fixture ─────────────────────────────────────────────────────────── */
 

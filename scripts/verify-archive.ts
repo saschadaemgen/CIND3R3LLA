@@ -39,6 +39,7 @@ import { setSetting } from '../src/db/settings.js';
 import { listPublishedItems, countPublishedMatching } from '../src/db/public-archive.js';
 import type { Queryable } from '../src/db/pool.js';
 import type { T } from '@simplex-chat/types';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function section(title: string): void {
@@ -465,11 +466,11 @@ async function main(): Promise<void> {
   const { readExifSummary } = await import('../src/media/exif.js');
   const { buildExifWithGps, injectExifIntoJpeg } = await import('../src/media/fixtures.js');
   const { stripToDerivative, derivedPathFor, isStrippable } = await import('../src/media/strip.js');
-  const { mkdtemp, mkdir, writeFile, readFile } = await import('node:fs/promises');
+  const { mkdir, writeFile, readFile } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join: joinPath } = await import('node:path');
 
-  const root = await mkdtemp(joinPath(tmpdir(), 'cinderella-media-'));
+  const root = tempDir('cinderella-media-');
   await mkdir(joinPath(root, '2026/07'), { recursive: true });
 
   // A JPEG that genuinely carries GPS. Built by hand, because sharp cannot write

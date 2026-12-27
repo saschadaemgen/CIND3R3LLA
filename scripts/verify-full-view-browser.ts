@@ -27,15 +27,14 @@
  *   npx tsx scripts/verify-full-view-browser.ts
  */
 
-import { mkdtempSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { buildStage } from './lib/full-view-stage.js';
 import { serveHost } from './lib/full-view-host.js';
 import { findChrome, launch, sleep, type Browser } from './lib/chrome.js';
 import { viewToken } from '../src/web/front/full-view.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -108,7 +107,8 @@ async function main(): Promise<void> {
   // `localhost` against `127.0.0.1`, and another port: another origin twice over.
   const HOST = `http://localhost:${String((hostServer.address() as AddressInfo).port)}`;
   const tok = (name: keyof typeof stage.ids): string => viewToken(stage.ids[name]);
-  const shots = mkdtempSync(join(tmpdir(), 'cinderella-fullview-shots-'));
+  // Gone with the run, unless somebody names a folder to keep them in.
+  const shots = process.env['FULL_VIEW_SHOTS'] ?? tempDir('cinderella-fullview-shots-');
   let port = 9400 + Math.floor(Math.random() * 300);
   const allErrors: string[] = [];
 

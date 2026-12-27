@@ -17,9 +17,8 @@
  *   npx tsx scripts/verify-revocation.ts
  */
 
-import { mkdtemp, mkdir, writeFile, readdir, stat } from 'node:fs/promises';
+import { mkdir, writeFile, readdir, stat } from 'node:fs/promises';
 import { preApproveConsents } from './lib/pre-approved.js';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { PGlite } from '@electric-sql/pglite';
@@ -45,6 +44,7 @@ import {
 } from '../src/media/quarantine.js';
 import type { CapturedMessage } from '../src/capture/message.js';
 import { CORE_INTENTS } from '../src/interaction/intent.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
   await preApproveConsents((sql) => pg.exec(sql));
 
-  const mediaRoot = await mkdtemp(join(tmpdir(), 'cinderella-revocation-'));
+  const mediaRoot = tempDir('cinderella-revocation-');
   // PGlite is a single connection, so a transaction is just BEGIN/COMMIT on it.
   const runTx = async <T>(fn: (tx: Queryable) => Promise<T>): Promise<T> => {
     await db.query('BEGIN');
@@ -721,7 +721,7 @@ async function main(): Promise<void> {
   /* ── 16. Quarantine is segregated outside the database ─────────────────── */
   section('16. Quarantine withholds everywhere and moves the bytes out of the served tree');
 
-  const quarantineRoot = await mkdtemp(join(tmpdir(), 'cinderella-quarantine-'));
+  const quarantineRoot = tempDir('cinderella-quarantine-');
 
   const MAY = 'member-may';
   await recordOptIn(db, MAY, '2026-07-16T09:00:00Z');
@@ -851,7 +851,7 @@ async function main(): Promise<void> {
   /* ── 18. Abandoned receipt placeholders ────────────────────────────────── */
   section('18. Abandoned receipt placeholders are swept, live transfers are not');
 
-  const filesFolder = await mkdtemp(join(tmpdir(), 'cinderella-files-'));
+  const filesFolder = tempDir('cinderella-files-');
   const oldStub = join(filesFolder, 'EXAMPLE_00000000_000000.jpg');
   const freshStub = join(filesFolder, 'EXAMPLE_11111111_111111.jpg');
   const realFile = join(filesFolder, 'actual-photo.jpg');

@@ -7,9 +7,8 @@
  * DEV harness only. No secrets, placeholder data.
  */
 
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { preApproveConsents } from './lib/pre-approved.js';
-import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
@@ -36,6 +35,7 @@ import { SettingsService } from '../src/settings/service.js';
 import { SecurityService } from '../src/security/settings.js';
 import type { Queryable } from '../src/db/pool.js';
 import type { AdminConfig, Config } from '../src/config.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(name: string, cond: boolean): void {
@@ -57,7 +57,7 @@ async function main(): Promise<void> {
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
   await preApproveConsents((sql) => pg.exec(sql));
 
-  const mediaRoot = mkdtempSync(join(tmpdir(), 'cinderella-media-'));
+  const mediaRoot = tempDir('cinderella-media-');
   const writeMedia = (rel: string, bytes: Buffer): void => {
     const p = join(mediaRoot, rel);
     mkdirSync(dirname(p), { recursive: true });

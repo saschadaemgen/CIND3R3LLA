@@ -8,7 +8,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -40,6 +40,7 @@ import { PluginService } from '../../src/plugins/service.js';
 import { ArchiveService, DEFAULT_ARCHIVE } from '../../src/archive/settings.js';
 import type { AdminConfig, Config } from '../../src/config.js';
 import { setLogLevel } from '../../src/log.js';
+import { tempDir } from './temp.js';
 
 const run = promisify(execFile);
 
@@ -192,8 +193,8 @@ export async function buildStage(opts: StageOptions = {}): Promise<Stage> {
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
   await preApproveConsents((sql) => pg.exec(sql));
 
-  const mediaRoot = mkdtempSync(join(tmpdir(), 'cinderella-fullview-media-'));
-  const musicRoot = mkdtempSync(join(tmpdir(), 'cinderella-fullview-music-'));
+  const mediaRoot = tempDir('cinderella-fullview-media-');
+  const musicRoot = tempDir('cinderella-fullview-music-');
   mkdirSync(join(mediaRoot, 'in'), { recursive: true });
 
   const archive = await ArchiveService.load(db);

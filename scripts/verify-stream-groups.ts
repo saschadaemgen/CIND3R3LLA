@@ -28,8 +28,7 @@
 import * as argon2 from 'argon2';
 import { preApproveConsents } from './lib/pre-approved.js';
 import sharp from 'sharp';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
@@ -56,6 +55,7 @@ import {
 import { refreshCaptureRooms, resetCaptureRooms } from '../src/capture/room-service.js';
 import type { AdminConfig, Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -108,7 +108,7 @@ async function main(): Promise<void> {
 
   /* ── seed ─────────────────────────────────────────────────────────────── */
 
-  const mediaRoot = mkdtempSync(join(tmpdir(), 'cinderella-stream-groups-'));
+  const mediaRoot = tempDir('cinderella-stream-groups-');
   const jpeg = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#336699' } })
     .jpeg()
     .toBuffer();

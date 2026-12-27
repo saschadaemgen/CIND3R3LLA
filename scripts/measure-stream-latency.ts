@@ -25,8 +25,6 @@
  *   npx tsx scripts/measure-stream-latency.ts 5000       (with a different row count)
  */
 
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { PGlite } from '@electric-sql/pglite';
@@ -46,6 +44,7 @@ import {
   listPublishedIds,
   listPublishedItems,
 } from '../src/db/public-archive.js';
+import { tempDir } from './lib/temp.js';
 
 const ROWS = Number(process.argv[2] ?? 4000);
 
@@ -134,7 +133,7 @@ async function server(db: Queryable): Promise<{ app: FastifyInstance; base: stri
     simplexDbPrefix: './state/simplex/cinderella',
     simplexFilesFolder: './state/files',
     groupName: 'bench',
-    mediaRoot: mkdtempSync(join(tmpdir(), 'cinderella-bench-')),
+    mediaRoot: tempDir('cinderella-bench-'),
     avatarPath: '',
     databaseUrl: 'postgres://x',
     logLevel: 'error',

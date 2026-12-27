@@ -28,7 +28,7 @@
  *   npx tsx scripts/verify-bridge-retention.ts
  */
 
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, utimesSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
@@ -67,6 +67,7 @@ import { SecurityService } from '../src/security/settings.js';
 import { PluginService } from '../src/plugins/service.js';
 import type { AdminConfig, Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
+import { ownTemp, tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -94,7 +95,7 @@ async function main(): Promise<void> {
   };
   for (const migration of await loadMigrationFiles()) await pg.exec(migration.sql);
 
-  const root = mkdtempSync(join(tmpdir(), 'bridge-retention-'));
+  const root = tempDir('bridge-retention-');
   mkdirSync(join(root, '1'), { recursive: true });
   const now = new Date();
   const old = new Date(now.getTime() - 40 * DAY);
@@ -336,7 +337,7 @@ async function main(): Promise<void> {
 
   console.log('\n5. Containment: a stored path outside the root is never followed');
 
-  const outside = join(tmpdir(), `bridge-retention-outside-${String(Date.now())}.bin`);
+  const outside = ownTemp(join(tmpdir(), `bridge-retention-outside-${String(Date.now())}.bin`));
   writeFileSync(outside, 'outside bytes');
   utimesSync(outside, old, old);
   const escapee = await mk(6, old, 'row pointing outside the root');

@@ -12,8 +12,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import * as argon2 from 'argon2';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Queryable } from '../src/db/pool.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
@@ -44,6 +42,7 @@ import { InteractionService } from '../src/interaction/settings.js';
 import type { Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
 import { seededPromptRules } from './seeded-rules.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -99,7 +98,7 @@ async function main(): Promise<void> {
   process.env['DATABASE_URL'] ??= 'postgres://unused';
   await existingPublishersStay();
 
-  const root = mkdtempSync(join(tmpdir(), 'cinderella-approval-'));
+  const root = tempDir('cinderella-approval-');
   const pg = new PGlite({ extensions: { vector } });
   const db = wrap(pg);
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);

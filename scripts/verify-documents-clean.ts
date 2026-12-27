@@ -15,8 +15,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { deflateSync } from 'node:zlib';
@@ -30,6 +29,7 @@ import { clearMediaFailures, recentMediaFailures } from '../src/media/failures.j
 import { audioTraces } from '../src/media/audio-clean.js';
 import { looksTheSame, pagesOf, pdfTraces } from '../src/media/pdf-scrub.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -71,7 +71,7 @@ function secretsIn(bytes: Buffer): string[] {
 }
 
 async function main(): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), 'cinderella-dclean-'));
+  const dir = tempDir('cinderella-dclean-');
   const at = (n: string): string => join(dir, n);
 
   /* ── The fixtures ─────────────────────────────────────────────────────── */

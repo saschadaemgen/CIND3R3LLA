@@ -13,8 +13,6 @@ import * as argon2 from 'argon2';
 import { preApproveConsents } from './lib/pre-approved.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Queryable } from '../src/db/pool.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
@@ -35,6 +33,7 @@ import {
 } from '../src/web/front/motion.js';
 import type { AdminConfig, Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -166,7 +165,7 @@ async function server(): Promise<void> {
       rawJson: {},
     });
   }
-  const root = mkdtempSync(join(tmpdir(), 'cinderella-smooth-'));
+  const root = tempDir('cinderella-smooth-');
   const adminCfg: AdminConfig = {
     adminPort: 0,
     adminUsername: 'operator',

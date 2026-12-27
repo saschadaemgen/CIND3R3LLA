@@ -17,7 +17,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, utimesSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, utimesSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -28,6 +28,7 @@ import { checkPublishedMedia, ensureDerivative, stripAndRecord } from '../src/me
 import { recentMediaFailures } from '../src/media/failures.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
 import { viewToken } from '../src/web/front/full-view.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -42,7 +43,7 @@ const ff = async (args: string[]): Promise<string> =>
 const PLACE = 'PLACE48.137N11.575E';
 
 async function main(): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), 'cinderella-vclean-'));
+  const dir = tempDir('cinderella-vclean-');
   const at = (n: string): string => join(dir, n);
 
   console.log('\n1. A video with a place in seven spots');

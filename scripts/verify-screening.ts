@@ -12,9 +12,8 @@
  *   npx tsx scripts/verify-screening.ts
  */
 
-import { mkdtemp, mkdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { preApproveConsents } from './lib/pre-approved.js';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { PGlite } from '@electric-sql/pglite';
@@ -46,6 +45,7 @@ import {
   setScreeningProvider,
 } from '../src/screening/service.js';
 import { nullScreeningProvider } from '../src/screening/types.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -75,8 +75,8 @@ async function main(): Promise<void> {
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
   await preApproveConsents((sql) => pg.exec(sql));
 
-  const mediaRoot = await mkdtemp(join(tmpdir(), 'cinderella-screen-media-'));
-  const quarantineRoot = await mkdtemp(join(tmpdir(), 'cinderella-screen-quar-'));
+  const mediaRoot = tempDir('cinderella-screen-media-');
+  const quarantineRoot = tempDir('cinderella-screen-quar-');
   const runTx = async <T>(fn: (tx: Queryable) => Promise<T>): Promise<T> => {
     await db.query('BEGIN');
     try {

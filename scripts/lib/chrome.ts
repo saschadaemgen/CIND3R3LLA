@@ -7,10 +7,10 @@
  * Frames of another origin are separate targets; `frame()` attaches to one by its address.
  */
 
-import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { beforeRemoval, removeTemp, tempDir } from './temp.js';
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -41,7 +41,11 @@ export interface LaunchOptions {
   /** A real window on this machine's screen. Everything else runs without one. */
   window?: boolean;
   port: number;
-  /** A profile folder to use again, so that what Chrome keeps between visits is there. */
+  /**
+   * A profile folder to use again, so that what Chrome keeps between visits is there. It is the
+   * caller's: make it with `tempDir` and remove it with `removeTemp` after the last visit. Without
+   * one, every start gets a profile of its own, which is gone when the browser is closed.
+   */
   profile?: string;
   /** Extra switches, e.g. `--force-prefers-reduced-motion`. */
   extra?: string[];
@@ -63,7 +67,42 @@ export interface Browser {
   key(key: string, code?: string, vk?: number): Promise<void>;
   /** Errors and warnings every document logged, with the document's kind in front. */
   errors: string[];
+  /** Ends the browser, waits until it has ended, and removes the profile it was given. */
   close(): void;
+  /** The same, but lets the browser write down first what it keeps between visits. */
+  quit(): Promise<void>;
+}
+
+/** Browsers of this process that have not been closed: a check that throws leaves them here. */
+const running = new Set<() => void>();
+beforeRemoval(() => {
+  for (const end of [...running]) end();
+});
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** Waits without giving the program a turn: this also runs while the process is ending. */
+const wait = (ms: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+
+/** Ends a browser with everything it started, and returns when it is gone. Only this pid's tree. */
+function endTree(proc: ChildProcess): void {
+  const pid = proc.pid;
+  if (pid === undefined) return;
+  if (process.platform === 'win32') {
+    // Chrome is a dozen processes, and ending the first leaves the others holding the profile.
+    if (alive(pid)) spawnSync('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true });
+  } else {
+    proc.kill();
+  }
+  for (let i = 0; i < 100 && alive(pid); i++) wait(50);
 }
 
 export async function launch(o: LaunchOptions): Promise<Browser> {
@@ -72,6 +111,9 @@ export async function launch(o: LaunchOptions): Promise<Browser> {
   if (typeof WebSocket === 'undefined') throw new Error('This check needs Node 22 or later (built-in WebSocket).');
   const width = o.width ?? 1280;
   const height = o.height ?? 800;
+  const profile = o.profile ?? tempDir('cinderella-chrome-');
+  const scratch = join(profile, 'temp');
+  mkdirSync(scratch, { recursive: true });
   const proc: ChildProcess = spawn(
     path,
     [
@@ -80,7 +122,7 @@ export async function launch(o: LaunchOptions): Promise<Browser> {
       '--hide-scrollbars',
       '--autoplay-policy=document-user-activation-required',
       `--remote-debugging-port=${String(o.port)}`,
-      `--user-data-dir=${o.profile ?? mkdtempSync(join(tmpdir(), 'cinderella-chrome-'))}`,
+      `--user-data-dir=${profile}`,
       `--window-size=${String(width)},${String(height)}`,
       // A phone has no hover and a coarse pointer. Touch emulation alone leaves the desktop's
       // answers to `(hover: hover)` in place, and every hover style then sticks after a tap.
@@ -88,8 +130,16 @@ export async function launch(o: LaunchOptions): Promise<Browser> {
       ...(o.extra ?? []),
       'about:blank',
     ],
-    { stdio: 'ignore' },
+    // Chrome leaves files of its own in the temp folder when it is ended and not asked to go. They
+    // go into the profile, and with it.
+    { stdio: 'ignore', env: { ...process.env, TEMP: scratch, TMP: scratch, TMPDIR: scratch } },
   );
+  const end = (): void => {
+    if (!running.delete(end)) return;
+    endTree(proc);
+    if (o.profile === undefined) removeTemp(profile);
+  };
+  running.add(end);
   let url: string | null = null;
   for (let i = 0; i < 75 && url === null; i++) {
     await sleep(200);
@@ -99,7 +149,7 @@ export async function launch(o: LaunchOptions): Promise<Browser> {
       .catch(() => null);
   }
   if (url === null) {
-    proc.kill();
+    end();
     throw new Error('Chrome did not open its DevTools port.');
   }
   const ws = new WebSocket(url);
@@ -238,13 +288,19 @@ export async function launch(o: LaunchOptions): Promise<Browser> {
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk }, page);
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk }, page);
     },
+    async quit() {
+      const gone = new Promise<void>((done) => proc.once('exit', () => done()));
+      void send('Browser.close').catch(() => undefined);
+      await Promise.race([gone, sleep(10000)]);
+      end();
+    },
     close() {
       try {
         ws.close();
       } catch {
         /* already gone */
       }
-      proc.kill();
+      end();
     },
   };
 }

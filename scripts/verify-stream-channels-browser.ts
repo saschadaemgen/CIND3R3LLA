@@ -7,9 +7,8 @@
  *   npx tsx scripts/verify-stream-channels-browser.ts
  */
 
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { buildStage, DEMO } from './lib/full-view-stage.js';
@@ -22,6 +21,7 @@ import { insertBridgePost, setPostMedia, upsertBridgeChannel } from '../src/plug
 import { ensureChannelPublication, setChannelPublication } from '../src/plugins/channel-bridge/publication.js';
 import { archiveCarriedPosts, withdrawStreamPosts } from '../src/plugins/channel-bridge/stream-posts.js';
 import { channelKeyFor } from '../src/plugins/channel-bridge/origin.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -59,7 +59,7 @@ async function main(): Promise<void> {
   const carried = async (item: number, text: string, min: number, picture?: Buffer): Promise<number> => {
     const p = await insertBridgePost(db, { botProfileId: bot, sourceGroupId: CRIER, sharedMsgId: `p-${String(item)}`, itemId: item, text, postedAt: at(min) });
     if (picture) {
-      const path = join(mkdtempSync(join(tmpdir(), 'cinderella-crier-')), `${String(p.id)}-poster.jpg`);
+      const path = join(tempDir('cinderella-crier-'), `${String(p.id)}-poster.jpg`);
       writeFileSync(path, picture);
       await setPostMedia(db, p.id, { state: 'stored', path, mime: 'image/jpeg', size: picture.length });
     }

@@ -10,8 +10,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Queryable } from '../src/db/pool.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
@@ -30,6 +28,7 @@ import { SecurityService } from '../src/security/settings.js';
 import { PluginService } from '../src/plugins/service.js';
 import type { Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -77,7 +76,7 @@ async function main(): Promise<void> {
   const published = await post('author', 'a published line');
   const hidden = await post('never-published', 'an unpublished line');
 
-  const root = mkdtempSync(join(tmpdir(), 'cinderella-reactions-'));
+  const root = tempDir('cinderella-reactions-');
   const cfg = { botDisplayName: 'Cinderella', simplexDbPrefix: './x', simplexFilesFolder: './x', groupName: 't', mediaRoot: root, musicRoot: root, assetRoot: root, avatarPath: '', databaseUrl: 'postgres://x', logLevel: 'error' } as Config;
   registerNav();
   const app = buildServer({ db, adminCfg: { adminPort: 0, adminUsername: 'operator', adminPasswordHash: 'x', sessionSecret: 'verify-reactions-session-secret-012345', publicOrigin: 'https://archive.example.test', rpId: 'archive.example.test', webauthnOrigin: 'https://archive.example.test', rpName: 'C' }, cfg, settings: await SettingsService.load(db, 'error'), security: await SecurityService.load(db), mediaRoot: root, plugins: PluginService.withDefaults(db), registerViews: registerAdminViews });

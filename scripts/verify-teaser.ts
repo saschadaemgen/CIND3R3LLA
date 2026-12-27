@@ -10,8 +10,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import type { Queryable } from '../src/db/pool.js';
@@ -29,6 +28,7 @@ import { ensureDerivative } from '../src/media/pipeline.js';
 import { TEASER_SIZE } from '../src/web/front/seamless.js';
 import type { Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -38,7 +38,7 @@ function check(label: string, ok: boolean, detail = ''): void {
 
 async function main(): Promise<void> {
   setLogLevel('error');
-  const root = mkdtempSync(join(tmpdir(), 'cinderella-teaser-'));
+  const root = tempDir('cinderella-teaser-');
   mkdirSync(join(root, 'in'));
   const pg = new PGlite({ extensions: { vector } });
   const db: Queryable = {

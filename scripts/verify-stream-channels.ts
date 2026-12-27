@@ -8,8 +8,7 @@
  *   npx tsx scripts/verify-stream-channels.ts
  */
 
-import { existsSync, mkdtempSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { ADA, BOB, buildStage, DEMO, FOREIGN } from './lib/full-view-stage.js';
@@ -31,6 +30,7 @@ import {
   type BridgeDeps,
 } from '../src/plugins/channel-bridge/service.js';
 import type { ChannelPost } from '../src/bot/parse.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -76,7 +76,7 @@ async function main(): Promise<void> {
   await rooms();
 
   /* ── the bridge ─────────────────────────────────────────────────────────── */
-  const bridgeRoot = mkdtempSync(join(tmpdir(), 'cinderella-channels-'));
+  const bridgeRoot = tempDir('cinderella-channels-');
   let sent = 5000;
   let on = true;
   let clock = new Date('2026-08-05T18:00:00Z');

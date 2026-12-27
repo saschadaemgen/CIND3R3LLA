@@ -18,8 +18,7 @@ import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { readFileSync } from 'node:fs';
 import argon2 from 'argon2';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { buildServer, registerNav } from '../src/web/server.js';
@@ -33,6 +32,7 @@ import { SecurityService } from '../src/security/settings.js';
 import { DEFAULT_INTERACTION } from '../src/interaction/settings.js';
 import type { Queryable } from '../src/db/pool.js';
 import type { AdminConfig, Config } from '../src/config.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -41,7 +41,7 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 
 /** Scratch paths for the backup console checks (CCB-S4-014). */
-const BACKUP_TMP = mkdtempSync(join(tmpdir(), 'cinderella-backup-view-'));
+const BACKUP_TMP = tempDir('cinderella-backup-view-');
 
 function cookieOf(setCookie: string | string[] | undefined, name: string): string | null {
   const arr = setCookie === undefined ? [] : Array.isArray(setCookie) ? setCookie : [setCookie];

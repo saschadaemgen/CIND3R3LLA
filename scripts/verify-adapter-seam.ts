@@ -16,9 +16,9 @@
  *   npx tsx scripts/verify-adapter-seam.ts
  */
 
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
+import { tempDir } from './lib/temp.js';
 
 /** The ONE directory allowed to touch the SDK: the SimpleX adapter. */
 const ADAPTER_DIRS = [join('src', 'bot')];
@@ -84,7 +84,7 @@ async function main(): Promise<void> {
 
   console.log('\n2. The check fails when a violation is introduced');
   // A guard that has never been seen to fail is a guard nobody knows works.
-  const tmp = await mkdtemp(join(tmpdir(), 'cinderella-seam-'));
+  const tmp = tempDir('cinderella-seam-');
   try {
     const offender = join(tmp, 'offender.ts');
     await writeFile(offender, "import type { T } from '@simplex-chat/types';\nexport const x: T.User | null = null;\n");

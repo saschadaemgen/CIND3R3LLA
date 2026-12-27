@@ -12,8 +12,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import type { Queryable } from '../src/db/pool.js';
@@ -34,6 +33,7 @@ import { filesOwnedBy } from '../src/media/owned-files.js';
 import { probeMedia } from '../src/media/encode.js';
 import type { Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -81,7 +81,7 @@ const loopAndDelays = async (b: Buffer): Promise<string> => {
 
 async function main(): Promise<void> {
   setLogLevel('error');
-  const root = mkdtempSync(join(tmpdir(), 'cinderella-gifs-'));
+  const root = tempDir('cinderella-gifs-');
 
   console.log('\n1. The published copy: every frame and its timing, nothing else');
   const clean = await animation('gif', 120, 80, 6);

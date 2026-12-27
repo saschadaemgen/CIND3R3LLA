@@ -51,6 +51,7 @@ import { SecurityService } from '../src/security/settings.js';
 import { InteractionService } from '../src/interaction/settings.js';
 import { resolveAssetPath } from '../src/media/assets.js';
 import type { AdminConfig, Config } from '../src/config.js';
+import { ownTemp } from './lib/temp.js';
 
 let failures = 0;
 const PASSWORD = 'correct-horse-battery-staple';
@@ -480,7 +481,7 @@ async function main(): Promise<void> {
     rpName: 'Cinderella Admin',
   } as unknown as AdminConfig;
 
-  const assetRoot = join(tmpdir(), `cinderella-recital-${String(process.pid)}`);
+  const assetRoot = ownTemp(join(tmpdir(), `cinderella-recital-${String(process.pid)}`));
   await mkdir(assetRoot, { recursive: true });
 
   const interactionSvc = await InteractionService.load(db);

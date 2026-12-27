@@ -11,9 +11,8 @@
 
 import * as argon2 from 'argon2';
 import sharp from 'sharp';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
@@ -37,6 +36,7 @@ import { PluginService } from '../src/plugins/service.js';
 import { ArchiveService, DEFAULT_ARCHIVE } from '../src/archive/settings.js';
 import type { AdminConfig, Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -63,8 +63,8 @@ async function main(): Promise<void> {
   const last = migrations.findIndex((m) => m.name.startsWith('079_'));
   for (const m of migrations.slice(0, last)) await pg.exec(m.sql);
 
-  const mediaRoot = mkdtempSync(join(tmpdir(), 'cinderella-seamless-media-'));
-  const musicRoot = mkdtempSync(join(tmpdir(), 'cinderella-seamless-music-'));
+  const mediaRoot = tempDir('cinderella-seamless-media-');
+  const musicRoot = tempDir('cinderella-seamless-music-');
   const jpeg = await sharp({ create: { width: 40, height: 20, channels: 3, background: '#e8389f' } })
     .jpeg()
     .toBuffer();

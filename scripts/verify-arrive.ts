@@ -11,8 +11,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import type { Queryable } from '../src/db/pool.js';
@@ -29,6 +28,7 @@ import { readVideoSize } from '../src/capture/video-size.js';
 import { ARRIVAL_LIMIT_MINUTES, ARRIVAL_WORDS, ARRIVE_CSS } from '../src/web/front/arrive.js';
 import type { Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -63,7 +63,7 @@ function mp4(width: number, height: number, turned: boolean): Buffer {
 
 async function main(): Promise<void> {
   setLogLevel('error');
-  const root = mkdtempSync(join(tmpdir(), 'cinderella-arrive-'));
+  const root = tempDir('cinderella-arrive-');
 
   console.log('\n1. The shape read from the file');
   const read = async (name: string, bytes: Buffer): Promise<string> => {

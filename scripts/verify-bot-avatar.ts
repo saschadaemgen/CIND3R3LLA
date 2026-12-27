@@ -57,6 +57,7 @@ import { SecurityService } from '../src/security/settings.js';
 import { InteractionService } from '../src/interaction/settings.js';
 import { setLogLevel } from '../src/log.js';
 import type { AdminConfig, Config } from '../src/config.js';
+import { ownTemp } from './lib/temp.js';
 
 let failures = 0;
 const PASSWORD = 'correct-horse-battery-staple';
@@ -87,7 +88,7 @@ function loaderFor(files: Record<string, string>): {
   };
 }
 
-const ASSET_ROOT = join(tmpdir(), `cinderella-avatar-${String(process.pid)}`);
+const ASSET_ROOT = ownTemp(join(tmpdir(), `cinderella-avatar-${String(process.pid)}`));
 const resolve = (relative: string): string => resolveAssetPath(ASSET_ROOT, relative);
 
 async function main(): Promise<void> {

@@ -13,8 +13,7 @@
  * is that a read found ten defect classes every statistical check had passed.
  */
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   DEFAULT_ASSEMBLE_CONFIG,
@@ -34,6 +33,7 @@ import {
   type ModelBioConfig,
 } from '../src/generator/bio/model.js';
 import { BioCache } from '../src/generator/bio/cache.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 
@@ -108,7 +108,7 @@ section('The model is conditioned, and decides nothing (decision §2, §6)');
 {
   const profiles = population();
   const { fetch: f, seen } = fakeModel(() => 'ops person, mostly here for the archives');
-  const dir = mkdtempSync(join(tmpdir(), 'biomodel-'));
+  const dir = tempDir('biomodel-');
   await runModelPass(profiles, {
     config: MODEL_CONFIG,
     templates: components.templates,
@@ -145,7 +145,7 @@ section('The model is conditioned, and decides nothing (decision §2, §6)');
 
 section('A seed reproduces its bio (decision §4)');
 {
-  const dir = mkdtempSync(join(tmpdir(), 'biomodel-'));
+  const dir = tempDir('biomodel-');
   const cachePath = join(dir, 'c.json');
   // A model that returns something DIFFERENT every call. Only the cache can make this
   // reproducible, which is exactly the property being proven.
@@ -202,7 +202,7 @@ section('A seed reproduces its bio (decision §4)');
   // path: `writeBioWithModel` validates before `cache.set` is reached. That is the real
   // scenario exactly, though. The entry is what an OLDER, laxer validator wrote.
   {
-    const dir2 = mkdtempSync(join(tmpdir(), 'biomodel-'));
+    const dir2 = tempDir('biomodel-');
     const path2 = join(dir2, 'c.json');
     const seeded = population();
     const identity2 = modelIdentity(MODEL_CONFIG);
@@ -259,7 +259,7 @@ section('A seed reproduces its bio (decision §4)');
 
 section('Failures are surfaced and counted, never masked (CCB-S3-023)');
 {
-  const dir = mkdtempSync(join(tmpdir(), 'biomodel-'));
+  const dir = tempDir('biomodel-');
   const profiles = population();
   const withTemplate = profiles.map((p) => p.bio.text);
   const report = await runModelPass(profiles, {
@@ -319,7 +319,7 @@ section('Failures are surfaced and counted, never masked (CCB-S3-023)');
 
 section('Model output is sanitised and validated before it can be read');
 {
-  const dir = mkdtempSync(join(tmpdir(), 'biomodel-'));
+  const dir = tempDir('biomodel-');
   const profiles = population();
   // A model that does every forbidden thing at once.
   await runModelPass(profiles, {
@@ -399,7 +399,7 @@ section('Model output is sanitised and validated before it can be read');
 
 section('What was derived from the text is re-derived');
 {
-  const dir = mkdtempSync(join(tmpdir(), 'biomodel-'));
+  const dir = tempDir('biomodel-');
   const profiles = population();
   const before = profiles.map((p) => p.bio.pattern);
   await runModelPass(profiles, {
@@ -430,7 +430,7 @@ section('What was derived from the text is re-derived');
 
 section('Languages the model is not trusted with get no bio at all (decision §2)');
 {
-  const dir = mkdtempSync(join(tmpdir(), 'biomodel-'));
+  const dir = tempDir('biomodel-');
   const profiles = population(120);
   const asked: string[] = [];
   const report = await runModelPass(profiles, {

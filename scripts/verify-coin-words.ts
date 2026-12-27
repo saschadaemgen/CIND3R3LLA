@@ -27,8 +27,7 @@
 import * as argon2 from 'argon2';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { T } from '@simplex-chat/types';
 import type { Queryable } from '../src/db/pool.js';
@@ -60,6 +59,7 @@ import { SecurityService } from '../src/security/settings.js';
 import { PluginService } from '../src/plugins/service.js';
 import type { AdminConfig, Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -587,7 +587,7 @@ async function main(): Promise<void> {
   await upsertMapping(db, { symbol: 'AAA', displayName: 'A', providerIds: { coingecko: 'a' }, source: 'resolved' });
   await upsertMapping(db, { symbol: 'BBB', displayName: 'B', providerIds: { coingecko: 'b' }, source: 'member-choice' });
   await upsertMapping(db, { symbol: 'CCC', displayName: 'C', providerIds: { coingecko: 'c' }, source: 'manual' });
-  const root = mkdtempSync(join(tmpdir(), 'cinderella-coin-'));
+  const root = tempDir('cinderella-coin-');
   const adminCfg = {
     adminPort: 0, adminUsername: 'operator', adminPasswordHash: await argon2.hash('verify-coin-password'),
     sessionSecret: 'verify-session-secret-0123456789abcdef', publicOrigin: 'https://archive.example.test',

@@ -14,9 +14,9 @@
  */
 
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdtempSync } from 'node:fs';
+import { copyFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { cpus, tmpdir } from 'node:os';
+import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import ffmpegPath from 'ffmpeg-static';
@@ -25,6 +25,7 @@ import { serveHost } from './lib/full-view-host.js';
 import { launch, sleep } from './lib/chrome.js';
 import { viewToken } from '../src/web/front/full-view.js';
 import { getEmbedInstance, updateEmbedInstance } from '../src/db/embeds.js';
+import { removeTemp, tempDir } from './lib/temp.js';
 
 const args = process.argv.slice(2);
 const windowed = args.includes('--window');
@@ -60,7 +61,7 @@ async function main(): Promise<void> {
   // Every size twice in one profile. The first is a browser that has never been here and has to
   // compile everything it draws; the second is every visit after that.
   for (const [size, visit] of sizes.flatMap((x) => [[x, 'the first visit of a new browser'], [x, 'every later visit']] as const)) {
-    if (visit.startsWith('the first')) profile = mkdtempSync(join(tmpdir(), 'cinderella-chrome-'));
+    if (visit.startsWith('the first')) profile = tempDir('cinderella-chrome-');
     const [width = 1280, height = 800] = size.split('x').map(Number);
     const b = await launch({
       port: 9300 + Math.floor(Math.random() * 300),
@@ -138,8 +139,8 @@ async function main(): Promise<void> {
     await part('the flight back out of the show', 650);
     if (b.errors.length > 0) console.log('  errors:', b.errors.join(' | '));
     // Closed properly, or what it compiled is not written down.
-    await b.send('Browser.close').catch(() => undefined);
-    await sleep(1500);
+    await b.quit();
+    if (visit === 'every later visit') removeTemp(profile);
   }
   process.exit(0);
 }

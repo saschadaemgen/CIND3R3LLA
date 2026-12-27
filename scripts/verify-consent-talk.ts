@@ -11,8 +11,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Queryable } from '../src/db/pool.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
@@ -33,6 +31,7 @@ import { PluginService } from '../src/plugins/service.js';
 import type { Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
 import { seededPromptRules } from './seeded-rules.js';
+import { tempDir } from './lib/temp.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -43,7 +42,7 @@ function check(label: string, ok: boolean, detail = ''): void {
 async function main(): Promise<void> {
   setLogLevel('error');
   process.env['DATABASE_URL'] ??= 'postgres://unused';
-  const root = mkdtempSync(join(tmpdir(), 'cinderella-talk-'));
+  const root = tempDir('cinderella-talk-');
   const pg = new PGlite({ extensions: { vector } });
   const db: Queryable = {
     async query(text, values) {
