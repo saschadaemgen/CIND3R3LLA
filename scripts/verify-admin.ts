@@ -89,15 +89,23 @@ async function main(): Promise<void> {
   await app.ready();
 
   // --- 1) Unauthenticated access ---
-  const unauthed = await app.inject({ method: 'GET', url: '/dashboard' });
+  // The landing page is /home since CCB-S6-035. /dashboard is its old address, and an old
+  // address must not tell a stranger anything either: both go to /login, never to each other.
+  const unauthed = await app.inject({ method: 'GET', url: '/home' });
   check(
-    'unauthenticated GET /dashboard redirects to /login',
+    'unauthenticated GET /home redirects to /login',
     unauthed.statusCode === 302 && unauthed.headers.location === '/login',
     `status=${unauthed.statusCode}`,
   );
+  const unauthedOld = await app.inject({ method: 'GET', url: '/dashboard' });
+  check(
+    'unauthenticated GET of the old address /dashboard redirects to /login as well',
+    unauthedOld.statusCode === 302 && unauthedOld.headers.location === '/login',
+    `status=${unauthedOld.statusCode} location=${String(unauthedOld.headers.location)}`,
+  );
   const unauthedApi = await app.inject({
     method: 'GET',
-    url: '/dashboard',
+    url: '/home',
     headers: { 'hx-request': 'true' },
   });
   check('unauthenticated htmx GET is 401', unauthedApi.statusCode === 401);
@@ -197,8 +205,9 @@ async function main(): Promise<void> {
     remoteAddress: '203.0.113.9',
   });
   check(
-    'correct credentials log in (302 to /dashboard)',
-    loginRes.statusCode === 302 && loginRes.headers.location === '/dashboard',
+    'correct credentials log in (302 to /home)',
+    loginRes.statusCode === 302 && loginRes.headers.location === '/home',
+    `status=${loginRes.statusCode} location=${String(loginRes.headers.location)}`,
   );
   const sessionSetCookie = rawCookie(loginRes.headers['set-cookie'], 'cinderella_session');
   check('session cookie is set', sessionSetCookie !== null);
@@ -214,14 +223,20 @@ async function main(): Promise<void> {
   const sessionPair = cookieOf(loginRes.headers['set-cookie'], 'cinderella_session') ?? '';
 
   // --- 5) Session persists across requests ---
-  const home1 = await app.inject({ method: 'GET', url: '/dashboard', headers: { cookie: sessionPair } });
-  const home2 = await app.inject({ method: 'GET', url: '/dashboard', headers: { cookie: sessionPair } });
+  const home1 = await app.inject({ method: 'GET', url: '/home', headers: { cookie: sessionPair } });
+  const home2 = await app.inject({ method: 'GET', url: '/home', headers: { cookie: sessionPair } });
   check(
     'session persists across requests',
     home1.statusCode === 200 && home2.statusCode === 200,
     `status=${home1.statusCode},${home2.statusCode}`,
   );
   check('authed page addresses the operator', home1.body.includes('operator'));
+  const oldHome = await app.inject({ method: 'GET', url: '/dashboard', headers: { cookie: sessionPair } });
+  check(
+    'signed in, the old address /dashboard leads to /home',
+    oldHome.statusCode === 302 && oldHome.headers.location === '/home',
+    `status=${oldHome.statusCode} location=${String(oldHome.headers.location)}`,
+  );
 
   // --- 6) Security headers ---
   const csp = home1.headers['content-security-policy'];
@@ -244,7 +259,7 @@ async function main(): Promise<void> {
 
   const stillAuthed = await app.inject({
     method: 'GET',
-    url: '/dashboard',
+    url: '/home',
     headers: { cookie: sessionPair },
   });
   check('session survived the refused mutation', stillAuthed.statusCode === 200);
@@ -273,18 +288,24 @@ async function main(): Promise<void> {
   );
   const afterLogout = await app.inject({
     method: 'GET',
-    url: '/dashboard',
+    url: '/home',
     headers: { cookie: sessionPair },
   });
-  check('session is invalid after logout', afterLogout.statusCode === 302);
+  check(
+    'session is invalid after logout',
+    afterLogout.statusCode === 302 && afterLogout.headers.location === '/login',
+  );
 
   // --- 8) Forged session cookie is rejected (signature check) ---
   const forged = await app.inject({
     method: 'GET',
-    url: '/dashboard',
+    url: '/home',
     headers: { cookie: `cinderella_session=${'ab'.repeat(32)}.forgedsig` },
   });
-  check('forged session cookie is rejected', forged.statusCode === 302);
+  check(
+    'forged session cookie is rejected',
+    forged.statusCode === 302 && forged.headers.location === '/login',
+  );
 
   // --- WebAuthn RP-ID/origin startup guard (CCB-S2-011) ---
   const guardThrows = (rp: string, origin: string): boolean => {

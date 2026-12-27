@@ -46,6 +46,14 @@ function cookieOf(sc: string | string[] | undefined, name: string): string | nul
 
 const PASSWORD = 'correct-horse-battery-staple';
 
+/** Where the Security page is READ since CCB-S6-035. Its forms still post to /security. */
+const SECURITY_PAGE = '/system/security';
+
+/** The opening tag of the form with this id, or of the form a hidden section field names. */
+function formTag(body: string, id: string): string {
+  return new RegExp(`<form\\b[^>]*\\sid="${id}"[^>]*>`).exec(body)?.[0] ?? '';
+}
+
 async function main(): Promise<void> {
   const pg = new PGlite({ extensions: { vector } });
   const db: Queryable = {
@@ -131,7 +139,7 @@ async function main(): Promise<void> {
       registerViews: registerAdminViews,
     });
     await app2.ready();
-    const afterRestart = await app2.inject({ method: 'GET', url: '/dashboard', headers: authed });
+    const afterRestart = await app2.inject({ method: 'GET', url: '/home', headers: authed });
     check(
       'session survives a simulated restart (new server instance, same DB)',
       afterRestart.statusCode === 200,
@@ -176,7 +184,7 @@ async function main(): Promise<void> {
     check('favicon returns 204 (no 302 to /login)', fav.statusCode === 204);
   }
   async function csrf(): Promise<string> {
-    const p = await app.inject({ method: 'GET', url: '/security', headers: authed });
+    const p = await app.inject({ method: 'GET', url: SECURITY_PAGE, headers: authed });
     return /data-csrf="([a-f0-9]{64})"/.exec(p.body)?.[1] ?? '';
   }
   async function saveSection(fields: Record<string, string>): Promise<number> {
@@ -188,6 +196,187 @@ async function main(): Promise<void> {
       headers: authed,
     });
     return res.statusCode;
+  }
+
+  // --- 0) The Security page at its new address (CCB-S6-035) ---
+  //
+  // The page moved and was rebuilt in sections. What it guards did not: these hold the new
+  // page to every form, every field and every hook the old one had, and to the warnings a
+  // lock-out needs. They are stated against the page as a browser gets it.
+  {
+    const old = await app.inject({ method: 'GET', url: '/security?saved=1', headers: authed });
+    check(
+      'the old address /security leads to the new page and carries its query',
+      old.statusCode === 302 && old.headers.location === `${SECURITY_PAGE}?saved=1`,
+      `status=${old.statusCode} location=${String(old.headers.location)}`,
+    );
+    const stranger = await app.inject({ method: 'GET', url: SECURITY_PAGE });
+    check(
+      'the new address is unreachable without a session (302 to /login)',
+      stranger.statusCode === 302 && stranger.headers.location === '/login',
+    );
+    const strangerOld = await app.inject({ method: 'GET', url: '/security' });
+    check(
+      'the old address tells a stranger nothing either (302 to /login, not to the new page)',
+      strangerOld.statusCode === 302 && strangerOld.headers.location === '/login',
+    );
+
+    const pageRes = await app.inject({ method: 'GET', url: SECURITY_PAGE, headers: authed });
+    const body = pageRes.body;
+    check('the Security page renders at its new address', pageRes.statusCode === 200);
+
+    // Every form of the old page: the same address, the same discriminator, every field.
+    // A control may stand outside its form and name it with the form attribute; both count.
+    const forms = [...body.matchAll(/<form\b[^>]*>[\s\S]*?<\/form\s*>/g)].map((m) => m[0]);
+    const open = (form: string): string => /^<form\b[^>]*>/.exec(form)?.[0] ?? '';
+    const settingsForm = (sectionName: string): string =>
+      forms.find(
+        (form) =>
+          /\saction="\/security"/.test(open(form)) &&
+          form.includes(`name="section" value="${sectionName}"`),
+      ) ?? '';
+    const fieldOf = (form: string, name: string): boolean => {
+      if (form === '') return false;
+      if (new RegExp(`<(input|select|textarea)\\b[^>]*\\sname="${name}"`).test(form)) return true;
+      const id = /\sid="([^"]+)"/.exec(open(form))?.[1];
+      if (!id) return false;
+      return [...body.matchAll(/<(input|select|textarea)\b[^>]*>/g)].some(
+        (m) => m[0].includes(`name="${name}"`) && m[0].includes(`form="${id}"`),
+      );
+    };
+    const WANTED: Record<string, string[]> = {
+      passkey: ['userVerification', 'residentKey', 'attestation', 'allowedAaguids'],
+      breakglass: ['enabled', 'totpRequired'],
+      session: ['idleTimeoutMinutes', 'absoluteMaxHours', 'concurrent', 'stepUpForSensitive'],
+      ratelimit: ['loginMaxAttempts', 'loginWindowMinutes', 'lockoutMinutes', 'globalPerMinute'],
+      ipaccess: ['mode', 'list'],
+      headers: [
+        'csp',
+        'hstsMaxAge',
+        'hstsIncludeSubdomains',
+        'hstsPreload',
+        'referrerPolicy',
+        'permissionsPolicy',
+      ],
+      alerting: ['webhookUrl'],
+      'headers-reset': [],
+    };
+    const missing: string[] = [];
+    for (const [sectionName, fields] of Object.entries(WANTED)) {
+      const form = settingsForm(sectionName);
+      if (form === '') missing.push(`form section=${sectionName}`);
+      for (const name of fields) if (!fieldOf(form, name)) missing.push(`${sectionName}.${name}`);
+    }
+    check(
+      'every form of the old page but the hashing numbers is offered: eight kinds of request, every field',
+      missing.length === 0,
+      missing.join(', '),
+    );
+    // The three Argon2 numbers have no control any more: nothing reads them, and a control
+    // with nothing behind it is not shipped. The page states the fact instead. That the
+    // handler still accepts the section is driven in 9b below.
+    check(
+      'the hashing numbers are gone from the page: no field, no form, no section',
+      ['memoryCostKiB', 'timeCost', 'parallelism'].every((name) => !body.includes(`name="${name}"`)) &&
+        !body.includes('name="section" value="argon2"') &&
+        !body.includes('id="hashing"') &&
+        settingsForm('argon2') === '',
+    );
+    check(
+      'and "Fixed, not settings" says how the password is kept',
+      /id="fixed"[\s\S]*?How the password is kept[\s\S]*?As an Argon2id hash[\s\S]*?written\s+into the hash itself[\s\S]*?scripts\/hash-password\.ts/.test(
+        body,
+      ),
+    );
+    // Positive control: the same lookup must be able to miss.
+    check(
+      'and that lookup can fail (a field that does not exist is reported missing)',
+      !fieldOf(settingsForm('session'), 'noSuchField') && settingsForm('no-such-section') === '',
+    );
+    check(
+      'a field is not offered twice: each setting stands in ONE form',
+      Object.values(WANTED)
+        .flat()
+        .every((name) => (body.match(new RegExp(`\\sname="${name}"`, 'g')) ?? []).length === 1),
+    );
+    check(
+      'every POST form on the page carries the CSRF token',
+      forms.filter((form) => /\smethod="post"/.test(open(form))).length > 0 &&
+        forms
+          .filter((form) => /\smethod="post"/.test(open(form)))
+          .every((form) => /name="_csrf" value="[a-f0-9]{64}"/.test(form)),
+    );
+    check(
+      'the actions keep their addresses: sign out the others, set up the authenticator app',
+      forms.some((form) => /\saction="\/security\/logout-others"/.test(open(form))) &&
+        forms.some((form) => /\saction="\/security\/totp\/enroll"/.test(open(form))),
+    );
+    check(
+      'the hooks of the passkey script are all there, once each',
+      ['id="register-passkey"', 'id="passkey-name"', 'id="security-status"'].every(
+        (hook) => body.split(hook).length === 2,
+      ),
+    );
+    // One `section=` is one form. A settings form (one the save bar sends) holds every one
+    // of its fields itself and its own button for use without a script, and no control that
+    // belongs to another form stands inside it under a name the handler reads.
+    const saveForms = forms.filter((form) => /\sdata-save[\s>=]/.test(open(form)));
+    check(
+      'the save bar sends seven settings forms, each with its own button for use without a script',
+      saveForms.length === 7 && saveForms.every((form) => /<button\b[^>]*type="submit"(?![^>]*\sform=)/.test(form)),
+      String(saveForms.length),
+    );
+    const NAMES = Object.values(WANTED).flat();
+    check(
+      'no setting stands inside one settings form while belonging to another',
+      saveForms.every((form) =>
+        [...form.matchAll(/<(input|select|textarea)\b[^>]*>/g)].every(
+          (m) => !/\sform="/.test(m[0]) || !NAMES.some((name) => m[0].includes(`name="${name}"`)),
+        ),
+      ),
+    );
+    check(
+      'a form that is an action is never sent by the save bar',
+      forms
+        .filter((form) => /\saction="\/security\/|headers-reset/.test(form))
+        .every((form) => !/\sdata-save[\s>=]/.test(open(form))) &&
+        forms.filter((form) => /\saction="\/security\/|headers-reset/.test(form)).length >= 3,
+    );
+    check(
+      'the page loads the passkey script and no inline script',
+      /src="\/assets\/auth\.js(\?v=[0-9a-f]+)?"/.test(body) && !/<script(?![^>]*\ssrc=)[^>]*>/.test(body),
+    );
+    check('no inline event handler anywhere on the page', !/\son[a-z]+="/.test(body));
+
+    // The lock-out warnings. No passkey exists at this point of the run.
+    check(
+      'with no passkey, the password switch says beside it why it cannot be switched off',
+      /id="password-sign-in"[\s\S]*?data-blocked[\s\S]*?<\/div>/.test(body) &&
+        body.includes('href="#add-passkey"'),
+    );
+    check(
+      'access by address says in amber that a rule can shut the operator out, and shows their address',
+      /id="access-mode"[\s\S]{0,900}class="rwn"/.test(body) && /id="your-address"/.test(body),
+    );
+    check(
+      'the page policy says in amber that it can leave the page unusable',
+      /id="page-policy"[\s\S]{0,900}class="rwn"/.test(body),
+    );
+    check(
+      'the shipped defaults come from the settings module (the page marks nothing as changed yet)',
+      !/ data-changed/.test(body),
+    );
+
+    // Only the picture the enrol step made is ever put into the page.
+    const forged = await app.inject({
+      method: 'GET',
+      url: `${SECURITY_PAGE}?totp=${encodeURIComponent('https://evil.example/x.png')}`,
+      headers: authed,
+    });
+    check(
+      'a ?totp= that is not the generated picture is not rendered',
+      forged.statusCode === 200 && !forged.body.includes('evil.example') && !forged.body.includes('id="totp-confirm"'),
+    );
   }
 
   // --- 1) Login page is passkey-first ---
@@ -277,7 +466,7 @@ async function main(): Promise<void> {
     hstsIncludeSubdomains: 'on',
     hstsPreload: 'on',
   });
-  const hdrs = await app.inject({ method: 'GET', url: '/security', headers: authed });
+  const hdrs = await app.inject({ method: 'GET', url: SECURITY_PAGE, headers: authed });
   check(
     'edited CSP is emitted on responses',
     hdrs.headers['content-security-policy'] === cspProbe,
@@ -289,6 +478,12 @@ async function main(): Promise<void> {
       String(hdrs.headers['strict-transport-security']).includes('includeSubDomains') &&
       String(hdrs.headers['strict-transport-security']).includes('preload'),
   );
+  check(
+    'a changed page policy is marked as changed on the page, and the reset is offered',
+    /id="page-policy"[^>]*data-changed/.test(hdrs.body) &&
+      formTag(hdrs.body, 'csp-reset').includes('action="/security"') &&
+      /<form[^>]*id="csp-reset"[^>]*>[\s\S]*?name="section" value="headers-reset"[\s\S]*?<\/form>/.test(hdrs.body),
+  );
   // Reset CSP to secure default via the reset control.
   const rtoken = await csrf();
   await app.inject({
@@ -297,7 +492,7 @@ async function main(): Promise<void> {
     payload: { _csrf: rtoken, section: 'headers-reset' },
     headers: authed,
   });
-  const afterReset = await app.inject({ method: 'GET', url: '/security', headers: authed });
+  const afterReset = await app.inject({ method: 'GET', url: SECURITY_PAGE, headers: authed });
   check(
     'reset restores the strict default CSP',
     String(afterReset.headers['content-security-policy']).includes("frame-ancestors 'none'"),
@@ -343,7 +538,9 @@ async function main(): Promise<void> {
   });
   check(
     'refuses to disable break-glass with no passkeys (avoids lockout)',
-    disallowed.statusCode === 302 && String(disallowed.headers.location).includes('error='),
+    disallowed.statusCode === 302 &&
+      String(disallowed.headers.location).startsWith(`${SECURITY_PAGE}?error=`),
+    String(disallowed.headers.location),
   );
   check(
     'break-glass still enabled after refused disable',
@@ -425,7 +622,35 @@ async function main(): Promise<void> {
   });
   check(
     'TOTP enroll returns a QR data URL',
-    enroll.statusCode === 302 && String(enroll.headers.location).includes('totp='),
+    enroll.statusCode === 302 && String(enroll.headers.location).startsWith(`${SECURITY_PAGE}?totp=`),
+  );
+  const qrPage = await app.inject({
+    method: 'GET',
+    url: String(enroll.headers.location).split('#')[0] ?? '',
+    headers: authed,
+  });
+  check(
+    'the page then shows the picture and the form that confirms the code',
+    qrPage.statusCode === 200 &&
+      /<img[^>]*src="data:image\/png;base64,/.test(qrPage.body) &&
+      formTag(qrPage.body, 'totp-enable').includes('action="/security/totp/enable"') &&
+      /<input[^>]*name="token"[^>]*form="totp-enable"|<input[^>]*form="totp-enable"[^>]*name="token"/.test(
+        qrPage.body,
+      ),
+  );
+  const wrongCode = await app.inject({
+    method: 'POST',
+    url: '/security/totp/enable',
+    payload: { _csrf: await csrf(), token: '000000x' },
+    headers: authed,
+  });
+  check(
+    'a wrong TOTP code is refused, says so on the new page, and enables nothing',
+    wrongCode.statusCode === 302 &&
+      String(wrongCode.headers.location).startsWith(`${SECURITY_PAGE}?error=`) &&
+      (
+        await pg.query<{ enabled: boolean }>(`SELECT enabled FROM admin_totp WHERE id=TRUE`)
+      ).rows[0]?.enabled === false,
   );
   const totpRow = (
     await pg.query<{ secret: string; enabled: boolean }>(
@@ -450,20 +675,30 @@ async function main(): Promise<void> {
     'valid TOTP code enables the second factor',
     enable.statusCode === 302 && totpRow2?.enabled === true,
   );
+  check(
+    'and each TOTP step wrote its audit entry',
+    Number(
+      (
+        await pg.query<{ n: string }>(
+          `SELECT count(*) n FROM audit_log WHERE action IN ('security.totp_enroll','security.totp_enable')`,
+        )
+      ).rows[0]?.n ?? 0,
+    ) === 2,
+  );
   await saveSection({ section: 'breakglass', enabled: 'on', totpRequired: 'off' }); // relax for other tests
 
   // --- 9) IP access control blocks ---
   await saveSection({ section: 'ipaccess', mode: 'allow', list: '10.0.0.0/8' });
   const blocked = await app.inject({
     method: 'GET',
-    url: '/security',
+    url: SECURITY_PAGE,
     headers: authed,
     remoteAddress: '203.0.113.5',
   });
   check('IP allowlist blocks a non-listed client (403)', blocked.statusCode === 403);
   const allowed = await app.inject({
     method: 'GET',
-    url: '/security',
+    url: SECURITY_PAGE,
     headers: authed,
     remoteAddress: '10.1.2.3',
   });
@@ -474,7 +709,7 @@ async function main(): Promise<void> {
       (
         await app.inject({
           method: 'GET',
-          url: '/security',
+          url: SECURITY_PAGE,
           headers: authed,
           remoteAddress: '10.1.2.3',
         })
@@ -488,6 +723,178 @@ async function main(): Promise<void> {
     remoteAddress: '10.1.2.3',
   });
   check('IP access can be turned off again', security.get().ipAccess.mode === 'off');
+
+  // --- 9b) A save moves its own section and no other (CCB-S6-035) ---
+  // The page no longer offers the hashing numbers; the handler still accepts the section,
+  // which is what the first check here drives.
+  {
+    const before = structuredClone(security.get());
+    await saveSection({ section: 'argon2', memoryCostKiB: '131072', timeCost: '4', parallelism: '2' });
+    const afterHash = security.get();
+    check(
+      'the handler still accepts section=argon2 and stores the three numbers',
+      afterHash.argon2.memoryCostKiB === 131072 && afterHash.argon2.timeCost === 4 && afterHash.argon2.parallelism === 2,
+    );
+    check(
+      'and moves nothing else',
+      JSON.stringify({ ...afterHash, argon2: null }) === JSON.stringify({ ...before, argon2: null }),
+    );
+    // The password switches, sent as a browser sends that form: without the hashing numbers.
+    await saveSection({ section: 'breakglass', enabled: 'on', totpRequired: 'on' });
+    const afterSwitch = security.get();
+    check(
+      'saving the password switches moves them and leaves the hashing numbers where they were',
+      afterSwitch.breakGlass.totpRequired === true &&
+        JSON.stringify(afterSwitch.argon2) === JSON.stringify(afterHash.argon2),
+      JSON.stringify(afterSwitch.argon2),
+    );
+    await saveSection({ section: 'breakglass', enabled: 'on' });
+    await saveSection({
+      section: 'argon2',
+      memoryCostKiB: String(before.argon2.memoryCostKiB),
+      timeCost: String(before.argon2.timeCost),
+      parallelism: String(before.argon2.parallelism),
+    });
+    check(
+      'both are back where they were',
+      JSON.stringify(security.get()) === JSON.stringify(before),
+    );
+  }
+
+  // --- 9c) The address to notify: refused in words when it would not be kept ---
+  {
+    const post = async (webhookUrl: string): Promise<string> => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/security',
+        payload: { _csrf: await csrf(), section: 'alerting', webhookUrl },
+        headers: authed,
+      });
+      return String(res.headers.location);
+    };
+    const good = await post('https://alerts.example.org/hook');
+    check(
+      'an https address is saved',
+      good === `${SECURITY_PAGE}?saved=1` && security.get().alerting.webhookUrl === 'https://alerts.example.org/hook',
+      good,
+    );
+    const auditsBefore = Number(
+      (await pg.query<{ n: string }>(`SELECT count(*) n FROM audit_log`)).rows[0]?.n ?? 0,
+    );
+    for (const bad of ['check', 'http://alerts.example.org/hook', 'https://alerts.example.org/a b', 'javascript:alert(1)']) {
+      const where = await post(bad);
+      check(
+        `"${bad}" is refused in words and the address in use stays`,
+        where.startsWith(`${SECURITY_PAGE}?error=`) &&
+          decodeURIComponent(where).includes('has to begin with https://') &&
+          security.get().alerting.webhookUrl === 'https://alerts.example.org/hook',
+        where,
+      );
+    }
+    check(
+      'a refused address writes nothing to the record',
+      Number((await pg.query<{ n: string }>(`SELECT count(*) n FROM audit_log`)).rows[0]?.n ?? 0) === auditsBefore,
+    );
+    const refusedPage = await app.inject({
+      method: 'GET',
+      url: `${SECURITY_PAGE}?error=${encodeURIComponent('The address to notify has to begin with https://, hold no space and be at most 500 characters. Nothing was changed.')}`,
+      headers: authed,
+    });
+    check(
+      'the page says the refusal in amber and still shows the address in use',
+      /role="alert"[\s\S]{0,400}has to begin with https:\/\//.test(refusedPage.body) &&
+        refusedPage.body.includes('value="https://alerts.example.org/hook"'),
+    );
+    const cleared = await post('');
+    check(
+      'an empty address is saved as empty: nobody is told',
+      cleared === `${SECURITY_PAGE}?saved=1` && security.get().alerting.webhookUrl === '',
+    );
+  }
+
+  // --- 9d) A number field stops where the server does ---
+  //
+  // The settings module cuts a number down to its bound and the save still reads "saved".
+  // So each field carries that bound as its `max`, and this proves the two are the same
+  // number: one more than the field allows is sent, and the bound is what is stored.
+  {
+    const before = structuredClone(security.get());
+    const pageNow = (await app.inject({ method: 'GET', url: SECURITY_PAGE, headers: authed })).body;
+    const maxOf = (name: string): number =>
+      Number(/\smax="(\d+)"/.exec(new RegExp(`<input\\b[^>]*\\sname="${name}"[^>]*>`).exec(pageNow)?.[0] ?? '')?.[1] ?? NaN);
+    const whole = (): Record<string, Record<string, string>> => {
+      const now = security.get();
+      return {
+        argon2: {
+          memoryCostKiB: String(now.argon2.memoryCostKiB),
+          timeCost: String(now.argon2.timeCost),
+          parallelism: String(now.argon2.parallelism),
+        },
+        session: {
+          idleTimeoutMinutes: String(now.session.idleTimeoutMinutes),
+          absoluteMaxHours: String(now.session.absoluteMaxHours),
+          concurrent: now.session.concurrent,
+          ...(now.session.stepUpForSensitive ? { stepUpForSensitive: 'on' } : {}),
+        },
+        ratelimit: {
+          loginMaxAttempts: String(now.rateLimit.loginMaxAttempts),
+          loginWindowMinutes: String(now.rateLimit.loginWindowMinutes),
+          lockoutMinutes: String(now.rateLimit.lockoutMinutes),
+          globalPerMinute: String(now.rateLimit.globalPerMinute),
+        },
+        headers: {
+          csp: now.headers.csp,
+          hstsMaxAge: String(now.headers.hstsMaxAge),
+          ...(now.headers.hstsIncludeSubdomains ? { hstsIncludeSubdomains: 'on' } : {}),
+          ...(now.headers.hstsPreload ? { hstsPreload: 'on' } : {}),
+          referrerPolicy: now.headers.referrerPolicy,
+          permissionsPolicy: now.headers.permissionsPolicy,
+        },
+      };
+    };
+    const stored = (sectionName: string, name: string): number => {
+      const now = security.get() as unknown as Record<string, Record<string, number>>;
+      const key = sectionName === 'ratelimit' ? 'rateLimit' : sectionName;
+      return now[key]?.[name] ?? NaN;
+    };
+    const BOUNDED: [string, string][] = [
+      ['session', 'idleTimeoutMinutes'],
+      ['session', 'absoluteMaxHours'],
+      ['ratelimit', 'loginMaxAttempts'],
+      ['ratelimit', 'loginWindowMinutes'],
+      ['ratelimit', 'lockoutMinutes'],
+      ['ratelimit', 'globalPerMinute'],
+      ['headers', 'hstsMaxAge'],
+    ];
+    const wrong: string[] = [];
+    for (const [sectionName, name] of BOUNDED) {
+      const max = maxOf(name);
+      if (!Number.isFinite(max)) {
+        wrong.push(`${name}: the field has no max`);
+        continue;
+      }
+      await saveSection({ section: sectionName, ...whole()[sectionName], [name]: String(max) });
+      const atMax = stored(sectionName, name);
+      await saveSection({ section: sectionName, ...whole()[sectionName], [name]: String(max + 1) });
+      const pastMax = stored(sectionName, name);
+      // At the bound it is stored as sent; one past it the server stores the bound.
+      if (atMax !== max || pastMax !== max) wrong.push(`${name}: max="${String(max)}" stored ${String(atMax)} then ${String(pastMax)}`);
+    }
+    check(
+      'every number field stops at the largest value the server keeps (7 fields)',
+      wrong.length === 0 && BOUNDED.length === 7,
+      wrong.join(' ; '),
+    );
+    // Positive control: the same probe must be able to find a field that stops too early.
+    await saveSection({ section: 'argon2', ...whole()['argon2'], timeCost: '5' });
+    await saveSection({ section: 'argon2', ...whole()['argon2'], timeCost: '6' });
+    check(
+      'and the probe can tell: one more than a value below the bound is stored as sent',
+      security.get().argon2.timeCost === 6,
+    );
+    await security.save(before, 'harness');
+    check('the settings are back where they were', JSON.stringify(security.get()) === JSON.stringify(before));
+  }
 
   // --- 10) Step-up: with it on + an ACTIVE (unlocked) passkey, a sensitive mutation is blocked ---
   await insertCredential(db, {
@@ -511,7 +918,7 @@ async function main(): Promise<void> {
   const pwSession = await login();
   const secForm = await app.inject({
     method: 'GET',
-    url: '/security',
+    url: SECURITY_PAGE,
     headers: { cookie: pwSession },
   });
   const stepToken = /data-csrf="([a-f0-9]{64})"/.exec(secForm.body)?.[1] ?? '';
@@ -528,6 +935,145 @@ async function main(): Promise<void> {
   check(
     'body advertises step-up requirement to the client',
     secForm.body.includes('data-stepup-required="1"'),
+  );
+  check(
+    'and the page says in words that a change will ask for the passkey',
+    secForm.body.includes('id="passkey-asked"'),
+  );
+  for (const [label, url, payload] of [
+    ['rename a passkey', '/security/passkey/1/rename', { name: 'x' }],
+    ['remove a passkey', '/security/passkey/1/delete', {}],
+    ['sign out the others', '/security/logout-others', {}],
+    ['set up the authenticator app', '/security/totp/enroll', {}],
+    ['switch the authenticator app off', '/security/totp/disable', {}],
+  ] as const) {
+    const res = await app.inject({
+      method: 'POST',
+      url,
+      payload: { _csrf: stepToken, ...payload },
+      headers: { cookie: pwSession },
+    });
+    check(
+      `step-up: "${label}" is held back the same way (403 + X-Step-Up-Required)`,
+      res.statusCode === 403 && res.headers['x-step-up-required'] === '1',
+      `status=${res.statusCode}`,
+    );
+  }
+
+  // --- 11) The passkey and session actions, operated at their old addresses ---
+  // Step-up off again, from a session that may: there is no authenticator in this harness.
+  await pg.query(
+    `UPDATE settings SET value = jsonb_set(value, '{session,stepUpForSensitive}', 'false') WHERE key='security'`,
+  );
+  const reloaded = await SecurityService.load(db);
+  await security.save(reloaded.get(), 'harness');
+  check('step-up is off again for the action checks', security.get().session.stepUpForSensitive === false);
+
+  const credRows = await pg.query<{ id: string; name: string; credential_id: string }>(
+    `SELECT id, name, credential_id FROM webauthn_credentials ORDER BY id`,
+  );
+  const active = credRows.rows.find((c) => c.credential_id === 'fake-cred-2');
+  const actionPage = await app.inject({ method: 'GET', url: SECURITY_PAGE, headers: authed });
+  check(
+    'each passkey has its rename and remove form on the page, with the token',
+    active !== undefined &&
+      formTag(actionPage.body, `pk-rename-${active.id}`).includes(`action="/security/passkey/${active.id}/rename"`) &&
+      formTag(actionPage.body, `pk-delete-${active.id}`).includes(`action="/security/passkey/${active.id}/delete"`) &&
+      new RegExp(`<input[^>]*name="name"[^>]*form="pk-rename-${active.id}"`).test(actionPage.body),
+  );
+  check(
+    'the locked passkey says in amber that it is locked',
+    /Locked: a sign-in looked as if this passkey had been copied/.test(actionPage.body),
+  );
+  const renameNoCsrf = await app.inject({
+    method: 'POST',
+    url: `/security/passkey/${active?.id ?? '0'}/rename`,
+    payload: { name: 'stolen' },
+    headers: authed,
+  });
+  check('rename without the CSRF token is refused (403)', renameNoCsrf.statusCode === 403);
+  const rename = await app.inject({
+    method: 'POST',
+    url: `/security/passkey/${active?.id ?? '0'}/rename`,
+    payload: { _csrf: await csrf(), name: 'Desk key <b>' },
+    headers: authed,
+  });
+  const renamed = (
+    await pg.query<{ name: string }>(`SELECT name FROM webauthn_credentials WHERE credential_id='fake-cred-2'`)
+  ).rows[0]?.name;
+  check(
+    'rename changes the name, audits it, and returns to the new page',
+    rename.statusCode === 302 &&
+      String(rename.headers.location).startsWith(SECURITY_PAGE) &&
+      renamed === 'Desk key <b>' &&
+      Number(
+        (await pg.query<{ n: string }>(`SELECT count(*) n FROM audit_log WHERE action='passkey.rename'`)).rows[0]?.n ?? 0,
+      ) === 1,
+  );
+  const renamedPage = await app.inject({ method: 'GET', url: SECURITY_PAGE, headers: authed });
+  check(
+    'a passkey name is escaped wherever the page shows it',
+    renamedPage.body.includes('Desk key &lt;b&gt;') && !renamedPage.body.includes('Desk key <b>'),
+  );
+
+  // A second session, then "sign out the others" from the first.
+  const second = await login();
+  const twoPage = await app.inject({ method: 'GET', url: SECURITY_PAGE, headers: authed });
+  check(
+    'the page lists who is signed in and marks this session',
+    (twoPage.body.match(/id="session-\d+"/g) ?? []).length >= 2 && twoPage.body.includes('this session'),
+  );
+  check(
+    'and shows no session id or token of another session',
+    !twoPage.body.includes(second.split('=')[1]?.split('.')[0] ?? 'none'),
+  );
+  const out = await app.inject({
+    method: 'POST',
+    url: '/security/logout-others',
+    payload: { _csrf: await csrf() },
+    headers: authed,
+  });
+  const secondAfter = await app.inject({ method: 'GET', url: '/home', headers: { cookie: second } });
+  const firstAfter = await app.inject({ method: 'GET', url: SECURITY_PAGE, headers: authed });
+  check(
+    'sign out the others ends every other session, keeps this one, and audits the count',
+    out.statusCode === 302 &&
+      String(out.headers.location).startsWith(SECURITY_PAGE) &&
+      secondAfter.statusCode === 302 &&
+      secondAfter.headers.location === '/login' &&
+      firstAfter.statusCode === 200 &&
+      Number(
+        (await pg.query<{ n: string }>(`SELECT count(*) n FROM audit_log WHERE action='security.logout_others'`)).rows[0]?.n ?? 0,
+      ) === 1,
+  );
+
+  const remove = await app.inject({
+    method: 'POST',
+    url: `/security/passkey/${active?.id ?? '0'}/delete`,
+    payload: { _csrf: await csrf() },
+    headers: authed,
+  });
+  check(
+    'remove deletes the passkey, audits it, and returns to the new page',
+    remove.statusCode === 302 &&
+      String(remove.headers.location).startsWith(SECURITY_PAGE) &&
+      (await getCredentialById(db, 'fake-cred-2')) === null &&
+      Number(
+        (await pg.query<{ n: string }>(`SELECT count(*) n FROM audit_log WHERE action='passkey.revoke'`)).rows[0]?.n ?? 0,
+      ) === 1,
+  );
+  // The one passkey left is the locked one, so none is usable: the guard holds again.
+  const afterRemove = await app.inject({
+    method: 'POST',
+    url: '/security',
+    payload: { _csrf: await csrf(), section: 'breakglass' },
+    headers: authed,
+  });
+  check(
+    'with the last usable passkey gone, switching the password sign-in off is refused again',
+    afterRemove.statusCode === 302 &&
+      String(afterRemove.headers.location).startsWith(`${SECURITY_PAGE}?error=`) &&
+      security.get().breakGlass.enabled === true,
   );
 
   await app.close();

@@ -1,3 +1,64 @@
 /* Admin Panel, page styles: system (CCB-S6-035). Only what the shared parts in panel.css do not
    already give. Flat: no radius but for a switch and a picture, no shadow, no colour but amber
    for a warning. */
+
+/* Security: a name field beside its buttons, the picture for the authenticator app, and the
+   line the passkey script fills when adding one fails. */
+.sy-name {
+  flex: 1 1 180px;
+  width: auto;
+  max-width: 260px;
+}
+.sy-code {
+  flex: none;
+  width: 128px;
+}
+.sy-qr {
+  flex: none;
+  width: 160px;
+  height: 160px;
+  background: #fff;
+}
+#security-status.hidden {
+  display: none;
+}
+
+/* Backups: the bar of a run in flight, flat, and what a run warned about. */
+.sy-bar {
+  height: 6px;
+  margin: 10px 0 6px;
+  max-width: 760px;
+  background: var(--rule-2);
+}
+.sy-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--fg);
+}
+.sy-bar-s {
+  height: 4px;
+}
+.sy-run-h {
+  margin: 0;
+}
+.sy-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+.sy-file {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--fg-3);
+}
+.sy-warn-h {
+  margin: 0 0 6px;
+  font-weight: 600;
+  color: var(--amber-fg);
+}
+.sy-warn {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--amber-fg);
+}
