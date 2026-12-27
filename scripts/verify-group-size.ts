@@ -126,19 +126,20 @@ async function main(): Promise<void> {
   const admin = await signIn(app, 'operator', 'verify-full-view-password');
   const inst = await createEmbedInstance(db, 'New', { ...base, groupIds: [DEMO] });
   const url = `/embeds/${inst.id}`;
-  let form = await admin.get(url);
+  const at = `/publishing/streams/${inst.id}`;
+  let form = await admin.get(at);
   check('both switches there and off, the second not to be had yet', /name="size_show"\s+class|name="size_show"(?![^>]*checked)/.test(form) && /name="size_roles"[^>]*data-needs="size_show"[^>]*disabled/.test(form));
   check('it says what would be shown now', form.includes('has 21 members now, with 3 administrators and 3 moderators.'));
   await admin.save(url, form, { size_roles: 'on' });
   check('the second alone stores nothing', JSON.stringify((await getEmbedInstance(db, inst.id))?.settings.groupSize) === '{"show":false,"roles":false}');
-  await admin.save(url, await admin.get(url), { size_show: 'on' });
-  form = await admin.get(url);
+  await admin.save(url, await admin.get(at), { size_show: 'on' });
+  form = await admin.get(at);
   check('the first on: shown, and the second can be had', (await line(inst.id)) === '21 members' && !/name="size_roles"[^>]*disabled/.test(form));
   await admin.save(url, form, { size_roles: 'on' });
   check('both on', (await line(inst.id)) === '21 members, 3 administrators, 3 moderators');
-  await admin.save(url, await admin.get(url), { size_show: null });
+  await admin.save(url, await admin.get(at), { size_show: null });
   check('the first off takes the second along', JSON.stringify((await getEmbedInstance(db, inst.id))?.settings.groupSize) === '{"show":false,"roles":false}' && (await api(inst.id)).statusCode === 404);
-  check('a stream of every group is told what to choose', (await admin.get(`/embeds/${every}`)).includes('This stream shows every group'));
+  check('a stream of every group is told what to choose', (await admin.get(`/publishing/streams/${every}`)).includes('This stream shows every group'));
   await db.query("UPDATE embed_instances SET settings = settings - 'groupSize' WHERE id = $1", [inst.id]);
   check('an instance saved before this existed shows nothing', (await getEmbedInstance(db, inst.id))?.settings.groupSize.show === false);
 

@@ -1,10 +1,10 @@
 /**
- * "Channels in this stream" on the embed editor (CCB-S6-038, D-299).
+ * "Channels in this stream" on a stream's page (CCB-S6-038, D-299; laid out in rows under CCB-S6-035).
  *
  * One line per CHANNEL, whatever number of records the bots hold of it: a rejoin gives it a new
  * group id, and its link does not change. A line says what the channel still needs before its
- * posts can appear and offers that step here. Each step is a button of the page's own form, so
- * pressing one also saves what was ticked, and nothing chosen on the page is lost.
+ * posts can appear and offers that step here. A step is a button of a small form of its own
+ * (see STEPS_FORM): it does that one thing and leaves the settings of the page as they are stored.
  */
 
 import type { Queryable } from '../../db/pool.js';
@@ -31,8 +31,8 @@ import {
   DEFAULT_MAX_REPEATS,
   DEFAULT_MESSAGE_COUNT,
 } from '../../plugins/channel-bridge/cadence.js';
-import { html, raw, type SafeHtml } from '../html.js';
-import { badge, card } from './ui.js';
+import { html, raw, SafeHtml } from '../html.js';
+import { field, row, section, tag, truncate } from './ui.js';
 
 interface Holder {
   botProfileId: number;
@@ -184,21 +184,64 @@ export async function channelChoices(
   return out.sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
 }
 
-/* ── the card ─────────────────────────────────────────────────────────────── */
+/* ── the section ──────────────────────────────────────────────────────────── */
 
-const BUTTON = 'rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50';
-const step = (value: string, label: string): SafeHtml =>
-  html`<button type="submit" name="step" value="${value}" class="${BUTTON}">${label}</button>`;
+/**
+ * The form a step button belongs to. Its own, and not the page's settings form: the panel
+ * gathers the changes of a settings form in its save bar and sends them without pressing any
+ * button, so a step that lived there would never be sent. It also means Enter in a field can
+ * never press a step, which can make a channel public.
+ */
+export const STEPS_FORM = 'stream-steps';
+
+const stepButton = (value: string, label: string): SafeHtml =>
+  html`<button type="submit" form="${STEPS_FORM}" name="step" value="${value}" class="bt b2">${label}</button>`;
 const count = (n: number, one: string, many: string): string => `${String(n)} ${n === 1 ? one : many}`;
 
-export interface ChannelsCardFacts {
+/**
+ * One thing a chosen channel still needs, with the step that settles it on the spot.
+ *
+ * Laid out as a row and findable as one (`data-find`), with the amber dot of something that
+ * is waiting for the operator.
+ */
+function need(id: string, title: string, text: string | SafeHtml, action?: SafeHtml): SafeHtml {
+  const said = (text instanceof SafeHtml ? text.value.replace(/<[^>]*>/g, ' ') : text).replace(/\s+/g, ' ').trim();
+  return html`<div class="rw st-need" id="${id}" data-find="${title}" data-hint="${truncate(said, 200)}" data-need>
+    <div class="rl rl-wide">
+      <span class="rn"><span class="dot" aria-hidden="true"></span><span>${title}</span></span>
+      <span class="rh">${text}</span>
+    </div>
+    ${action ?? ''}
+  </div>`;
+}
+
+export interface ChannelsFacts {
   choices: readonly ChannelChoice[];
   rooms: readonly Room[];
   settings: Pick<EmbedSettings, 'groupIds' | 'channelIds'>;
-  /** The operator's switch "Show announcements in the stream". */
+  /** The operator's switch for announcements in a stream of every group. */
   announcementsShown: boolean;
   /** The other streams that show a public channel without a tick here: every group, none ticked. */
   openStreams: readonly string[];
+  /** The step that was just pressed (`publish:<id>`), so its channel can say what is true now. */
+  done?: string;
+}
+
+/** The id a channel's row and its lines are reached by. */
+export const channelRowId = (id: string): string => `channel-${id.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+
+/**
+ * What is true now, under the row of the channel whose step was just pressed. A step that is
+ * done takes its own line away, and without this the place one was looking at simply went
+ * blank.
+ */
+function doneLine(id: string, title: string, text: string): SafeHtml {
+  return html`<div class="rw st-need st-done" id="${id}" role="status">
+    <div class="rl rl-wide">
+      <span class="rn">${title}</span>
+      <span class="rh">${text}</span>
+    </div>
+  </div>`;
 }
 
 /** The groups a bot can carry a channel into: those it is in that are no channels. */
@@ -217,7 +260,7 @@ function destinations(c: ChannelChoice, rooms: readonly Room[]): { value: string
 }
 
 /** What ticking and the operator's one switch for all streams do together, for THIS stream. */
-export function channelsSentence(f: ChannelsCardFacts): string {
+export function channelsSentence(f: ChannelsFacts): string {
   const names = f.choices.filter((c) => c.ticked).map((c) => c.name);
   if (names.length > 0) return `Ticked: ${names.join(', ')}.`;
   if (f.settings.groupIds.length > 0) return 'No channel is ticked, so this stream shows no channel posts.';
@@ -226,82 +269,140 @@ export function channelsSentence(f: ChannelsCardFacts): string {
     : 'No channel is ticked, and announcements are switched off for streams of every group, so this stream shows no channel posts.';
 }
 
-function line(c: ChannelChoice, f: ChannelsCardFacts): SafeHtml {
+const BRIDGE = html`<a href="/abilities/channel-bridge">Abilities, Channel Bridge</a>`;
+
+/** The row of one channel, and under it what it still needs. */
+function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
   const id = c.publicId ?? c.value;
-  const row = (tone: 'amber' | 'green', content: SafeHtml): SafeHtml =>
-    html`<div class="flex flex-col items-start gap-2 text-sm ${tone === 'amber' ? 'text-amber-700' : 'text-emerald-800'}">${content}</div>`;
-  const notes: SafeHtml[] = [];
+  const needs: SafeHtml[] = [];
+  const rowId = channelRowId(id);
+  const at = (what: string): string => `${rowId}-${what}`;
+  const groupName = (groupId: number): string =>
+    f.rooms.find((r) => r.records.some((rec) => rec.groupId === groupId))?.displayName ?? `group ${String(groupId)}`;
+  // What the step that was just pressed made true, read off the channel as it is NOW.
+  const pressed = f.done !== undefined && f.done.slice(f.done.indexOf(':') + 1) === id ? f.done.slice(0, f.done.indexOf(':')) : null;
+  const first = c.carried[0];
+  const done: SafeHtml[] = [];
+  if (pressed === 'publish' && c.published) {
+    done.push(
+      doneLine(
+        at('done'),
+        `Done: ${c.name} is public now`,
+        `Anybody can read every post of it that a group has heard or will hear, in this stream and in the announcements alone.${
+          c.carried.length === 0 ? ' Nothing appears until it is also carried into a group.' : ''
+        }`,
+      ),
+    );
+  } else if ((pressed === 'carry' || pressed === 'resume') && first) {
+    done.push(
+      doneLine(
+        at('done'),
+        pressed === 'carry' ? `Done: ${c.name} is carried into ${groupName(first.destGroupId)} now` : `Done: carrying ${c.name} is switched on again`,
+        `She announces its posts in the chat of ${groupName(first.destGroupId)}, each post up to ${count(first.maxRepeats, 'time', 'times')}. A post stands in this stream once it was announced there${
+          c.published ? '.' : ', and once the channel is public.'
+        }`,
+      ),
+    );
+  } else if (pressed === 'move' && c.asGroup.length === 0 && c.ticked) {
+    done.push(doneLine(at('done'), `Done: ${c.name} is among the channels now`, 'It is chosen as a channel and no longer stored among the groups.'));
+  }
+  const canCarry = c.holders.length > 0 && c.joined !== 'gone' && c.joined !== 'unfinished';
+  const ids = c.holders.length > 0 ? `, id ${c.holders.map((h) => String(h.groupId)).join(', ')}` : '';
+  let state: string | SafeHtml;
 
   if (c.asGroup.length > 0) {
-    notes.push(
-      row(
-        'amber',
-        html`<span>This is a channel, but it was ticked as a group. That shows none of its posts.</span>
-          ${step(`move:${c.value}`, 'Move it to the channels')}`,
+    state = 'It is stored among the groups of this stream, where it shows none of its posts.';
+    needs.push(
+      need(
+        at('move'),
+        'This is a channel, but it was ticked as a group',
+        'That shows none of its posts. Moving it keeps the groups that are chosen and puts this one among the channels.',
+        stepButton(`move:${c.value}`, 'Move it to the channels'),
       ),
     );
   } else if (c.ticked) {
     if (c.holders.length === 0 || c.joined === 'gone') {
-      notes.push(
-        row(
-          'amber',
-          html`<span>No bot is in this channel any more, so nothing new arrives. ${
-            c.posts > 0
-              ? `What it brought stays in the stream (${count(c.posts, 'post', 'posts')}) until you untick it and Save.`
-              : 'Untick it and Save to remove it.'
-          } To follow it again, <a href="/bridge" class="underline">join it with its link</a>.</span>`,
+      needs.push(
+        need(
+          at('gone'),
+          'No bot is in this channel any more',
+          html`So nothing new arrives.
+          ${c.posts > 0
+            ? `What it brought stays in the stream (${count(c.posts, 'post', 'posts')}) until you switch it off here and save.`
+            : 'Switch it off here and save to remove it.'}
+          To follow it again, join it with its link under ${BRIDGE}.`,
         ),
       );
     } else if (c.joined === 'unfinished') {
-      notes.push(
-        row(
-          'amber',
-          html`<span>Joining this channel was started and never finished, so no post arrives.
-            <a href="/bridge" class="underline">Join it again with its link</a>; the unfinished try is cleared by itself.</span>`,
+      needs.push(
+        need(
+          at('join'),
+          'Joining this channel was started and never finished',
+          html`So no post arrives. Join it again with its link under ${BRIDGE}; the unfinished try is cleared by itself.`,
         ),
       );
     } else if (!c.bridgeOn) {
-      notes.push(
-        row(
-          'amber',
-          html`<span>The Channel Bridge is switched off for this bot, so no post is taken in.
-            <a href="/plugins" class="underline">Switch it on</a></span>`,
+      needs.push(
+        need(
+          at('bridge'),
+          'The Channel Bridge is switched off for this bot',
+          html`So no post is taken in. Switch it on under <a href="/abilities">Abilities, All abilities</a>.`,
         ),
       );
     }
 
-    const canCarry = c.holders.length > 0 && c.joined !== 'gone' && c.joined !== 'unfinished';
     if (canCarry && c.carried.length === 0) {
       const into = destinations(c, f.rooms);
       const chosen = into.find((d) => f.settings.groupIds.includes(d.id)) ?? into[0];
-      const pausedInto = c.paused[0];
-      notes.push(
-        row(
-          'amber',
-          pausedInto
-            ? html`<span>Not carried into a group: carrying is switched off. A post reaches the stream once a group has heard it.</span>
-                ${step(`resume:${id}`, 'Switch carrying on')}`
-            : into.length === 0
-              ? html`<span>Not carried into a group yet, and the bot is in no group it could carry it into.</span>`
-              : html`<span>Not carried into a group yet. A post reaches the stream once a group has heard it.${
-                    c.waiting > 0 ? ` ${count(c.waiting, 'post is', 'posts are')} waiting.` : ''
-                  }</span>
-                  <span class="flex flex-wrap items-center gap-2">
-                    <select name="into:${id}" aria-label="Group for ${c.name}" class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-900">
-                      ${into.map(
-                        (d) => html`<option value="${d.value}" ${d === chosen ? raw('selected') : ''}>${d.name} (id ${String(d.id)})</option>`,
-                      )}
-                    </select>
-                    ${step(`carry:${id}`, 'Carry it into this group')}
-                  </span>
-                  <span class="text-slate-500">CIND3R3LLA then announces its posts to that group: every ${String(DEFAULT_INTERVAL_MINUTES)} minutes or
-                    ${String(DEFAULT_MESSAGE_COUNT)} messages, each post up to ${String(DEFAULT_MAX_REPEATS)} times and none older than ${String(DEFAULT_MAX_AGE_HOURS)} hours. ${
-                      c.published
-                        ? 'The channel is public, so what is announced can be read by anybody on the website.'
-                        : 'This makes nothing public.'
-                    }</span>`,
-        ),
-      );
+      if (c.paused[0]) {
+        needs.push(
+          need(
+            at('carry'),
+            'Not carried into a group: carrying is switched off',
+            `Carrying means that she announces this channel's posts in the chat of ${groupName(c.paused[0].destGroupId)}, each post up to ${count(c.paused[0].maxRepeats, 'time', 'times')}. That is switched off, and a post reaches the stream only once a group has heard it.`,
+            stepButton(`resume:${id}`, 'Switch carrying on'),
+          ),
+        );
+      } else if (into.length === 0) {
+        needs.push(
+          need(
+            at('carry'),
+            'Not carried into a group yet',
+            'A post reaches the stream once a group has heard it, and the bot is in no group it could carry this channel into.',
+          ),
+        );
+      } else {
+        needs.push(
+          need(
+            at('carry'),
+            'Not carried into a group yet',
+            html`Carrying means that she announces this channel's posts in the chat of the group you choose, where
+              its members read them: each post up to ${String(DEFAULT_MAX_REPEATS)} times, every
+              ${String(DEFAULT_INTERVAL_MINUTES)} minutes or ${String(DEFAULT_MESSAGE_COUNT)} messages, and none older
+              than ${String(DEFAULT_MAX_AGE_HOURS)} hours. These numbers can be changed afterwards under
+              <a href="/abilities/channel-bridge/mappings">Channel Bridge, Which channel goes where</a>. A post reaches
+              this stream once a group has heard it.${c.waiting > 0
+                ? ` ${count(c.waiting, 'post is', 'posts are')} waiting.`
+                : ''}
+              ${c.published
+                ? 'The channel is public, so what is announced can be read by anybody on the website.'
+                : 'This makes nothing public.'}`,
+            html`<div class="rc rc-free st-carry">
+              <span class="fw"
+                ><select class="fd" name="into:${id}" form="${STEPS_FORM}" aria-label="Group to carry ${c.name} into">
+                  ${into.map(
+                    (d) =>
+                      html`<option value="${d.value}" ${d === chosen ? raw('selected') : ''}>
+                        ${d.name} (id ${String(d.id)})
+                      </option>`,
+                  )}
+                </select></span
+              >
+              ${stepButton(`carry:${id}`, 'Carry it into this group')}
+            </div>`,
+          ),
+        );
+      }
     }
     // For a channel nobody is in and that brought nothing, being public changes nothing yet.
     if (!c.published && (canCarry || c.posts > 0)) {
@@ -309,72 +410,89 @@ function line(c: ChannelChoice, f: ChannelsCardFacts): SafeHtml {
         f.announcementsShown && f.openStreams.length > 0
           ? ` It also appears in the streams that show every group: ${f.openStreams.join(', ')}.`
           : '';
-      notes.push(
-        row(
-          'amber',
-          html`<span>Not public yet, so no visitor sees its posts.</span>
-            ${step(`publish:${id}`, `Make ${c.name} public`)}
-            <span class="text-slate-500">Anybody can then read every post of this channel that a group has heard or will hear, here and in the
-              announcement block.${also}</span>`,
+      needs.push(
+        need(
+          at('public'),
+          'Not public yet',
+          `So no visitor sees its posts. Once it is public, anybody can read every post of this channel that a group has heard or will hear, here and in the announcements alone.${also}`,
+          stepButton(`publish:${id}`, `Make ${c.name} public`),
         ),
       );
     }
-    if (c.published && canCarry && c.carried.length > 0) {
-      notes.push(
-        row(
-          'green',
-          html`<span>${count(c.posts, 'post', 'posts')} in this stream${c.anonymised ? ', without the name of the channel' : ''}.${
-            c.carried.length > 0 && c.posts === 0
-              ? ' The first one appears after the next announcement in the group.'
-              : ''
-          } <a href="/bridge/mappings" class="underline">Rhythm</a>, <a href="/bridge/publishing" class="underline">publishing</a></span>`,
-        ),
-      );
-    }
+
+    state =
+      needs.length > 0
+        ? 'Chosen. What it still needs before its posts appear is said below.'
+        : html`${count(c.posts, 'post', 'posts')} in this stream${c.anonymised ? ', without the name of the channel' : ''}.
+          ${c.posts === 0 ? 'The first one appears after the next announcement in the group.' : ''} How often it is
+          announced is set under
+          <a href="/abilities/channel-bridge/mappings">Channel Bridge, Which channel goes where</a>, whether it is public
+          under <a href="/publishing/announcements">Announcements block</a>.`;
+  } else if (c.joined === 'unfinished') {
+    state = html`Not chosen. Joining it was started and never finished, so it could show nothing yet: join it again
+      with its link under ${BRIDGE}.`;
+  } else if (c.joined === 'gone') {
+    state = html`Not chosen. No bot is in it any more, so it could show nothing new. To follow it again, join it
+      with its link under ${BRIDGE}.`;
+  } else {
+    const missing = [
+      ...(c.carried.length > 0 ? [] : ['to be carried into a group']),
+      ...(c.published ? [] : ['to be made public']),
+    ];
+    state =
+      missing.length === 0
+        ? 'Not chosen. It is carried into a group and public, so its posts would stand in this stream as soon as it is chosen and saved.'
+        : `Not chosen. Before its posts can appear it still needs ${missing.join(' and ')}. Choose it and save: each step is then offered right here.`;
   }
 
-  return html`<div class="flex flex-col gap-2 border-t border-slate-100 pt-3 first:border-t-0 first:pt-0">
-    <label class="flex flex-wrap items-center gap-2 text-sm">
-      ${
+  return [
+    row({
+      label: c.name,
+      id: rowId,
+      hint: html`A channel${ids}. ${state}`,
+      control:
         c.asGroup.length > 0
-          ? html`<input type="hidden" name="groups" value="${c.asGroup.join(',')}" />`
-          : html`<input type="checkbox" name="channels" value="${c.value}" ${c.ticked ? raw('checked') : ''} class="rounded" />`
-      }
-      <span>${c.name}</span>
-      ${c.holders.length > 0 ? html`<span class="text-xs text-slate-400">id ${c.holders.map((h) => String(h.groupId)).join(', ')}</span>` : null}
-      ${c.joined === 'unfinished' ? badge('not joined', 'amber') : c.joined === 'gone' ? badge('left over', 'amber') : null}
-      ${c.asGroup.length === 0 && !c.ticked && c.joined !== 'unfinished' && c.joined !== 'gone'
-        ? html`${badge(c.carried.length > 0 ? 'carried' : 'not carried')} ${badge(c.published ? 'public' : 'not public', c.published ? 'green' : 'slate')}`
-        : null}
-    </label>
-    ${notes.length > 0 ? html`<div class="flex flex-col gap-3 pl-6">${notes}</div>` : null}
-  </div>`;
+          ? html`<input type="hidden" name="groups" value="${c.asGroup.join(',')}" />${tag('Among the groups', 'warn')}`
+          : field.toggle('channels', c.ticked, { value: c.value, on: 'Chosen', off: 'Not chosen', label: c.name }),
+    }),
+    ...done,
+    ...needs,
+  ];
 }
 
-export function channelsCard(f: ChannelsCardFacts): SafeHtml {
-  return card(
-    'Channels in this stream',
-    html`<div id="channels" class="flex flex-col gap-3">
-      <p class="text-sm font-medium text-slate-700">${channelsSentence(f)}</p>
-      ${
-        f.choices.length === 0
-          ? html`<p class="text-sm text-slate-500">No bot knows a channel yet. <a href="/bridge" class="underline">Join one</a></p>`
-          : html`<div class="flex flex-col gap-3">${f.choices.map((c) => line(c, f))}</div>`
-      }
-      <p class="text-sm text-slate-500">
-        A ticked channel's posts stand among the members' messages, each of them once. Tick a channel and press Save: what
-        it still needs is then said here.
+/**
+ * The section. Its switches belong to the page's one settings form, which the caller wraps
+ * around this; its step buttons belong to the form named {@link STEPS_FORM}, which the caller
+ * renders once outside it.
+ */
+export function channelsSection(f: ChannelsFacts): SafeHtml {
+  return section({
+    title: 'Channels in this stream',
+    id: 'channels',
+    scope: 'This stream',
+    purpose:
+      "Which channels' posts stand among the members' messages, each post once. Choose a channel and save: whatever it still needs before its posts can appear is then said beside it, with the step to take right there.",
+    rows: [
+      row({ label: 'Shown now', id: 'channels-now', hint: channelsSentence(f) }),
+      ...f.choices.flatMap((c) => lines(c, f)),
+      f.choices.length === 0
+        ? row({
+            label: 'No bot knows a channel yet',
+            id: 'channels-none',
+            hint: html`A bot joins a channel with its link under ${BRIDGE}. It can be chosen here as soon as it is
+              known.`,
+          })
+        : null,
+    ],
+    body: html`<div class="cb mut">
+      <p>
+        As soon as one channel is chosen, the choices alone decide. Without any, a stream of every group follows the
+        switch for announcements in the stream (now ${f.announcementsShown ? 'on' : 'off'}) on
+        <a href="/publishing/announcements">Announcements block</a>, and a stream limited to groups shows no channel
+        posts.
       </p>
-      <p class="text-sm text-slate-500">
-        As soon as one channel is ticked, the ticks alone decide. Without any, a stream of every group follows the switch
-        "Show announcements in the stream" (now ${f.announcementsShown ? 'on' : 'off'}) on
-        <a href="/bridge/publishing" class="underline">Publishing</a>, and a stream limited to groups shows no channel posts.
-      </p>
-      <div>
-        <button type="submit" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">Save</button>
-      </div>
     </div>`,
-  );
+  });
 }
 
 /* ── saving and the steps ─────────────────────────────────────────────────── */

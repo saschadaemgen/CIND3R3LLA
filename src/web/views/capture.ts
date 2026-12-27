@@ -1,5 +1,5 @@
 /**
- * The Capture page (CCB-S5-033, D-190).
+ * Publishing, Archive, Rooms and bots (CCB-S5-033, D-190; its place and look CCB-S6-035).
  *
  * Which bot records which room, and the one control that changes it.
  *
@@ -19,8 +19,8 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { ViewContext } from '../server.js';
-import { html, page } from '../html.js';
-import { badge, card, fmtDate, pageHeader } from './ui.js';
+import { html, page, raw, type SafeHtml } from '../html.js';
+import { factList, flash, fmtDate, notice, pageHead, row, section, slug, table, tag } from './ui.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { deleteBridgeChannel } from '../../plugins/channel-bridge/store.js';
 import {
@@ -49,6 +49,22 @@ function bodyInt(body: unknown, key: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Where this page is read. Its forms still post to `/capture/...`. */
+const ROOMS = '/publishing/archive/rooms';
+
+/** A room's address within the page. */
+function roomAnchor(roomKey: string): string {
+  return `room-${slug(roomKey)}`;
+}
+
+/** The address of the room a record belongs to, with its `#`, or nothing when it is in none. */
+function anchorOfRecord(botProfileId: number, groupId: number): string {
+  const room = captureRoomState().rooms.find((r) =>
+    r.records.some((rec) => rec.botProfileId === botProfileId && rec.groupId === groupId),
+  );
+  return room ? `#${roomAnchor(room.key)}` : '';
+}
+
 export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): void {
   const { db } = ctx;
 
@@ -62,242 +78,277 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
       bot?: string;
       mode?: string;
     };
-  }>(
-    '/capture',
-    async (req, reply) => {
-      const csrf = req.session?.csrfToken ?? '';
-      const { rooms, decisions } = captureRoomState();
-      const profiles = await listBotOnboardingProfiles(db);
-      const assignments = await listCaptureAssignments(db);
-      const history = await listMembershipChanges(db, 25);
+  }>(ROOMS, async (req, reply) => {
+    const csrf = req.session?.csrfToken ?? '';
+    const { rooms, decisions } = captureRoomState();
+    const profiles = await listBotOnboardingProfiles(db);
+    const assignments = await listCaptureAssignments(db);
+    const history = await listMembershipChanges(db, 25);
 
-      const nameOf = (botProfileId: number | null): string =>
-        botProfileId === null
-          ? 'nobody'
-          : (profiles.find((p) => p.id === botProfileId)?.displayName ??
-            `bot ${String(botProfileId)}`);
+    const nameOf = (botProfileId: number | null): string =>
+      botProfileId === null
+        ? 'nobody'
+        : (profiles.find((p) => p.id === botProfileId)?.displayName ?? `bot ${String(botProfileId)}`);
 
-      /** The confirmation the operator is being asked for, if any. */
-      const pending = req.query.confirm ?? '';
-      /** The record a leave/clear confirmation is about, if any. */
-      const leaving = req.query.leaving ? Number.parseInt(req.query.leaving, 10) : null;
-      const leavingBot = req.query.bot ? Number.parseInt(req.query.bot, 10) : null;
+    /** The confirmation the operator is being asked for, if any. */
+    const pending = req.query.confirm ?? '';
+    const switchTo = bodyIntFromQuery(req.query);
+    /** The record a leave/clear confirmation is about, if any. */
+    const leaving = req.query.leaving ? Number.parseInt(req.query.leaving, 10) : null;
+    const leavingBot = req.query.bot ? Number.parseInt(req.query.bot, 10) : null;
 
-      reply.type('text/html');
-      return page({
-        title: 'Capture',
-        active: 'capture',
-        csrfToken: csrf,
-        body: html`
-          ${pageHeader(
-            'Capture',
-            'Which bot records which room. One bot captures a room; the others are still in it and still answer.',
-          )}
-          ${req.query.saved
-            ? html`<div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Saved.</div>`
-            : ''}
-          ${req.query.error
-            ? html`<div class="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">${req.query.error}</div>`
-            : ''}
+    const shown = decisions.filter((d) => rooms.some((r) => r.key === d.roomKey));
+    const recorded = shown.filter((d) => d.botProfileId !== null).length;
+    const undecided = shown.filter((d) => d.conflict).length;
 
-          ${!runtimeAdminAvailable()
-            ? html`<div class="mb-4 rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-                The bot is not running, so the rooms below are whatever was last read. Start it to
-                see the current membership.
-              </div>`
-            : ''}
+    const overview = section({
+      title: 'Who records what',
+      id: 'overview',
+      purpose: html`One bot records a room; every other bot in it is still there and still answers. A bot
+        may record once the ability "Archive capture" is on for it, under
+        <a href="/abilities">All abilities</a>. Here you say which of them does, room by room. So "on for
+        both" and "only one records it" are both true in a room two bots share.`,
+      scope: 'all',
+      body: html`<div class="cb">
+        ${factList([
+          ['Rooms known', String(shown.length)],
+          ['Recorded', `${String(recorded)} of ${String(shown.length)}`],
+          [
+            'Waiting for your choice',
+            undecided > 0
+              ? html`<span class="pb-amber"
+                  >${String(undecided)}: more than one bot could record, and one was chosen for now</span
+                >`
+              : 'None',
+          ],
+        ])}
+        <p class="mut sm pb-note">
+          A room is one real group. The chat core can list it more than once: once for each bot in it, and
+          once more for a membership that ended. So the bots are grouped by the members they share, not by
+          name, and the name shown is the group's own. "Local number" is what the chat core calls the room
+          for that one bot; it changes when the bot joins again.
+        </p>
+        <p class="mut sm pb-note">
+          "Leave" takes the bot out of the room and asks you first. "Clear record" removes what is left of a
+          membership that already ended. The archive is untouched by both.
+        </p>
+      </div>`,
+    });
 
-          ${card(
-            'Rooms',
-            html`<div class="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-                <strong>Two different things, and both are shown here.</strong>
-                The <em>capability</em> (on the
-                <a class="underline" href="/plugins">Plugins</a> page) means a bot MAY capture.
-                The <em>assignment</em> means it DOES, in one particular room. A room has exactly
-                one capturing bot, so in a room two bots share, both can have the capability on
-                and only one of them records it. That is not a fault and it is why "on for both"
-                and "Cinderella is capturing it" are both true at once.
-              </div>
-              <p class="mb-3 text-sm text-slate-500">
-                A room is one real group. It can appear more than once in the core - once per bot
-                that is in it, and once more for a membership that ended - so the rows below are
-                grouped by the members they share rather than by name. The name shown is the
-                group's own, not the core's local alias.
+    const roomSections = shown.map((d) => {
+      const room = rooms.find((r) => r.key === d.roomKey);
+      if (room === undefined) return html``;
+      const eligible = room.records.filter((r) => r.active);
+      const hasAssignment = assignments.some((a) =>
+        room.records.some((r) => r.botProfileId === a.botProfileId && r.groupId === a.groupId),
+      );
+      const state =
+        d.botProfileId === null
+          ? 'Recorded by nobody. Nothing said here is stored, so nothing from here can be published.'
+          : d.how === 'assigned'
+            ? `Recorded by ${nameOf(d.botProfileId)}. You chose this.`
+            : d.how === 'elected'
+              ? `Recorded by ${nameOf(d.botProfileId)}, chosen automatically.`
+              : `Recorded by ${nameOf(d.botProfileId)}, the only bot here that can.`;
+
+      const leavingRecord =
+        leaving === null ? undefined : room.records.find((r) => r.groupId === leaving && r.botProfileId === leavingBot);
+
+      const leaveConfirm =
+        leavingRecord === undefined
+          ? ''
+          : html`<div class="pb-confirm" data-confirming="leave">
+              <p class="pb-strong">
+                ${leavingRecord.current
+                  ? `Leave "${room.displayName}" as ${nameOf(leavingRecord.botProfileId)}?`
+                  : `Clear the leftover record for "${room.displayName}"?`}
               </p>
-              ${rooms.length === 0
-                ? html`<p class="text-sm text-slate-500">No rooms known yet.</p>`
-                : html`${decisions.map((d) => {
-                    const room = rooms.find((r) => r.key === d.roomKey);
-                    if (room === undefined) return html``;
-                    return html`<div class="mb-4 rounded-lg border ${d.conflict ? 'border-amber-300 bg-amber-50' : 'border-slate-200'} p-3">
-                      <div class="mb-2 flex flex-wrap items-center gap-2">
-                        <strong class="text-sm">${room.displayName}</strong>
-                        ${d.botProfileId === null
-                          ? badge('captured by nobody', 'slate')
-                          : badge(`captured by ${nameOf(d.botProfileId)}`, d.conflict ? 'amber' : 'green')}
-                        ${d.how === 'assigned' ? badge('you chose this', 'green') : ''}
-                        ${d.how === 'elected' ? badge('chosen automatically', 'amber') : ''}
-                        ${d.how === 'only' ? badge('the only one here', 'slate') : ''}
-                      </div>
-
-                      ${d.conflict
-                        ? html`<p class="mb-3 text-sm text-amber-900">
-                            <strong>More than one bot could capture this room.</strong>
-                            ${nameOf(d.botProfileId)} is doing it, chosen automatically because
-                            nobody has decided, so the archive keeps one copy rather than two.
-                            Choose below to make it deliberate.
-                          </p>`
-                        : ''}
-
-                      <table class="mb-3 w-full text-left text-sm">
-                        <thead>
-                          <tr class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                            <th class="py-1 pr-3">Bot</th><th class="py-1 pr-3">Group id</th>
-                            <th class="py-1 pr-3">Membership</th><th class="py-1 pr-3">Captures</th><th class="py-1"></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          ${room.records.map(
-                            (rec) => html`<tr class="border-b border-slate-100">
-                              <td class="py-1 pr-3">${nameOf(rec.botProfileId)}</td>
-                              <td class="py-1 pr-3 text-slate-500">${String(rec.groupId)}</td>
-                              <td class="py-1 pr-3">${rec.current ? badge('current', 'green') : badge('ended', 'slate')}</td>
-                              <td class="py-1 pr-3">
-                                ${/*
-                                  `active`, NOT `current`, and deliberately (D-190/D-203): this
-                                  column is the CAPTURE question, which fails OPEN so a status
-                                  the SDK adds later cannot silently stop an archive. Every
-                                  other cell in this row is the MEMBERSHIP question and uses
-                                  `current`, which fails closed. Do not unify them.
-                                */ ''}
-                                ${rec.active && rec.botProfileId === d.botProfileId && rec.groupId === d.groupId
-                                  ? badge('yes', 'green')
-                                  : html`<span class="text-slate-400">no</span>`}
-                              </td>
-                              <td class="py-1">
-                                ${leaving === rec.groupId && leavingBot === rec.botProfileId
-                                  ? html`<form method="post" action="/capture/leave" class="flex flex-wrap items-center gap-2">
-                                      <input type="hidden" name="_csrf" value="${csrf}" />
-                                      <input type="hidden" name="botProfileId" value="${String(rec.botProfileId)}" />
-                                      <input type="hidden" name="groupId" value="${String(rec.groupId)}" />
-                                      <input type="hidden" name="mode" value="${rec.current ? 'leave' : 'clear'}" />
-                                      <input type="hidden" name="confirmed" value="yes" />
-                                      <span class="text-xs text-amber-900">
-                                        ${rec.current
-                                          ? html`<strong>Leave "${room.displayName}" as ${nameOf(rec.botProfileId)}?</strong>
-                                              The group is told. Rejoining needs a fresh link. Everything already
-                                              archived from this room stays: the messages remain, stay published if
-                                              their sender consented, and stay searchable. Leaving stops new
-                                              messages arriving; it does not retract the old ones.`
-                                          : html`<strong>Clear the leftover record for "${room.displayName}"?</strong>
-                                              This membership is already over; only the local row goes. The archive
-                                              is untouched.`}
-                                      </span>
-                                      <button type="submit" class="rounded-lg bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-600">
-                                        ${rec.current ? 'Yes, leave it' : 'Yes, clear it'}
-                                      </button>
-                                      <a href="/capture" class="rounded-lg border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100">Cancel</a>
-                                    </form>`
-                                  : html`<form method="post" action="/capture/leave">
-                                      <input type="hidden" name="_csrf" value="${csrf}" />
-                                      <input type="hidden" name="botProfileId" value="${String(rec.botProfileId)}" />
-                                      <input type="hidden" name="groupId" value="${String(rec.groupId)}" />
-                                      <input type="hidden" name="mode" value="${rec.current ? 'leave' : 'clear'}" />
-                                      <button type="submit" class="rounded-lg border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100">
-                                        ${rec.current ? 'Leave' : 'Clear record'}
-                                      </button>
-                                    </form>`}
-                              </td>
-                            </tr>`,
-                          )}
-                        </tbody>
-                      </table>
-
-                      ${pending === d.roomKey
-                        ? html`<div class="rounded-lg border border-amber-400 bg-white p-3">
-                            <p class="mb-2 text-sm text-slate-800">
-                              <strong>Switch capture to ${nameOf(bodyIntFromQuery(req.query))}?</strong>
-                              ${nameOf(d.botProfileId)} stops recording this room and
-                              ${nameOf(bodyIntFromQuery(req.query))} starts, in one step, so nothing
-                              is recorded twice and nothing is missed in between.
-                            </p>
-                            <p class="mb-3 text-xs text-slate-600">
-                              What this does NOT change: everything already archived stays exactly as
-                              it is, and consent is unaffected. A member who opted in stays opted in,
-                              because consent is recorded per member and not per bot or per room.
-                              What it does change: messages from now on are recorded by the new bot.
-                            </p>
-                            <form method="post" action="/capture/assign" class="flex gap-2">
-                              <input type="hidden" name="_csrf" value="${csrf}" />
-                              <input type="hidden" name="roomKey" value="${d.roomKey}" />
-                              <input type="hidden" name="botProfileId" value="${String(bodyIntFromQuery(req.query) ?? '')}" />
-                              <input type="hidden" name="confirmed" value="yes" />
-                              <button type="submit" class="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-500">
-                                Yes, switch it
-                              </button>
-                              <a href="/capture" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100">Cancel</a>
-                            </form>
-                          </div>`
-                        : html`<form method="post" action="/capture/assign" class="flex flex-wrap items-end gap-2">
-                            <input type="hidden" name="_csrf" value="${csrf}" />
-                            <input type="hidden" name="roomKey" value="${d.roomKey}" />
-                            <label class="block">
-                              <span class="mb-1 block text-xs font-medium text-slate-700">Capture this room with</span>
-                              <select name="botProfileId" class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
-                                ${room.records
-                                  .filter((r) => r.active)
-                                  .map(
-                                    (r) => html`<option value="${String(r.botProfileId)}" ${r.botProfileId === d.botProfileId ? 'selected' : ''}>
-                                      ${nameOf(r.botProfileId)}
-                                    </option>`,
-                                  )}
-                              </select>
-                            </label>
-                            <button type="submit" class="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700">
-                              Set
-                            </button>
-                            ${assignments.some((a) =>
-                              room.records.some((r) => r.botProfileId === a.botProfileId && r.groupId === a.groupId),
-                            )
-                              ? html`<button
-                                  type="submit"
-                                  formaction="/capture/clear"
-                                  class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100"
-                                >
-                                  Let it choose automatically
-                                </button>`
-                              : ''}
-                          </form>`}
-                    </div>`;
-                  })}`}`,
-          )}
-
-          ${card(
-            'Membership history',
-            html`<p class="mb-3 text-sm text-slate-500">
-                When a bot joined or left a room, and how. A join by link used to leave no trace
-                anywhere, which is why one went unnoticed.
+              <p>
+                ${leavingRecord.current
+                  ? `The group is told. Rejoining needs a fresh link. Everything already archived from this room
+                     stays: the messages remain, stay published if their sender consented, and stay searchable.
+                     Leaving stops new messages arriving; it does not retract the old ones.`
+                  : `This membership is already over; only the local row goes. The archive is untouched.`}
               </p>
-              ${history.length === 0
-                ? html`<p class="text-sm text-slate-500">Nothing recorded yet.</p>`
-                : html`<table class="w-full text-left text-sm">
-                    <tbody>
-                      ${history.map(
-                        (h) => html`<tr class="border-b border-slate-100">
-                          <td class="whitespace-nowrap py-2 pr-3 text-slate-500">${fmtDate(h.at.toISOString())}</td>
-                          <td class="py-2 pr-3">${nameOf(h.botProfileId)}</td>
-                          <td class="py-2 pr-3">${h.change === 'joined' ? badge('joined', 'green') : badge('left', 'slate')}</td>
-                          <td class="py-2 pr-3">${h.groupName}</td>
-                          <td class="py-2 text-slate-500">${h.how}</td>
-                        </tr>`,
-                      )}
-                    </tbody>
-                  </table>`}`,
-          )}
-        `,
+              <form method="post" action="/capture/leave" class="pb-acts">
+                <input type="hidden" name="_csrf" value="${csrf}" />
+                <input type="hidden" name="botProfileId" value="${String(leavingRecord.botProfileId)}" />
+                <input type="hidden" name="groupId" value="${String(leavingRecord.groupId)}" />
+                <input type="hidden" name="mode" value="${leavingRecord.current ? 'leave' : 'clear'}" />
+                <input type="hidden" name="confirmed" value="yes" />
+                <button type="submit" class="bt b3">${leavingRecord.current ? 'Yes, leave it' : 'Yes, clear it'}</button>
+                <a href="${ROOMS}#${roomAnchor(room.key)}" class="bt b2">Cancel</a>
+              </form>
+            </div>`;
+
+      const switchConfirm =
+        pending === d.roomKey
+          ? html`<div class="pb-confirm" data-confirming="switch">
+              <p class="pb-strong">Switch recording to ${nameOf(switchTo)}?</p>
+              <p>
+                ${nameOf(d.botProfileId)} stops recording this room and ${nameOf(switchTo)} starts, in one step,
+                so nothing is recorded twice and nothing is missed in between.
+              </p>
+              <p class="mut">
+                What this does not change: everything already archived stays exactly as it is, and consent is
+                unaffected. A member who opted in stays opted in, because consent is recorded per member and
+                not per bot or per room. What it does change: messages from now on are recorded by the new bot.
+              </p>
+              <form method="post" action="/capture/assign" class="pb-acts">
+                <input type="hidden" name="_csrf" value="${csrf}" />
+                <input type="hidden" name="roomKey" value="${d.roomKey}" />
+                <input type="hidden" name="botProfileId" value="${String(switchTo ?? '')}" />
+                <input type="hidden" name="confirmed" value="yes" />
+                <button type="submit" class="bt b1">Yes, switch it</button>
+                <a href="${ROOMS}#${roomAnchor(room.key)}" class="bt b2">Cancel</a>
+              </form>
+            </div>`
+          : '';
+
+      const chooser: SafeHtml =
+        eligible.length === 0
+          ? html``
+          : html`<form method="post" action="/capture/assign" class="pb-inline">
+              <input type="hidden" name="_csrf" value="${csrf}" />
+              <input type="hidden" name="roomKey" value="${d.roomKey}" />
+              <span class="fw"
+                ><select name="botProfileId" class="fd" aria-label="Record ${room.displayName} with">
+                  ${eligible.map(
+                    (r) =>
+                      html`<option value="${String(r.botProfileId)}" ${r.botProfileId === d.botProfileId ? raw('selected') : ''}>
+                        ${nameOf(r.botProfileId)}
+                      </option>`,
+                  )}
+                </select></span
+              >
+              <button type="submit" class="bt b1">Set</button>
+              ${hasAssignment
+                ? html`<button type="submit" formaction="/capture/clear" class="bt b2">Let it choose automatically</button>`
+                : ''}
+            </form>`;
+
+      const choose =
+        pending === d.roomKey
+          ? null
+          : row({
+              label: 'Record this room with',
+              id: `${roomAnchor(room.key)}-with`,
+              hint:
+                'The bot you choose starts and the other stops in one step, so nothing is recorded twice and nothing is missed. Changing it asks you first.',
+              ...(eligible.length === 0
+                ? {
+                    blocked:
+                      'No bot is a member of this room any more, so nobody can record it. A bot has to join it first.',
+                  }
+                : { control: chooser, free: true }),
+              ...(d.conflict
+                ? {
+                    warn: `More than one bot could record this room. ${nameOf(d.botProfileId)} does it for now, chosen automatically because nobody has decided, so the archive keeps one copy and not two. Choose here to make it deliberate.`,
+                  }
+                : {}),
+            });
+
+      const recordRows = table(
+        ['Bot', 'Local number', 'Membership', 'Records this room', ''],
+        room.records.map(
+          (rec) => html`<tr>
+            <td class="pb-strong" data-l="Bot">${nameOf(rec.botProfileId)}</td>
+            <td class="mut" data-l="Local number">${String(rec.groupId)}</td>
+            <td data-l="Membership">${rec.current ? tag('member', 'on') : tag('ended', 'off')}</td>
+            <td data-l="Records this room">
+              ${/*
+                `active`, NOT `current`, and deliberately (D-190/D-203): this
+                column is the CAPTURE question, which fails OPEN so a status
+                the SDK adds later cannot silently stop an archive. Every
+                other cell in this row is the MEMBERSHIP question and uses
+                `current`, which fails closed. Do not unify them.
+              */ ''}
+              ${rec.active && rec.botProfileId === d.botProfileId && rec.groupId === d.groupId
+                ? tag('yes', 'on')
+                : html`<span class="mut">no</span>`}
+            </td>
+            <td>
+              ${leavingRecord === rec
+                ? html`<span class="mut sm">Asked above</span>`
+                : html`<form method="post" action="/capture/leave" class="admin-action-form">
+                    <input type="hidden" name="_csrf" value="${csrf}" />
+                    <input type="hidden" name="botProfileId" value="${String(rec.botProfileId)}" />
+                    <input type="hidden" name="groupId" value="${String(rec.groupId)}" />
+                    <input type="hidden" name="mode" value="${rec.current ? 'leave' : 'clear'}" />
+                    <button type="submit" class="bt bt-s b2">${rec.current ? 'Leave' : 'Clear record'}</button>
+                  </form>`}
+            </td>
+          </tr>`,
+        ),
+        560,
+      );
+
+      return section({
+        title: room.displayName,
+        id: roomAnchor(room.key),
+        purpose: state,
+        scope: 'This room',
+        aside:
+          d.botProfileId === null
+            ? tag('recorded by nobody', 'off')
+            : d.conflict
+              ? tag(`recorded by ${nameOf(d.botProfileId)}, not decided`, 'warn')
+              : tag(`recorded by ${nameOf(d.botProfileId)}`, 'on'),
+        rows: [choose],
+        body: html`${switchConfirm}${leaveConfirm}<div class="pb-cards">${recordRows}</div>`,
       });
-    },
-  );
+    });
+
+    const membership = section({
+      title: 'Membership history',
+      id: 'history',
+      purpose: 'When a bot joined or left a room, and how. The 25 newest entries.',
+      scope: 'all',
+      body:
+        history.length === 0
+          ? html`<div class="cb mut">Nothing recorded yet.</div>`
+          : table(
+              ['When', 'Bot', 'What', 'Room', 'How'],
+              history.map(
+                (h) => html`<tr>
+                  <td class="mut pb-nowrap">${fmtDate(h.at.toISOString())}</td>
+                  <td>${nameOf(h.botProfileId)}</td>
+                  <td>${h.change === 'joined' ? tag('joined', 'on') : tag('left', 'off')}</td>
+                  <td>${h.groupName}</td>
+                  <td class="mut">${h.how}</td>
+                </tr>`,
+              ),
+              560,
+            ),
+    });
+
+    reply.type('text/html');
+    return page({
+      title: 'Rooms and bots',
+      active: 'publishing:archive',
+      csrfToken: csrf,
+      body: html`
+        ${pageHead('publishing:archive', { tab: 'rooms' })} ${flash(req.query)}
+        ${!runtimeAdminAvailable()
+          ? notice(
+              'plain',
+              'She is not running',
+              'The rooms below are whatever was last read. Start her to see the current membership.',
+            )
+          : ''}
+        ${overview}
+        ${shown.length === 0
+          ? section({
+              title: 'Rooms',
+              id: 'rooms',
+              scope: 'all',
+              purpose: 'No room is known yet. A room appears here once a bot has joined a group.',
+            })
+          : roomSections}
+        ${membership}
+      `,
+    });
+  });
 
   /* ── actions ──────────────────────────────────────────────────────────────── */
 
@@ -309,7 +360,7 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
     const room = rooms.find((r) => r.key === roomKey);
     const decision = decisions.find((d) => d.roomKey === roomKey);
     if (room === undefined || decision === undefined || botProfileId === null) {
-      return reply.redirect('/capture?error=No+such+room.');
+      return reply.redirect(`${ROOMS}?error=No+such+room.`);
     }
 
     // THE WARNING. Assigning to a bot that is not the current capturer, in a room that
@@ -318,14 +369,14 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
     const changing = decision.botProfileId !== botProfileId;
     if (alreadyCaptured && changing && !confirmed) {
       return reply.redirect(
-        `/capture?confirm=${encodeURIComponent(roomKey)}&to=${String(botProfileId)}`,
+        `${ROOMS}?confirm=${encodeURIComponent(roomKey)}&to=${String(botProfileId)}#${roomAnchor(roomKey)}`,
       );
     }
 
     const record = room.records.find((r) => r.botProfileId === botProfileId && r.active);
     if (record === undefined) {
       return reply.redirect(
-        `/capture?error=${encodeURIComponent('That bot is not currently a member of that room.')}`,
+        `${ROOMS}?error=${encodeURIComponent('That bot is not currently a member of that room.')}`,
       );
     }
 
@@ -345,7 +396,7 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
       botProfileId,
       groupId: record.groupId,
     });
-    return reply.redirect('/capture?saved=1');
+    return reply.redirect(`${ROOMS}?saved=1`);
   });
 
   /**
@@ -362,13 +413,13 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
     const groupId = bodyInt(req.body, 'groupId');
     const mode = bodyStr(req.body, 'mode') === 'clear' ? 'clear' : 'leave';
     if (botProfileId === null || groupId === null) {
-      return reply.redirect('/capture?error=Pick+a+room+first.');
+      return reply.redirect(`${ROOMS}?error=Pick+a+room+first.`);
     }
     // Named confirmation. Leaving is not undoable from here: rejoining needs a link the bot
     // does not keep.
     if (bodyStr(req.body, 'confirmed') !== 'yes') {
       return reply.redirect(
-        `/capture?leaving=${String(groupId)}&bot=${String(botProfileId)}&mode=${mode}`,
+        `${ROOMS}?leaving=${String(groupId)}&bot=${String(botProfileId)}&mode=${mode}${anchorOfRecord(botProfileId, groupId)}`,
       );
     }
     try {
@@ -411,11 +462,11 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
           how: 'console',
         });
       }
-      return reply.redirect('/capture?saved=1');
+      return reply.redirect(`${ROOMS}?saved=1`);
     } catch (err) {
       const message = describeChatError(err);
       log.error(`capture console: ${mode} failed`, { botProfileId, groupId, error: message });
-      return reply.redirect(`/capture?error=${encodeURIComponent(message)}`);
+      return reply.redirect(`${ROOMS}?error=${encodeURIComponent(message)}`);
     }
   });
 
@@ -423,13 +474,13 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
     const roomKey = bodyStr(req.body, 'roomKey');
     const { rooms } = captureRoomState();
     const room = rooms.find((r) => r.key === roomKey);
-    if (room === undefined) return reply.redirect('/capture?error=No+such+room.');
+    if (room === undefined) return reply.redirect(`${ROOMS}?error=No+such+room.`);
     await clearCaptureAssignments(
       db,
       room.records.map((r) => ({ botProfileId: r.botProfileId, groupId: r.groupId })),
     );
     await writeAudit(db, req.session?.username ?? 'unknown', 'capture.clear', `room:${roomKey}`, {});
-    return reply.redirect('/capture?saved=1');
+    return reply.redirect(`${ROOMS}?saved=1`);
   });
 }
 

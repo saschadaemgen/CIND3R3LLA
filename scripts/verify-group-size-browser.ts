@@ -110,7 +110,7 @@ async function main(): Promise<void> {
     await sleep(900);
     await b.run(b.page, `(function(){var f=document.querySelector('form');f.elements.username.value='operator';f.elements.password.value='verify-full-view-password';f.requestSubmit();})()`);
     await sleep(1800);
-    await b.send('Page.navigate', { url: `${STREAM}/embeds/${stage.limited}` }, b.page);
+    await b.send('Page.navigate', { url: `${STREAM}/publishing/streams/${stage.limited}` }, b.page);
     await sleep(1500);
     const press = async (box: string): Promise<void> => {
       const p = JSON.parse(await b.run<string>(b.page, `(function(){var e=document.querySelector('[name=${box}]');e.scrollIntoView({block:'center',behavior:'instant'});var r=e.getBoundingClientRect();return JSON.stringify([r.left+r.width/2,r.top+r.height/2])})()`)) as [number, number];
@@ -124,7 +124,7 @@ async function main(): Promise<void> {
     if (SHOTS) await b.shot(`${SHOTS}/admin.png`);
     await press('size_show');
     if (SHOTS) await b.shot(`${SHOTS}/admin-off.png`);
-    check('  and it looks like it', Number(await b.run<string>(b.page, `getComputedStyle(document.querySelector('[name=size_roles]').closest('label')).opacity`)) < 0.7);
+    check('  and it looks like it', Number(await b.run<string>(b.page, `getComputedStyle(document.querySelector('[name=size_roles]').closest('label').querySelector('.trk')).opacity`)) < 0.7);
     check('the first unticked: the second is not to be had', (await b.run<string>(b.page, boxes)).endsWith(',true') && (await b.run<string>(b.page, boxes)).startsWith('false'));
     await press('size_show');
     check('  and is again', (await b.run<string>(b.page, boxes)) === 'true,true,false');

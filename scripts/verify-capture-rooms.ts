@@ -460,21 +460,21 @@ function sectionPage(): void {
   const code = page.replace(/\/\*[\s\S]*?\*\//g, '');
 
   check(
-    'the membership badge reads `current`',
-    code.includes("rec.current ? badge('current', 'green') : badge('ended', 'slate')"),
+    'the membership tag reads `current`',
+    code.includes("rec.current ? tag('member', 'on') : tag('ended', 'off')"),
   );
   check(
     '  and the leave/clear mode is chosen by `current`, on BOTH forms',
-    (code.match(/name="mode" value="\$\{rec\.current \? 'leave' : 'clear'\}"/g) ?? []).length === 2,
+    (code.match(/name="mode" value="\$\{(rec|leavingRecord)\.current \? 'leave' : 'clear'\}"/g) ?? []).length === 2,
   );
   check(
     '  and both button labels follow it',
     code.includes("rec.current ? 'Leave' : 'Clear record'") &&
-      code.includes("rec.current ? 'Yes, leave it' : 'Yes, clear it'"),
+      code.includes("leavingRecord.current ? 'Yes, leave it' : 'Yes, clear it'"),
   );
   check(
     'MUTATION: no membership decision still reads `active`',
-    !code.includes("rec.active ? badge") && !code.includes("value=\"${rec.active ? 'leave'"),
+    !/(rec|leavingRecord)\.active \? (badge|tag)/.test(code) && !/value="\$\{(rec|leavingRecord)\.active \? 'leave'/.test(code),
   );
   // POSITIVE CONTROL. Every assertion above passes against a page that deleted `active`
   // entirely, which would silently convert the capture question into a membership one.

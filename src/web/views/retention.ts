@@ -1,5 +1,5 @@
 /**
- * The Retention page (CCB-S5-054, D-240).
+ * Publishing, Retention, Messages (CCB-S5-054, D-240; its place and look CCB-S6-035).
  *
  * What the archive stops keeping, and when. Its own page rather than a card on Capture,
  * because it holds a DECISION rather than a status: three controls that between them
@@ -27,8 +27,8 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { ViewContext } from '../server.js';
-import { html, page } from '../html.js';
-import { badge, card, fmtDate, pageHeader } from './ui.js';
+import { html, page, raw } from '../html.js';
+import { field, fmtDate, notice, pageHead, row, section, statusTile, statusTiles, table, tag } from './ui.js';
 import {
   DEFAULT_RETENTION,
   RETENTION_MAX_HOURS,
@@ -90,11 +90,14 @@ function bodyStr(body: unknown, key: string): string {
   return typeof v === 'string' ? v : '';
 }
 
+/** Where this page is read. Its forms still post to `/retention/...`. */
+const RETENTION = '/publishing/retention';
+
 export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): void {
   const { db } = ctx;
 
   app.get<{ Querystring: { saved?: string; error?: string; swept?: string } }>(
-    '/retention',
+    RETENTION,
     async (req, reply) => {
       const csrf = req.session?.csrfToken ?? '';
       const settings = await getRetentionSettings(db);
@@ -103,195 +106,186 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
       const tombstones = await tombstoneCount(db);
       const lastSwept = await lastSweptAt(db);
       const nextRun = nextMidnight(new Date());
-      const core = runtimeAdminAvailable()
+      const running = runtimeAdminAvailable();
+      const core = running
         ? await readCoreRetention()
         : { ok: [], failed: [] as { displayName: string; error: string }[] };
+
+      const what = section({
+        title: 'What is removed, and what stays',
+        id: 'what',
+        purpose:
+          'Publishing has always needed consent. Keeping did not: everything said in a room was kept, whether its author had agreed to anything or not. This page ends that.',
+        scope: 'all',
+        body: html`<div class="cb pb-prose">
+          <p class="pb-say">The content is gone. The fact that a message existed is not.</p>
+          <p>
+            A removed message keeps its outline: which room, which member id, when, and what kind of thing it
+            was. It keeps nothing it said: no text, no link, no picture, no display name, and the file is
+            removed from disk. That outline is what lets moderation counts, deletion records and recording
+            stay correct.
+          </p>
+          <p>
+            Only messages from members who have <strong>never touched consent at all</strong> are removed:
+            never agreed, never withdrew, never hid or restored anything. A member who has ever dealt with it
+            keeps everything, in whatever state they chose. Nothing published is ever touched, and nothing
+            removed could ever have become public: agreeing only publishes what is said afterwards.
+          </p>
+        </div>`,
+      });
+
+      const tiles = statusTiles([
+        statusTile('Waiting to be removed', String(waiting), 'Older than the limit, right now'),
+        statusTile('Already removed', String(tombstones), 'Messages that hold no content any more'),
+        statusTile(
+          'Next run',
+          settings.enabled ? 'Midnight' : 'Off',
+          settings.enabled ? fmtDate(nextRun.toISOString()) : 'Nothing is being removed',
+        ),
+        statusTile('Last removed', lastSwept === null ? 'Never' : fmtDate(lastSwept), 'When a message last lost its content'),
+      ]);
+
+      const automatic = section({
+        title: 'Messages nobody agreed to publish',
+        id: 'messages',
+        purpose:
+          'How long the archive keeps what such a member said, and whether it is removed by itself. It ships switched off, so nothing is removed until you have read the number above and switched it on.',
+        scope: 'all',
+        form: { action: '/retention/settings', csrf },
+        rows: [
+          row({
+            label: 'Remove them automatically',
+            hint: 'Once a night, at midnight on this host, everything older than the limit below is removed. It does not run when she starts, so a restart never brings a removal forward.',
+            control: field.toggle('enabled', settings.enabled, { value: 'yes', def: DEFAULT_RETENTION.enabled }),
+          }),
+          row({
+            label: 'Keep them for',
+            hint: '24 hours is the shortest. Her memory of the chat never looks back further than 12 hours, so nothing she does needs more. Choose longer if you want time to look at what arrived.',
+            control: field.select(
+              'hours',
+              String(settings.hours),
+              BOUND_CHOICES.map((c): [string, string] => [String(c.hours), c.label]),
+              { def: String(DEFAULT_RETENTION.hours) },
+            ),
+          }),
+        ],
+      });
+
+      const now = section({
+        title: 'Remove now',
+        id: 'now',
+        purpose: 'One run at once, with the limit that is saved above, whether automatic removal is on or off.',
+        scope: 'all',
+        rows: [
+          row({
+            label: `${String(waiting)} message${waiting === 1 ? ' is' : 's are'} older than the limit`,
+            id: 'remove-now',
+            hint:
+              waiting === 0
+                ? 'Nothing is older than the limit right now, so a run would remove nothing.'
+                : 'Their content is removed and their files are deleted from disk. This cannot be undone.',
+            control: html`<form method="post" action="/retention/sweep" class="admin-action-form">
+              <input type="hidden" name="_csrf" value="${csrf}" />
+              <button
+                type="submit"
+                class="bt b3"
+                data-confirm="Remove the content of ${String(waiting)} message${waiting === 1 ? '' : 's'} now? This cannot be undone."
+              >
+                Remove now (${String(waiting)} message${waiting === 1 ? '' : 's'})
+              </button>
+            </form>`,
+            free: true,
+          }),
+        ],
+      });
+
+      const coreSelected = core.ok[0]?.seconds;
+      const coreSection = section({
+        title: "The chat core's own copy",
+        id: 'core',
+        purpose: html`SimpleX, the chat program she runs on, keeps its own full copy of every room on this
+          machine, and by default for ever. It also keeps the text of messages members have
+          <strong>deleted</strong>: a delete older than 78 hours is refused outright, and a normal delete marks
+          the item and does not empty it. Removing from the archive and leaving this would keep the promise in
+          one database and break it in the one beside it.`,
+        scope: 'all',
+        rows: [
+          row({
+            label: 'The chat core keeps messages for',
+            id: 'core-keeps',
+            hint: html`One answer for the whole machine, not one per bot.
+              <strong>This takes effect immediately, not just from now on.</strong> A shorter time makes the
+              core delete everything already older than it, at once, for every bot on this host. There is no
+              undo and no export first.`,
+            ...(running
+              ? {
+                  control: html`<form method="post" action="/retention/core" class="pb-inline">
+                    <input type="hidden" name="_csrf" value="${csrf}" />
+                    <input type="hidden" name="confirmed" value="yes" />
+                    <span class="fw"
+                      ><select name="seconds" class="fd" aria-label="The chat core keeps messages for">
+                        ${CORE_TTL_CHOICES.map(
+                          (c) =>
+                            html`<option value="${String(c.seconds)}" ${coreSelected === c.seconds ? raw('selected') : ''}>
+                              ${c.label}
+                            </option>`,
+                        )}
+                      </select></span
+                    >
+                    <button
+                      type="submit"
+                      class="bt b3"
+                      data-confirm="Apply this to every bot? Everything in the chat core that is already older is deleted at once."
+                    >
+                      Apply to every bot
+                    </button>
+                  </form>`,
+                  free: true,
+                }
+              : {
+                  blocked:
+                    'She is not running, so the chat core cannot be asked what it keeps. Start her to see and change this.',
+                }),
+          }),
+        ],
+        body: running
+          ? table(
+              ['Bot', 'Its core keeps messages for', ''],
+              [
+                ...core.ok.map(
+                  (c) => html`<tr>
+                    <td class="pb-strong">${c.displayName}</td>
+                    <td>${describeCoreTtl(c.seconds)}</td>
+                    <td class="mut">${c.seconds === 0 ? 'keeps everything' : 'deletes what is older'}</td>
+                  </tr>`,
+                ),
+                ...core.failed.map(
+                  (f) => html`<tr>
+                    <td class="pb-strong">${f.displayName}</td>
+                    <td>${tag('could not be read', 'warn')}</td>
+                    <td class="mut">${f.error}</td>
+                  </tr>`,
+                ),
+              ],
+              480,
+            )
+          : html``,
+      });
+
+      const said = req.query.error
+        ? notice('warn', 'That did not work', req.query.error)
+        : req.query.swept
+          ? notice('ok', `${req.query.swept} message(s) now hold no content.`)
+          : req.query.saved
+            ? notice('ok', 'Saved')
+            : '';
 
       reply.type('text/html');
       return page({
         title: 'Retention',
-        active: 'retention',
+        active: 'publishing:retention',
         csrfToken: csrf,
-        body: html`
-          ${pageHeader(
-            'Retention',
-            'How long the archive keeps content nobody agreed to, and how long the SimpleX core keeps its own copy.',
-          )}
-          ${req.query.saved
-            ? html`<div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Saved.</div>`
-            : ''}
-          ${req.query.swept
-            ? html`<div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-                ${req.query.swept} message(s) now hold no content.
-              </div>`
-            : ''}
-          ${req.query.error
-            ? html`<div class="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">${req.query.error}</div>`
-            : ''}
-
-          ${card(
-            'What this does',
-            html`<p class="mb-3 text-sm text-slate-700">
-                Publication has always needed consent. Storage did not: everything said in a
-                room was kept, whether the member had opted in or not. This page is what
-                closes that, and it is worth being able to say exactly what it leaves behind.
-              </p>
-              <p class="mb-3 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-base font-medium text-slate-900">
-                The content is gone. The fact that a message existed is not.
-              </p>
-              <p class="mb-3 text-sm text-slate-700">
-                A swept message keeps its skeleton: which room, which member id, when, and what
-                kind of thing it was. It keeps nothing it said - no text, no link, no picture,
-                no display name, and the media file is removed from disk. That skeleton is what
-                lets moderation counts, deletion records and capture stay correct instead of
-                quietly losing rows.
-              </p>
-              <p class="text-sm text-slate-700">
-                Only messages from members who have <strong>never touched consent at all</strong>
-                are swept - never opted in, never opted out, never hidden or restored anything.
-                A member who has ever engaged with it keeps everything, in whatever state they
-                chose. Nothing published is ever touched, and nothing swept could ever have
-                become published: opting in only publishes what you say <em>afterwards</em>.
-              </p>`,
-          )}
-
-          ${card(
-            'The archive',
-            html`<div class="mb-4 grid gap-3 sm:grid-cols-3">
-                <div class="rounded-lg border border-slate-200 px-3 py-2">
-                  <div class="text-xs uppercase tracking-wide text-slate-500">Waiting to be swept</div>
-                  <div class="text-2xl font-semibold text-slate-900">${String(waiting)}</div>
-                  <div class="text-xs text-slate-500">past the current bound, right now</div>
-                </div>
-                <div class="rounded-lg border border-slate-200 px-3 py-2">
-                  <div class="text-xs uppercase tracking-wide text-slate-500">Already swept</div>
-                  <div class="text-2xl font-semibold text-slate-900">${String(tombstones)}</div>
-                  <div class="text-xs text-slate-500">rows holding no content</div>
-                </div>
-                <div class="rounded-lg border border-slate-200 px-3 py-2">
-                  <div class="text-xs uppercase tracking-wide text-slate-500">Next sweep</div>
-                  <div class="text-2xl font-semibold text-slate-900">
-                    ${settings.enabled ? 'Midnight' : 'Off'}
-                  </div>
-                  <div class="text-xs text-slate-500">
-                    ${settings.enabled
-                      ? html`${fmtDate(nextRun.toISOString())}`
-                      : 'nothing is being removed'}
-                  </div>
-                </div>
-              </div>
-              <form method="post" action="/retention/settings" class="flex flex-wrap items-end gap-3">
-                <input type="hidden" name="_csrf" value="${csrf}" />
-                <label class="block">
-                  <span class="mb-1 block text-xs font-medium text-slate-700">Keep unconsented content for</span>
-                  <select name="hours" class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
-                    ${BOUND_CHOICES.map(
-                      (c) => html`<option value="${String(c.hours)}" ${c.hours === settings.hours ? 'selected' : ''}>
-                        ${c.label}
-                      </option>`,
-                    )}
-                  </select>
-                </label>
-                <label class="flex items-center gap-2 pb-2 text-sm text-slate-700">
-                  <input type="checkbox" name="enabled" value="yes" ${settings.enabled ? 'checked' : ''} />
-                  Sweep automatically
-                </label>
-                <button type="submit" class="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700">
-                  Save
-                </button>
-              </form>
-              <p class="mt-3 text-xs text-slate-500">
-                The bound is an AGE and the schedule is a TIME, and they are separate: the sweep
-                runs once a night at midnight on this host and takes everything older than the
-                bound. It does not run at startup, so restarting the bot never brings an erasure
-                forward. 24 hours is the shortest offered and is what a new deployment gets: the
-                only thing that reads a message's content after the fact is her conversation
-                memory, which cannot look back further than 12 hours at any setting. The longer
-                bounds are there for a longer moderation rhythm, or simply to have a week to look
-                at what arrived. Sweeping ships switched off, so nothing is removed until the
-                number above has been read and this has been turned on.
-                ${lastSwept === null
-                  ? html`Nothing has been swept yet.`
-                  : html`Last swept ${fmtDate(lastSwept)}.`}
-              </p>
-              <form method="post" action="/retention/sweep" class="mt-4 border-t border-slate-200 pt-4">
-                <input type="hidden" name="_csrf" value="${csrf}" />
-                <button
-                  type="submit"
-                  class="rounded-lg border border-amber-400 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-100"
-                >
-                  Sweep now (${String(waiting)} message${waiting === 1 ? '' : 's'})
-                </button>
-                <span class="ml-2 text-xs text-slate-500">
-                  Runs one pass immediately, whether automatic sweeping is on or off. This cannot
-                  be undone.
-                </span>
-              </form>`,
-          )}
-
-          ${card(
-            "The SimpleX core's own copy",
-            html`<p class="mb-3 text-sm text-slate-700">
-                The core keeps its own full copy of every room on this machine, and by default
-                it keeps it for ever. It also keeps the text of messages members have
-                <strong>deleted</strong>: a delete older than 78 hours is refused outright, and
-                a normal delete marks the item rather than emptying it. Sweeping the archive and
-                leaving this is a promise kept in one database and broken in the one beside it.
-              </p>
-              <div class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                <strong>This takes effect immediately, not just from now on.</strong> Setting a
-                shorter retention makes the core delete everything already older than it, at
-                once, for every profile on this host. There is no undo and no export first.
-              </div>
-              ${!runtimeAdminAvailable()
-                ? html`<p class="text-sm text-slate-500">
-                    The bot is not running, so the core cannot be asked what it is keeping. Start
-                    it to see and change this.
-                  </p>`
-                : html`
-                    <table class="mb-3 w-full text-left text-sm">
-                      <tbody>
-                        ${core.ok.map(
-                          (c) => html`<tr class="border-b border-slate-100">
-                            <td class="py-2 pr-3 font-medium">${c.displayName}</td>
-                            <td class="py-2 pr-3">${describeCoreTtl(c.seconds)}</td>
-                            <td class="py-2 text-slate-500">
-                              ${c.seconds === 0 ? 'keeps everything' : 'expires older items'}
-                            </td>
-                          </tr>`,
-                        )}
-                        ${core.failed.map(
-                          (f) => html`<tr class="border-b border-slate-100">
-                            <td class="py-2 pr-3 font-medium">${f.displayName}</td>
-                            <td class="py-2 pr-3">${badge('could not read', 'red')}</td>
-                            <td class="py-2 text-slate-500">${f.error}</td>
-                          </tr>`,
-                        )}
-                      </tbody>
-                    </table>
-                    <form method="post" action="/retention/core" class="flex flex-wrap items-end gap-3">
-                      <input type="hidden" name="_csrf" value="${csrf}" />
-                      <label class="block">
-                        <span class="mb-1 block text-xs font-medium text-slate-700">The core keeps items for</span>
-                        <select name="seconds" class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
-                          ${CORE_TTL_CHOICES.map(
-                            (c) => html`<option value="${String(c.seconds)}" ${core.ok[0]?.seconds === c.seconds ? 'selected' : ''}>
-                              ${c.label}
-                            </option>`,
-                          )}
-                        </select>
-                      </label>
-                      <input type="hidden" name="confirmed" value="yes" />
-                      <button type="submit" class="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700">
-                        Apply to every profile
-                      </button>
-                    </form>
-                    <p class="mt-2 text-xs text-slate-500">
-                      This is one answer for the whole host rather than a per-bot setting: the
-                      question is how long this machine keeps a second copy of everything.
-                    </p>`}`,
-          )}
-        `,
+        body: html`${pageHead('publishing:retention', { tab: 'messages' })}${said}${what}${tiles}${automatic}${now}${coreSection}`,
       });
     },
   );
@@ -309,7 +303,7 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
       enabled: saved.enabled,
       hours: saved.hours,
     });
-    return reply.redirect('/retention?saved=1');
+    return reply.redirect(`${RETENTION}?saved=1`);
   });
 
   app.post<{ Body: Record<string, unknown> }>('/retention/sweep', async (req, reply) => {
@@ -329,18 +323,18 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
         swept: outcome.swept,
         filesRemoved: outcome.filesRemoved,
       });
-      return reply.redirect(`/retention?swept=${String(outcome.swept)}`);
+      return reply.redirect(`${RETENTION}?swept=${String(outcome.swept)}#now`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       log.error(`retention console: the sweep failed: ${message}`);
-      return reply.redirect(`/retention?error=${encodeURIComponent(message)}`);
+      return reply.redirect(`${RETENTION}?error=${encodeURIComponent(message)}`);
     }
   });
 
   app.post<{ Body: Record<string, unknown> }>('/retention/core', async (req, reply) => {
     const seconds = Number.parseInt(bodyStr(req.body, 'seconds'), 10);
     if (!Number.isFinite(seconds) || seconds < 0) {
-      return reply.redirect('/retention?error=Pick+a+retention+first.');
+      return reply.redirect(`${RETENTION}?error=Pick+a+time+first.`);
     }
     const result = await setCoreRetention(seconds);
     await writeAudit(db, req.session?.username ?? 'unknown', 'retention.core', 'simplex', {
@@ -354,11 +348,11 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
       // refused is the shape that leaves an unswept copy nobody knows about.
       const failed = result.failed.map((f) => `${f.displayName}: ${f.error}`).join('; ');
       return reply.redirect(
-        `/retention?error=${encodeURIComponent(
-          `Applied to ${String(result.applied.length)} profile(s); ${failed}`,
+        `${RETENTION}?error=${encodeURIComponent(
+          `Applied to ${String(result.applied.length)} bot(s), and not to: ${failed}`,
         )}`,
       );
     }
-    return reply.redirect('/retention?saved=1');
+    return reply.redirect(`${RETENTION}?saved=1`);
   });
 }

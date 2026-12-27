@@ -1,5 +1,6 @@
 /**
- * Evidence hold review (CCB-S3-013 Part B). Operator-only, behind the existing
+ * Publishing, Reports and holds, Evidence holds (CCB-S3-013 Part B; its place and look
+ * CCB-S6-035). Operator-only, behind the existing
  * auth, CSRF and step-up guards.
  *
  * Three outcomes, each audited:
@@ -36,10 +37,10 @@ import { log } from '../../log.js';
 import { enqueueDestructionFor } from '../../queue/jobs/destruction.js';
 import { quarantineMedia, releaseQuarantinedMedia } from '../../media/quarantine.js';
 import { status } from '../status.js';
-import { html, page, type SafeHtml } from '../html.js';
+import { html, page, raw, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
 import { actionButton } from './messages.js';
-import { badge, fmtDate, pageHeader, truncate } from './ui.js';
+import { fmtDate, notice, pageHead, row, section, tag, textLink, truncate } from './ui.js';
 
 const VIEWS = ['live', 'resolved'] as const;
 type HoldView = (typeof VIEWS)[number];
@@ -58,6 +59,20 @@ const HOLD_FLASH: Record<string, string> = {
     'media store, so segregating it would not have been true. See the logs.',
 };
 
+/** The flash codes that say something did NOT happen. */
+const WARN_FLASH: ReadonlySet<string> = new Set(['gone', 'refused', 'failed', 'segregation-failed']);
+
+/** How a hold ended, in plain words. */
+const OUTCOME_WORDS: Record<string, string> = {
+  release: 'released',
+  destroy: 'destroyed',
+  escalate: 'escalated',
+  expired: 'ran out',
+};
+
+/** Where this page is read. Its forms still post to `/holds/...`. */
+const HOLDS = '/publishing/reports/holds';
+
 /** Days before expiry at which the operator is warned, so a hold lapses by decision. */
 const EXPIRY_WARN_DAYS = 7;
 
@@ -67,7 +82,7 @@ function daysUntil(iso: string | null): number | null {
 }
 
 export function registerHolds(app: FastifyInstance, ctx: ViewContext): void {
-  app.get<{ Querystring: { view?: string; flash?: string } }>('/holds', async (req, reply) => {
+  app.get<{ Querystring: { view?: string; flash?: string } }>(HOLDS, async (req, reply) => {
     const csrf = req.session?.csrfToken ?? '';
     const view: HoldView = VIEWS.includes(req.query.view as HoldView)
       ? (req.query.view as HoldView)
@@ -86,49 +101,66 @@ export function registerHolds(app: FastifyInstance, ctx: ViewContext): void {
       const d = daysUntil(h.expiresAt);
       return h.state === 'active' && d !== null && d <= EXPIRY_WARN_DAYS;
     }).length;
+    const holdDays = ctx.settings.get().holdDays;
 
-    const body = html`
-      ${pageHeader(
-        'Evidence holds',
-        // The old subtitle said "a hold never hides content and never publishes it",
-        // which is true of report-holds only: a csam or escalated hold DOES withhold
-        // publication and relocates the bytes to quarantine (migration 022). A page
-        // header that overstates a guarantee for two of the kinds it lists is the
-        // D-212 class (CCB-S5-063).
-        'Content held against destruction while a report is reviewed. Every hold defers ' +
-          'erasure; a report-hold changes nothing else, while a csam or escalated hold also ' +
-          'withholds the item from publication and moves its bytes to quarantine.',
-      )}
-      ${flash ? html`<div class="rounded-lg bg-blue-900/40 px-4 py-2 text-sm">${flash}</div>` : ''}
-      ${expiringSoon > 0 && view === 'live'
-        ? html`<div class="rounded-lg bg-amber-900/40 px-4 py-3 text-sm">
-            <strong>${String(expiringSoon)}</strong> hold(s) expire within ${String(
-              EXPIRY_WARN_DAYS,
-            )}
-            days. When a hold expires it is released automatically and any deletion the member
-            asked for runs. Review them so they lapse by decision rather than by being forgotten.
-          </div>`
-        : ''}
-      <div class="flex gap-2 text-sm">
-        ${VIEWS.map(
-          (v) =>
-            html`<a
-              class="rounded px-3 py-1 ${v === view ? 'bg-slate-700' : 'bg-slate-800/60'}"
-              href="/holds?view=${v}"
-              >${v === 'live' ? 'Live' : 'Resolved'}</a
-            >`,
-        )}
-      </div>
-      ${rows.length === 0
-        ? html`<p class="text-sm text-slate-400">
-            ${view === 'live' ? 'Nothing is held right now.' : 'No resolved holds yet.'}
-          </p>`
-        : html`<div class="grid gap-3">
-            ${rows.map(({ h, m }) => holdCard(h, m?.textBody ?? null, m?.type ?? null, csrf, back))}
-          </div>`}
-    `;
+    const list = section({
+      title: 'Evidence holds',
+      id: 'holds',
+      // The first subtitle of this page said "a hold never hides content and never publishes
+      // it", which is true of report-holds only: a csam or escalated hold DOES withhold
+      // publication and relocates the bytes to quarantine (migration 022). A page
+      // that overstates a guarantee for two of the kinds it lists is the
+      // D-212 class (CCB-S5-063).
+      purpose: html`Content kept from being destroyed while a report of illegal content is looked at. Every
+        hold puts off erasure. A hold from a report changes nothing else. A hold from a screening match, or
+        one you escalated, also keeps the item off the website and moves its files into quarantine.
+        A report holds an item for ${String(holdDays)} days; that time is set under
+        <a href="/system/settings#reports-of-illegal-content">System, Settings</a>.`,
+      scope: 'all',
+      rows: [
+        row({
+          label: 'What you can decide',
+          id: 'outcomes',
+          wideText: true,
+          hint: html`<strong>Release:</strong> nothing wrong. The hold ends, and a deletion the member asked for
+            meanwhile runs by itself. <strong>Destroy:</strong> the content is removed now, the same way a
+            member's own delete removes it. Never offered for a screening match: that would remove the
+            evidence. <strong>Escalate:</strong> kept for a legal process, moved out of reach, and from
+            then on not deletable by any path, this page included.`,
+        }),
+      ],
+      body: html`<nav class="pb-pick" aria-label="Which holds">
+          <span class="mut">Show</span>
+          ${VIEWS.map(
+            (v) =>
+              html`<a href="${HOLDS}?view=${v}" ${v === view ? raw('aria-current="true"') : ''}
+                >${v === 'live' ? 'In force' : 'Ended'}</a
+              >`,
+          )}
+        </nav>
+        ${rows.length === 0
+          ? html`<div class="cb mut" data-none>
+              ${view === 'live' ? 'Nothing is held right now.' : 'No hold has ended yet.'}
+            </div>`
+          : rows.map(({ h, m }) => holdCard(h, m?.textBody ?? null, m?.type ?? null, csrf, back))}`,
+    });
+
     reply.type('text/html');
-    return page({ title: 'Evidence holds', active: 'holds', csrfToken: csrf, body });
+    return page({
+      title: 'Evidence holds',
+      active: 'publishing:reports',
+      csrfToken: csrf,
+      body: html`${pageHead('publishing:reports', { tab: 'holds' })}
+      ${flash ? notice(WARN_FLASH.has(flashKey) ? 'warn' : 'ok', flash) : ''}
+      ${expiringSoon > 0 && view === 'live'
+        ? notice(
+            'warn',
+            `${String(expiringSoon)} hold${expiringSoon === 1 ? '' : 's'} end within ${String(EXPIRY_WARN_DAYS)} days`,
+            'When a hold runs out it is released by itself, and a deletion the member asked for runs. Decide them, so that they end by decision and not by being forgotten.',
+          )
+        : ''}
+      ${list}`,
+    });
   });
 
   async function outcome(
@@ -145,7 +177,7 @@ export function registerHolds(app: FastifyInstance, ctx: ViewContext): void {
 
     const holds = await listHolds(ctx.db, 'live');
     const hold = holds.find((h) => h.id === holdId);
-    if (!hold) return reply.redirect(`/holds${back}&flash=gone`);
+    if (!hold) return reply.redirect(`${HOLDS}${back}&flash=gone`);
 
     // Rule 1, server side. The UI omits the control; this refuses it outright, so
     // a stale page, a replayed form or a crafted POST cannot destroy evidence.
@@ -153,7 +185,7 @@ export function registerHolds(app: FastifyInstance, ctx: ViewContext): void {
       log.warn(
         `Holds: refused a destroy on hash-match hold ${holdId}; only release or escalate apply.`,
       );
-      return reply.code(409).redirect(`/holds${back}&flash=refused`);
+      return reply.code(409).redirect(`${HOLDS}${back}&flash=refused`);
     }
     // AN ESCALATION IS TERMINAL. Guarding only `destroy` here was a hole: RELEASE
     // on an escalated hold would have moved it to 'released', which satisfies the
@@ -168,7 +200,7 @@ export function registerHolds(app: FastifyInstance, ctx: ViewContext): void {
       log.warn(
         `Holds: refused '${action}' on escalated hold ${holdId}; an escalation is not reversible here.`,
       );
-      return reply.code(409).redirect(`/holds${back}&flash=refused`);
+      return reply.code(409).redirect(`${HOLDS}${back}&flash=refused`);
     }
 
     const messageId = hold.messageId;
@@ -194,7 +226,7 @@ export function registerHolds(app: FastifyInstance, ctx: ViewContext): void {
           `Holds: operator destroy of message ${messageId} failed; the hold is unchanged: ` +
             `${err instanceof Error ? err.message : String(err)}`,
         );
-        return reply.redirect(`/holds${back}&flash=failed`);
+        return reply.redirect(`${HOLDS}${back}&flash=failed`);
       }
       // Identifiers only. The audit records that a destruction happened, never the
       // content it destroyed.
@@ -202,7 +234,7 @@ export function registerHolds(app: FastifyInstance, ctx: ViewContext): void {
         holdId,
         source: hold.source,
       });
-      return reply.redirect(`/holds${back}&flash=destroy`);
+      return reply.redirect(`${HOLDS}${back}&flash=destroy`);
     }
 
     if (action === 'escalate') {
@@ -221,14 +253,14 @@ export function registerHolds(app: FastifyInstance, ctx: ViewContext): void {
           `Holds: could not segregate media for message ${messageId}; the escalation was not applied: ` +
             `${err instanceof Error ? err.message : String(err)}`,
         );
-        return reply.redirect(`/holds${back}&flash=segregation-failed`);
+        return reply.redirect(`${HOLDS}${back}&flash=segregation-failed`);
       }
     }
 
     const resolved = await resolveHold(ctx.db, holdId, action, user);
     // Scoped to a live hold, so a double-submitted button resolves nothing a
     // second time and writes no duplicate audit row.
-    if (!resolved) return reply.redirect(`/holds${back}&flash=gone`);
+    if (!resolved) return reply.redirect(`${HOLDS}${back}&flash=gone`);
 
     if (action === 'release' && hold.source === 'csam') {
       // A hash match released as a false positive gets its bytes back, so the item
@@ -257,7 +289,7 @@ export function registerHolds(app: FastifyInstance, ctx: ViewContext): void {
       // automatically. The member must not have to ask twice."
       await enqueueDestructionFor(messageId);
     }
-    return reply.redirect(`/holds${back}&flash=${action}`);
+    return reply.redirect(`${HOLDS}${back}&flash=${action}`);
   }
 
   app.post<{ Params: { holdId: string } }>('/holds/:holdId/release', (req, reply) =>
@@ -290,61 +322,75 @@ function holdCard(
   const days = daysUntil(h.expiresAt);
   const expiry =
     h.state === 'escalated'
-      ? badge('Never expires', 'red')
+      ? tag('never ends', 'warn')
       : h.expiresAt === null
-        ? badge('No expiry', 'amber')
+        ? tag('no end date', 'warn')
         : days !== null && days <= EXPIRY_WARN_DAYS
-          ? badge(`Expires in ${String(days)} day(s)`, 'amber')
-          : badge(`Expires ${fmtDate(h.expiresAt)}`, 'slate');
+          ? tag(`ends in ${String(days)} day(s)`, 'warn')
+          : tag(`ends ${fmtDate(h.expiresAt)}`);
 
   const live = h.state === 'active' || h.state === 'escalated';
   return html`
-    <div class="rounded-lg border border-slate-700 bg-slate-900/60 p-4">
-      <div class="mb-2 flex flex-wrap items-center gap-2 text-sm">
-        <span class="font-mono text-slate-400">message:${String(h.messageId)}</span>
-        ${h.source === 'csam' ? badge('Hash match', 'red') : badge('Illegal-content report', 'blue')}
-        ${h.state === 'escalated' ? badge('Escalated', 'red') : ''}
-        ${h.state === 'released' ? badge(`Released (${h.outcome ?? ''})`, 'slate') : ''} ${expiry}
-        ${h.destructionPending
-          ? badge('Member asked for deletion', 'amber')
-          : ''}
-        <span class="text-slate-500">${String(h.reportCount)} illegal report(s)</span>
+    <div class="pb-item" data-hold="${String(h.id)}">
+      <div class="pb-head">
+        <span class="pb-mono mut">message:${String(h.messageId)}</span>
+        ${h.source === 'csam' ? tag('screening match', 'warn') : tag('report of illegal content')}
+        ${h.state === 'escalated' ? tag('escalated', 'warn') : ''}
+        ${h.state === 'released' ? tag(`ended (${OUTCOME_WORDS[h.outcome ?? ''] ?? h.outcome ?? ''})`, 'off') : ''}
+        ${live ? expiry : ''}
+        ${h.destructionPending ? tag('member asked for deletion', 'warn') : ''}
+        <span class="mut sm">${String(h.reportCount)} report(s) of illegal content</span>
       </div>
-      <p class="mb-3 text-sm text-slate-300">
-        ${text ? truncate(text, 240) : html`<em class="text-slate-500">No preview available.</em>`}
-        ${type ? html`<span class="ml-2 text-xs text-slate-500">(${type})</span>` : ''}
+      <p class="pb-line">
+        ${type ? tag(type) : ''}
+        ${text ? truncate(text, 240) : html`<span class="mut">No text to show.</span>`}
       </p>
       ${h.destructionPending
-        ? html`<p class="mb-3 text-xs text-amber-300">
-            This member has asked for this content to be destroyed. It is already hidden from the
-            public archive. Releasing the hold runs that deletion; escalating blocks it for good.
+        ? html`<p class="pb-line pb-amber">
+            This member has asked for this content to be destroyed. It is already hidden from the public
+            archive. Releasing the hold runs that deletion; escalating blocks it for good.
           </p>`
         : ''}
       ${live
-        ? html`<div class="flex flex-wrap gap-2">
+        ? html`<div class="pb-acts">
             ${h.state === 'active'
               ? actionButton('Release', `/holds/${String(h.id)}/release`, csrf, back, 'green')
               : ''}
             <!-- Rule 1: no destroy control for a hash match, and none once escalated. -->
             ${h.source === 'csam' || h.state === 'escalated'
               ? ''
-              : actionButton('Destroy', `/holds/${String(h.id)}/destroy`, csrf, back, 'red')}
+              : actionButton(
+                  'Destroy',
+                  `/holds/${String(h.id)}/destroy`,
+                  csrf,
+                  back,
+                  'red',
+                  'Destroy this content now? It cannot be brought back.',
+                )}
             ${h.state === 'active'
-              ? actionButton('Escalate', `/holds/${String(h.id)}/escalate`, csrf, back, 'slate')
+              ? actionButton(
+                  'Escalate',
+                  `/holds/${String(h.id)}/escalate`,
+                  csrf,
+                  back,
+                  'slate',
+                  'Escalate this hold? It can never be released or destroyed from this panel afterwards.',
+                )
               : ''}
-            <a
-              class="rounded bg-slate-800 px-3 py-1 text-sm"
-              href="/messages?id=${String(h.messageId)}"
-              >Manage in Messages</a
-            >
+            ${textLink(`/publishing/archive?id=${String(h.messageId)}`, 'Open in Messages')}
           </div>`
-        : html`<p class="text-xs text-slate-500">
-            Resolved ${h.resolvedAt ? fmtDate(h.resolvedAt) : ''} by ${h.resolvedBy ?? 'unknown'}.
+        : html`<p class="pb-line mut sm">
+            Ended ${h.resolvedAt ? fmtDate(h.resolvedAt) : ''} by ${h.resolvedBy ?? 'unknown'}.
           </p>`}
+      ${h.state === 'escalated'
+        ? html`<p class="pb-line mut sm">
+            Escalated: nothing in this panel lifts it or deletes it.
+          </p>`
+        : ''}
       ${h.source === 'csam' && live
-        ? html`<p class="mt-2 text-xs text-red-300">
-            A hash match cannot be destroyed here. Destroying it would remove the evidence. Release
-            it only after a verified false positive, or escalate it.
+        ? html`<p class="pb-line pb-amber">
+            A screening match cannot be destroyed here. Destroying it would remove the evidence. Release it
+            only after a verified false match, or escalate it.
           </p>`
         : ''}
     </div>

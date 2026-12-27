@@ -182,6 +182,8 @@ async function main(): Promise<void> {
     .map((c) => c.split(';')[0])
     .join('; ');
 
+  /** Where the page is read since CCB-S6-035. Its forms still post to `/capture/...`. */
+  const ROOMS = '/publishing/archive/rooms';
   const get = async (url: string): Promise<string> =>
     (await app.inject({ method: 'GET', url, headers: { cookie } })).body;
   const csrfOf = (body: string): string => /name="_csrf" value="([^"]+)"/.exec(body)?.[1] ?? '';
@@ -198,11 +200,11 @@ async function main(): Promise<void> {
   /* ── 1. the page shows the conflict ──────────────────────────────────────── */
 
   console.log('\n1. The page names the conflict rather than hiding it');
-  const pageBody = await get('/capture');
-  check('the Capture page renders', pageBody.includes('Capture'));
+  const pageBody = await get(ROOMS);
+  check('the Rooms and bots page renders', pageBody.includes('Who records what'));
   check(
     'it says more than one bot could capture the room',
-    says(pageBody, 'More than one bot could capture this room'),
+    says(pageBody, 'More than one bot could record this room'),
   );
   check('  and shows which was chosen automatically', says(pageBody, 'chosen automatically'));
   check('  naming both bots', pageBody.includes('Cinderella') && pageBody.includes('Rick Sanchez'));
@@ -229,7 +231,7 @@ async function main(): Promise<void> {
   );
 
   const confirmBody = await get(String(attempt.headers['location']));
-  check('the question names the bot it would switch to', says(confirmBody, 'Switch capture to'));
+  check('the question names the bot it would switch to', says(confirmBody, 'Switch recording to'));
   check(
     '  and states that consent is NOT affected, which an operator will reasonably fear',
     says(confirmBody, 'consent is unaffected') || says(confirmBody, 'stays opted in'),
@@ -271,7 +273,7 @@ async function main(): Promise<void> {
   /* ── 4. handing it back to the election ──────────────────────────────────── */
 
   console.log('\n4. Handing the room back to the automatic choice');
-  const clearPage = await get('/capture');
+  const clearPage = await get(ROOMS);
   const cleared = await app.inject({
     method: 'POST',
     url: '/capture/clear',
@@ -300,7 +302,7 @@ async function main(): Promise<void> {
   const history = await listMembershipChanges(db, 10);
   check('the join is recorded', history.length === 1 && history[0]?.change === 'joined');
   check('  with HOW it happened, which is the question that had no answer', history[0]?.how === 'link');
-  const withHistory = await get('/capture');
+  const withHistory = await get(ROOMS);
   check('and the page shows it', withHistory.includes('Solo') && withHistory.includes('link'));
 
   // MUTATION the briefing names: a membership change that leaves no record.
@@ -376,7 +378,7 @@ async function main(): Promise<void> {
       summaries.reduce((n, x) => n + x.current.length, 0) === 3,
   );
 
-  const endedPage = await get('/capture');
+  const endedPage = await get(ROOMS);
   check(
     'the page marks an ended record as ended',
     says(endedPage, 'ended'),
@@ -396,7 +398,7 @@ async function main(): Promise<void> {
 
   // The core's local alias carries a _1 suffix from UNIQUE (user_id, local_display_name) and
   // names nothing outside the bot's own database. The operator was shown it for a week.
-  const named = await get('/capture');
+  const named = await get(ROOMS);
   // NOT vacuous: the fixture's record 4 carries localDisplayName 'Cyb3rD3sk_1', so the page
   // has a _1 available to leak and the negative half of this assertion can fail.
   check(
@@ -406,30 +408,37 @@ async function main(): Promise<void> {
   );
 
   // Capture must be reachable. The page existed and the sidebar did not offer it.
+  // From ANOTHER page, or the page's own tab link would satisfy this by itself: the sidebar
+  // of any page offers Archive, and Archive offers the tab.
   check(
-    'Capture is in the sidebar, so the page can be reached without knowing the URL',
-    says(named, 'href="/capture"'),
+    'the page is in the navigation, so it can be reached without knowing the URL',
+    says(await get('/publishing/approvals'), 'href="/publishing/archive"') &&
+      says(await get('/publishing/archive'), `href="${ROOMS}"`),
+  );
+  check(
+    '  and the old address still leads to it',
+    String((await app.inject({ method: 'GET', url: '/capture', headers: { cookie } })).headers['location']) === ROOMS,
   );
 
   // The capability and the assignment are different facts, and reading one without the other
   // is what made "on for both" look like a defect.
   check(
     'the page states that the capability and the assignment are different things',
-    says(named, 'capability') && says(named, 'assignment'),
+    says(named, 'the ability "Archive capture" is on for it') && says(named, 'which of them does, room by room'),
   );
   check(
     '  and says a room has exactly one capturing bot',
-    says(named, 'one capturing bot'),
+    says(named, 'One bot records a room'),
   );
 
-  const pluginsPage = await get('/plugins');
+  const pluginsPage = await get('/abilities');
   check(
-    'the Plugins page says "on" means MAY capture rather than does',
-    says(pluginsPage, 'MAY capture, not that it does'),
+    'the abilities page says "on" means MAY record rather than does',
+    says(pluginsPage, 'may record, not that it does'),
   );
   check(
     '  and gives the derived count, so the two facts are reconciled where they are read',
-    says(pluginsPage, 'currently capturing'),
+    /It records \d+ of the \d+ room\(s\) it is in/.test(pluginsPage.replace(/\s+/g, ' ')),
   );
 
   // ── THE CONTROL WORKS NOW (re-pointed under CCB-S5-038, D-197) ────────────
@@ -439,7 +448,7 @@ async function main(): Promise<void> {
   // this deployment already runs. A guard that pins "this does not work" outlives the day it
   // stops being true, which is the third time this season an assertion has had to be turned
   // around rather than loosened.
-  const bridgePage = await get('/bridge');
+  const bridgePage = await get('/abilities/channel-bridge');
   check(
     'the bridge no longer tells the operator that joining a channel is unbuilt',
     !says(bridgePage, 'not built yet'),
@@ -450,11 +459,11 @@ async function main(): Promise<void> {
   );
   check(
     '  while still offering the Join control',
-    says(bridgePage, 'channel link for this bot to join'),
+    says(bridgePage, 'Join the channel'),
   );
   check(
     'POSITIVE CONTROL: the group-link refusal is still offered, since it does real work',
-    says(bridgePage, 'channel link for this bot to join'),
+    says(bridgePage, 'Join the channel'),
   );
 
   await app.close();

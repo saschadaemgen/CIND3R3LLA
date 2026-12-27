@@ -1,5 +1,5 @@
 /**
- * "Groups in this stream" on the embed editor (CCB-S6-001).
+ * "Groups in this stream" on a stream's page (CCB-S6-001, laid out in rows under CCB-S6-035).
  *
  * An instance stores `messages.group_id` values. A visitor's operator thinks in groups, and
  * one group can sit behind several of those ids: the core keeps a record per bot and per
@@ -10,8 +10,8 @@
  */
 
 import { isChannelRoom, type CaptureDecision, type Room } from '../../capture/rooms.js';
-import { html, raw, type SafeHtml } from '../html.js';
-import { card } from './ui.js';
+import { html, type SafeHtml } from '../html.js';
+import { field, row, section } from './ui.js';
 
 export interface GroupChoice {
   name: string;
@@ -82,73 +82,66 @@ export function streamSentence(choices: readonly GroupChoice[], stored: readonly
   return `This stream currently shows only: ${names.join(', ')}.`;
 }
 
-export function groupsCard(
+/**
+ * The section: one switch per group, and what the SAVED settings show right now.
+ *
+ * The switches belong to the page's one settings form, which the caller wraps around this.
+ */
+export function groupsSection(
   instanceId: string,
   choices: readonly GroupChoice[],
   stored: readonly number[],
   roomsKnown: boolean,
 ): SafeHtml {
-  const note = (c: GroupChoice): SafeHtml | null => {
+  const note = (c: GroupChoice): SafeHtml | string | undefined => {
     if (c.state === 'missing') {
       return roomsKnown
-        ? html`<span class="text-xs text-amber-700"
-            >This group no longer exists on any bot. The stream still shows only what was stored for
-            it and has not widened. Untick it and Save to remove it.</span
-          >`
-        : html`<span class="text-xs text-amber-700"
-            >Cannot be checked right now: no groups have been read from the bot.</span
-          >`;
+        ? 'This group no longer exists on any bot. The stream still shows only what was stored for it and has not widened. Switch it off and save to remove it.'
+        : 'Cannot be checked right now: no groups have been read from the bot.';
     }
     if (c.unstored.length > 0) {
-      return html`<span class="text-xs text-amber-700"
-        >Part of this group is not in the stream yet (${idLabel(c.unstored)}), for example after the
-        bot rejoined. Press Save to include it.</span
-      >`;
+      return `Part of this group is not in the stream yet (${idLabel(c.unstored)}), for example after the bot rejoined. Save the page to include it.`;
     }
     if (c.state === 'idle') {
-      return html`<span class="text-xs text-amber-700"
-        >No bot is capturing this group right now, so nothing new arrives from it.
-        <a href="/capture" class="underline">Capture</a></span
-      >`;
+      return html`No bot is recording this group right now, so nothing new arrives from it. Which bot records which
+        room is decided under <a href="/publishing/archive/rooms">Archive, Rooms and bots</a>.`;
     }
-    return null;
+    return undefined;
   };
 
-  return card(
-    'Groups in this stream',
-    html`<div class="flex flex-col gap-3">
-      <p class="text-sm font-medium text-slate-700">${streamSentence(choices, stored)}</p>
-      <div class="flex flex-col gap-2">
-        ${choices.map(
-          (c) =>
-            html`<div class="flex flex-col gap-0.5">
-              <label class="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  name="groups"
-                  value="${c.ids.join(',')}"
-                  ${c.ticked ? raw('checked') : ''}
-                  class="rounded"
-                />
-                ${c.name} <span class="text-xs text-slate-400">${idLabel(c.ids)}</span>
-              </label>
-              ${note(c)}
-            </div>`,
-        )}
-        ${
-          choices.length === 0
-            ? html`<p class="text-sm text-slate-500">
-                No group is being captured yet. <a href="/capture" class="underline">Capture</a>
-              </p>`
-            : null
-        }
-      </div>
-      <p class="text-xs text-slate-500">Nothing ticked shows every group.</p>
-      <p class="text-xs text-slate-500">
-        Channels are chosen below. The announcement block
-        (<code>/embed/${instanceId}/channels</code>) shows what was announced in the ticked groups,
-        whatever channels are ticked here.
+  return section({
+    title: 'Groups in this stream',
+    id: 'groups',
+    scope: 'This stream',
+    purpose:
+      'Which groups this stream shows the published messages of. One switch stands for one group, however many bots are in it. Nothing ticked shows every group.',
+    rows: [
+      row({ label: 'Shown now', id: 'groups-now', hint: streamSentence(choices, stored) }),
+      ...choices.map((c) => {
+        const warn = note(c);
+        return row({
+          label: c.name,
+          id: `group-${c.ids.join('-')}`,
+          hint: `A group, ${idLabel(c.ids)}.`,
+          ...(warn !== undefined ? { warn } : {}),
+          control: field.toggle('groups', c.ticked, { value: c.ids.join(','), on: 'Chosen', off: 'Not chosen', label: c.name }),
+        });
+      }),
+      choices.length === 0
+        ? row({
+            label: 'No group is being recorded yet',
+            id: 'groups-none',
+            hint: html`A group can be chosen here once a bot records it. That is decided under
+              <a href="/publishing/archive/rooms">Archive, Rooms and bots</a>.`,
+          })
+        : null,
+    ],
+    body: html`<div class="cb mut">
+      <p>
+        Channels are chosen in the next section. The announcements alone, without the members' messages, have an
+        address of their own (<code>/embed/${instanceId}/channels</code>): it shows what was announced in the groups
+        chosen here, whatever channels are chosen below.
       </p>
     </div>`,
-  );
+  });
 }

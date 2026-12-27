@@ -418,7 +418,7 @@ async function server(): Promise<void> {
   check('chosen, it is served', (await cfg()).song && (await app.inject({ url: SONG })).statusCode === 200);
   const adminMusic = await signIn(app, 'operator', 'verify-full-view-password');
   const meta = async (extra: Record<string, string>): Promise<void> => {
-    const csrf = /"csrf":"([a-f0-9]{64})"/.exec(await adminMusic.get('/music'))?.[1] ?? '';
+    const csrf = /"csrf":"([a-f0-9]{64})"/.exec(await adminMusic.get('/abilities/music'))?.[1] ?? '';
     await adminMusic.send(`/music/tracks/${String(added.trackId)}/meta`, { _csrf: csrf, ajax: '1', title: 'Night', artist: '', album: '', genre: '', kind: 'music', ...extra });
   };
   await meta({});
@@ -429,7 +429,7 @@ async function server(): Promise<void> {
   check('the mark taken off there: not on offer, not served', now?.publicPlay === false && (await listPlayableTracks(db)).length === 0 && (await app.inject({ url: SONG })).statusCode === 404);
   await meta({ publicPlay: '1' });
   check('and put back', (await app.inject({ url: SONG })).statusCode === 200);
-  check('the page tells the track editor of the mark', new RegExp(`"id":${String(added.trackId)},[^}]*"pub":true`).test(await adminMusic.get('/music')));
+  check('the page tells the track editor of the mark', new RegExp(`"id":${String(added.trackId)},[^}]*"pub":true`).test(await adminMusic.get('/abilities/music')));
   await db.query('DELETE FROM cinderella_tracks WHERE id = $1', [added.trackId]);
   await set(stage.limited, (s) => ({ ...s, slideshow: { ...s.slideshow, trackId: stage.trackId } }));
   await releaseTrack(db, stage.trackId);
@@ -473,19 +473,20 @@ async function server(): Promise<void> {
   const n = (v: unknown): number => normalizeEmbedSettings({ slideshow: { seconds: v } }).slideshow.seconds;
   check('seconds stay between 3 and 15, and nonsense is five', n('1') === 3 && n('99') === 15 && n('7') === 7 && n('abc') === 5 && n('') === 5 && n('4.5') === 5);
   const admin = await signIn(app, 'operator', 'verify-full-view-password');
-  const form = await admin.get(`/embeds/${stage.limited}`);
-  const card = /Slideshow<\/h[23]>([\s\S]*?)<\/section>|Slideshow([\s\S]*?)Members/.exec(form)?.[0] ?? '';
+  const form = await admin.get(`/publishing/streams/${stage.limited}`);
+  // The section under its own heading: the page also names it in its contents list.
+  const card = /Slideshow<\/h[23]>([\s\S]*?)<\/section>/.exec(form)?.[0] ?? '';
   check('the page has the switch, the seconds and the song', /name="show_enabled"/.test(card) && /name="show_seconds"[\s\S]*?value="5"/.test(card) && /name="show_track"/.test(card), card.slice(0, 200));
   check('the song is offered by name and is the chosen one', new RegExp(`value="${String(stage.trackId)}" selected>\\s*Midnight Carriage - cannatoshi`).test(card));
   await admin.save(`/embeds/${stage.limited}`, form, { show_seconds: '9', show_track: '' });
   let saved = (await getEmbedInstance(db, stage.limited))?.settings.slideshow;
   check('saved: nine seconds and no song', saved?.enabled === true && saved.seconds === 9 && saved.trackId === null, JSON.stringify(saved));
   check('and the view is told so', (await cfg()).seconds === 9 && !(await cfg()).song);
-  await admin.save(`/embeds/${stage.limited}`, await admin.get(`/embeds/${stage.limited}`), { show_track: String(stage.trackId), show_enabled: null });
+  await admin.save(`/embeds/${stage.limited}`, await admin.get(`/publishing/streams/${stage.limited}`), { show_track: String(stage.trackId), show_enabled: null });
   saved = (await getEmbedInstance(db, stage.limited))?.settings.slideshow;
   check('the switch goes off, the song is kept', saved?.enabled === false && saved.trackId === stage.trackId, JSON.stringify(saved));
   await db.query('DELETE FROM cinderella_playlist_tracks');
-  const after = await admin.get(`/embeds/${stage.limited}`);
+  const after = await admin.get(`/publishing/streams/${stage.limited}`);
   check('a chosen song that is no longer released says so on the page', /The chosen song is no longer released/.test(after) && /runs silent until you choose/.test(after));
 
   console.log('\n10. As strict as before');

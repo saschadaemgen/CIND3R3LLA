@@ -587,8 +587,14 @@ async function main(): Promise<void> {
   const says = (body: string, phrase: string): boolean =>
     body.replace(/\s+/g, ' ').includes(phrase.replace(/\s+/g, ' '));
 
-  const pageBody = await get('/retention');
-  check('the page renders', pageBody.includes('Retention'));
+  /** Where the page is read since CCB-S6-035. Its forms still post to `/retention/...`. */
+  const RETENTION = '/publishing/retention';
+  const pageBody = await get(RETENTION);
+  check('the page renders', says(pageBody, 'What is removed, and what stays'));
+  check(
+    '  and the old address leads to it',
+    String((await app.inject({ method: 'GET', url: '/retention', headers: { cookie } })).headers['location']) === RETENTION,
+  );
   check(
     'and states what a tombstone is, in the words the operator can repeat',
     says(pageBody, 'The content is gone. The fact that a message existed is not.'),
@@ -597,7 +603,7 @@ async function main(): Promise<void> {
     'it says who is swept rather than leaving it to be inferred',
     says(pageBody, 'never touched consent at all'),
   );
-  check('it shows how many are already swept', says(pageBody, 'Already swept'));
+  check('it shows how many are already swept', says(pageBody, 'Already removed'));
 
   const csrf = csrfOf(pageBody);
   const saved = await app.inject({
@@ -606,7 +612,11 @@ async function main(): Promise<void> {
     headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
     payload: `hours=720&enabled=yes&_csrf=${encodeURIComponent(csrf)}`,
   });
-  check('saving the bound redirects', saved.statusCode === 302);
+  check(
+    'saving the bound redirects, back to the page',
+    saved.statusCode === 302 && String(saved.headers['location']) === `${RETENTION}?saved=1`,
+    String(saved.headers['location']),
+  );
   const readBack = await getRetentionSettings(db);
   check('  and the DATABASE holds the new bound', readBack.hours === 720, `${String(readBack.hours)}h`);
   check('  and sweeping is now on', readBack.enabled);
@@ -619,9 +629,14 @@ async function main(): Promise<void> {
     method: 'POST',
     url: '/retention/sweep',
     headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
-    payload: `_csrf=${encodeURIComponent(csrfOf(await get('/retention')))}`,
+    payload: `_csrf=${encodeURIComponent(csrfOf(await get(RETENTION)))}`,
   });
-  check('pressing Sweep now redirects', pressed.statusCode === 302);
+  check('pressing Remove now redirects', pressed.statusCode === 302);
+  check(
+    '  back to the page, with the count it removed',
+    String(pressed.headers['location']).startsWith(`${RETENTION}?swept=1`),
+    String(pressed.headers['location']),
+  );
   check(
     '  and the row it was pressed for now holds no content',
     (await textOf(later.id)) === null && (await swept(later.id)),
@@ -632,7 +647,7 @@ async function main(): Promise<void> {
   );
   check('  and the published set STILL has not moved', (await publishedIds()) === after);
 
-  const browsed = await get(`/messages?id=${String(never.id)}`);
+  const browsed = await get(`/publishing/archive?id=${String(never.id)}`);
   check(
     'the message browser says the content was removed rather than showing a blank row',
     says(browsed, 'content removed'),

@@ -125,15 +125,21 @@ export interface ArchiveSettings {
    */
   memberCategories: Record<MemberCategory, boolean>;
   /**
-   * Strip metadata from published media (CCB-S3-011 §1). On by default.
+   * ALWAYS TRUE, and no longer a setting (CCB-S6-035, D-300).
    *
-   * Switching it OFF does not publish the originals — the serving path only ever
-   * serves a derivative for a strippable format — it stops new derivatives being
-   * made, which withholds new media instead. That asymmetry is deliberate: the
-   * failure mode of this switch must be "nothing published", never "published
-   * with the GPS still in it".
+   * It was a switch (CCB-S3-011 §1), and the comment that stood here said that
+   * switching it off stopped new cleaned copies being made. That stopped being so
+   * with D-288 and D-298: every published file is cleaned or withheld, whatever
+   * this held, and nothing on the capture or media path read it any more. Its one
+   * remaining effect was to hide the words "Metadata removed" beside a file that
+   * HAD been cleaned, so the switch changed no file and made the page say less
+   * than was true. The switch is gone from the panel, and a stored `false` is
+   * read as `true`, so a deployment that had it off gets the label back rather
+   * than keeping a state nothing can change any more.
+   *
+   * The field stays because the public pages take it as `stripOn`.
    */
-  stripMediaMetadata: boolean;
+  stripMediaMetadata: true;
 }
 
 /**
@@ -234,7 +240,7 @@ export const CATEGORY_LABELS: Record<ReplyCategory, { label: string; help: strin
     // the two surfaces make separate: do public announcements belong beside members' words.
     help:
       'Off by default, and this is not the publish switch: whether a channel is public at all ' +
-      'is a switch per channel on the Channel Bridge page. This decides whether announcements of ' +
+      'is a switch per channel under Publishing, Announcements block. This decides whether announcements of ' +
       'public channels appear in the streams that show every group and have no channel ticked. A ' +
       'stream with a ticked channel shows the posts of the ticked channels and does not follow ' +
       'this switch, and neither does the announcement block.',
@@ -301,7 +307,7 @@ export function normalizeArchive(input: unknown): ArchiveSettings {
   const guard = typeof rawGuard === 'string' ? rawGuard.trim() : '';
   return {
     publishBotMessages: bool(o['publishBotMessages'], d.publishBotMessages),
-    stripMediaMetadata: bool(o['stripMediaMetadata'], d.stripMediaMetadata),
+    stripMediaMetadata: true,
     memberCategories,
     mentionGuard: (MENTION_GUARDS as readonly string[]).includes(guard)
       ? (guard as MentionGuard)

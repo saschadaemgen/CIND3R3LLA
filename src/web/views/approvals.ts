@@ -8,7 +8,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
-import { badge, fmtDate, pageHeader, truncate } from './ui.js';
+import { field, fmtDate, notice, pageHead, row, section, table, tag, textLink, truncate } from './ui.js';
 import { actionButton, mediaCell } from './messages.js';
 import { getAdminMessage, type AdminMessage } from '../../db/admin-queries.js';
 import { writeAudit } from '../../db/audit.js';
@@ -22,6 +22,7 @@ import {
   type PublicationRequest,
 } from '../../db/publication.js';
 import { getSetting, setSetting } from '../../db/settings.js';
+import { captureRoomState } from '../../capture/room-service.js';
 import { decide } from '../../consent/approval.js';
 import { NOTIFY_SETTING, type NotifyTarget } from '../../consent/approval-notices.js';
 import { listOperatorCandidates } from '../../bot/runtime/admin-actions.js';
@@ -37,11 +38,29 @@ const FLASH: Record<string, [string, 'ok' | 'warn']> = {
   withdrawn: ['Approval taken back. The posts are hidden.', 'ok'],
   group: ['Saved.', 'ok'],
   notify: ['Saved. She will write to you when somebody asks.', 'ok'],
-  nonotify: ['Saved. Nobody is written to; only the bar in the console shows new requests.', 'warn'],
-  badtarget: ['That person is no longer available. Nothing changed.', 'warn'],
+  nonotify: ['Saved. Nobody is written to; only the line at the top of this panel shows new requests.', 'ok'],
 };
 
-async function groupNames(ctx: ViewContext): Promise<Map<number, string>> {
+/**
+ * What a group is called, for a person.
+ *
+ * A request, a message and the approval switch all carry the bot's own NUMBER for a group, and
+ * a number names nothing. The name comes from the room index first (what the chat core calls
+ * the group now), then from the membership history (what it was called when a bot last joined
+ * or left). The number stays behind the name, because it is what the switch is keyed on and
+ * two records of one group have two of them.
+ *
+ * Where neither knows a name, that is said in words and never as a bare "group 7".
+ */
+interface GroupNames {
+  /** `bot` narrows it where the record says which bot the number belongs to. */
+  of(id: number, bot?: number | null): string;
+  /** The name alone, or null where none is known. */
+  nameOf(id: number, bot?: number | null): string | null;
+  ids: number[];
+}
+
+async function groupNames(ctx: ViewContext): Promise<GroupNames> {
   const { rows } = await ctx.db.query<{ id: string | number; name: string | null }>(
     `SELECT g.id, (SELECT group_name FROM cinderella_bot_group_memberships x
                     WHERE x.group_id = g.id ORDER BY x.at DESC LIMIT 1) AS name
@@ -49,7 +68,70 @@ async function groupNames(ctx: ViewContext): Promise<Map<number, string>> {
              UNION SELECT group_id FROM cinderella_bot_group_memberships) g
       ORDER BY g.id`,
   );
-  return new Map(rows.map((r) => [Number(r.id), r.name ?? `group ${String(r.id)}`]));
+  const history = new Map(rows.map((r) => [Number(r.id), r.name]));
+  const { rooms } = captureRoomState();
+  const nameOf = (id: number, bot?: number | null): string | null => {
+    const holding = (narrow: boolean): string[] => [
+      ...new Set(
+        rooms
+          .filter((room) =>
+            room.records.some((rec) => rec.groupId === id && (!narrow || rec.botProfileId === bot)),
+          )
+          .map((room) => room.displayName),
+      ),
+    ];
+    // The bot's own record first. Without one, every room that uses this number: two bots
+    // can hold the same number for two different groups, and then both names are given.
+    const named = bot !== null && bot !== undefined && holding(true).length > 0 ? holding(true) : holding(false);
+    if (named.length > 0) return named.join(' or ');
+    const was = history.get(id);
+    return was !== null && was !== undefined && was !== '' ? was : null;
+  };
+  return {
+    nameOf,
+    of: (id, bot) => {
+      const name = nameOf(id, bot);
+      if (name !== null) return `${name} (number ${String(id)})`;
+      // With no room read at all she is not running, and "left" would be a guess.
+      return rooms.length > 0
+        ? `a group she has left (number ${String(id)})`
+        : `a group whose name is not known while she is not running (number ${String(id)})`;
+    },
+    ids: rows.map((r) => Number(r.id)),
+  };
+}
+
+/** What a member has agreed to already, as the consent record holds it. */
+interface Standing {
+  since: string;
+  picture: boolean;
+  reactions: boolean;
+  /** `approved_by` as stored: an operator's name, or how it came about without one. */
+  by: string | null;
+}
+
+/**
+ * Why somebody who is approved already has a request waiting, as far as the records tell.
+ * Where they do not tell, that is what it says.
+ */
+function whyAgain(r: PublicationRequest, has: Standing, postSentAt: string | null): string {
+  const since = `Already approved, publishing since ${fmtDate(has.since)}.`;
+  if (r.kind === 'single') {
+    const older = postSentAt !== null && new Date(postSentAt).getTime() < new Date(has.since).getTime();
+    return older
+      ? `${since} That covers only what they wrote from then on. This post is older, so they asked for it by itself.${r.withName ? '' : ' They want it shown without their name.'}`
+      : `${since} The record does not say why this one post was asked for by itself.${r.withName ? '' : ' They want it shown without their name.'}`;
+  }
+  const added = [
+    ...(r.withPicture && !has.picture ? ['their profile picture'] : []),
+    ...(r.withReactions && !has.reactions ? ['their reactions'] : []),
+  ];
+  if (added.length > 0) return `${since} New in this request: ${added.join(' and ')}.`;
+  // The one other way the records explain: asked here, then agreed again where nobody decides.
+  if (has.by === 'approval-off') {
+    return `${since} That happened without you, through a group where approval is switched off. This request is still open from before.`;
+  }
+  return `${since} The record does not say what this request adds.`;
 }
 
 /** What a standing request would release: the member's posts since they asked. */
@@ -67,82 +149,109 @@ async function heldSince(ctx: ViewContext, r: PublicationRequest): Promise<Admin
 }
 
 function post(m: AdminMessage): SafeHtml {
-  return html`<li class="flex gap-3 border-t border-slate-100 py-2">
+  return html`<li>
     ${m.type === 'text' || m.type === 'link' ? null : mediaCell(m)}
-    <div class="min-w-0">
-      <div class="flex flex-wrap items-baseline gap-2">
-        <span class="text-xs text-slate-400">${fmtDate(m.sentAt)}</span>
-        ${badge(m.type)}
+    <div class="pb-grow">
+      <div class="pb-head">
+        <span class="mut sm">${fmtDate(m.sentAt)}</span>
+        ${tag(m.type)}
       </div>
-      ${m.textBody
-        ? html`<p class="mt-1 whitespace-pre-wrap break-words text-sm text-slate-700">
-            ${truncate(m.textBody, 600)}
-          </p>`
-        : null}
+      ${m.textBody ? html`<p class="pb-text">${truncate(m.textBody, 600)}</p>` : null}
     </div>
   </li>`;
 }
 
-function requestCard(
+/** One waiting request: who, where, when, what they agreed to, what it would release, and the decision. */
+function requestBlock(
   r: PublicationRequest,
   group: string,
   posts: AdminMessage[],
   csrf: string,
+  has: Standing | null,
 ): SafeHtml {
   const agreed =
     r.kind === 'standing'
       ? ['words and media', 'name', ...(r.withPicture ? ['profile picture'] : []), ...(r.withReactions ? ['reactions'] : [])]
       : ['this one post and its media', ...(r.withName ? ['name'] : ['no name']), ...(r.withName && r.withPicture ? ['profile picture'] : [])];
-  return html`<section class="admin-card" data-request="${r.id}">
-    <div class="flex flex-wrap items-center gap-2">
-      <h2 class="text-base font-semibold text-slate-900">${r.displayName}</h2>
-      ${badge(r.kind === 'standing' ? 'from now on' : 'one post', r.kind === 'standing' ? 'blue' : 'slate')}
-      <span class="text-sm text-slate-500">${group}, asked ${fmtDate(r.requestedAt)}</span>
+  return html`<div class="pb-item" id="request-${String(r.id)}" data-request="${r.id}">
+    <div class="pb-head">
+      <span class="pb-name">${r.displayName}</span>
+      ${tag(r.kind === 'standing' ? 'everything from now on' : 'one post', 'on')}
+      <span class="mut">${group}, asked ${fmtDate(r.requestedAt)}</span>
     </div>
-    <p class="mt-1 text-sm text-slate-600">Agreed to: ${agreed.join(', ')}.</p>
-    <h3 class="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
-      ${r.kind === 'standing' ? 'Held since the request, released if you approve' : 'The post'}
-    </h3>
+    <p class="pb-line"><span class="mut">Agreed to:</span> ${agreed.join(', ')}.</p>
+    ${has
+      ? html`<p class="pb-line" data-already>
+          <span class="mut">Why again:</span> ${whyAgain(r, has, posts[0]?.sentAt ?? null)}
+        </p>`
+      : null}
+    <p class="pb-sub">
+      ${r.kind !== 'standing'
+        ? 'The post. Public if you approve.'
+        : has
+          ? `Written since the request. What they wrote from ${fmtDate(has.since)} on does not wait for it: the member is approved.`
+          : 'Written since the request. Public if you approve.'}
+    </p>
     ${posts.length > 0
-      ? html`<ul class="mt-1">${posts.map(post)}</ul>`
-      : html`<p class="mt-1 text-sm text-slate-500">
+      ? html`<ul class="pb-posts">${posts.map(post)}</ul>`
+      : html`<p class="pb-line mut">
           ${r.kind === 'standing' ? 'Nothing written since the request yet.' : 'This post is no longer held.'}
         </p>`}
-    <div class="mt-3 flex flex-wrap items-end gap-3">
+    <div class="pb-decide">
       <form method="post" action="/approvals/${r.id}/approve">
         <input type="hidden" name="_csrf" value="${csrf}" />
-        <button type="submit" class="rounded-lg border border-emerald-200 px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50">
-          Approve
-        </button>
+        <button type="submit" class="bt b1">Approve</button>
       </form>
-      <form method="post" action="/approvals/${r.id}/refuse" class="flex flex-1 flex-wrap items-end gap-2">
+      <form method="post" action="/approvals/${r.id}/refuse" class="pb-refuse">
         <input type="hidden" name="_csrf" value="${csrf}" />
-        <label class="min-w-[14rem] flex-1 text-xs text-slate-500">
-          Reason she passes on (optional)
-          <input type="text" name="reason" maxlength="300" class="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-sm text-slate-800" />
+        <label>
+          <span class="mut sm">Reason she passes on to the member, if you want to give one</span>
+          <span class="fw"><input class="fd" type="text" name="reason" maxlength="300" /></span>
         </label>
-        <button type="submit" class="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50">
-          Refuse
-        </button>
+        <button type="submit" class="bt b2">Refuse</button>
       </form>
     </div>
-  </section>`;
+  </div>`;
+}
+
+/** A table whose rows become blocks on a phone, so the decision stays under what it decides. */
+function cards(t: SafeHtml): SafeHtml {
+  return html`<div class="pb-cards">${t}</div>`;
 }
 
 export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void {
-  app.get<{ Querystring: { flash?: string } }>('/approvals', async (req, reply) => {
+  app.get<{ Querystring: { flash?: string; error?: string } }>('/publishing/approvals', async (req, reply) => {
     const csrf = req.session?.csrfToken ?? '';
     const groups = await groupNames(ctx);
-    const groupOf = (id: number): string => groups.get(id) ?? `group ${String(id)}`;
+    const groupOf = (id: number, bot?: number | null): string => groups.of(id, bot);
 
     const pending = await listRequests(ctx.db, { state: 'pending' });
-    const cards = await Promise.all(
+    // Read, never decided on: what each waiting member has agreed to and been approved for
+    // already, so that a second request can say what is new about it.
+    const { rows: standing } = await ctx.db.query<{
+      member_id: string;
+      opted_in_at: string;
+      picture: boolean;
+      reactions: boolean;
+      approved_by: string | null;
+    }>(
+      `SELECT member_id, opted_in_at, approved_by,
+              picture_consented_at IS NOT NULL   AS picture,
+              reactions_consented_at IS NOT NULL AS reactions
+         FROM consent
+        WHERE member_id = ANY($1) AND revoked_at IS NULL AND approved_at IS NOT NULL`,
+      [pending.map((r) => r.memberId)],
+    );
+    const standingOf = new Map(
+      standing.map((c) => [c.member_id, { since: c.opted_in_at, picture: c.picture, reactions: c.reactions, by: c.approved_by }]),
+    );
+    const blocks = await Promise.all(
       pending.map(async (r) => {
         const posts =
           r.kind === 'standing'
             ? await heldSince(ctx, r)
             : await getAdminMessage(ctx.db, r.messageId ?? 0).then((m) => (m ? [m] : []));
-        return requestCard(r, groupOf(r.groupId), posts, csrf);
+        return requestBlock(r, groupOf(r.groupId, r.botProfileId), posts, csrf, standingOf.get(r.memberId) ?? null);
       }),
     );
 
@@ -165,138 +274,207 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
     const released = await listRequests(ctx.db, { state: 'approved', kind: 'single' });
 
     const settings = await Promise.all(
-      [...groups].map(async ([id, name]) => ({ id, name, on: await needsApproval(ctx.db, id) })),
+      groups.ids.map(async (id) => ({
+        id,
+        name: groups.of(id),
+        short: groups.nameOf(id) ?? `number ${String(id)}`,
+        on: await needsApproval(ctx.db, id),
+      })),
     );
     const target = (await getSetting(ctx.db, NOTIFY_SETTING)) as NotifyTarget | undefined;
     let candidates: NotifyTarget[] = [];
+    let candidatesFailed = false;
     try {
       candidates = await listOperatorCandidates();
     } catch (err) {
+      candidatesFailed = true;
       status.error(
         `The people she could tell about requests could not be listed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    const chosen = target ? `${target.botProfileId}:${target.groupId}:${target.groupMemberId}` : '';
+    const key = (c: NotifyTarget): string => `${c.botProfileId}:${c.groupId}:${c.groupMemberId}`;
+    const chosen = target ? key(target) : '';
 
     const flash = FLASH[req.query.flash ?? ''] && Object.hasOwn(FLASH, req.query.flash ?? '')
       ? FLASH[req.query.flash ?? '']
       : undefined;
+    const said = req.query.error
+      ? notice('warn', 'Not saved', req.query.error)
+      : flash
+        ? notice(flash[1] === 'ok' ? 'ok' : 'warn', flash[0])
+        : '';
 
-    const body = html`
-      ${pageHeader(
-        'Approvals',
-        'Nothing a member asks to publish is public until you approve it. You can only answer what a member asked for.',
-      )}
-      ${flash
-        ? html`<p class="mb-4 rounded-lg border px-3 py-2 text-sm ${flash[1] === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}">${flash[0]}</p>`
-        : null}
+    const waiting = section({
+      title: `Waiting for you (${String(pending.length)})`,
+      id: 'waiting',
+      purpose:
+        'What members asked to publish. Each request shows who asked, in which group, when, what they agreed to and what would become public. You can only answer what a member asked for; nobody publishes for a member, not even you.',
+      scope: 'all',
+      body:
+        blocks.length > 0
+          ? html`${blocks}`
+          : html`<div class="cb mut" data-none>Nobody is waiting.</div>`,
+    });
 
-      <h2 class="mb-2 text-sm font-semibold text-slate-700">Waiting for you (${pending.length})</h2>
-      ${cards.length > 0
-        ? html`<div class="flex flex-col gap-4">${cards}</div>`
-        : html`<p class="text-sm text-slate-500">Nobody is waiting.</p>`}
+    const members = section({
+      title: 'Approved members',
+      id: 'approved',
+      purpose:
+        'Members whose posts appear by themselves, from the day they asked. Taking an approval back hides their posts at once and destroys nothing; the member can ask again.',
+      scope: 'all',
+      body:
+        approved.length > 0
+          ? cards(table(
+              ['Member', 'Group', 'Publishing since', 'Approved by', ''],
+              approved.map(
+                (a) => html`<tr>
+                  <td class="pb-strong" data-l="Member">${a.name ?? truncate(a.member_id, 12)}</td>
+                  <td data-l="Group">${a.group_id === null ? '' : groupOf(Number(a.group_id))}</td>
+                  <td class="mut" data-l="Publishing since">${fmtDate(a.opted_in_at)}</td>
+                  <td class="mut" data-l="Approved by">
+                    ${a.approved_by === 'before-approval'
+                      ? 'Nobody. They agreed before your approval was needed, and that was enough then.'
+                      : a.approved_by === 'approval-off'
+                        ? 'Nobody. Approval was switched off for their group when they agreed.'
+                        : (a.approved_by ?? '')}
+                  </td>
+                  <td>
+                    ${actionButton(
+                      'Withdraw approval',
+                      `/approvals/members/${encodeURIComponent(a.member_id)}/withdraw`,
+                      csrf,
+                      '',
+                      'red',
+                      `Take back the approval of ${a.name ?? 'this member'}? Their posts are hidden at once.`,
+                    )}
+                  </td>
+                </tr>`,
+              ),
+              680,
+            ))
+          : html`<div class="cb mut">No member is approved.</div>`,
+    });
 
-      <h2 class="mb-2 mt-8 text-sm font-semibold text-slate-700">Approved members</h2>
-      <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-        <table class="w-full text-left text-sm">
-          <thead>
-            <tr class="text-xs font-semibold uppercase tracking-wide text-slate-400">
-              <th class="px-3 py-2">Member</th><th class="px-3 py-2">Group</th>
-              <th class="px-3 py-2">Publishing since</th><th class="px-3 py-2">Approved by</th><th class="px-3 py-2"></th>
-            </tr>
-          </thead>
-          <tbody>
-            ${approved.length > 0
-              ? approved.map(
-                  (a) => html`<tr class="border-t border-slate-100">
-                    <td class="px-3 py-2">${a.name ?? truncate(a.member_id, 12)}</td>
-                    <td class="px-3 py-2">${a.group_id === null ? '' : groupOf(Number(a.group_id))}</td>
-                    <td class="px-3 py-2 text-slate-500">${fmtDate(a.opted_in_at)}</td>
-                    <td class="px-3 py-2 text-slate-500">${a.approved_by === 'before-approval' ? 'before approval existed' : a.approved_by === 'approval-off' ? 'approval switched off' : (a.approved_by ?? '')}</td>
-                    <td class="px-3 py-2">${actionButton('Withdraw approval', `/approvals/members/${encodeURIComponent(a.member_id)}/withdraw`, csrf, '', 'red')}</td>
-                  </tr>`,
-                )
-              : html`<tr><td colspan="5" class="px-3 py-6 text-center text-slate-400">No member is approved.</td></tr>`}
-          </tbody>
-        </table>
-      </div>
+    const singles = section({
+      title: 'Single posts you approved',
+      id: 'single-posts',
+      purpose:
+        'One post a member asked to publish without agreeing to anything else. Taking it back hides that post at once.',
+      scope: 'all',
+      body:
+        released.length > 0
+          ? cards(table(
+              ['Member', 'Group', 'Approved', '', ''],
+              released.map(
+                (r) => html`<tr>
+                  <td class="pb-strong" data-l="Member">
+                    ${r.withName ? r.displayName : `${r.displayName} (published without the name)`}
+                  </td>
+                  <td data-l="Group">${groupOf(r.groupId, r.botProfileId)}</td>
+                  <td class="mut" data-l="Approved">${fmtDate(r.decidedAt)}</td>
+                  <td>
+                    ${r.messageId === null
+                      ? ''
+                      : textLink(`/publishing/archive?id=${String(r.messageId)}`, 'See the post')}
+                  </td>
+                  <td>
+                    ${actionButton(
+                      'Take back',
+                      `/approvals/releases/${r.id}/withdraw`,
+                      csrf,
+                      '',
+                      'red',
+                      'Take this post back? It is hidden at once.',
+                    )}
+                  </td>
+                </tr>`,
+              ),
+              640,
+            ))
+          : html`<div class="cb mut">None.</div>`,
+    });
 
-      <h2 class="mb-2 mt-8 text-sm font-semibold text-slate-700">Single posts you approved</h2>
-      ${released.length > 0
-        ? html`<ul class="rounded-xl border border-slate-200 bg-white px-3 shadow-sm">
-            ${released.map(
-              (r) => html`<li class="flex flex-wrap items-center gap-3 border-t border-slate-100 py-2 text-sm first:border-t-0">
-                <span class="font-medium">${r.withName ? r.displayName : `${r.displayName} (published without the name)`}</span>
-                <span class="text-slate-500">${groupOf(r.groupId)}, approved ${fmtDate(r.decidedAt)}</span>
-                <a class="text-sky-700 underline" href="/messages">Messages</a>
-                ${actionButton('Take back', `/approvals/releases/${r.id}/withdraw`, csrf, '', 'red')}
-              </li>`,
-            )}
-          </ul>`
-        : html`<p class="text-sm text-slate-500">None.</p>`}
+    const groupSwitches = section({
+      title: 'Which groups need your approval',
+      id: 'groups',
+      purpose: html`One switch per group. It decides what happens to a request made from then on, and it is on
+        unless you switch it off. On: a request waits at the top of this page until you decide. Off: a request
+        counts as approved the moment the member confirms it, and she no longer tells them that you look first.
+        Switching changes nothing that exists: a waiting request stays waiting, and everything you approved
+        stays public. The number behind a name is the bot's own number for that group, and the switch
+        belongs to the number: when a bot joins a group again the group gets a new number, which starts at
+        Needed. That is why one group can stand here twice.`,
+      scope: 'Each group',
+      body:
+        settings.length > 0
+          ? html`${settings.map(
+              (g) => html`<form method="post" action="/approvals/groups/${g.id}" data-save>
+                <input type="hidden" name="_csrf" value="${csrf}" />
+                <input type="hidden" name="needsApproval" value="off" />
+                ${row({
+                  label: `Approval in ${g.name}`,
+                  id: `group-${String(g.id)}`,
+                  hint: g.on
+                    ? 'A request from this group waits for you.'
+                    : 'A request from this group takes effect the moment the member confirms it, without you.',
+                  control: field.toggle('needsApproval', g.on, {
+                    value: 'on',
+                    on: 'Needed',
+                    off: 'Not needed',
+                  }),
+                })}
+                <div class="sa sa-nojs">
+                  <button type="submit" class="bt bt-s b1">Save for ${g.short}</button>
+                </div>
+              </form>`,
+            )}`
+          : html`<div class="cb mut">She is in no group yet, so there is nothing to switch.</div>`,
+    });
 
-      <h2 class="mb-2 mt-8 text-sm font-semibold text-slate-700">Which groups need approval</h2>
-      <p class="mb-2 text-sm text-slate-600">
-        One switch per group, and it decides what happens to a request made <strong>from then on</strong>.
-        With approval on, a member's request waits in the list at the top of this page until you decide.
-        With approval off, a request takes effect the moment the member confirms it, and she no longer
-        tells them that you approve first.
-      </p>
-      <p class="mb-2 text-xs text-slate-500">
-        Switching changes nothing that already exists. Requests that are waiting stay waiting: switching
-        approval off does not approve them, so approve or refuse each one above. Everything you already
-        approved stays public, and switching approval back on does not take any of it back.
-      </p>
-      <ul class="rounded-xl border border-slate-200 bg-white px-3 shadow-sm">
-        ${settings.map(
-          (g) => html`<li class="flex flex-wrap items-center gap-3 border-t border-slate-100 py-2 text-sm first:border-t-0">
-            <span class="min-w-[10rem] font-medium">${g.name}</span>
-            ${g.on ? badge('publication needs approval', 'green') : badge('no approval needed', 'amber')}
-            <form method="post" action="/approvals/groups/${g.id}" class="inline">
-              <input type="hidden" name="_csrf" value="${csrf}" />
-              <input type="hidden" name="needsApproval" value="${g.on ? 'off' : 'on'}" />
-              <button type="submit" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
-                ${g.on ? 'Switch approval off' : 'Require approval'}
-              </button>
-            </form>
-          </li>`,
-        )}
-      </ul>
+    const unreachable = target !== undefined && !candidates.some((c) => key(c) === chosen);
+    const told = section({
+      title: 'How you are told',
+      id: 'how-you-are-told',
+      purpose:
+        'A line at the top of every page of this panel shows waiting requests. She can also write to you in a direct chat when somebody asks.',
+      scope: 'all',
+      form: { action: '/approvals/notify', csrf },
+      rows: [
+        row({
+          label: 'Write to',
+          id: 'write-to',
+          hint: 'Choose yourself among the owners and admins of her groups. The first time, you accept her invitation in SimpleX. The group has to allow direct messages.',
+          control: field.select('target', chosen, [
+            ['', 'Nobody'],
+            ...candidates.map((c): [string, string] => [key(c), c.name]),
+            ...(unreachable && target ? [[chosen, `${target.name} (not reachable right now)`] as [string, string]] : []),
+          ]),
+          ...(candidatesFailed
+            ? { blocked: 'The owners and admins could not be listed just now, so only "Nobody" is offered. She has to be running.' }
+            : candidates.length === 0
+              ? {
+                  blocked:
+                    'No owner or admin was found in her groups, so there is nobody to choose yet. She has to be running and be a member of a group.',
+                }
+              : {}),
+        }),
+      ],
+    });
 
-      <h2 class="mb-2 mt-8 text-sm font-semibold text-slate-700">How you are told</h2>
-      <div class="admin-card">
-        <p class="mb-2 text-sm text-slate-600">
-          A bar in this console shows waiting requests. She can also write to you in a direct chat when somebody asks.
-          Choose yourself among the owners and admins of her groups; the first time you accept her invitation in SimpleX.
-          The group has to allow direct messages.
-        </p>
-        <form method="post" action="/approvals/notify" class="flex flex-wrap items-end gap-2">
-          <input type="hidden" name="_csrf" value="${csrf}" />
-          <label class="text-xs text-slate-500">
-            Write to
-            <select name="target" class="mt-1 block rounded-lg border border-slate-300 px-2 py-2 text-sm text-slate-800">
-              <option value="">Nobody</option>
-              ${candidates.map((c) => {
-                const value = `${c.botProfileId}:${c.groupId}:${c.groupMemberId}`;
-                return value === chosen
-                  ? html`<option value="${value}" selected>${c.name}</option>`
-                  : html`<option value="${value}">${c.name}</option>`;
-              })}
-              ${target && !candidates.some((c) => `${c.botProfileId}:${c.groupId}:${c.groupMemberId}` === chosen)
-                ? html`<option value="${chosen}" selected>${target.name} (not reachable right now)</option>`
-                : null}
-            </select>
-          </label>
-          <button type="submit" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Save</button>
-        </form>
-      </div>
-    `;
     reply.type('text/html');
-    return page({ title: 'Approvals', active: 'approvals', csrfToken: csrf, body });
+    return page({
+      title: 'Approvals',
+      active: 'publishing:approvals',
+      csrfToken: csrf,
+      body: html`${pageHead('publishing:approvals', {
+        purpose: html`Nothing a member asks to publish is public until you approve it. You decide here, and
+          nowhere else. <a href="/publishing">How publishing works</a>`,
+      })}${said}${waiting}${members}${singles}${groupSwitches}${told}`,
+    });
   });
 
   const back = (reply: FastifyReply, flash: string): FastifyReply =>
-    reply.redirect(`/approvals?flash=${flash}`);
+    reply.redirect(`/publishing/approvals?flash=${flash}`);
   const actor = (req: FastifyRequest): string => req.session?.username ?? 'unknown';
   const idOf = (raw: string): number | null => (/^\d{1,15}$/.test(raw) ? Number(raw) : null);
 
@@ -347,7 +525,10 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
 
   app.post<{ Params: { id: string } }>('/approvals/groups/:id', async (req, reply) => {
     const id = idOf(req.params.id);
-    const value = (req.body as Record<string, unknown> | undefined)?.['needsApproval'];
+    // One value, as the button of before sent it; or the switch's two, a hidden "off" and,
+    // when it is on, the checkbox's "on" after it. The last one is what the operator set.
+    const sent = (req.body as Record<string, unknown> | undefined)?.['needsApproval'];
+    const value: unknown = Array.isArray(sent) ? sent[sent.length - 1] : sent;
     if (id === null || (value !== 'on' && value !== 'off')) {
       return reply.code(400).send({ error: 'bad request' });
     }
@@ -368,7 +549,12 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
     const found = (await listOperatorCandidates()).find(
       (c) => `${c.botProfileId}:${c.groupId}:${c.groupMemberId}` === value,
     );
-    if (!found) return back(reply, 'badtarget');
+    if (!found) {
+      // Said as an error in the address, so that the save bar reports it as not saved.
+      return reply.redirect(
+        `/publishing/approvals?error=${encodeURIComponent('That person is no longer available. Nothing changed.')}#how-you-are-told`,
+      );
+    }
     await setSetting(ctx.db, NOTIFY_SETTING, found);
     await writeAudit(ctx.db, actor(req), 'publication.notify', found.name);
     return back(reply, 'notify');

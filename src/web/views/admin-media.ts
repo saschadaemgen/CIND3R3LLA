@@ -68,7 +68,7 @@ export function registerAdminMedia(app: FastifyInstance, ctx: ViewContext): void
         .type('text/plain')
         .send(
           'This item is quarantined and is not accessible. Release or resolve the hold on the ' +
-            'Evidence holds page if it should be readable again.',
+            'Evidence holds page (Publishing, Reports and holds) if it should be readable again.',
         );
     }
 

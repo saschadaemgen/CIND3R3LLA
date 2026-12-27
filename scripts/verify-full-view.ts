@@ -183,10 +183,11 @@ async function main(): Promise<void> {
   check('what the label says is so: the public picture no longer holds what was written into it', served.statusCode === 200 && !served.rawPayload.includes(Buffer.from(EXIF_SECRET)));
   const stored = await db.query<{ p: string }>('SELECT media_path AS p FROM messages WHERE id = $1', [ids.portrait]);
   check('CONTROL: the file that came in did hold it', readFileSync(join(stage.mediaRoot, stored.rows[0]?.p ?? '')).includes(Buffer.from(EXIF_SECRET)));
+  // The switch that hid this label is gone (CCB-S6-035, D-300): files are cleaned whatever it
+  // held, so a deployment that had stored it as off must show the label too.
   await stage.archive.save({ ...stage.archive.get(), stripMediaMetadata: false }, 'verify');
-  check('with "Strip metadata from published media" off: no label anywhere', (await Promise.all((['portrait', 'wide', 'square', 'animated'] as const).map(label))).every((c) => c === false));
-  await stage.archive.save({ ...stage.archive.get(), stripMediaMetadata: DEFAULT_ARCHIVE.stripMediaMetadata }, 'verify');
-  check('CONTROL: on again, the label is back', (await label('portrait')) === true);
+  check('a stored "Strip metadata: off" from before is read as on: the label cannot be hidden any more', stage.archive.get().stripMediaMetadata === DEFAULT_ARCHIVE.stripMediaMetadata && DEFAULT_ARCHIVE.stripMediaMetadata);
+  check('and the label stands', (await Promise.all((['portrait', 'wide', 'square', 'animated'] as const).map(label))).every((c) => c === true));
   check('Download where the instance allows it', portrait.download !== null && portrait.download.href.startsWith(base));
   check('and not where it does not', (await read(stage.plain, tok('portrait')))?.download === null);
   check('Share is the stream\'s own panel for that post', portrait.share.includes('share-panel') && portrait.share.includes(`/m/${String(ids.portrait)}`));

@@ -268,7 +268,7 @@ async function main(): Promise<void> {
   });
   const set = login.headers['set-cookie'];
   const cookie = (Array.isArray(set) ? set : [String(set ?? '')]).map((c) => c.split(';')[0]).join('; ');
-  const page = async (url = '/approvals'): Promise<string> =>
+  const page = async (url = '/publishing/approvals'): Promise<string> =>
     (await app.inject({ method: 'GET', url, headers: { cookie } })).body;
   const press = async (url: string, payload = ''): Promise<string> => {
     const csrf = /name="_csrf" value="([^"]+)"/.exec(await page())?.[1] ?? '';
@@ -301,7 +301,7 @@ async function main(): Promise<void> {
   check('and not again', direct.length === sentBefore);
   const shown = await page();
   check('the page shows who, and the held post', shown.includes('ann') && shown.includes('written while waiting'));
-  check('the bar is on other pages too', (await page('/messages')).includes('publication request'));
+  check('the bar is on other pages too', (await page('/publishing/archive')).includes('publication request'));
   await say('/publish', 'ann');
   check('asking again while waiting makes no second request', (await countPendingRequests(db)) === 1);
 
@@ -414,7 +414,7 @@ async function main(): Promise<void> {
 
   console.log('\n9. The console cannot create a request');
   const count = (await listRequests(db)).length;
-  for (const url of ['/approvals', '/approvals/999/approve', '/approvals/members/nobody/withdraw', '/approvals/releases/999/withdraw']) {
+  for (const url of ['/approvals', '/publishing/approvals', '/approvals/999/approve', '/approvals/members/nobody/withdraw', '/approvals/releases/999/withdraw']) {
     await press(url, 'memberId=nobody&kind=standing');
   }
   check('nothing was created by any of its routes', (await listRequests(db)).length === count);
@@ -433,6 +433,15 @@ async function main(): Promise<void> {
   check('published at once', (await publicTexts('hal')).includes('hal speaks'));
   await press(`/approvals/groups/${GROUP}`, 'needsApproval=on');
   check('switching it on again takes nothing down', (await publicTexts('hal')).includes('hal speaks'));
+  // The page's switch is a checkbox behind a hidden "off", so a browser sends the field
+  // twice when it is on and once when it is off. Both bodies, exactly as the form sends them.
+  const needs = async (): Promise<boolean | undefined> =>
+    (await db.query<{ needs_approval: boolean }>('SELECT needs_approval FROM group_publication_settings WHERE group_id = $1', [GROUP])).rows[0]?.needs_approval;
+  await press(`/approvals/groups/${GROUP}`, 'needsApproval=off');
+  check('the switch as the page sends it, off: approval is not needed', (await needs()) === false);
+  await press(`/approvals/groups/${GROUP}`, 'needsApproval=off&needsApproval=on');
+  check('the switch as the page sends it, on: approval is needed again', (await needs()) === true);
+  check('the page carries that switch for the group', new RegExp(`action="/approvals/groups/${String(GROUP)}"[^>]*data-save`).test(await page()));
   await press(`/approvals/members/hal/withdraw`);
   check('an approval taken back hides the posts', (await publicTexts('hal')).length === 0);
   check('and destroys nothing', (await db.query("SELECT 1 FROM messages WHERE sender_member_id = 'hal' AND text_body = 'hal speaks'")).rows.length === 1);
@@ -473,6 +482,79 @@ async function main(): Promise<void> {
   check('MUTATION: a release read the wrong way publishes a post that was taken back', (await publicTexts('dee')).includes('dee first post, changed'));
   await pg.exec(`CREATE OR REPLACE VIEW message_publish_state AS ${view}`);
   check('restored', (await publicTexts('ivy')).length === 0);
+
+  console.log('\n13. The page names what it shows');
+  // Nothing has read a room in this run and no join was recorded, so the group has no name
+  // anywhere. That is said in words; a bare "group 1" names nothing.
+  const unnamed = await page();
+  check(
+    'a group with no name on record is described, not numbered',
+    unnamed.includes(`a group whose name is not known while she is not running (number ${String(GROUP)})`) &&
+      !new RegExp(`[> ]group ${String(GROUP)}[<,. ]`).test(unnamed),
+  );
+  const { rows: someBot } = await db.query<{ id: string | number }>(
+    `INSERT INTO cinderella_bot_profiles (slug, display_name, enabled)
+     VALUES ('approval-check', 'Approval Check', TRUE) RETURNING id`,
+  );
+  await db.query(
+    `INSERT INTO cinderella_bot_group_memberships (bot_profile_id, simplex_user_id, group_id, group_name, change, how)
+     VALUES ($1, 1, $2, 'Harbour Square', 'joined', 'link')`,
+    [Number(someBot[0]?.id), GROUP],
+  );
+  const named = await page();
+  check('once a join is on record the group carries that name, the number behind it', named.includes(`Harbour Square (number ${String(GROUP)})`));
+  check('  and the switch is labelled with it', named.includes(`Approval in Harbour Square (number ${String(GROUP)})`));
+
+  // Somebody approved who asks again: the request says why, from the records.
+  const leeOld = await say('lee wrote this before asking', 'lee');
+  await say('/publish', 'lee');
+  const leeStanding = (await listRequests(db, { state: 'pending', memberId: 'lee' }))[0]!;
+  const blockOf = (body: string, id: number): string =>
+    new RegExp(`data-request="${String(id)}"[\\s\\S]*?(?=data-request="|id="approved")`).exec(body)?.[0] ?? '';
+  const firstAsk = blockOf(await page(), leeStanding.id);
+  check('POSITIVE CONTROL: the block of a first request is found', firstAsk.includes('lee'));
+  check('a first request carries no "why again"', !firstAsk.includes('data-already') && firstAsk.includes('Public if you approve'));
+  await press(`/approvals/${leeStanding.id}/approve`);
+  await say('publish this', 'lee', { itemId: leeOld, by: 'lee' });
+  await answerDirect('lee', 'yes');
+  await answerDirect('lee', 'yes');
+  const leeSingle = (await listRequests(db, { state: 'pending', memberId: 'lee' }))[0];
+  check('an approved member can have one post waiting', leeSingle !== undefined && leeSingle.kind === 'single');
+  const askedAgain = blockOf(await page(), leeSingle?.id ?? 0);
+  check(
+    'and its request says why: approved already, and this post is older than that',
+    askedAgain.includes('data-already') && askedAgain.includes('Already approved, publishing since') && askedAgain.includes('This post is older'),
+    askedAgain.replace(/\s+/g, ' ').slice(0, 400),
+  );
+  // A standing request that outlived the approval: asked while approval was needed, then
+  // agreed again while it was switched off, which takes effect without the operator.
+  await say('/publish', 'max');
+  const maxAsk = (await listRequests(db, { state: 'pending', memberId: 'max' }))[0];
+  await setNeedsApproval(db, GROUP, false);
+  await say('/publish', 'max');
+  await setNeedsApproval(db, GROUP, true);
+  const leftOpen = blockOf(await page(), maxAsk?.id ?? 0);
+  check(
+    'a request left open by an approval that came without the operator says so',
+    maxAsk !== undefined && leftOpen.includes('data-already') && leftOpen.includes('through a group where approval is switched off'),
+    leftOpen.replace(/\s+/g, ' ').slice(0, 400),
+  );
+  check('  and does not promise that approving makes its posts public', !leftOpen.includes('Public if you approve'));
+  await db.query('UPDATE publication_requests SET with_picture = TRUE, with_reactions = TRUE WHERE id = $1', [maxAsk?.id ?? 0]);
+  const adds = blockOf(await page(), maxAsk?.id ?? 0);
+  check(
+    'a request that asks for more than the member has agreed to names what is new',
+    adds.includes('New in this request: their profile picture and their reactions.'),
+    adds.replace(/\s+/g, ' ').slice(0, 400),
+  );
+  check(
+    'approved without the operator reads as that, not as a name',
+    (await page()).includes('Nobody. Approval was switched off for their group when they agreed.'),
+  );
+  check(
+    'the approved member is listed with who approved, in words',
+    (await page()).includes('lee') && !(await page()).includes('before approval existed'),
+  );
 
   await app.close();
   await pg.close();

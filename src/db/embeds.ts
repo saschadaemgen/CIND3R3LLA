@@ -505,6 +505,10 @@ export interface EmbedInstance {
   settings: EmbedSettings;
   createdAt: string;
   updatedAt: string;
+  /** The last day somebody opened it (YYYY-MM-DD), or null: not since `visitsSince`. */
+  lastVisitedOn: string | null;
+  /** The day from which a missing visit means anything. */
+  visitsSince: string;
 }
 
 /** URL-safe random instance id (not guessable, but NOT a secret — it appears in host pages). */
@@ -518,7 +522,13 @@ interface EmbedRow {
   settings: unknown;
   created_at: string;
   updated_at: string;
+  last_visited_on: string | null;
+  visits_since: string;
 }
+
+/** A day is read as text, so that no time zone can move it. */
+const COLUMNS =
+  "id, name, settings, created_at, updated_at, to_char(last_visited_on, 'YYYY-MM-DD') AS last_visited_on, to_char(visits_since, 'YYYY-MM-DD') AS visits_since";
 
 function toInstance(r: EmbedRow): EmbedInstance {
   return {
@@ -527,19 +537,21 @@ function toInstance(r: EmbedRow): EmbedInstance {
     settings: normalizeEmbedSettings(r.settings),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    lastVisitedOn: r.last_visited_on,
+    visitsSince: r.visits_since,
   };
 }
 
 export async function listEmbedInstances(db: Queryable): Promise<EmbedInstance[]> {
   const { rows } = await db.query<EmbedRow>(
-    'SELECT id, name, settings, created_at, updated_at FROM embed_instances ORDER BY created_at',
+    `SELECT ${COLUMNS} FROM embed_instances ORDER BY created_at`,
   );
   return rows.map(toInstance);
 }
 
 export async function getEmbedInstance(db: Queryable, id: string): Promise<EmbedInstance | null> {
   const { rows } = await db.query<EmbedRow>(
-    'SELECT id, name, settings, created_at, updated_at FROM embed_instances WHERE id = $1',
+    `SELECT ${COLUMNS} FROM embed_instances WHERE id = $1`,
     [id],
   );
   return rows[0] ? toInstance(rows[0]) : null;
@@ -554,7 +566,7 @@ export async function createEmbedInstance(
   const { rows } = await db.query<EmbedRow>(
     `INSERT INTO embed_instances (id, name, settings)
      VALUES ($1, $2, $3::jsonb)
-     RETURNING id, name, settings, created_at, updated_at`,
+     RETURNING ${COLUMNS}`,
     [id, name, JSON.stringify(settings)],
   );
   const row = rows[0];
@@ -573,6 +585,18 @@ export async function updateEmbedInstance(
     [id, name, JSON.stringify(settings)],
   );
   return (rowCount ?? 0) > 0;
+}
+
+/**
+ * Somebody opened a stream today (CCB-S6-035). One day per stream, for the operator's question
+ * "is this one still in use?". Nothing about who, from where, or how often.
+ */
+export async function noteStreamVisit(db: Queryable, id: string): Promise<void> {
+  await db.query(
+    `UPDATE embed_instances SET last_visited_on = CURRENT_DATE
+      WHERE id = $1 AND last_visited_on IS DISTINCT FROM CURRENT_DATE`,
+    [id],
+  );
 }
 
 export async function deleteEmbedInstance(db: Queryable, id: string): Promise<boolean> {

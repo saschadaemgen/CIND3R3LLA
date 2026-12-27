@@ -1,44 +1,80 @@
 /**
- * Embed instances (A4): the widget-config admin UI + copy-paste snippet
- * generator. All design/theme/filter decisions live HERE, centrally — the host
- * page only ever carries the dumb iframe tag. The public /embed/<instance-id>
- * route and the widget rendering itself are a later season.
+ * Publishing, Streams and embeds (CCB-S6-035): the list of public streams, and one stream.
+ *
+ * A stream is an "embed instance": an id, a name, and every decision about how it looks and
+ * what it shows. All of that lives HERE; a website only ever carries the frame tag. The public
+ * routes under `/embed/<id>` read these settings on every request and are not this file's.
+ *
+ * ── ONE STREAM IS ONE FORM ───────────────────────────────────────────────────
+ *
+ * `POST /embeds/:id` reads the whole stream from one request, and a switch that is not sent
+ * is OFF. So a stream's page is sections, by what the operator wants to do, inside ONE
+ * settings form: the save bar gathers the changes of all of them and sends them together,
+ * which is exactly the request the handler always took. Splitting it into a form per section
+ * would have switched off everything the section that was saved does not hold.
+ *
+ * The steps of "Channels in this stream" (carry, make public, move) are NOT in that form: the
+ * bar sends a settings form without pressing a button, so a step that lived there would never
+ * arrive. They belong to a small form of their own (`STEPS_FORM`), which sends `part=step` and
+ * leaves the stream's settings as they are stored.
  */
 
 import type { FastifyInstance } from 'fastify';
 import { writeAudit } from '../../db/audit.js';
 import {
   createEmbedInstance,
+  DEFAULT_EMBED_SETTINGS as SHIPPED,
   deleteEmbedInstance,
   getEmbedInstance,
   listEmbedInstances,
   normalizeEmbedSettings,
   SLIDESHOW_SECONDS,
   updateEmbedInstance,
+  type EmbedInstance,
   type EmbedSettings,
 } from '../../db/embeds.js';
-import { html, page, raw, type SafeHtml } from '../html.js';
+import { ARCHIVE_TYPES, countPublished, publishedLastmod, selectionFilters } from '../../db/public-archive.js';
+import { html, page, type SafeHtml } from '../html.js';
 import { SHARE_LABELS, SHARE_NETWORKS } from '../share.js';
 import { songLevels } from '../../plugins/music/levels.js';
 import { getPlayableTrack, listPlayableTracks, type Track } from '../../plugins/music/store.js';
 import type { ViewContext } from '../server.js';
-import { badge, card, fmtDate, pageHeader } from './ui.js';
+import {
+  field,
+  flash,
+  fmtDate,
+  notice,
+  pageHead,
+  row,
+  section,
+  statusTile,
+  statusTiles,
+  tag,
+  type Control,
+} from './ui.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { FEWEST_IN_ROLE, groupSize, onlyRoom, SMALLEST_SHOWN } from '../../capture/group-size.js';
-import { groupChoices, groupsCard } from './embed-groups.js';
+import { groupChoices, groupsSection } from './embed-groups.js';
 import {
   channelChoices,
   channelGroupIds,
-  channelsCard,
+  channelRowId,
+  channelsSection,
   channelStep,
   channelTicks,
   moveToChannels,
+  STEPS_FORM,
 } from './embed-channels.js';
 import { listBridgeChannels } from '../../plugins/channel-bridge/store.js';
+import { listChannelPublications } from '../../plugins/channel-bridge/publication.js';
 import { CHANNEL_BRIDGE_ID } from '../../plugins/channel-bridge/plugin.js';
 import { listAllPluginOverrides } from '../../db/plugin-overrides.js';
 import { applyPluginOverrides } from '../../plugins/scope.js';
 import { isPluginEnabled } from '../../plugins/registry.js';
+
+const LIST = '/publishing/streams';
+const pageOf = (id: string): string => `${LIST}/${id}`;
+const SCOPE = 'This stream';
 
 /** Builds the ready-to-paste host-page snippet for an instance. */
 export function embedSnippet(publicOrigin: string, instanceId: string): string {
@@ -139,81 +175,313 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
   });
 }
 
-/** The "Slideshow" card (CCB-S6-027). Only songs that may be played publicly are offered. */
-function slideshowFields(show: EmbedSettings['slideshow'], songs: readonly Track[]): SafeHtml {
-  const gone = show.trackId !== null && !songs.some((t) => t.id === show.trackId);
-  return html`<div class="flex flex-col gap-3">
-    ${checkbox('show_enabled', 'Offer visitors a slideshow of the pictures', show.enabled)}
-    <label class="flex flex-col gap-1 text-sm sm:max-w-xs">
-      <span class="font-medium text-slate-600">Seconds per picture (${String(SLIDESHOW_SECONDS.min)} to ${String(SLIDESHOW_SECONDS.max)})</span>
-      <input
-        type="number"
-        name="show_seconds"
-        value="${String(show.seconds)}"
-        min="${String(SLIDESHOW_SECONDS.min)}"
-        max="${String(SLIDESHOW_SECONDS.max)}"
-        step="1"
-        required
-        class="w-24 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-      />
-    </label>
-    <label class="flex flex-col gap-1 text-sm sm:max-w-md">
-      <span class="font-medium text-slate-600">Song</span>
-      <select name="show_track" class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
-        <option value="" ${show.trackId === null ? raw('selected') : ''}>None, the slideshow is silent</option>
-        ${gone
-          ? html`<option value="${String(show.trackId)}" selected>The chosen song is no longer released</option>`
-          : null}
-        ${songs.map(
-          (t) =>
-            html`<option value="${String(t.id)}" ${t.id === show.trackId ? raw('selected') : ''}>
-              ${t.artist ? `${t.title} - ${t.artist}` : t.title}
-            </option>`,
-        )}
-      </select>
-    </label>
-    ${gone
-      ? html`<p class="text-sm text-amber-700">
-          The chosen song is no longer marked for the slideshow, or it was removed. The slideshow
-          runs silent until you choose another one or mark it again on the Music page.
-        </p>`
-      : null}
-    <p class="text-sm text-slate-500">
-      Visitors start it above the stream or from an open picture. Videos do not take part. The
-      song plays to every visitor of this stream, starting at 60 percent; the visitor can change it. The list holds the
-      tracks marked "May be the song of a public slideshow" and the music in a playlist of a bot.
-      Upload, rename or mark a track on the <a class="underline" href="/music">Music page</a>.
-    </p>
-  </div>`;
+/* ── controls this page needs and the shared parts do not have ─────────── */
+
+/** A colour: the browser's own picker, square. */
+function colour(name: string, label: string, value: string, shipped: string): Control {
+  return {
+    name,
+    changed: value !== shipped,
+    defaultText: shipped,
+    // The button is a script's (assets/admin-streams.js): it fills the field with the shipped
+    // colour, which the save bar then counts as a change. Without a script it is not shown, and
+    // the row names the shipped code.
+    html: html`<input
+        class="st-colour"
+        type="color"
+        name="${name}"
+        value="${value}"
+        data-default="${shipped}"
+        aria-label="${label}"
+        data-ctl="${name}"
+      /><button type="button" class="tb st-default${value !== shipped ? ' on' : ''}" data-use-default="${name}">
+        Use the default
+      </button>`,
+  };
 }
 
-/** A labelled text input for the SEO form. */
-function textField(name: string, label: string, value: string, placeholder = ''): SafeHtml {
-  return html`<label class="flex flex-col gap-1 text-sm">
-    <span class="font-medium text-slate-600">${label}</span>
-    <input
-      name="${name}"
-      value="${value}"
-      placeholder="${placeholder}"
-      maxlength="500"
-      class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-    />
-  </label>`;
+/** One line of text, as long as the handler keeps. */
+const line = (name: string, value: string, shipped: string, placeholder = ''): Control =>
+  field.text(name, value, { def: shipped, maxlength: 500, ...(placeholder ? { placeholder } : {}) });
+
+const plural = (n: number, one: string, many: string): string => `${String(n)} ${n === 1 ? one : many}`;
+
+/** The Save a section of the one form gets when no script runs: it saves the whole page. */
+const saveHere = html`<div class="sa sa-nojs"><button type="submit" class="bt b1">Save the page</button></div>`;
+
+/* ── whether a stream is in use ────────────────────────────────────────── */
+
+/** A stream nobody opened for longer than this is called not in use. */
+const IN_USE_DAYS = 30;
+
+/** A moment as its day, for a list: no time of day. */
+const dayOf = (iso: string | null): string => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : 'an unknown day';
+};
+
+/** Whole days from one YYYY-MM-DD to another. */
+const daysBetween = (from: string, to: string): number =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/**
+ * The database's own "today". The day of a visit is written by the database
+ * (`CURRENT_DATE`), so "today" and "yesterday" are counted from its calendar and not from
+ * this process's clock, which may stand in another time zone.
+ */
+async function databaseToday(ctx: ViewContext): Promise<string> {
+  const r = await ctx.db.query<{ d: string }>("SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS d");
+  return r.rows[0]?.d ?? new Date().toISOString().slice(0, 10);
 }
 
-/** `needs`: the box that has to be ticked before this one can be (`admin-effects.js`). */
-function checkbox(name: string, label: string, checked: boolean, needs?: { name: string; met: boolean }): SafeHtml {
-  return html`<label class="flex items-center gap-2 text-sm">
-    <input type="checkbox" name="${name}" ${checked ? raw('checked') : ''} ${needs ? html`data-needs="${needs.name}" ${needs.met ? null : raw('disabled')}` : null} class="rounded" />
-    ${label}
-  </label>`;
+interface Use {
+  /** "Last opened yesterday", or that it was not opened since the day that began to be kept. */
+  said: string;
+  label: 'In use' | 'Not in use' | 'Too early to say if used';
+}
+
+/**
+ * What the one day the panel keeps per stream says (migration 097): the last day somebody
+ * opened it. No count, and nothing about who.
+ */
+function useOf(i: Pick<EmbedInstance, 'lastVisitedOn' | 'visitsSince'>, today: string): Use {
+  if (i.lastVisitedOn !== null) {
+    const ago = daysBetween(i.lastVisitedOn, today);
+    return {
+      said: ago <= 0 ? 'Last opened today' : ago === 1 ? 'Last opened yesterday' : `Last opened on ${i.lastVisitedOn}`,
+      label: ago <= IN_USE_DAYS ? 'In use' : 'Not in use',
+    };
+  }
+  return {
+    said: `Not opened since ${i.visitsSince}, when this began to be recorded`,
+    label: daysBetween(i.visitsSince, today) > IN_USE_DAYS ? 'Not in use' : 'Too early to say if used',
+  };
+}
+
+const useTag = (u: Use): SafeHtml => tag(u.label, u.label === 'In use' ? 'on' : u.label === 'Not in use' ? 'off' : 'plain');
+
+/* ── what a stream holds right now ─────────────────────────────────────── */
+
+interface Holds {
+  posts: number;
+  /** When the newest post in it was sent, or null for an empty stream. */
+  newest: string | null;
+}
+
+async function holds(ctx: ViewContext, s: EmbedSettings): Promise<Holds> {
+  const kinds = ARCHIVE_TYPES.filter((t) => s.media[t]);
+  const posts = await countPublished(ctx.db, kinds, { page: 1, pageSize: 1, ...selectionFilters(s) });
+  return { posts, newest: posts > 0 ? await publishedLastmod(ctx.db, kinds, s) : null };
+}
+
+/* ── the sections of one stream ────────────────────────────────────────── */
+
+/** The sections of a stream's page, by their ids, in the order they stand: its contents list. */
+const CONTENTS: readonly (readonly [string, string])[] = [
+  ['look', 'How it looks'],
+  ['groups', 'Groups'],
+  ['channels', 'Channels'],
+  ['kinds', 'Kinds of posts'],
+  ['visitors', 'What visitors can do'],
+  ['members', 'Number of members'],
+  ['slideshow', 'Slideshow'],
+  ['search-engines', 'Search engines'],
+  ['link-preview', 'When a link is shared'],
+  ['counting', 'Counting visitors'],
+  ['website', 'Put it on a website'],
+  ['remove', 'Remove'],
+];
+
+function lookSection(instance: EmbedInstance): SafeHtml {
+  const s = instance.settings;
+  return section({
+    title: 'How it looks',
+    id: 'look',
+    scope: SCOPE,
+    purpose:
+      'The name, the colours and the arrangement of this stream, on its own page and inside a website. A change shows the next time the stream is loaded.',
+    rows: [
+      row({
+        label: 'Name',
+        hint: "The title of the stream's public page, and what it is called in this panel.",
+        control: field.text('name', instance.name, { required: true, maxlength: 80 }),
+      }),
+      row({
+        label: 'Light or dark',
+        hint: "What the stream's own page starts in. A visitor can switch it there.",
+        control: field.select(
+          'mode',
+          s.theme.mode,
+          [
+            ['auto', "As the visitor's device is set"],
+            ['light', 'Light'],
+            ['dark', 'Dark'],
+          ],
+          { def: SHIPPED.theme.mode },
+        ),
+      }),
+      row({
+        label: 'Arrangement',
+        hint: "How the posts are laid out on the stream's own page.",
+        control: field.select(
+          'layout',
+          s.layout,
+          [
+            ['list', 'A list, one post under the other'],
+            ['grid', 'A grid of tiles'],
+          ],
+          { def: SHIPPED.layout },
+        ),
+      }),
+      row({
+        label: 'Accent colour',
+        hint: 'Links, buttons and highlights. A colour of your own replaces the built-in one in light and in dark alike.',
+        control: colour('colorAccent', 'Accent colour', s.theme.colorAccent, SHIPPED.theme.colorAccent),
+      }),
+      row({
+        label: 'Background colour',
+        hint: 'What is behind the posts. Left at the default, the stream keeps its built-in backgrounds for light and dark.',
+        control: colour('colorBackground', 'Background colour', s.theme.colorBackground, SHIPPED.theme.colorBackground),
+      }),
+      row({
+        label: 'Text colour',
+        hint: 'What is written. Left at the default, the stream keeps its built-in text colours for light and dark.',
+        control: colour('colorText', 'Text colour', s.theme.colorText, SHIPPED.theme.colorText),
+      }),
+      row({
+        label: 'Part of the website',
+        hint: 'Inside a frame on a website the stream then blends into the page around it: it has no title, intro or light and dark switch of its own, shows flat posts on the background colour, and grows with its content. Opened at its own address it is still the complete page. "Light or dark", the arrangement and the share bar do not apply inside the frame.',
+        control: field.toggle('seamless', s.seamless, { def: SHIPPED.seamless }),
+      }),
+      row({
+        label: "Members' profile pictures",
+        hint: `Shows the picture of a member who agreed to it beside their posts, where the stream is part of a website.${
+          s.seamless ? '' : ' It shows nowhere right now, because "Part of the website" is off.'
+        }`,
+        control: field.toggle('memberPictures', s.memberPictures, { def: SHIPPED.memberPictures }),
+      }),
+      row({
+        label: 'Say what she is on her own messages',
+        hint: 'Puts a label after her name on her own messages in this stream. The label and where it leads are under Advanced.',
+        control: field.toggle('attr_enabled', s.attribution.enabled, { def: SHIPPED.attribution.enabled }),
+      }),
+    ],
+    advanced: [
+      row({
+        label: 'Label after her name',
+        hint: 'Up to 60 characters. Empty: nothing is shown after her name.',
+        control: field.text('attr_label', s.attribution.label, {
+          def: SHIPPED.attribution.label,
+          maxlength: 60,
+          placeholder: SHIPPED.attribution.label,
+        }),
+      }),
+      row({
+        label: 'Where the label leads',
+        hint: 'An https address, opened in a new tab; her name and the label together are the link. Empty: the label without a link. If you run your own copy of her, point this at your own project.',
+        control: line('attr_url', s.attribution.url, SHIPPED.attribution.url, 'https://'),
+      }),
+    ],
+  });
+}
+
+function kindsSection(s: EmbedSettings): SafeHtml {
+  const kind = (name: keyof EmbedSettings['media'], label: string, hint: string): SafeHtml =>
+    row({ label, hint, control: field.toggle(`m_${name}`, s.media[name], { def: SHIPPED.media[name], on: 'Shown', off: 'Left out' }) });
+  return section({
+    title: 'Kinds of posts',
+    id: 'kinds',
+    scope: SCOPE,
+    purpose:
+      "Which kinds of published posts this stream shows. A kind that is left out is not in the stream, and its files are not handed out through this stream's address either.",
+    rows: [
+      kind('text', 'Text', 'Messages that are words only. A song she played is a text post too.'),
+      kind('image', 'Pictures', 'Photos and animated pictures, and the cover of a song.'),
+      kind('video', 'Videos', 'Video files members sent.'),
+      kind('voice', 'Voice messages', 'Recorded voice messages, and the sound of a song she played.'),
+      kind('file', 'Files', 'Documents and other files.'),
+      kind('link', 'Links', 'Messages that are a link.'),
+    ],
+  });
+}
+
+function visitorsSection(s: EmbedSettings): SafeHtml {
+  return section({
+    title: 'What visitors can do',
+    id: 'visitors',
+    scope: SCOPE,
+    purpose: 'The controls a visitor of this stream is offered: filters, the search, reactions and rating, sharing, downloading and listening along.',
+    rows: [
+      row({
+        label: 'Filter by kind',
+        hint: 'Visitors can narrow the stream to one kind of post.',
+        control: field.toggle('f_byType', s.filters.byType, { def: SHIPPED.filters.byType }),
+      }),
+      row({
+        label: 'Filter by time',
+        hint: 'Visitors can narrow the stream to a span of days.',
+        control: field.toggle('f_byTime', s.filters.byTime, { def: SHIPPED.filters.byTime }),
+      }),
+      row({
+        label: 'Search',
+        hint: 'Visitors can search the published posts of this stream for words.',
+        control: field.toggle('f_search', s.filters.search, { def: SHIPPED.filters.search }),
+      }),
+      row({
+        label: 'Show reactions',
+        hint: 'Reactions of members who opted in, as numbers without names. Reactions of everybody else are neither counted nor stored for the stream.',
+        control: field.toggle('showReactions', s.showReactions, { def: SHIPPED.showReactions }),
+      }),
+      row({
+        label: 'Sort by rating',
+        hint: `Visitors can choose between the newest posts and the best rated ones. The rating is counted from the reactions under a post, so it is offered only while "Show reactions" is on.${
+          s.showReactions ? '' : ' It is not offered right now.'
+        }`,
+        control: field.toggle('f_byRating', s.filters.byRating, { def: SHIPPED.filters.byRating }),
+      }),
+      row({
+        label: 'Share bar',
+        hint: 'Under every post: links to share it, and one to copy its address. Every target is a plain link that is opened on a press, with no outside script and no tracking. Which targets are offered is under Advanced.',
+        control: field.toggle('sh_enabled', s.share.enabled, { def: SHIPPED.share.enabled }),
+      }),
+      row({
+        label: 'Download button',
+        hint: "Offers visitors a download beside a video or a file. Off, the video and audio players' own download control is switched off too.",
+        control: field.toggle('p_showDownload', s.player.showDownload, { def: SHIPPED.player.showDownload }),
+      }),
+      row({
+        label: 'Listen along',
+        hint: `Offers visitors a "Listen along" switch. It is off when a page loads; once a visitor presses it, songs she plays from then on start by themselves in the stream. It is not offered in the short form for a home page.${
+          s.media.voice ? '' : ' Right now her songs have no sound in this stream, because "Voice messages" is left out under Kinds of posts.'
+        }`,
+        control: field.toggle('listenAlong', s.listenAlong, { def: SHIPPED.listenAlong }),
+      }),
+    ],
+    advanced: [
+      row({
+        label: 'Share bar always visible',
+        hint: 'Otherwise it appears when the pointer is over a post. On a touch screen it is always visible.',
+        control: field.toggle('sh_always', s.share.alwaysVisible, { def: SHIPPED.share.alwaysVisible }),
+      }),
+      ...SHARE_NETWORKS.map((n) =>
+        row({
+          label: `Share to ${SHARE_LABELS[n]}`,
+          hint: `Offers ${SHARE_LABELS[n]} in the share bar. Copying the address is always offered.`,
+          control: field.toggle(`sh_net_${n}`, s.share.networks.includes(n), {
+            def: SHIPPED.share.networks.includes(n),
+            on: 'Offered',
+            off: 'Not offered',
+          }),
+        }),
+      ),
+    ],
+  });
 }
 
 /** The two switches, and what they would show at this moment. */
-async function groupSizeFields(s: EmbedSettings): Promise<SafeHtml> {
+async function membersSection(s: EmbedSettings): Promise<SafeHtml> {
   const room = onlyRoom(s.groupIds, captureRoomState().rooms);
   const size = room ? await groupSize(s.groupIds).catch(() => 'unknown' as const) : null;
-  const plural = (n: number, one: string, many: string): string => `${String(n)} ${n === 1 ? one : many}`;
   const now = !room
     ? s.groupIds.length === 0
       ? 'This stream shows every group, so there is no one size to show. Choose a single group under "Groups in this stream" first.'
@@ -223,104 +491,422 @@ async function groupSizeFields(s: EmbedSettings): Promise<SafeHtml> {
       : size === null
         ? `No bot is a member of "${room.displayName}" at the moment, or it is a channel, so nothing is shown.`
         : `"${room.displayName}" has ${plural(size.members, 'member', 'members')} now, with ${plural(size.administrators, 'administrator', 'administrators')} and ${plural(size.moderators, 'moderator', 'moderators')}.`;
-  return html`<div class="flex flex-col gap-2">
-    ${checkbox('size_show', 'Show the number of members', s.groupSize.show)}
-    ${checkbox('size_roles', 'Show administrators and moderators', s.groupSize.roles, { name: 'size_show', met: s.groupSize.show })}
-    <p class="text-sm font-medium text-slate-700">${now}</p>
-    <p class="text-sm text-slate-500">
-      Above the stream, for every visitor, and it changes with the group. Numbers only, counted as the
-      SimpleX app counts: everybody except who left or was removed, CIND3R3LLA included. Owners count as
-      administrators. A group of fewer than ${String(SMALLEST_SHOWN)} is not shown at all, and a role only when at least
-      ${String(FEWEST_IN_ROLE)} hold it, so that no number stands for one person.
-    </p>
-  </div>`;
+  return section({
+    title: 'Number of members',
+    id: 'members',
+    scope: SCOPE,
+    purpose:
+      "The size of the stream's group, above the stream, for every visitor. It changes with the group. Numbers only, counted as the SimpleX app counts: everybody except who left or was removed, CIND3R3LLA included.",
+    rows: [
+      row({ label: 'What would be shown now', id: 'members-now', hint: now }),
+      row({
+        label: 'Show the number of members',
+        hint: `A group of fewer than ${String(SMALLEST_SHOWN)} is not shown at all, so that no number stands for one person.`,
+        control: field.toggle('size_show', s.groupSize.show, { def: SHIPPED.groupSize.show }),
+      }),
+      row({
+        label: 'Show administrators and moderators',
+        hint: `Beside the number of members, and only while that is shown. Owners count as administrators. A role is shown only when at least ${String(FEWEST_IN_ROLE)} hold it.`,
+        ...(s.groupSize.show ? {} : { blocked: 'Can be switched on only while "Show the number of members" is on.' }),
+        control: field.toggle('size_roles', s.groupSize.roles, {
+          def: SHIPPED.groupSize.roles,
+          needs: { name: 'size_show', met: s.groupSize.show },
+        }),
+      }),
+    ],
+  });
 }
 
-function colorField(name: string, label: string, value: string): SafeHtml {
-  return html`<label
-    class="flex items-center justify-between gap-2 text-sm sm:flex-col sm:items-start"
-  >
-    <span class="text-slate-600">${label}</span>
-    <input
-      type="color"
-      name="${name}"
-      value="${value}"
-      class="h-9 w-16 rounded border border-slate-300"
-    />
-  </label>`;
+/** Only songs that may be played publicly are offered (CCB-S6-027). */
+function slideshowSection(show: EmbedSettings['slideshow'], songs: readonly Track[]): SafeHtml {
+  const gone = show.trackId !== null && !songs.some((t) => t.id === show.trackId);
+  const music = html`<a href="/abilities/music">Abilities, Music</a>`;
+  return section({
+    title: 'Slideshow',
+    id: 'slideshow',
+    scope: SCOPE,
+    purpose:
+      "A slideshow of the stream's pictures, which a visitor starts above the stream or from an open picture. Videos do not take part.",
+    rows: [
+      row({
+        label: 'Offer the slideshow',
+        hint: 'Visitors get a button for it above the stream and in an open picture.',
+        control: field.toggle('show_enabled', show.enabled, { def: SHIPPED.slideshow.enabled }),
+      }),
+      row({
+        label: 'Song',
+        hint: html`Plays to every visitor while the slideshow runs, starting at 60 percent of full volume; the
+          visitor can change it. On offer are the tracks released for a public slideshow and the music in a playlist
+          of a bot. Add, rename or release a track under ${music}.`,
+        ...(gone
+          ? {
+              warn: html`The chosen song is no longer released for the slideshow, or it was removed. The slideshow
+                runs silent until you choose another one or release it again under ${music}.`,
+            }
+          : {}),
+        control: field.select(
+          'show_track',
+          show.trackId === null ? '' : String(show.trackId),
+          [
+            ['', 'None, the slideshow is silent'],
+            ...(gone ? ([[String(show.trackId), 'The chosen song is no longer released']] as [string, string][]) : []),
+            ...songs.map((t) => [String(t.id), t.artist ? `${t.title} - ${t.artist}` : t.title] as [string, string]),
+          ],
+          { def: '', defText: 'none' },
+        ),
+      }),
+    ],
+    advanced: [
+      row({
+        label: 'Time per picture',
+        hint: `How long one picture stays. Between ${String(SLIDESHOW_SECONDS.min)} and ${String(SLIDESHOW_SECONDS.max)} seconds.`,
+        control: field.number('show_seconds', show.seconds, {
+          def: SHIPPED.slideshow.seconds,
+          min: SLIDESHOW_SECONDS.min,
+          max: SLIDESHOW_SECONDS.max,
+          step: 1,
+          unit: 'seconds',
+          required: true,
+        }),
+      }),
+    ],
+  });
+}
+
+function searchEnginesSection(instance: EmbedInstance): SafeHtml {
+  const seo = instance.settings.seo;
+  const d = SHIPPED.seo;
+  const data = (name: Exclude<keyof typeof seo.jsonld, 'postingType'>, label: string, hint: string): SafeHtml =>
+    row({
+      label,
+      hint,
+      control: field.toggle(`seo_jsonld_${name}`, seo.jsonld[name], { def: d.jsonld[name] }),
+    });
+  return section({
+    title: 'Search engines',
+    id: 'search-engines',
+    scope: SCOPE,
+    purpose: 'What search engines are told about this stream. Only published posts are ever described to them.',
+    rows: [
+      row({
+        label: 'What search engines may do',
+        hint: 'The instruction on every page of the stream. "index, follow" lets them list it and follow its links; "noindex, nofollow" keeps it out of their results.',
+        control: field.text('seo_robots', seo.robots, { def: d.robots, maxlength: 500, placeholder: d.robots }),
+      }),
+      row({
+        label: 'Description',
+        hint: 'The short text under the title in a search result. Empty: a general one is used.',
+        control: field.area('seo_description', seo.description, { def: d.description, rows: 2, maxlength: 500 }),
+      }),
+      row({
+        label: 'News feed',
+        hint: html`Offers the newest posts of the stream as a feed for feed readers (RSS), at
+          <code>/embed/${instance.id}/feed.xml</code>.`,
+        control: field.toggle('seo_feed_enabled', seo.feed.enabled, { def: d.feed.enabled }),
+      }),
+    ],
+    advanced: [
+      row({
+        label: 'Title of the page',
+        hint: html`<code>{instance}</code> stands for the stream's name, <code>{section}</code> for what a visitor
+          searched or filtered by.`,
+        control: field.text('seo_titleTemplate', seo.titleTemplate, {
+          def: d.titleTemplate,
+          maxlength: 500,
+          placeholder: d.titleTemplate,
+        }),
+      }),
+      row({
+        label: 'Keywords',
+        hint: 'Separated by commas. Empty: none are given.',
+        control: line('seo_keywords', seo.keywords, d.keywords),
+      }),
+      row({
+        label: 'Address search engines should keep',
+        hint: 'If the stream is reached under an address of your own, the beginning of that address (https). Empty: the address of this server.',
+        control: line('seo_canonicalBase', seo.canonicalBase, d.canonicalBase, 'https://'),
+      }),
+      data('website', 'Describe the stream as a website with a search', 'A description search engines can read (structured data of the kinds WebSite and SearchAction).'),
+      data('organization', 'Describe who runs it', 'Structured data of the kind Organization, from the four "Who runs it" fields below.'),
+      data('itemList', 'Describe the list of posts', 'Structured data of the kinds ItemList and BreadcrumbList.'),
+      data('postings', 'Describe every post', 'One structured entry per post, of the kind chosen in the next row.'),
+      row({
+        label: 'What a post is described as',
+        hint: 'The kind of entry search engines are given for each post.',
+        control: field.select(
+          'seo_jsonld_postingType',
+          seo.jsonld.postingType,
+          [
+            ['DiscussionForumPosting', 'A forum post (DiscussionForumPosting)'],
+            ['Article', 'An article (Article)'],
+            ['SocialMediaPosting', 'A social media post (SocialMediaPosting)'],
+          ],
+          { def: d.jsonld.postingType },
+        ),
+      }),
+      data('media', 'Describe pictures and videos', 'Adds the picture or the video of a post to its entry (ImageObject, VideoObject).'),
+      row({
+        label: 'Who runs it: name',
+        hint: 'The name of the person or organisation behind the stream.',
+        control: line('seo_org_name', seo.org.name, d.org.name),
+      }),
+      row({
+        label: 'Who runs it: address',
+        hint: 'Their website (https). Empty: the address of this server.',
+        control: line('seo_org_url', seo.org.url, d.org.url, 'https://'),
+      }),
+      row({
+        label: 'Who runs it: logo',
+        hint: 'The https address of a picture. Empty: none is named.',
+        control: line('seo_org_logoUrl', seo.org.logoUrl, d.org.logoUrl, 'https://'),
+      }),
+      row({
+        label: 'Who runs it: profiles elsewhere',
+        hint: 'Addresses of their profiles on other sites, one per line.',
+        control: field.area('seo_org_sameAs', seo.org.sameAs, { def: d.org.sameAs, rows: 2 }),
+      }),
+    ],
+  });
+}
+
+function linkPreviewSection(seo: EmbedSettings['seo']): SafeHtml {
+  const d = SHIPPED.seo.og;
+  return section({
+    title: 'When a link to it is shared',
+    id: 'link-preview',
+    scope: SCOPE,
+    purpose: "The name and the picture a messenger or a social network shows when somebody shares the stream's address. The title and the text are the ones under Search engines.",
+    rows: [
+      row({
+        label: 'Name of the site',
+        hint: 'Shown beside the title in a preview.',
+        control: line('seo_og_siteName', seo.og.siteName, d.siteName),
+      }),
+      row({
+        label: 'Picture',
+        hint: 'The https address of a picture of yours. Empty: the one made automatically if that is on, otherwise the newest published picture of the stream.',
+        control: line('seo_og_imageUrl', seo.og.imageUrl, d.imageUrl, 'https://'),
+      }),
+      row({
+        label: 'Make a picture automatically',
+        hint: "A plain picture with the stream's name, the name of the site and the accent colour.",
+        control: field.toggle('seo_og_autoImage', seo.og.autoImage, { def: d.autoImage }),
+      }),
+    ],
+    advanced: [
+      row({
+        label: 'Language of the preview',
+        hint: 'Two letters for the language and two for the country, as in "en_US".',
+        control: line('seo_og_locale', seo.og.locale, d.locale, d.locale),
+      }),
+      row({
+        label: 'Kind of page',
+        hint: 'What the preview is told the page is. "website" fits a stream.',
+        control: line('seo_og_type', seo.og.type, d.type, d.type),
+      }),
+      row({
+        label: 'Account on X',
+        hint: 'Named as the publisher in a preview on X, as in "@name". Empty: none.',
+        control: line('seo_og_twitterSite', seo.og.twitterSite, d.twitterSite),
+      }),
+    ],
+  });
+}
+
+function countingSection(seo: EmbedSettings['seo']): SafeHtml {
+  return section({
+    title: 'Counting visitors',
+    id: 'counting',
+    scope: SCOPE,
+    purpose:
+      "The panel keeps the last day this stream was opened and nothing more: no count of visits and nothing about a visitor. To count visits, a counting script of your choice can be loaded on this stream's public pages.",
+    rows: [
+      row({
+        label: 'Counting script',
+        hint: "Its https address. Empty: none, which is how a stream starts. Setting one lets that one server deliver script to this stream's public pages and receive requests from them; the other streams and this panel stay as strict as they are. A script loaded this way runs inside the page and can read what is shown there, so use one you trust.",
+        control: line('seo_analytics_scriptUrl', seo.analytics.scriptUrl, SHIPPED.seo.analytics.scriptUrl, 'https://'),
+      }),
+    ],
+  });
+}
+
+function websiteSection(instance: EmbedInstance, origin: string): SafeHtml {
+  const address = `${origin}/embed/${instance.id}`;
+  const s = instance.settings;
+  return section({
+    title: 'Put it on a website',
+    id: 'website',
+    scope: SCOPE,
+    purpose:
+      'Paste the snippet into any page. Everything else stays decided on this page: the website only carries the frame, and the second line keeps the frame as tall as the stream.',
+    rows: [
+      row({
+        label: 'Snippet',
+        id: 'website-snippet',
+        hint: 'Copy all of it. It names this stream by its address and holds no setting.',
+        control: {
+          wide: true,
+          changed: false,
+          html: html`<textarea class="fd st-snippet" readonly rows="7" spellcheck="false" aria-label="Snippet for a website">
+${embedSnippet(origin, instance.id)}</textarea
+          >`,
+        },
+      }),
+      row({
+        label: 'Its own address',
+        id: 'website-address',
+        hint: html`<a href="${address}" target="_blank" rel="noopener noreferrer">${address}</a>. Opened directly, it is the
+          complete page with its title and its filters.`,
+      }),
+      row({
+        label: 'Short form for a home page',
+        id: 'website-teaser',
+        hint: html`Add <code>?view=teaser</code> to the address in the snippet: the five newest posts, without the
+          filters. ${s.seamless
+            ? ''
+            : 'It needs "Part of the website" under How it looks, which is off; until then that address shows the ordinary page.'}`,
+      }),
+      row({
+        label: 'Announcements alone',
+        id: 'website-announcements',
+        hint: html`<code>${address}/channels</code> shows what was announced from channels in the groups of this
+          stream, without the members' messages. It can be put in a frame in the same way.`,
+      }),
+    ],
+  });
+}
+
+function removeSection(instance: EmbedInstance, csrf: string): SafeHtml {
+  return section({
+    title: 'Remove this stream',
+    id: 'remove',
+    scope: SCOPE,
+    purpose:
+      'Deletes this stream and its settings. No message, no file and no consent is touched. A website that shows this stream shows nothing afterwards.',
+    // A page may run no script of its own, so the question is a box that has to be ticked.
+    body: html`<form method="post" action="/embeds/${instance.id}/delete">
+      <input type="hidden" name="_csrf" value="${csrf}" />
+      ${row({
+        label: 'I understand that websites using this stream will show nothing',
+        id: 'remove-confirm',
+        hint: 'Has to be ticked before the stream can be deleted.',
+        control: field.toggle('confirm', false, { required: true, on: 'Yes', off: 'No' }),
+      })}
+      <div class="sa"><button type="submit" class="bt b3">Delete this stream</button></div>
+    </form>`,
+  });
 }
 
 export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
-  app.get('/embeds', async (req, reply) => {
+  /* ── the list ────────────────────────────────────────────────────────── */
+
+  app.get<{ Querystring: { saved?: string; error?: string } }>(LIST, async (req, reply) => {
     const instances = await listEmbedInstances(ctx.db);
     const csrf = req.session?.csrfToken ?? '';
+    const { rooms, decisions } = captureRoomState();
+    const channels = channelGroupIds(rooms, await listBridgeChannels(ctx.db));
+    const names = await ctx.db.query<{ id: string | number; name: string }>(
+      'SELECT group_id AS id, group_name AS name FROM cinderella_bot_group_memberships ORDER BY at',
+    );
+    const lastKnown = new Map(names.rows.map((r) => [Number(r.id), r.name]));
+    const publications = await listChannelPublications(ctx.db);
+    const announcementsShown = ctx.archive.get().categories.bridge;
 
-    const body = html`
-      ${pageHeader(
-        'Embed instances',
-        'Widget design lives here, centrally — host pages only carry the iframe tag. The public widget ships in a later season.',
-      )}
-      <div class="flex flex-col gap-6">
-        ${card(
-          'Instances',
-          instances.length > 0
-            ? html`<ul class="flex flex-col">
-                ${instances.map(
-                  (i) =>
-                    html`<li
-                      class="flex flex-col gap-1 border-t border-slate-100 py-3 first:border-t-0 sm:flex-row sm:items-center sm:gap-4"
-                    >
-                      <a href="/embeds/${i.id}" class="font-medium underline">${i.name}</a>
-                      <span class="font-mono text-xs text-slate-400">${i.id}</span>
-                      <span class="flex gap-1"
-                        >${badge(i.settings.theme.mode)} ${badge(i.settings.layout)}</span
-                      >
-                      <span class="text-xs text-slate-400 sm:ml-auto"
-                        >updated ${fmtDate(i.updatedAt)}</span
-                      >
-                    </li>`,
-                )}
-              </ul>`
-            : html`<p class="text-sm text-slate-500">
-                No embed instances yet — create one below.
-              </p>`,
-        )}
-        ${card(
-          'Create instance',
-          html`<form
-            method="post"
-            action="/embeds"
-            class="flex flex-col gap-3 sm:flex-row sm:items-end"
-          >
-            <input type="hidden" name="_csrf" value="${csrf}" />
-            <label class="flex flex-1 flex-col gap-1 text-sm">
-              <span class="font-medium text-slate-600">Name (internal label)</span>
-              <input
-                name="name"
-                required
-                maxlength="80"
-                class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </label>
-            <button
-              type="submit"
-              class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
-            >
-              Create
-            </button>
-          </form>`,
-        )}
-      </div>
-    `;
+    /** Which groups and channels a stream shows, in one sentence. */
+    const shows = (s: EmbedSettings): string => {
+      const groups =
+        s.groupIds.length === 0
+          ? 'every group'
+          : groupChoices(rooms, decisions, channels, s.groupIds, lastKnown)
+              .filter((c) => c.ticked)
+              .map((c) => (c.state === 'missing' ? `${c.name} (no longer on any bot)` : c.name))
+              .join(', ') || 'no group';
+      const chosen = s.channelIds.map(
+        (id) => publications.find((p) => p.publicId === id)?.channelName ?? 'a channel that is no longer known',
+      );
+      const fromChannels =
+        chosen.length > 0
+          ? `the ${chosen.length === 1 ? 'channel' : 'channels'} ${chosen.join(', ')}`
+          : s.groupIds.length === 0 && announcementsShown
+            ? 'the announcements of every public channel'
+            : 'no channel';
+      return `Shows ${groups}, and ${fromChannels}.`;
+    };
+
+    const today = await databaseToday(ctx);
+    const rows: SafeHtml[] = [];
+    for (const i of instances) {
+      const h = await holds(ctx, i.settings);
+      const use = useOf(i, today);
+      const untouched = new Date(i.createdAt).getTime() === new Date(i.updatedAt).getTime();
+      rows.push(
+        row({
+          label: i.name,
+          id: `stream-${i.id}`,
+          free: true,
+          // Three lines: what it shows, whether anybody opens it, what is in it.
+          hint: html`<span class="st-l">${shows(i.settings)}</span>
+            <span class="st-l">${use.said}.</span>
+            <span class="st-l"
+              >${h.posts > 0
+                ? `${plural(h.posts, 'published post', 'published posts')}, the newest from ${dayOf(h.newest)}.`
+                : 'Nothing published is in it.'}
+              Created ${dayOf(i.createdAt)}${untouched ? '.' : `, last changed ${dayOf(i.updatedAt)}.`}</span
+            >`,
+          control: html`<span class="st-end"
+            >${useTag(use)}
+            <a class="tb" href="/embed/${i.id}" target="_blank" rel="noopener">See it</a>
+            <a class="bt b2" href="${pageOf(i.id)}" data-index="${i.name}">Settings</a></span
+          >`,
+        }),
+      );
+    }
+
+    const list = section({
+      title: 'Streams',
+      id: 'streams',
+      scope: 'All streams',
+      purpose:
+        `Every public stream: what it shows, when somebody last opened it, and what is in it. "See it" opens the stream as a visitor gets it; "Settings" is its page here. For each stream the last day it was opened is kept and nothing else, no count and nothing about the visitor. Search engines do not count; opening it yourself does. A stream nobody opened for more than ${String(IN_USE_DAYS)} days is called not in use.`,
+      rows:
+        rows.length > 0
+          ? rows
+          : [row({ label: 'No stream yet', id: 'streams-none', hint: 'Create the first one below.' })],
+    });
+
+    const create = section({
+      title: 'New stream',
+      id: 'new',
+      scope: 'All streams',
+      purpose:
+        'A new stream has an address of its own at once and shows every group, with the shipped look, until you choose otherwise on its page. It never shows more than what members agreed to publish.',
+      form: { action: '/embeds', csrf, action_only: true, save: 'Create the stream' },
+      rows: [
+        row({
+          label: 'Name',
+          id: 'new-name',
+          hint: "The title of the stream's public page, and what it is called in this panel. It can be changed later.",
+          control: field.text('name', '', { required: true, maxlength: 80 }),
+        }),
+      ],
+    });
 
     reply.type('text/html');
-    return page({ title: 'Embeds', active: 'embeds', csrfToken: csrf, body });
+    return page({
+      title: 'Streams and embeds',
+      active: 'publishing:streams',
+      csrfToken: csrf,
+      body: html`${pageHead('publishing:streams', {
+        purpose:
+          'The public streams. Open one for its look, what it shows, what visitors can do, search engines, and the snippet for a website.',
+      })}${flash(req.query)}${list}${create}`,
+    });
   });
 
   app.post('/embeds', async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 80) : '';
-    if (!name) return reply.redirect('/embeds');
+    if (!name) return reply.redirect(`${LIST}?error=${encodeURIComponent('A stream needs a name.')}#new`);
     const instance = await createEmbedInstance(ctx.db, name);
     await writeAudit(
       ctx.db,
@@ -331,17 +917,19 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
         name,
       },
     );
-    return reply.redirect(`/embeds/${instance.id}`);
+    return reply.redirect(pageOf(instance.id));
   });
 
-  app.get<{ Params: { id: string }; Querystring: { saved?: string; problem?: string } }>(
-    '/embeds/:id',
+  /* ── one stream ──────────────────────────────────────────────────────── */
+
+  app.get<{ Params: { id: string }; Querystring: { saved?: string; problem?: string; done?: string } }>(
+    `${LIST}/:id`,
     async (req, reply) => {
       const instance = await getEmbedInstance(ctx.db, req.params.id);
       if (!instance) return reply.code(404).send({ error: 'embed instance not found' });
       const csrf = req.session?.csrfToken ?? '';
       const s = instance.settings;
-      const snippet = embedSnippet(ctx.adminCfg.publicOrigin, instance.id);
+      const origin = ctx.adminCfg.publicOrigin;
       const { rooms, decisions } = captureRoomState();
       const channels = channelGroupIds(rooms, await listBridgeChannels(ctx.db));
       // The name a group had when a bot last joined it, for a stored id no bot holds now.
@@ -369,329 +957,85 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
         .map((i) => i.name);
 
       const songs = await listPlayableTracks(ctx.db);
+      const h = await holds(ctx, s);
+      const use = useOf(instance, await databaseToday(ctx));
+      // The step that was just pressed, as the redirect names it. Only its shape is trusted.
+      const done = /^(carry|publish|resume|move):[\w:.-]{1,80}$/.test(req.query.done ?? '') ? req.query.done : undefined;
 
-      const body = html`
-        ${pageHeader(`Embed: ${instance.name}`, `Instance ${instance.id}`)}
-        ${
-          req.query.saved
-            ? html`<p
-                class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
-              >
-                Saved — all embeds of this instance update instantly.
-              </p>`
-            : null
-        }
-        ${
-          req.query.problem
-            ? html`<p class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
-                ${req.query.problem.slice(0, 500)}
-              </p>`
-            : null
-        }
-        <form method="post" action="/embeds/${instance.id}" class="flex flex-col gap-6">
-          <input type="hidden" name="_csrf" value="${csrf}" />
-          <!-- Enter in a field presses a form's first button. That has to be a plain Save and never
-               one of the steps below, which can make a channel public. -->
-          <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
-          ${card(
-            'Name',
-            html`<input
-              name="name"
-              value="${instance.name}"
-              required
-              maxlength="80"
-              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm sm:max-w-md"
-            />`,
-          )}
-          ${groupsCard(instance.id, choices, s.groupIds, rooms.length > 0)}
-          ${channelsCard({
-            choices: channelList,
-            rooms,
-            settings: s,
-            announcementsShown: ctx.archive.get().categories.bridge,
-            openStreams,
-          })}
-          ${card(
-            'Theme',
-            html`<div class="flex flex-col gap-4">
-              <label class="flex flex-col gap-1 text-sm sm:max-w-xs">
-                <span class="font-medium text-slate-600">Mode</span>
-                <select name="mode" class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
-                  ${(['auto', 'light', 'dark'] as const).map(
-                    (m) =>
-                      html`<option value="${m}" ${m === s.theme.mode ? raw('selected') : ''}>
-                        ${m}
-                      </option>`,
-                  )}
-                </select>
-              </label>
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:max-w-md">
-                ${colorField('colorAccent', 'Accent', s.theme.colorAccent)}
-                ${colorField('colorBackground', 'Background', s.theme.colorBackground)}
-                ${colorField('colorText', 'Text', s.theme.colorText)}
-              </div>
-            </div>`,
-          )}
-          ${card(
-            'Layout',
-            html`<select
-              name="layout"
-              class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm sm:max-w-xs"
-            >
-              ${(['list', 'grid'] as const).map(
-                (l) =>
-                  html`<option value="${l}" ${l === s.layout ? raw('selected') : ''}>${l}</option>`,
-              )}
-            </select>`,
-          )}
-          ${card(
-            'Seamless appearance',
-            html`<div class="flex flex-col gap-2">
-              ${checkbox('seamless', 'Make the stream part of the host page', s.seamless)}
-              <p class="text-sm text-slate-500">
-                Inside a frame: no title, intro or theme switch, flat posts on the Background colour,
-                and a height that follows the content. Opening the address directly still shows the
-                complete page. The Mode, Layout and share bar settings do not apply inside the frame.
-              </p>
-              <p class="text-sm text-slate-500">
-                Short view for a home page: add <code>?view=teaser</code> to the frame address.
-              </p>
-            </div>`,
-          )}
-          ${card(
-            'Listen along',
-            html`<div class="flex flex-col gap-2">
-              ${checkbox('listenAlong', 'Offer visitors a "Listen along" switch', s.listenAlong)}
-              <p class="text-sm text-slate-500">
-                Off when a page loads. Once a visitor presses it, songs she plays from then on start by
-                themselves in the stream. Needs the Voice media type; not offered in the teaser form.
-              </p>
-            </div>`,
-          )}
-          ${card('Slideshow', slideshowFields(s.slideshow, songs))}
-          ${card(
-            'Members',
-            html`<div class="flex flex-col gap-2">
-              ${checkbox('memberPictures', 'Show the profile pictures of members who agreed to it (seamless view)', s.memberPictures)}
-              ${checkbox('showReactions', 'Show reactions', s.showReactions)}
-              <p class="text-sm text-slate-500">
-                Reactions of members who opted in, as numbers without names. Reactions of everybody
-                else are neither counted nor stored for the stream.
-              </p>
-            </div>`,
-          )}
-          ${card('Size of the group', await groupSizeFields(s))}
-          ${card(
-            'Enabled filters (visitor-facing)',
-            html`<div class="flex flex-col gap-2 sm:flex-row sm:gap-6">
-              ${checkbox('f_byType', 'Filter by media type', s.filters.byType)}
-              ${checkbox('f_byTime', 'Filter by time', s.filters.byTime)}
-              ${checkbox('f_search', 'Full-text search', s.filters.search)}
-              ${checkbox('f_byRating', 'Sort by rating', s.filters.byRating)}
-            </div>
-            <p class="mt-2 text-sm text-slate-500">
-              Sort by rating lets a visitor choose between Newest and Top rated. The rating is counted from the
-              reactions under a post, so it is offered only while "Show reactions" is on.
-            </p>`,
-          )}
-          ${card(
-            'Visible media types',
-            html`<div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-              ${checkbox('m_text', 'Text', s.media.text)}
-              ${checkbox('m_image', 'Images', s.media.image)}
-              ${checkbox('m_video', 'Videos', s.media.video)}
-              ${checkbox('m_voice', 'Voice', s.media.voice)}
-              ${checkbox('m_file', 'Files', s.media.file)}
-              ${checkbox('m_link', 'Links', s.media.link)}
-            </div>`,
-          )}
-          ${card(
-            'Media player',
-            html`<div class="flex flex-col gap-2">
-              ${checkbox('p_showDownload', 'Show media download button', s.player.showDownload)}
-              <p class="text-xs text-slate-500">
-                Adds a download button to videos (and images later). When off, the native video
-                player's download control is disabled too (<code>controlsList=nodownload</code>).
-              </p>
-            </div>`,
-          )}
-          ${card(
-            'Share bar',
-            html`<div class="flex flex-col gap-3">
-              <p class="text-xs text-slate-500">
-                A per-card share bar on the public archive. Every target is a plain link built here and
-                opened on click - no third-party script, no tracking, no cookie-banner entry. It slides
-                out on hover on desktop and is permanently visible on touch devices; copy-link is always
-                offered. Default on.
-              </p>
-              ${checkbox('sh_enabled', 'Show the share bar', s.share.enabled)}
-              ${checkbox('sh_always', 'Always visible (instead of revealed on hover)', s.share.alwaysVisible)}
-              <fieldset class="flex flex-col gap-2">
-                <legend class="text-sm font-medium text-slate-600">Networks offered</legend>
-                <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  ${SHARE_NETWORKS.map((n) =>
-                    checkbox(`sh_net_${n}`, SHARE_LABELS[n], s.share.networks.includes(n)),
-                  )}
-                </div>
-              </fieldset>
-            </div>`,
-          )}
-          ${card(
-            'Bot attribution',
-            html`<div class="flex flex-col gap-3 sm:max-w-2xl">
-              <p class="text-xs text-slate-500">
-                On CIND3R3LLA's own messages in the archive, show what she is. Her name and this label
-                together link to the URL below, opening in a new tab. Blank the label to show nothing;
-                blank the URL to show the label without a link. If you run your own instance, point this
-                at your own project rather than ours.
-              </p>
-              ${checkbox('attr_enabled', 'Show attribution on her messages', s.attribution.enabled)}
-              ${textField('attr_label', 'Label (shown after her name)', s.attribution.label, '(SimpleX AI Bot)')}
-              ${textField('attr_url', 'Link URL (https)', s.attribution.url, 'https://github.com/...')}
-            </div>`,
-          )}
-          ${card(
-            'SEO — meta',
-            html`<div class="flex flex-col gap-3 sm:max-w-2xl">
-              ${textField('seo_titleTemplate', 'Title template', s.seo.titleTemplate, '{instance}{section}')}
-              <label class="flex flex-col gap-1 text-sm">
-                <span class="font-medium text-slate-600">Meta description</span>
-                <textarea
-                  name="seo_description"
-                  rows="2"
-                  maxlength="500"
-                  class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                >
-${s.seo.description}</textarea>
-              </label>
-              ${textField('seo_keywords', 'Keywords (comma-separated)', s.seo.keywords)}
-              <div class="grid gap-3 sm:grid-cols-2">
-                ${textField('seo_robots', 'Robots directive', s.seo.robots, 'index, follow')}
-                ${textField('seo_canonicalBase', 'Canonical base (https, optional)', s.seo.canonicalBase)}
-              </div>
-            </div>`,
-          )}
-          ${card(
-            'SEO — social (Open Graph / Twitter)',
-            html`<div class="grid gap-3 sm:grid-cols-2 sm:max-w-2xl">
-              ${textField('seo_og_siteName', 'Site name', s.seo.og.siteName)}
-              ${textField('seo_og_locale', 'Locale', s.seo.og.locale, 'en_US')}
-              ${textField('seo_og_type', 'OG type', s.seo.og.type, 'website')}
-              ${textField('seo_og_twitterSite', 'Twitter @site', s.seo.og.twitterSite)}
-              ${textField('seo_og_imageUrl', 'Social image URL (https)', s.seo.og.imageUrl)}
-              <div class="flex items-end">
-                ${checkbox('seo_og_autoImage', 'Auto-generate preview image', s.seo.og.autoImage)}
-              </div>
-            </div>`,
-          )}
-          ${card(
-            'SEO — organization (structured data)',
-            html`<div class="grid gap-3 sm:grid-cols-2 sm:max-w-2xl">
-              ${textField('seo_org_name', 'Organization name', s.seo.org.name)}
-              ${textField('seo_org_url', 'Organization URL (https)', s.seo.org.url)}
-              ${textField('seo_org_logoUrl', 'Logo URL (https)', s.seo.org.logoUrl)}
-              <label class="flex flex-col gap-1 text-sm">
-                <span class="font-medium text-slate-600">sameAs profile URLs (one per line)</span>
-                <textarea
-                  name="seo_org_sameAs"
-                  rows="2"
-                  class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                >
-${s.seo.org.sameAs}</textarea>
-              </label>
-            </div>`,
-          )}
-          ${card(
-            'SEO — structured data types (JSON-LD)',
-            html`<div class="flex flex-col gap-3">
-              <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                ${checkbox('seo_jsonld_website', 'WebSite + SearchAction', s.seo.jsonld.website)}
-                ${checkbox('seo_jsonld_organization', 'Organization', s.seo.jsonld.organization)}
-                ${checkbox('seo_jsonld_itemList', 'ItemList + Breadcrumb', s.seo.jsonld.itemList)}
-                ${checkbox('seo_jsonld_postings', 'Per-message postings', s.seo.jsonld.postings)}
-                ${checkbox('seo_jsonld_media', 'Image/Video objects', s.seo.jsonld.media)}
-              </div>
-              <label class="flex flex-col gap-1 text-sm sm:max-w-xs">
-                <span class="font-medium text-slate-600">Posting type</span>
-                <select
-                  name="seo_jsonld_postingType"
-                  class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
-                >
-                  ${(['DiscussionForumPosting', 'Article', 'SocialMediaPosting'] as const).map(
-                    (t) =>
-                      html`<option
-                        value="${t}"
-                        ${t === s.seo.jsonld.postingType ? raw('selected') : ''}
-                      >
-                        ${t}
-                      </option>`,
-                  )}
-                </select>
-              </label>
-            </div>`,
-          )}
-          ${card(
-            'SEO — feed & analytics',
-            html`<div class="flex flex-col gap-3 sm:max-w-2xl">
-              ${checkbox('seo_feed_enabled', 'Publish an RSS feed (/feed.xml)', s.seo.feed.enabled)}
-              ${textField('seo_analytics_scriptUrl', 'Analytics script URL (https, optional)', s.seo.analytics.scriptUrl)}
-              <p class="text-xs text-amber-700">
-                Off by default. Setting an analytics script relaxes the Content-Security-Policy for
-                this instance's public pages only (its origin is added to
-                <code>script-src</code>/<code>connect-src</code>) — the global CSP is not weakened.
-                Message content is never sent to third parties.
-              </p>
-            </div>`,
-          )}
-          <div class="flex gap-3">
-            <button
-              type="submit"
-              class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
-            >
-              Save
-            </button>
-            <a href="/embeds" class="px-2 py-2 text-sm text-slate-500 underline">Back</a>
-          </div>
-        </form>
+      const said = req.query.problem
+        ? notice('warn', 'That step was not done', req.query.problem.slice(0, 500))
+        : done
+          ? notice('ok', 'Done', 'What is true now is said beside the channel, under Channels in this stream.')
+          : req.query.saved
+            ? notice('ok', 'Saved', 'Every website that shows this stream gets it the next time the stream is loaded.')
+            : '';
 
-        ${card(
-          'Copy-paste snippet',
-          html`<p class="mb-2 text-xs text-slate-500">
-              Paste into any host page. Content, design, and filters stay centralized here — the
-              auto-height script keeps the iframe sized. (The /embed route goes live with the
-              public-front season.)
-            </p>
-            <textarea
-              readonly
-              rows="4"
-              class="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 font-mono text-xs"
-            >
-${snippet}</textarea>`,
-        )}
+      const tiles = statusTiles([
+        statusTile('Published posts in it now', String(h.posts), h.posts > 0 ? 'As its public page counts them' : 'A visitor sees an empty stream'),
+        statusTile('Newest post', h.newest ? fmtDate(h.newest) : 'None', 'When the newest post in it was sent'),
+        statusTile('Last changed', fmtDate(instance.updatedAt), `Created ${fmtDate(instance.createdAt)}`),
+        statusTile(
+          'Last opened by somebody',
+          instance.lastVisitedOn === null
+            ? 'Not yet'
+            : use.said.replace(/^Last opened (on )?/, '').replace(/^./, (c) => c.toUpperCase()),
+          instance.lastVisitedOn === null
+            ? `${use.label}: not since ${instance.visitsSince}, when this began to be recorded`
+            : `${use.label}. One day is kept, no count`,
+        ),
+      ]);
 
-        <!-- CSP forbids inline JS, so deletion uses a two-step confirm checkbox
-             instead of confirm(). -->
-        <form
-          method="post"
-          action="/embeds/${instance.id}/delete"
-          class="mt-6 flex items-center gap-3"
-        >
-          <input type="hidden" name="_csrf" value="${csrf}" />
-          <label class="flex items-center gap-2 text-sm text-slate-600">
-            <input type="checkbox" name="confirm" required class="rounded" />
-            I understand host pages using this instance will show nothing
-          </label>
-          <button
-            type="submit"
-            class="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50"
-          >
-            Delete instance
-          </button>
-        </form>
-      `;
+      // The way to each section: the page is long, and somebody who came for one thing jumps to it.
+      const contents = html`<nav class="cb st-toc" aria-label="On this page">
+        ${CONTENTS.map(([id, title]) => html`<a class="tb" href="#${id}">${title}</a>`)}
+      </nav>`;
+
+      // ONE settings form around every section that holds a setting (see the head of this file).
+      const settings = html`<form class="bleed" method="post" action="/embeds/${instance.id}" data-save>
+        <input type="hidden" name="_csrf" value="${csrf}" />
+        ${lookSection(instance)}${saveHere}
+        ${groupsSection(instance.id, choices, s.groupIds, rooms.length > 0)}${saveHere}
+        ${channelsSection({
+          choices: channelList,
+          rooms,
+          settings: s,
+          announcementsShown: ctx.archive.get().categories.bridge,
+          openStreams,
+          ...(done ? { done } : {}),
+        })}${saveHere}
+        ${kindsSection(s)}${saveHere}
+        ${visitorsSection(s)}${saveHere}
+        ${await membersSection(s)}${saveHere}
+        ${slideshowSection(s.slideshow, songs)}${saveHere}
+        ${searchEnginesSection(instance)}${saveHere}
+        ${linkPreviewSection(s.seo)}${saveHere}
+        ${countingSection(s.seo)}${saveHere}
+      </form>`;
+
+      // The steps of "Channels in this stream". After the settings form in the page, and
+      // empty but for what says that this is a step and not the settings.
+      const steps = html`<form class="bleed" method="post" action="/embeds/${instance.id}" id="${STEPS_FORM}" hidden>
+        <input type="hidden" name="_csrf" value="${csrf}" />
+        <input type="hidden" name="part" value="step" />
+      </form>`;
+
+      const body = html`${pageHead('publishing:streams', {
+        title: instance.name,
+        back: { href: LIST, label: 'Streams and embeds' },
+        purpose: html`One public stream: how it looks, what it shows, what visitors can do, search engines, and the
+          snippet for a website.
+          <a href="/embed/${instance.id}" target="_blank" rel="noopener">See it</a> as a visitor gets it, in a new tab:
+          a change shows there once it is saved.`,
+      })}${said}${tiles}${contents}${settings}${websiteSection(instance, origin)}${steps}${removeSection(instance, csrf)}`;
 
       reply.type('text/html');
-      return page({ title: `Embed ${instance.name}`, active: 'embeds', csrfToken: csrf, body });
+      return page({
+        title: instance.name,
+        active: 'publishing:streams',
+        csrfToken: csrf,
+        head: html`<script src="/assets/admin-streams.js" defer></script>`,
+        body,
+      });
     },
   );
 
@@ -699,53 +1043,65 @@ ${snippet}</textarea>`,
     const instance = await getEmbedInstance(ctx.db, req.params.id);
     if (!instance) return reply.code(404).send({ error: 'embed instance not found' });
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const name =
-      typeof body['name'] === 'string' && body['name'].trim().length > 0
+    // A step of its own form carries no settings: the stream stays as it is stored, and only
+    // the step is done. Without `part` the request is the whole stream, as it always was.
+    const stepOnly = body['part'] === 'step';
+    const name = stepOnly
+      ? instance.name
+      : typeof body['name'] === 'string' && body['name'].trim().length > 0
         ? body['name'].trim().slice(0, 80)
         : instance.name;
     const { rooms } = captureRoomState();
     const actor = req.session?.username ?? 'unknown';
-    let settings = settingsFromForm(body);
-    settings = normalizeEmbedSettings({
-      ...settings,
-      channelIds: await channelTicks(ctx.db, rooms, [body['channels']].flat()),
-    });
+    let settings = instance.settings;
+    if (!stepOnly) {
+      settings = normalizeEmbedSettings({
+        ...settingsFromForm(body),
+        channelIds: await channelTicks(ctx.db, rooms, [body['channels']].flat()),
+      });
+    }
     const step = typeof body['step'] === 'string' ? body['step'] : '';
     let problem: string | null = null;
+    let moved = false;
     if (step.startsWith('move:')) {
-      const moved = await moveToChannels(ctx.db, rooms, settings, step.slice('move:'.length));
-      if ('refused' in moved) problem = moved.refused;
-      else settings = moved.settings;
+      const result = await moveToChannels(ctx.db, rooms, settings, step.slice('move:'.length));
+      if ('refused' in result) problem = result.refused;
+      else {
+        moved = result.settings !== settings;
+        settings = result.settings;
+      }
     }
-    await updateEmbedInstance(ctx.db, instance.id, name, settings);
-    await writeAudit(
-      ctx.db,
-      req.session?.username ?? 'unknown',
-      'embed.update',
-      `embed:${instance.id}`,
-      {
+    // A step that changes nothing about the stream writes nothing about the stream.
+    if (!stepOnly || moved) {
+      await updateEmbedInstance(ctx.db, instance.id, name, settings);
+      await writeAudit(ctx.db, actor, 'embed.update', `embed:${instance.id}`, {
         name,
         settings,
-      },
-    );
-    // Measured when it is chosen, so the first visitor does not wait for it (CCB-S6-030).
-    const song = settings.slideshow.trackId === null ? null : await getPlayableTrack(ctx.db, settings.slideshow.trackId);
-    if (song) void songLevels(ctx.db, ctx.cfg.musicRoot, song);
+      });
+    }
+    if (!stepOnly) {
+      // Measured when it is chosen, so the first visitor does not wait for it (CCB-S6-030).
+      const song = settings.slideshow.trackId === null ? null : await getPlayableTrack(ctx.db, settings.slideshow.trackId);
+      if (song) void songLevels(ctx.db, ctx.cfg.musicRoot, song);
+    }
     if (step !== '' && !step.startsWith('move:')) {
       const into = body[`into:${step.slice(step.indexOf(':') + 1)}`];
       problem = await channelStep(ctx.db, rooms, { ...instance, name, settings }, step, into, actor);
     }
     if (problem !== null) {
-      return reply.redirect(`/embeds/${instance.id}?problem=${encodeURIComponent(problem)}#channels`);
+      return reply.redirect(`${pageOf(instance.id)}?problem=${encodeURIComponent(problem)}#channels`);
     }
-    return reply.redirect(`/embeds/${instance.id}?saved=1${step === '' ? '' : '#channels'}`);
+    if (step === '') return reply.redirect(`${pageOf(instance.id)}?saved=1`);
+    // Back to the channel the step was pressed on, which then says what is true now.
+    const at = step.startsWith('move:') ? 'channels' : channelRowId(step.slice(step.indexOf(':') + 1));
+    return reply.redirect(`${pageOf(instance.id)}?saved=1&done=${encodeURIComponent(step)}#${at}`);
   });
 
   app.post<{ Params: { id: string } }>('/embeds/:id/delete', async (req, reply) => {
     const instance = await getEmbedInstance(ctx.db, req.params.id);
     if (!instance) return reply.code(404).send({ error: 'embed instance not found' });
     const body = (req.body ?? {}) as Record<string, unknown>;
-    if (body['confirm'] !== 'on') return reply.redirect(`/embeds/${instance.id}`);
+    if (body['confirm'] !== 'on') return reply.redirect(`${pageOf(instance.id)}#remove`);
     await deleteEmbedInstance(ctx.db, instance.id);
     await writeAudit(
       ctx.db,
@@ -756,6 +1112,6 @@ ${snippet}</textarea>`,
         name: instance.name,
       },
     );
-    return reply.redirect('/embeds');
+    return reply.redirect(LIST);
   });
 }

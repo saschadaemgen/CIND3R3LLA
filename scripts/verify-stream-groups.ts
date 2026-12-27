@@ -540,7 +540,7 @@ async function main(): Promise<void> {
 
   const fresh = await createEmbedInstance(db, 'Console', base);
   const consolePage = async (id: string): Promise<string> =>
-    (await app.inject({ method: 'GET', url: `/embeds/${id}`, headers: { cookie: session } })).body;
+    (await app.inject({ method: 'GET', url: `/publishing/streams/${id}`, headers: { cookie: session } })).body;
   let html = await consolePage(fresh.id);
   const csrf = /name="_csrf" value="([a-f0-9]{64})"/.exec(html)?.[1] ?? '';
   const boxes = (h: string): string[] =>

@@ -1,10 +1,10 @@
 /**
- * Messages browser + manual takedown (A3).
+ * Publishing, Archive, Messages: everything recorded, and taking a message off the website.
  *
- * Filters: type, published, deleted, time range. Thumbnails for images. The
- * takedown actions plug into `moderation_state` ('rejected' removes a message
+ * Filters: kind, on the website, deleted, time range. Thumbnails for images. The
+ * actions plug into `moderation_state` ('rejected' removes a message
  * from the published set via the publish views) and `deleted`; every action is
- * audited.
+ * audited. The filter is a GET form and works with no script.
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -16,10 +16,10 @@ import {
 } from '../../db/admin-queries.js';
 import { writeAudit } from '../../db/audit.js';
 import { setDeletedById, setModerationState } from '../../db/messages.js';
-import { html, page, raw, type SafeHtml } from '../html.js';
+import { escapeHtml, html, page, raw, type SafeHtml } from '../html.js';
 import { typeIcon } from '../icons.js';
 import type { ViewContext } from '../server.js';
-import { badge, fmtDate, pageHeader, truncate } from './ui.js';
+import { fmtDate, notice, pageHead, section, table, tag, truncate } from './ui.js';
 
 const PAGE_SIZE = 25;
 const MAX_PAGE = 1_000_000;
@@ -49,13 +49,13 @@ interface MessagesQuery {
   id?: string;
 }
 
-/** Success banners shown after an action redirect (whitelisted flash codes). */
+/** What the page says after an action (whitelisted codes). */
 const FLASH_MESSAGES: Record<string, string> = {
-  takedown: 'Message unpublished — removed from the public archive.',
-  restore: 'Message restored — eligible for the archive again (subject to consent).',
-  delete: 'Message marked deleted — excluded from the archive.',
-  undelete: 'Message undeleted — no longer admin-excluded (subject to consent).',
-  nochange: 'No change — the message was already in that state.',
+  takedown: 'Taken off the website. The message stays in the archive.',
+  restore: 'Allowed again. It is public if its author agreed and you approved.',
+  delete: 'Marked as deleted. It is not published.',
+  undelete: 'No longer marked as deleted. It is public if its author agreed and you approved.',
+  nochange: 'Nothing changed: the message was already in that state.',
 };
 
 function parseFilters(q: MessagesQuery): MessageFilters {
@@ -84,17 +84,14 @@ function filterQueryString(f: MessageFilters, page: number): string {
 }
 
 function select(name: string, current: string | undefined, options: [string, string][]): SafeHtml {
-  return html`<select
-    name="${name}"
-    class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm focus:border-slate-500 focus:outline-none"
-  >
-    ${options.map(
-      ([value, label]) =>
-        html`<option value="${value}" ${value === (current ?? '') ? raw('selected') : ''}>
-          ${label}
-        </option>`,
-    )}
-  </select>`;
+  return html`<span class="fw"
+    ><select name="${name}" class="fd">
+      ${options.map(
+        ([value, label]) =>
+          html`<option value="${value}" ${value === (current ?? '') ? raw('selected') : ''}>${label}</option>`,
+      )}
+    </select></span
+  >`;
 }
 
 /**
@@ -117,49 +114,57 @@ export function mediaCell(m: {
   contentSweptAt?: string | null;
 }): SafeHtml {
   // BEFORE every other branch, because a tombstone matches the "missing" one exactly: no
-  // path, no error, a media type. Badging a deliberate erasure amber as though the receipt
+  // path, no error, a media type. Marking a deliberate erasure amber as though the receipt
   // had failed is the defect the dashboard count had, one surface further on.
-  if (m.contentSweptAt) return badge('removed', 'slate');
+  if (m.contentSweptAt) return tag('removed', 'off');
   if (m.mediaPath && m.mediaMime?.startsWith('image/')) {
     const src = `/media/msg/${String(m.id)}`;
-    return html`<a href="${src}" target="_blank" rel="noopener"
-      ><img
-        src="${src}"
-        alt="thumbnail"
-        loading="lazy"
-        class="h-12 w-12 rounded-lg border border-slate-200 object-cover"
+    return html`<a href="${src}" target="_blank" rel="noopener" class="pb-thumb"
+      ><img src="${src}" alt="The picture as it was sent" loading="lazy" width="48" height="48"
     /></a>`;
   }
-  if (m.mediaPath) return badge('on disk', 'green');
-  if (m.mediaError) return badge('failed', 'red');
-  if (['image', 'video', 'voice', 'file'].includes(m.type)) return badge('missing', 'amber');
+  if (m.mediaPath) return tag('stored');
+  if (m.mediaError) return tag('not received', 'warn');
+  if (['image', 'video', 'voice', 'file'].includes(m.type)) return tag('missing', 'warn');
   return html``;
 }
 
+/**
+ * A POST that does one thing to one item, as a small button.
+ *
+ * `red` is a step that takes something away (amber outline), `green` the step that settles
+ * the item (white), `slate` anything else. `confirm` asks first where a script runs.
+ */
 export function actionButton(
   label: string,
   action: string,
   csrf: string,
   back: string,
   tone: 'red' | 'slate' | 'green',
+  confirm?: string,
 ): SafeHtml {
-  const cls =
-    tone === 'red'
-      ? 'text-red-700 hover:bg-red-50 border-red-200'
-      : tone === 'green'
-        ? 'text-emerald-700 hover:bg-emerald-50 border-emerald-200'
-        : 'text-slate-600 hover:bg-slate-100 border-slate-200';
-  return html`<form method="post" action="${action}" class="inline">
+  const cls = tone === 'red' ? 'b3' : tone === 'green' ? 'b1' : 'b2';
+  return html`<form method="post" action="${action}" class="admin-action-form">
     <input type="hidden" name="_csrf" value="${csrf}" />
     <input type="hidden" name="back" value="${back}" />
-    <button type="submit" class="rounded-lg border px-2 py-1 text-xs font-medium ${cls}">
+    <button type="submit" class="bt bt-s ${cls}" ${confirm ? raw(`data-confirm="${escapeHtml(confirm)}"`) : ''}>
       ${label}
     </button>
   </form>`;
 }
 
+const KIND_OPTIONS: [string, string][] = [
+  ['', 'Any kind'],
+  ['text', 'Text'],
+  ['image', 'Picture'],
+  ['video', 'Video'],
+  ['voice', 'Voice message'],
+  ['link', 'Link'],
+  ['file', 'File'],
+];
+
 export function registerMessages(app: FastifyInstance, ctx: ViewContext): void {
-  app.get<{ Querystring: MessagesQuery }>('/messages', async (req, reply) => {
+  app.get<{ Querystring: MessagesQuery }>('/publishing/archive', async (req, reply) => {
     const f = parseFilters(req.query);
     const { messages, total } = await browseMessages(ctx.db, f);
     const csrf = req.session?.csrfToken ?? '';
@@ -172,204 +177,165 @@ export function registerMessages(app: FastifyInstance, ctx: ViewContext): void {
       req.query.flash && Object.hasOwn(FLASH_MESSAGES, req.query.flash)
         ? FLASH_MESSAGES[req.query.flash]
         : undefined;
-    const flashBanner = flashText
-      ? html`<div
-          class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
-        >
-          ${flashText}
-        </div>`
-      : null;
+    const flashBanner = flashText ? notice('ok', flashText) : null;
 
-    const filterBar = html`
-      <form
-        method="get"
-        action="/messages"
-        class="mb-4 grid grid-cols-2 items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-3 lg:grid-cols-7"
-      >
-        <label class="flex flex-col gap-1 text-xs font-medium text-slate-500">
-          Type
-          ${select('type', f.type, [
-            ['', 'all'],
-            ['text', 'text'],
-            ['image', 'image'],
-            ['video', 'video'],
-            ['voice', 'voice'],
-            ['link', 'link'],
-            ['file', 'file'],
-          ])}
+    const filtered = Boolean(f.type || f.published || f.deleted || f.since || f.until);
+
+    const find = section({
+      title: 'Find messages',
+      id: 'find',
+      purpose:
+        'Narrow the list below. Times are in UTC. Nothing here changes a message; it only chooses which ones are listed.',
+      scope: 'all',
+      body: html`<form method="get" action="/publishing/archive" class="pb-filter">
+        <label>
+          <span>Kind</span>
+          ${select('type', f.type, KIND_OPTIONS)}
         </label>
-        <label class="flex flex-col gap-1 text-xs font-medium text-slate-500">
-          Published
+        <label>
+          <span>On the website</span>
           ${select('published', f.published, [
-            ['', 'all'],
-            ['yes', 'published'],
-            ['no', 'not published'],
+            ['', 'Either'],
+            ['yes', 'Public now'],
+            ['no', 'Not public'],
           ])}
         </label>
-        <label class="flex flex-col gap-1 text-xs font-medium text-slate-500">
-          Deleted
+        <label>
+          <span>Deleted</span>
           ${select('deleted', f.deleted, [
-            ['', 'all'],
-            ['no', 'not deleted'],
-            ['yes', 'deleted'],
+            ['', 'Either'],
+            ['no', 'Not deleted'],
+            ['yes', 'Deleted'],
           ])}
         </label>
-        <label class="flex flex-col gap-1 text-xs font-medium text-slate-500">
-          From
-          <input
-            type="datetime-local"
-            name="since"
-            value="${f.since ?? ''}"
-            class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
-          />
+        <label>
+          <span>Sent from</span>
+          <span class="fw"><input class="fd" type="datetime-local" name="since" value="${f.since ?? ''}" /></span>
         </label>
-        <label class="flex flex-col gap-1 text-xs font-medium text-slate-500">
-          Until
-          <input
-            type="datetime-local"
-            name="until"
-            value="${f.until ?? ''}"
-            class="rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
-          />
+        <label>
+          <span>Sent until</span>
+          <span class="fw"><input class="fd" type="datetime-local" name="until" value="${f.until ?? ''}" /></span>
         </label>
-        <button
-          type="submit"
-          class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700"
-        >
-          Filter
-        </button>
-        <a href="/messages" class="px-2 py-2 text-center text-sm text-slate-500 underline">Reset</a>
-      </form>
-    `;
+        <div class="pb-filter-go">
+          <button type="submit" class="bt b1">Filter</button>
+          ${filtered || f.id ? html`<a href="/publishing/archive" class="tb">Show all</a>` : ''}
+        </div>
+      </form>`,
+    });
 
     const rows = messages.map((m) => {
       const actions: SafeHtml[] = [];
-      // Moderation axis: "Unpublish" only makes sense for a message that is
+      // Moderation axis: "Take off the website" only makes sense for a message that is
       // actually published (else it silently sets a hidden 'rejected' state on a
-      // message that was never on the archive). "Restore" clears a prior takedown.
+      // message that was never on the archive). "Allow again" clears a prior takedown.
       if (m.moderationState === 'rejected') {
-        actions.push(actionButton('Restore', `/messages/${m.id}/restore`, csrf, back, 'green'));
+        actions.push(actionButton('Allow again', `/messages/${m.id}/restore`, csrf, back, 'slate'));
       } else if (m.published) {
-        actions.push(actionButton('Unpublish', `/messages/${m.id}/takedown`, csrf, back, 'red'));
+        actions.push(actionButton('Take off the website', `/messages/${m.id}/takedown`, csrf, back, 'slate'));
       }
       // Deletion axis: in-group deletions cannot be undone (a member deleted it);
-      // only admin-initiated deletions offer Undelete.
+      // only admin-initiated deletions offer the way back.
       if (m.groupDeleted) {
-        // no delete/undelete control — it stays excluded from publishing
+        // no delete/undelete control: it stays excluded from publishing
       } else if (m.deleted) {
-        actions.push(actionButton('Undelete', `/messages/${m.id}/undelete`, csrf, back, 'slate'));
+        actions.push(actionButton('Undo deleted', `/messages/${m.id}/undelete`, csrf, back, 'slate'));
       } else {
-        actions.push(actionButton('Mark deleted', `/messages/${m.id}/delete`, csrf, back, 'red'));
+        actions.push(actionButton('Mark deleted', `/messages/${m.id}/delete`, csrf, back, 'slate'));
       }
       const reasons = publishReasons(m);
-      return html`<tr class="border-t border-slate-100 align-top">
-        <td class="px-3 py-2 text-xs whitespace-nowrap text-slate-400">${fmtDate(m.sentAt)}</td>
-        <td class="px-3 py-2">
-          <div class="text-sm font-medium">
-            ${m.senderDisplayName === '' ? html`<span class="text-slate-400">name removed</span>` : m.senderDisplayName}
+      // A picture that is stored is shown small, left of the text. Every other state of a file
+      // (stored, not received, missing) is a word beside the kind. A message whose content
+      // retention removed says so once, in place of the text, and is never marked as a fault.
+      const hasThumb = !m.contentSweptAt && m.mediaPath !== null && (m.mediaMime?.startsWith('image/') ?? false);
+      return html`<tr id="message-${String(m.id)}">
+        <td class="mut pb-nowrap" data-l="Sent">${fmtDate(m.sentAt)}</td>
+        <td data-l="From">
+          <div class="pb-strong">
+            ${m.senderDisplayName === '' ? html`<span class="mut">name removed</span>` : m.senderDisplayName}
           </div>
-          <div class="font-mono text-xs text-slate-400" title="${m.senderMemberId}">
-            ${truncate(m.senderMemberId, 16)}
+          <div class="mut sm pb-mono" title="${m.senderMemberId}">${truncate(m.senderMemberId, 16)}</div>
+        </td>
+        <td class="pb-textcell">
+          <div class="pb-preview">
+            ${hasThumb ? mediaCell(m) : ''}
+            <div class="pb-grow">
+              <div class="pb-kind sm">
+                ${typeIcon(m.type)} ${m.type} ${hasThumb || m.contentSweptAt ? '' : mediaCell(m)}
+              </div>
+              <div>
+                ${m.contentSweptAt
+                  ? tag(`content removed ${fmtDate(m.contentSweptAt)}`, 'off')
+                  : m.textBody
+                    ? truncate(m.textBody, 140)
+                    : html`<span class="mut">no text</span>`}
+              </div>
+              ${m.mediaError
+                ? html`<div class="sm pb-amber">File not received: ${truncate(m.mediaError, 80)}</div>`
+                : null}
+            </div>
           </div>
         </td>
-        <td class="px-3 py-2">
-          <span class="flex items-center gap-1 text-xs text-slate-500"
-            >${typeIcon(m.type)} ${m.type}</span
-          >
+        <td>
+          ${m.published
+            ? tag('public', 'on')
+            : html`<div class="pb-state">
+                ${tag('not public', 'off')}
+                <span class="mut sm">${reasons.join(', ')}</span>
+              </div>`}
         </td>
-        <td class="max-w-[16rem] px-3 py-2 text-sm break-words text-slate-700 lg:max-w-md">
-          ${
-            m.contentSweptAt
-              ? html`<span class="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-xs text-slate-600">
-                  content removed ${fmtDate(m.contentSweptAt)}
-                </span>`
-              : m.textBody
-                ? truncate(m.textBody, 140)
-                : html`<span class="text-slate-300">—</span>`
-          }
-          ${
-            m.mediaError
-              ? html`<div class="mt-1 text-xs text-red-600">
-                  file: ${truncate(m.mediaError, 80)}
-                </div>`
-              : null
-          }
-        </td>
-        <td class="px-3 py-2">${mediaCell(m)}</td>
-        <td class="px-3 py-2">
-          ${
-            m.published
-              ? badge('published', 'green')
-              : html`<div class="flex flex-col gap-1">
-                  ${badge('not published', 'slate')}
-                  <span class="text-xs text-slate-400">${reasons.join(' · ')}</span>
-                </div>`
-          }
-        </td>
-        <td class="px-3 py-2">
-          <div class="flex flex-wrap gap-1">${actions}</div>
+        <td>
+          ${m.groupDeleted && actions.length === 0
+            ? html`<span class="mut sm">Deleted in the group by its author. Nothing to do.</span>`
+            : html`<div class="pb-acts pb-stack">${actions}</div>`}
         </td>
       </tr>`;
     });
 
-    const pager = html`<div class="mt-4 flex items-center justify-between text-sm text-slate-500">
-      <span>${total} message(s) · page ${f.page} / ${lastPage}</span>
-      <span class="flex gap-2">
-        ${
-          f.page > 1
-            ? html`<a class="underline" href="/messages${filterQueryString(f, f.page - 1)}"
-                >← prev</a
-              >`
-            : null
-        }
-        ${
-          f.page < lastPage
-            ? html`<a class="underline" href="/messages${filterQueryString(f, f.page + 1)}"
-                >next →</a
-              >`
-            : null
-        }
+    const pager = html`<div class="sa pb-pager">
+      <span class="mut"
+        >${String(total)} message${total === 1 ? '' : 's'}, page ${String(f.page)} of ${String(lastPage)}</span
+      >
+      <span class="pb-acts">
+        ${f.page > 1
+          ? html`<a class="bt bt-s b2" href="/publishing/archive${filterQueryString(f, f.page - 1)}">Newer</a>`
+          : null}
+        ${f.page < lastPage
+          ? html`<a class="bt bt-s b2" href="/publishing/archive${filterQueryString(f, f.page + 1)}">Older</a>`
+          : null}
       </span>
     </div>`;
 
-    const body = html`
-      ${pageHeader('Messages', 'Browse the captured archive; takedown removes from the published set')}
-      ${flashBanner} ${filterBar}
-      <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-        <table class="w-full min-w-[56rem] text-left">
-          <thead>
-            <tr class="text-xs font-semibold uppercase tracking-wide text-slate-400">
-              <th class="px-3 py-2">Sent</th>
-              <th class="px-3 py-2">Sender</th>
-              <th class="px-3 py-2">Type</th>
-              <th class="px-3 py-2">Text</th>
-              <th class="px-3 py-2">Media</th>
-              <th class="px-3 py-2">State</th>
-              <th class="px-3 py-2">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${
-              rows.length > 0
-                ? rows
-                : html`<tr>
-                    <td colspan="7" class="px-3 py-8 text-center text-sm text-slate-400">
-                      No messages match the current filters.
-                    </td>
-                  </tr>`
-            }
-          </tbody>
-        </table>
-      </div>
-      ${pager}
-    `;
+    const list = section({
+      title: 'Messages',
+      id: 'messages',
+      purpose: html`Everything recorded, newest first. A message is public only if its author asked and you
+        approved; the column "On the website" says why one is not.
+        <a href="/publishing">How publishing works</a>. "Take off the website" hides one message and keeps it in
+        the archive. "Mark deleted" excludes it as if it had been deleted. Both can be undone here; a message its
+        author deleted in the group cannot.`,
+      scope: 'all',
+      body: html`${f.id
+        ? notice(
+            'plain',
+            `Showing message ${String(f.id)} only`,
+            'You came here from a report or a hold.',
+            html`<a class="bt bt-s b2" href="/publishing/archive">Show all messages</a>`,
+          )
+        : ''}
+      ${rows.length > 0
+        ? html`<div class="pb-cards">
+            ${table(['Sent', 'From', 'Message', 'On the website', 'What you can do'], rows, 760)}
+          </div>`
+        : html`<div class="cb mut">No message matches. <a href="/publishing/archive">Show all</a>.</div>`}
+      ${pager}`,
+    });
 
     reply.type('text/html');
     return page({
-      title: 'Messages',
-      active: 'messages',
+      title: 'Archive',
+      active: 'publishing:archive',
       csrfToken: csrf,
-      body,
+      body: html`${pageHead('publishing:archive', { tab: 'messages' })}${flashBanner}${find}${list}`,
     });
   });
 
@@ -432,7 +398,7 @@ export function registerMessages(app: FastifyInstance, ctx: ViewContext): void {
     // otherwise makes a working action look inert).
     const flash = changed ? action : 'nochange';
     const sep = back.includes('?') ? '&' : '?';
-    return reply.redirect(`/messages${back}${sep}flash=${flash}`);
+    return reply.redirect(`/publishing/archive${back}${sep}flash=${flash}`);
   }
 
   app.post<{ Params: { id: string } }>('/messages/:id/takedown', (req, reply) =>

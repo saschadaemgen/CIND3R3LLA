@@ -236,7 +236,8 @@ async function main(): Promise<void> {
   console.log('\n8. The Admin Panel');
   const admin = await signIn(app, 'operator', 'verify-full-view-password');
   const url = `/embeds/${inst.id}`;
-  const form = await admin.get(url);
+  const panelPage = `/publishing/streams/${inst.id}`;
+  const form = await admin.get(panelPage);
   check('one switch beside the other visitor filters, on by default', /name="f_byRating"[^>]*checked/.test(form) && form.includes('Sort by rating'));
   const offered = async (): Promise<boolean> => /data-sort="top"|name="sort"/.test((await get('?view=frame')).body);
   check('the stream offers it', await offered());
@@ -244,9 +245,9 @@ async function main(): Promise<void> {
   check('switched off: stored', (await getEmbedInstance(db, inst.id))?.settings.filters.byRating === false);
   check('  the stream has no order choice, on either page', !(await offered()) && !/data-sort="top"|name="sort"/.test((await get('')).body));
   check('  and an address that asks for it gets the ordinary order', (await list('sort=top-week')) === (await list('')));
-  await admin.save(url, await admin.get(url), { f_byRating: 'on' });
+  await admin.save(url, await admin.get(panelPage), { f_byRating: 'on' });
   check('on again: offered again', await offered());
-  await admin.save(url, await admin.get(url), { showReactions: null });
+  await admin.save(url, await admin.get(panelPage), { showReactions: null });
   check('an instance that shows no reactions does not offer it', !(await offered()) && (await list('sort=top-week')) === (await list('')));
   await db.query("UPDATE embed_instances SET settings = settings #- '{filters,byRating}' #- '{showReactions}' WHERE id = $1", [inst.id]);
   check('an instance saved before this existed has it on', await offered());

@@ -29,7 +29,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { songLevels } from '../../plugins/music/levels.js';
 import { getPlayableTrack, getTrack } from '../../plugins/music/store.js';
 import type { Track } from '../../plugins/music/store.js';
-import { getEmbedInstance, listEmbedInstances, type EmbedSettings } from '../../db/embeds.js';
+import { getEmbedInstance, listEmbedInstances, noteStreamVisit, type EmbedSettings } from '../../db/embeds.js';
 import { VIDEO_FRAME_ORIGIN } from '../../media/video.js';
 import { ensureDerivative } from '../../media/pipeline.js';
 import { recordMediaFailure } from '../../media/failures.js';
@@ -267,11 +267,28 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
   const reportAllowed = (reply: FastifyReply, ip: string): boolean =>
     limited(reply, ip, reportLimiter);
 
+  // --- When a stream was last opened, by day (CCB-S6-035) ---
+  //
+  // Asked of the database once a day for each stream, never per visit. A program that names
+  // itself as one is not somebody visiting: a search engine calls on a stream nobody uses.
+  const visited = new Map<string, string>();
+  const noteVisit = (id: string, agent: string | undefined): void => {
+    if (/bot\b|crawl|spider|slurp|preview|monitor|curl|wget/i.test(agent ?? '')) return;
+    const day = new Date().toISOString().slice(0, 10);
+    if (visited.get(id) === day) return;
+    visited.set(id, day);
+    noteStreamVisit(ctx.db, id).catch((err: unknown) => {
+      visited.delete(id);
+      log.warn(`Stream ${id}: the day of its last visit could not be written: ${String(err)}`);
+    });
+  };
+
   // --- The SSR page ---
   app.get<{ Params: { id: string }; Querystring: EmbedQuery }>('/embed/:id', async (req, reply) => {
     const instance = await getEmbedInstance(ctx.db, req.params.id);
     if (!instance) return reply.code(404).type('text/plain').send('Not found');
 
+    noteVisit(instance.id, req.headers['user-agent']);
     const s = instance.settings;
     const basePath = `${origin}/embed/${instance.id}`;
     // The full view's own document (CCB-S6-025). Not a stream page: it lists nothing.
@@ -394,6 +411,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       const instance = await getEmbedInstance(ctx.db, req.params.id);
       if (!instance) return reply.code(404).type('text/plain').send('Not found');
 
+      noteVisit(instance.id, req.headers['user-agent']);
       const s = instance.settings;
       const basePath = `${origin}/embed/${instance.id}/channels`;
       // Announcements carry no reactions of their own page, so this block is never sorted.

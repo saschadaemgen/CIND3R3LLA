@@ -286,14 +286,21 @@ async function main(): Promise<void> {
   };
   const fresh = await createEmbedInstance(db, 'Demo Chat', { ...base, groupIds: [DEMO] });
   const url = `/embeds/${fresh.id}`;
+  const at = `/publishing/streams/${fresh.id}`;
   const stored = async (id = fresh.id) => (await getEmbedInstance(db, id))?.settings ?? base;
-  let page = await admin.get(url);
+  let page = await admin.get(at);
   check('no channel is offered as a group, not even one the bridge does not know', part(page, 'Groups in this stream').includes('Demo group') && !/TownCrier|Harbour|HalfJoined/.test(part(page, 'Groups in this stream')));
   check('every channel is offered as one, that one too', ['TownCrier', 'Harbour', 'HalfJoined'].every((x) => part(page, 'Channels in this stream').includes(x)) && !part(page, 'Channels in this stream').includes('Demo group'));
-  check('the first button of the form, which Enter presses, is a plain Save', /<button[^>]*>/.exec(page.slice(page.indexOf(`action="${url}"`)))?.[0].includes('sr-only') === true);
+  // The settings form and the steps are two forms now (CCB-S6-035): a step button names the
+  // steps form, so Enter in a field of the settings form can press none of them.
+  const settingsForm = page.slice(page.indexOf(`action="${url}"`), page.indexOf('</form>', page.indexOf(`action="${url}"`)));
+  const ownButtons = [...settingsForm.matchAll(/<button\b[^>]*>/g)].map((m) => m[0]).filter((b) => !/\sform="/.test(b) && !/\stype="button"/.test(b));
+  check('the first button of the form, which Enter presses, is a plain Save', ownButtons.length > 0 && ownButtons.every((b) => /type="submit"/.test(b) && !/\sname=/.test(b)));
+  const stepButtons = (p: string): string[] => [...p.matchAll(/<button\b[^>]*name="step"[^>]*>/g)].map((m) => m[0]);
+  const stepsForm = (p: string): string => /<form\b[^>]*id="stream-steps"[^>]*>[\s\S]*?<\/form>/.exec(p)?.[0] ?? '';
   const half = /value="(new:\d+:88)"/.exec(page)?.[1] ?? '';
   await admin.save(url, page, { channels: half });
-  page = await admin.get(url);
+  page = await admin.get(at);
   const halfId = (await stored()).channelIds[0];
   check('ticked and saved: it has an identity now, and the line says it was never joined', halfId !== undefined && part(page, 'Channels in this stream').includes('never finished') && !page.includes(`carry:${halfId}`) && !page.includes(`publish:${halfId}`));
   check('the groups are untouched', JSON.stringify((await stored()).groupIds) === `[${String(DEMO)}]`);
@@ -301,31 +308,38 @@ async function main(): Promise<void> {
   await db.query('DELETE FROM cinderella_bridge_mappings');
   await setChannelPublication(db, crierKey, { publish: false }, 'check');
   await admin.save(url, page, { channels: crier });
-  page = await admin.get(url);
+  page = await admin.get(at);
   let lines = part(page, 'Channels in this stream');
+  check('every step button belongs to the steps form, which says it is a step and carries the token', stepButtons(page).length >= 2 && stepButtons(page).every((b) => b.includes('form="stream-steps"')) && stepsForm(page).includes(`action="${url}"`) && stepsForm(page).includes('name="part" value="step"') && /name="_csrf" value="[a-f0-9]{64}"/.test(stepsForm(page)) && page.indexOf('id="stream-steps"') > page.indexOf(`action="${url}"`));
   check('ticked: both missing steps are said and offered on the spot', lines.includes('Not carried into a group yet') && lines.includes(`value="carry:${crier}"`) && lines.includes('Not public yet') && lines.includes(`value="publish:${crier}"`));
   check('nothing was made public or carried by ticking', (await n('SELECT count(*) AS n FROM cinderella_bridge_mappings')) === 0 && (await n('SELECT count(*) AS n FROM cinderella_bridge_channel_publication WHERE channel_key = $1 AND publish', [crierKey])) === 0);
   check('the bridge is off for this bot, and that is said', lines.includes('switched off for this bot'));
   await db.query(`INSERT INTO cinderella_plugin_overrides (bot_profile_id, plugin_id, setting_key, value) VALUES ($1, 'channel-bridge', 'enabled', 'true'::jsonb)`, [bot]);
-  check('switched on in the store, which no cache has read yet: not said', !part(await admin.get(url), 'Channels in this stream').includes('switched off for this bot'));
+  check('switched on in the store, which no cache has read yet: not said', !part(await admin.get(at), 'Channels in this stream').includes('switched off for this bot'));
   await admin.save(url, page, { step: `carry:${crier}`, name: 'Renamed on the way' });
   const maps = await listBridgeMappings(db);
   check('carried into the group of this stream by one press, and what else was typed is saved', maps.length === 1 && maps[0]?.sourceGroupId === CRIER && maps[0].destGroupId === DEMO && (await getEmbedInstance(db, fresh.id))?.name === 'Renamed on the way');
-  page = await admin.get(url);
+  page = await admin.get(at);
   lines = part(page, 'Channels in this stream');
   check('that step is gone, the other stays, and carrying made nothing public', !lines.includes('Not carried') && lines.includes('Not public yet') && (await n('SELECT count(*) AS n FROM cinderella_bridge_channel_publication WHERE channel_key = $1 AND publish', [crierKey])) === 0);
-  await admin.save(url, page, { step: `publish:${crier}` });
-  page = await admin.get(url);
+  // As the page's own button sends it: the steps form alone, with nothing of the settings.
+  const untouched = JSON.stringify(await stored());
+  await admin.send(url, { _csrf: /name="_csrf" value="([a-f0-9]{64})"/.exec(page)?.[1] ?? '', part: 'step', step: `publish:${crier}` });
+  check('a step sent by its own form leaves every setting and the name as they were', JSON.stringify(await stored()) === untouched && (await getEmbedInstance(db, fresh.id))?.name === 'Renamed on the way');
+  page = await admin.get(at);
   lines = part(page, 'Channels in this stream');
+  const told = async (step: string): Promise<string> => part(await admin.get(`${at}?saved=1&done=${encodeURIComponent(step)}`), 'Channels in this stream');
+  check('where the press lands, the channel says what is true now', (await told(`publish:${crier}`)).includes('TownCrier is public now') && !lines.includes('is public now'));
+  check('  and only what IS true: a channel that is not public is not said to be', !(await told(`publish:${halfId ?? ''}`)).includes('is public now') && !(await told('publish:<script>')).includes('<script>'));
   check('made public by its own press', !lines.includes('Not public yet') && lines.includes('in this stream') && (await n('SELECT count(*) AS n FROM cinderella_bridge_channel_publication WHERE channel_key = $1 AND publish', [crierKey])) === 1);
   await admin.save(url, page, { step: `carry:${crier}`, [`into:${crier}`]: `${String(bot)}:${String(HARBOUR)}` });
   check('a channel can never be the group to carry into', (await listBridgeMappings(db)).length === 1);
   await db.query('UPDATE cinderella_bridge_mappings SET enabled = FALSE');
-  page = await admin.get(url);
+  page = await admin.get(at);
   check('switched off carrying is said', part(page, 'Channels in this stream').includes('carrying is switched off'));
   await admin.save(url, page, { step: `resume:${crier}` });
   check('and switched on again here', (await listBridgeMappings(db))[0]?.enabled === true);
-  page = await admin.get(url);
+  page = await admin.get(at);
   await admin.save(url, page, { channels: null });
   check('unticked: none', (await stored()).channelIds.length === 0);
 
@@ -333,18 +347,18 @@ async function main(): Promise<void> {
   const stray = await createEmbedInstance(db, 'Stray', { ...base, groupIds: [DEMO, HALF] });
   const alone = await createEmbedInstance(db, 'Alone', { ...base, groupIds: [HALF] });
   const aloneBefore = JSON.stringify(await state(alone.id));
-  page = await admin.get(`/embeds/${stray.id}`);
+  page = await admin.get(`/publishing/streams/${stray.id}`);
   const move = /value="(move:[^"]+)"/.exec(page)?.[1] ?? '';
   check('shown as the mistake it is, not among the groups', part(page, 'Channels in this stream').includes('ticked as a group') && !part(page, 'Groups in this stream').includes('HalfJoined') && move !== '');
   await admin.save(`/embeds/${stray.id}`, page, {});
   check('a plain Save changes nothing about it', JSON.stringify((await stored(stray.id)).groupIds) === `[${String(DEMO)},${String(HALF)}]`);
-  await admin.save(`/embeds/${stray.id}`, await admin.get(`/embeds/${stray.id}`), { step: move });
+  await admin.save(`/embeds/${stray.id}`, await admin.get(`/publishing/streams/${stray.id}`), { step: move });
   const moved = await stored(stray.id);
   check('moved by one press', JSON.stringify(moved.groupIds) === `[${String(DEMO)}]` && moved.channelIds.length === 1 && moved.channelIds[0] === halfId);
-  page = await admin.get(`/embeds/${alone.id}`);
+  page = await admin.get(`/publishing/streams/${alone.id}`);
   await admin.save(`/embeds/${alone.id}`, page, { step: move });
   check('COUNTER-TEST: the only tick is not taken away, which would show every group', JSON.stringify((await stored(alone.id)).groupIds) === `[${String(HALF)}]` && JSON.stringify(await state(alone.id)) === aloneBefore);
-  await admin.save(`/embeds/${alone.id}`, await admin.get(`/embeds/${alone.id}`), {});
+  await admin.save(`/embeds/${alone.id}`, await admin.get(`/publishing/streams/${alone.id}`), {});
   check('nor by a plain Save', JSON.stringify((await stored(alone.id)).groupIds) === `[${String(HALF)}]`);
 
   console.log('\n11. Nothing left behind unsaid');
@@ -352,10 +366,10 @@ async function main(): Promise<void> {
   await rooms();
   await db.query('DELETE FROM cinderella_bridge_channels WHERE source_group_id IN ($1, 99)', [CRIER]);
   const left = await createEmbedInstance(db, 'Left', { ...base, groupIds: [DEMO], channelIds: [crier] });
-  page = await admin.get(`/embeds/${left.id}`);
+  page = await admin.get(`/publishing/streams/${left.id}`);
   check('a ticked channel no bot knows any more stays ticked and is named', part(page, 'Channels in this stream').includes('No bot is in this channel any more') && part(page, 'Channels in this stream').includes('TownCrier'));
-  const publishing = await admin.get('/bridge/publishing');
-  check('the publishing page names the stream and no longer says text only', publishing.includes(`href="/embeds/${left.id}"`) && !publishing.includes('Text only, for now') && publishing.includes('there the ticks decide'));
+  const publishing = await admin.get('/publishing/announcements');
+  check('the publishing page names the stream and no longer says text only', publishing.includes(`href="/publishing/streams/${left.id}"`) && !publishing.includes('Text only, for now') && publishing.includes('there the ticks decide'));
   check('the files are where the archive keeps them', existsSync(stage.mediaRoot));
 
   await stage.close();
