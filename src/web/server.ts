@@ -21,22 +21,24 @@ import type { SecurityService } from '../security/settings.js';
 import { ArchiveService } from '../archive/settings.js';
 import { InteractionService } from '../interaction/settings.js';
 import { PluginService } from '../plugins/service.js';
-import { listPlugins } from '../plugins/registry.js';
-// Side-effect import: defining a plugin is what puts it in the registry, and the
-// sidebar is built from the registry.
+// Side-effect import: defining a plugin is what puts it in the registry.
 import '../plugins/crypto-prices/plugin.js';
 import { log } from '../log.js';
 import { GlobalRateLimiter, LoginRateLimiter } from './auth.js';
 import {
   html,
   page,
-  setNavItems,
   reportBarHtml,
   approvalBarHtml,
+  renderBotSwitcher,
+  BOT_MARKER,
   REPORT_BAR_MARKER,
   type SafeHtml,
 } from './html.js';
-import { icon } from './icons.js';
+import { legacyTarget, withQuery } from './panel/structure.js';
+import { resolveSelectedBot } from './selected-bot.js';
+import { listBotOnboardingProfiles } from '../profiles/bot-onboarding.js';
+import { registerPanelSearch, forgetSearchIndex } from './panel/search.js';
 import { applySecurityHeaders } from './security/headers.js';
 import { ipAllowed } from './security/access.js';
 import { ChallengeStore } from './security/webauthn.js';
@@ -218,10 +220,42 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       typeof payload === 'string' &&
       payload.includes(REPORT_BAR_MARKER)
     ) {
-      return payload.replace(
-        REPORT_BAR_MARKER,
-        approvalBarHtml(await countPendingRequests(db)) + reportBarHtml(await countOpenReports(db)),
-      );
+      const waiting = await countPendingRequests(db);
+      const reports = await countOpenReports(db);
+      let out = payload.replace(REPORT_BAR_MARKER, approvalBarHtml(waiting) + reportBarHtml(reports));
+      // The same two counts light the dot beside the page that settles them, and beside its
+      // group, so what is waiting can be seen from any page without opening Home.
+      const lit: string[] = [];
+      if (waiting > 0) lit.push('publishing:approvals');
+      if (reports > 0) lit.push('publishing:reports');
+      if (lit.length > 0) lit.push('publishing');
+      for (const id of lit) {
+        out = out.replace(`data-wd="${id}"`, `data-wd="${id}" data-on`);
+      }
+      // The bot being edited, for every page whose view did not resolve one itself
+      // (CCB-S6-035): the top bar names it on every page, from the session's selection.
+      if (out.includes(BOT_MARKER)) {
+        let switcher = '';
+        try {
+          const profiles = await listBotOnboardingProfiles(db);
+          const selection = resolveSelectedBot(
+            profiles,
+            undefined,
+            req.session.selectedBotProfileId ?? null,
+          );
+          switcher = renderBotSwitcher(
+            { ...selection, returnTo: req.url, scope: 'shared' },
+            req.session.csrfToken,
+          ).value;
+        } catch (err) {
+          log.warn(
+            `Console: could not list the bots for the top bar: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          switcher = renderBotSwitcher(undefined, req.session.csrfToken).value;
+        }
+        out = out.replace(BOT_MARKER, switcher);
+      }
+      return out;
     }
     return payload;
   });
@@ -279,7 +313,33 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       path === '/favicon.ico' ||
       path.startsWith('/assets/') ||
       path.startsWith('/webauthn/login/');
-    if (isPublic || req.session) return;
+    if (isPublic) return;
+
+    if (req.session) {
+      // ── EVERY OLD ADDRESS LEADS TO THE NEW PLACE OF THE SAME THING (CCB-S6-035) ──
+      //
+      // Reading only: a form still posts where it always posted. Done here, before routing,
+      // so an old address cannot be answered by a route somebody left behind. And only when
+      // the new address is a page that exists: a table entry with nothing behind it is
+      // reported and falls through to the ordinary 404 instead of sending the operator there.
+      if (req.method === 'GET') {
+        const target = legacyTarget(path);
+        if (target !== null) {
+          const targetPath = target.split('#')[0] ?? target;
+          if (app.findRoute({ method: 'GET', url: targetPath }) !== null) {
+            const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1) : '';
+            reply.header('cache-control', 'no-store');
+            return reply.redirect(withQuery(target, query), 302);
+          }
+          log.warn(`Console: old address ${path} names ${targetPath}, which no route serves.`);
+        }
+      } else {
+        // Anything that changes state may change what a page says, so the search's picture
+        // of the pages is thrown away with it.
+        forgetSearchIndex();
+      }
+      return;
+    }
 
     if (req.method === 'GET' && !req.headers['hx-request']) {
       return reply.redirect('/login');
@@ -329,8 +389,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // there is exactly one console landing page.
   app.get('/', (_req, reply) => {
     reply.header('cache-control', 'no-store');
-    return reply.redirect('/dashboard', 302);
+    return reply.redirect('/home', 302);
   });
+
+  // The search over every page and setting (CCB-S6-035).
+  registerPanelSearch(app);
 
   // Auth routes (login page, WebAuthn ceremonies, break-glass, logout, step-up).
   registerAuthRoutes(app, ctx);
@@ -362,12 +425,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     deps.registerViews(app, viewCtx);
   } else {
     // Minimal authed landing (used by the foundation harness; production always
-    // registers the full views). Lives at /dashboard, with '/' redirecting to it.
-    app.get('/dashboard', (req, reply) => {
+    // registers the full views). Lives at /home, with '/' redirecting to it.
+    app.get('/home', (req, reply) => {
       reply.type('text/html');
       return page({
         title: 'Home',
-        active: 'dashboard',
+        active: 'home',
         csrfToken: req.session?.csrfToken ?? '',
         body: html`<h1 class="text-xl font-semibold">Welcome, ${req.session?.username}.</h1>`,
       });
@@ -378,442 +441,14 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 }
 
 /**
- * One nav entry per admin page (CCB-S5-044): the two music plugins share
- * /music, and two menu rows opening one page reads as a defect. First
- * registration wins, which is the library plugin - the page both belong to.
+ * Kept for the callers that still say it (every harness that builds a console).
+ *
+ * The sidebar used to be a tree this function registered at start. Since CCB-S6-035 it is
+ * read from `panel/structure.ts`, which is data and needs no registering, so there is
+ * nothing left to do here.
  */
-function dedupeByAdminPath<T extends { adminPath?: string; intents?: readonly unknown[] }>(
-  plugins: readonly T[],
-): T[] {
-  // When several plugins share one page, the nav entry should wear the name of
-  // the one that IS the page - the intent-bearing capability - not whichever
-  // sorts first: the first render of this labelled /music "Member Uploads
-  // (play back)" because 'Me' < 'Mu' (D-212, found by looking).
-  const byPath = new Map<string, T>();
-  const noPath: T[] = [];
-  for (const p of plugins) {
-    if (!p.adminPath) {
-      noPath.push(p);
-      continue;
-    }
-    const held = byPath.get(p.adminPath);
-    if (held === undefined || ((held.intents?.length ?? 0) === 0 && (p.intents?.length ?? 0) > 0)) {
-      byPath.set(p.adminPath, p);
-    }
-  }
-  return [...noPath, ...byPath.values()];
-}
-
-/**
- * Which plugins are SECTIONS rather than single pages (D-225, the operator's sidebar rule).
- *
- * ── WHY THIS IS DATA AND NOT A CONDITIONAL ───────────────────────────────────
- *
- * The music section was a `plugin.id === 'music'` ternary in the middle of the nav builder.
- * That worked, and the moment a SECOND plugin needed the same shape it would have become a
- * second branch, and the third a third. The sidebar rule is console-wide, so the thing that
- * decides which plugins have sub-pages is a table anybody can add a row to.
- *
- * ── AND WHY DECLARING THEM IS THE WHOLE FIX ──────────────────────────────────
- *
- * `deepestSectionFor` in html.ts already implements the rule correctly and generically: it
- * returns the deepest OPENED node that has children, and the sidebar renders that node's
- * children. A page whose nav entry has no children therefore cannot be that node, so the
- * sidebar falls back to its parent and shows the sibling menu - which is exactly what the
- * operator saw twice and found himself both times. The rule was never wrong; the DATA was
- * missing. So a section is created by adding a row here and serving one route per row.
- */
-const PLUGIN_SUB_PAGES: Record<string, { key: string; href: string; label: string }[] | undefined> = {
-  music: [
-    { key: 'library', href: '/music', label: 'Library' },
-    { key: 'playlists', href: '/music/playlists', label: 'Playlists' },
-    { key: 'assignments', href: '/music/assignments', label: 'Assignments' },
-    { key: 'storage', href: '/music/storage', label: 'Storage' },
-  ],
-  // CCB-S5-058: one page you scrolled for a kilometre, split along the seams that were
-  // already there as cards.
-  'channel-bridge': [
-    { key: 'channels', href: '/bridge', label: 'Channels' },
-    { key: 'mappings', href: '/bridge/mappings', label: 'Mappings' },
-    { key: 'publishing', href: '/bridge/publishing', label: 'Publishing' },
-    { key: 'log', href: '/bridge/log', label: 'Forward log' },
-    { key: 'diagnostics', href: '/bridge/diagnostics', label: 'Diagnostics' },
-    { key: 'retention', href: '/bridge/retention', label: 'Retention' },
-  ],
-};
-
 export function registerNav(): void {
-  setNavItems([
-    {
-      key: 'dashboard',
-      href: '/dashboard',
-      label: 'Dashboard',
-      icon: icon('dashboard'),
-    },
-    {
-      key: 'content',
-      href: '/messages',
-      label: 'Content',
-      icon: icon('messages'),
-      children: [
-        {
-          key: 'messages',
-          href: '/messages',
-          label: 'Messages',
-          icon: icon('messages'),
-        },
-        {
-          key: 'capture',
-          href: '/capture',
-          label: 'Capture',
-          icon: icon('messages'),
-        },
-        {
-          key: 'consent',
-          href: '/consent',
-          label: 'Consent',
-          icon: icon('consent'),
-        },
-        {
-          key: 'retention',
-          href: '/retention',
-          label: 'Retention',
-          icon: icon('shield'),
-        },
-        {
-          key: 'approvals',
-          href: '/approvals',
-          label: 'Approvals',
-          icon: icon('consent'),
-        },
-        {
-          key: 'reports',
-          href: '/reports',
-          label: 'Reports',
-          icon: icon('alert'),
-        },
-        {
-          key: 'holds',
-          href: '/holds',
-          label: 'Evidence holds',
-          icon: icon('shield'),
-        },
-        {
-          key: 'screening',
-          href: '/screening',
-          label: 'Screening',
-          icon: icon('shield'),
-        },
-      ],
-    },
-    {
-      key: 'interaction',
-      href: '/interaction/addressing',
-      label: 'Interaction',
-      icon: icon('interaction'),
-      children: [
-        {
-          key: 'interaction:addressing',
-          href: '/interaction/addressing',
-          label: 'Addressing',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'interaction:guards',
-          href: '/interaction/guards',
-          label: 'Guards',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'interaction:followup',
-          href: '/interaction/followup',
-          label: 'Follow-up',
-          icon: icon('interaction'),
-        },
-        {
-          // The greeting is interaction behaviour, and the operator looks for
-          // it beside the other member-facing settings, not in the plugin
-          // list (the console queue, with the knowledge base as precedent).
-          key: 'interaction:welcome',
-          href: '/interaction/welcome',
-          label: 'Welcome',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'interaction:language',
-          href: '/interaction/language',
-          label: 'Language',
-          icon: icon('interaction'),
-        },
-        {
-          // Was missing while the section table had it (found by the D-212 look for
-          // D-228): two surfaces listing the same sections, one of them stale.
-          key: 'interaction:memory',
-          href: '/interaction/memory',
-          label: 'Memory',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'interaction:replies',
-          href: '/interaction/replies',
-          label: 'Replies',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'interaction:nicknames',
-          href: '/interaction/nicknames',
-          label: 'Nicknames',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'interaction:consent',
-          href: '/interaction/consent',
-          label: 'Consent',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'interaction:voice',
-          href: '/interaction/voice',
-          label: 'Voice',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'interaction:archiving',
-          href: '/interaction/archiving',
-          label: 'Archiving',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'interaction:diagnostics',
-          href: '/interaction/diagnostics',
-          label: 'Diagnostics',
-          icon: icon('interaction'),
-        },
-      ],
-    },
-    {
-      key: 'moderation',
-      href: '/moderation/rules',
-      label: 'Moderation',
-      icon: icon('shield'),
-      children: [
-        {
-          key: 'moderation:rules',
-          href: '/moderation/rules',
-          label: 'Rules',
-          icon: icon('shield'),
-        },
-        {
-          key: 'moderation:active',
-          href: '/moderation/active',
-          label: 'Active',
-          icon: icon('shield'),
-        },
-        {
-          key: 'moderation:log',
-          href: '/moderation/log',
-          label: 'Log',
-          icon: icon('shield'),
-        },
-      ],
-    },
-    {
-      key: 'book',
-      href: '/book',
-      label: 'Book of Eli',
-      icon: icon('shield'),
-      children: [
-        {
-          key: 'book:rules',
-          href: '/book',
-          label: 'The Book',
-          icon: icon('shield'),
-        },
-        {
-          key: 'book:recital',
-          href: '/book/recital',
-          label: 'The Recital',
-          icon: icon('shield'),
-        },
-        {
-          key: 'book:assembled',
-          href: '/book/assembled',
-          label: 'The Assembled Word',
-          icon: icon('shield'),
-        },
-        {
-          key: 'book:history',
-          href: '/book/history',
-          label: 'History',
-          icon: icon('shield'),
-        },
-      ],
-    },
-    {
-      key: 'ai',
-      href: '/ai/overview',
-      label: 'AI Control',
-      icon: icon('interaction'),
-      children: [
-        {
-          key: 'ai:overview',
-          href: '/ai/overview',
-          label: 'Overview',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:onboarding',
-          href: '/ai/onboarding',
-          label: 'AI Bot Setup',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:profiles',
-          href: '/ai/profiles',
-          label: 'Access Control',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:runtime',
-          href: '/ai/runtime',
-          label: 'Runtime',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:models',
-          href: '/ai/models',
-          label: 'Models',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:routing',
-          href: '/ai/routing',
-          label: 'Routing',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:hardware',
-          href: '/ai/hardware',
-          label: 'Hardware',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:telemetry',
-          href: '/ai/telemetry',
-          label: 'Telemetry',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:personality',
-          href: '/ai/personality',
-          label: 'Personality',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:privacy',
-          href: '/ai/privacy',
-          label: 'Privacy & Safety',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:providers',
-          href: '/ai/providers',
-          label: 'Providers',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:knowledge',
-          href: '/ai/knowledge',
-          label: 'Knowledge & RAG',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:testing',
-          href: '/ai/testing',
-          label: 'Testing & Compare',
-          icon: icon('interaction'),
-        },
-        {
-          key: 'ai:audit',
-          href: '/ai/audit',
-          label: 'Audit',
-          icon: icon('interaction'),
-        },
-      ],
-    },
-    {
-      key: 'plugins',
-      href: '/plugins',
-      label: 'Plugins',
-      icon: icon('plugin'),
-      children: [
-        {
-          key: 'plugins',
-          href: '/plugins',
-          label: 'Overview',
-          icon: icon('plugin'),
-        },
-        // A plugin whose page lives elsewhere in the nav is NOT listed again here
-        // (CCB-S5-024). The knowledge base is a plugin because that is how it inherited the
-        // per-bot mechanism; an operator looks for it under AI Control, and two entries
-        // pointing at one page is the console following the implementation instead of the
-        // use. It still appears on the Plugins LIST, with its switch, linking here.
-        ...dedupeByAdminPath(listPlugins())
-          .filter((plugin) => plugin.livesUnderNav === undefined)
-          .map((plugin) => {
-            const sub = PLUGIN_SUB_PAGES[plugin.id];
-            return {
-              key: `plugin:${plugin.id}`,
-              href: plugin.adminPath,
-              label: plugin.name,
-              icon: icon('plugin'),
-              ...(sub
-                ? {
-                    children: sub.map((page) => ({
-                      key: `${plugin.id}:${page.key}`,
-                      href: page.href,
-                      label: page.label,
-                      icon: icon('plugin'),
-                    })),
-                  }
-                : {}),
-            };
-          }),
-      ],
-    },
-    {
-      key: 'system',
-      href: '/settings',
-      label: 'System',
-      icon: icon('settings'),
-      children: [
-        {
-          key: 'settings',
-          href: '/settings',
-          label: 'Settings',
-          icon: icon('settings'),
-        },
-        {
-          key: 'security',
-          href: '/security',
-          label: 'Security',
-          icon: icon('shield'),
-        },
-        {
-          key: 'embeds',
-          href: '/embeds',
-          label: 'Embeds',
-          icon: icon('embed'),
-        },
-        {
-          key: 'backups',
-          href: '/backup',
-          label: 'Backups',
-          icon: icon('shield'),
-        },
-      ],
-    },
-  ]);
+  /* the structure is static data */
 }
 
 /** Convenience re-export for callers that render inside the shell. */

@@ -38,4 +38,13 @@ for (const name of ownScripts) {
   copyFileSync(join(root, 'assets', name), join(outDir, name));
 }
 
+// The panel's two typefaces, served same-origin (the page policy allows no other source).
+// The licence files stay beside the originals in assets/fonts/.
+const fontDir = join(outDir, 'fonts');
+mkdirSync(fontDir, { recursive: true });
+const fonts = readdirSync(join(root, 'assets', 'fonts')).filter((f) => f.endsWith('.woff2'));
+for (const name of fonts) {
+  copyFileSync(join(root, 'assets', 'fonts', name), join(fontDir, name));
+}
+
 console.log(`copied htmx.min.js, webauthn-browser.js and ${ownScripts.length} own script(s) -> public/assets/`);

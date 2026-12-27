@@ -1,0 +1,180 @@
+/**
+ * What needs the operator (CCB-S6-035): the lines Home shows, each from real data and each
+ * leading to the page where it is settled.
+ *
+ * One function, so Home is the only reader and a second surface cannot say something else
+ * about the same state. Every source is one that some page of the panel already shows; this
+ * invents no state of its own.
+ */
+
+import { dashboardStats, type DashboardStats } from '../../db/admin-queries.js';
+import type { Queryable } from '../../db/pool.js';
+import { countPendingRequests } from '../../db/publication.js';
+import { countOpenReports } from '../../db/reports.js';
+import { readBackupStatus, type BackupStatusResult } from '../../backup/status.js';
+import { captureRoomState } from '../../capture/room-service.js';
+import { conflictsOf } from '../../capture/rooms.js';
+import { unknownScopeCount } from '../../capture/scope-diagnostics.js';
+import { recentMediaFailures } from '../../media/failures.js';
+import { status } from '../status.js';
+
+export interface AttentionLine {
+  /** Stable, for the checks and for the row's address. */
+  id: string;
+  title: string;
+  text: string;
+  /** The page where it is settled. */
+  href: string;
+  /** The words on the way there. */
+  action: string;
+}
+
+export interface Attention {
+  lines: AttentionLine[];
+  stats: DashboardStats;
+  backup: BackupStatusResult;
+}
+
+/** The nightly backup runs once a day. A day and a half without a run is a missed run. */
+const BACKUP_STALE_MS = 36 * 60 * 60 * 1000;
+
+function plural(n: number, one: string, many: string): string {
+  return `${String(n)} ${n === 1 ? one : many}`;
+}
+
+/** Whether the last backup counts as not having run, and why. Pure, so it can be driven. */
+export function backupProblem(backup: BackupStatusResult, now: number): string | null {
+  if (backup.problem === 'never-run') return 'No backup has run yet on this deployment.';
+  if (backup.problem === 'unreadable') return `The record of the last run could not be read (${backup.path}).`;
+  if (backup.problem === 'malformed') return `The record of the last run is damaged (${backup.path}).`;
+  const run = backup.status;
+  if (!run) return 'No backup has run yet on this deployment.';
+  if (run.result === 'failed') {
+    return `The last run failed at the step "${run.stage}" (exit code ${String(run.exitCode)}).`;
+  }
+  const finished = Date.parse(run.finishedAt);
+  if (Number.isFinite(finished) && now - finished > BACKUP_STALE_MS) {
+    const hours = Math.floor((now - finished) / 3600000);
+    return `The last run finished ${String(hours)} hours ago. It runs every night, so at least one run is missing.`;
+  }
+  return null;
+}
+
+export async function readAttention(
+  db: Queryable,
+  opts: { fileAlertHours: number; backupStatusPath: string; now?: number },
+): Promise<Attention> {
+  const now = opts.now ?? Date.now();
+  const [stats, waiting, reports, quarantine, backup] = await Promise.all([
+    dashboardStats(db, opts.fileAlertHours),
+    countPendingRequests(db),
+    countOpenReports(db),
+    db.query<{ n: string }>(
+      `SELECT count(*) AS n FROM evidence_holds
+       WHERE state IN ('active', 'escalated') AND (source = 'csam' OR state = 'escalated')`,
+    ),
+    readBackupStatus(opts.backupStatusPath),
+  ]);
+  const quarantined = Number(quarantine.rows[0]?.n ?? 0);
+
+  const lines: AttentionLine[] = [];
+
+  if (status.botState === 'failed') {
+    lines.push({
+      id: 'bot-failed',
+      title: 'She is not running',
+      text: status.botError ?? 'The chat core did not start. Nothing is recorded and nobody is answered.',
+      href: '/home#state',
+      action: 'See her state',
+    });
+  }
+  if (waiting > 0) {
+    lines.push({
+      id: 'approvals',
+      title: `${plural(waiting, 'publication request is', 'publication requests are')} waiting for your approval`,
+      text: 'Nothing a member asks to publish is public until you approve it.',
+      href: '/publishing/approvals',
+      action: 'Decide',
+    });
+  }
+  if (reports > 0) {
+    lines.push({
+      id: 'reports',
+      title: `${plural(reports, 'report awaits', 'reports await')} review`,
+      text: 'Content a visitor of the public stream flagged.',
+      href: '/publishing/reports',
+      action: 'Review',
+    });
+  }
+  if (quarantined > 0) {
+    lines.push({
+      id: 'quarantine',
+      title: `${plural(quarantined, 'item is', 'items are')} withheld in quarantine`,
+      text: 'A screening match or an escalated report. Served to nobody until it is settled.',
+      href: '/publishing/media-safety#quarantine',
+      action: 'Open',
+    });
+  }
+  const fileTrouble = stats.mediaFailed + stats.mediaAtRisk;
+  if (fileTrouble > 0) {
+    lines.push({
+      id: 'files',
+      title: `${plural(fileTrouble, 'file was', 'files were')} not received`,
+      text: `${String(stats.mediaFailed)} failed, ${String(stats.mediaAtRisk)} missing for more than ${String(opts.fileAlertHours)} hours. The relays drop a file after about 48 hours.`,
+      href: '/publishing/archive?deleted=no',
+      action: 'See the messages',
+    });
+  }
+  const withheld = recentMediaFailures(50);
+  if (withheld.length > 0) {
+    lines.push({
+      id: 'media',
+      title: `${plural(withheld.length, 'file is', 'files are')} withheld or cannot be served`,
+      text: 'A file that could not be cleaned is not published. Anything else here is a fault.',
+      href: '/publishing/media-safety#withheld',
+      action: 'Open',
+    });
+  }
+  const conflicts = conflictsOf(captureRoomState().decisions);
+  if (conflicts.length > 0) {
+    lines.push({
+      id: 'capture',
+      title: `${plural(conflicts.length, 'room has', 'rooms have')} more than one bot and nobody chosen to record it`,
+      text: 'One was chosen for now so that nothing is recorded twice. Say which one it should be.',
+      href: '/publishing/archive/rooms',
+      action: 'Choose',
+    });
+  }
+  const unknownScopes = unknownScopeCount();
+  if (unknownScopes > 0) {
+    lines.push({
+      id: 'scopes',
+      title: `${plural(unknownScopes, 'message was', 'messages were')} left out for a reason the panel does not know`,
+      text: 'Neither a public message nor an expected private one. Not a leak, and worth understanding.',
+      href: '/home#left-out',
+      action: 'See which',
+    });
+  }
+  const backupSays = backupProblem(backup, now);
+  if (backupSays !== null) {
+    lines.push({
+      id: 'backup',
+      title: 'The backup did not run',
+      text: backupSays,
+      href: '/system/backups',
+      action: 'Open backups',
+    });
+  }
+  if (status.recentErrors.length > 0) {
+    const newest = status.recentErrors[0];
+    lines.push({
+      id: 'errors',
+      title: `${plural(status.recentErrors.length, 'failure', 'failures')} since she started`,
+      text: newest ? newest.message.slice(0, 200) : '',
+      href: '/home#failures',
+      action: 'Read them',
+    });
+  }
+
+  return { lines, stats, backup };
+}

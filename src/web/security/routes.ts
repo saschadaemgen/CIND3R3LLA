@@ -66,83 +66,55 @@ function loginPage(ctx: AdminContext, csrfToken: string, error?: string): string
   const breakGlass = ctx.security.get().breakGlass.enabled;
   const totpRequired = ctx.security.get().breakGlass.totpRequired;
   const body: SafeHtml = html`
-    <div class="mx-auto mt-12 w-full max-w-sm sm:mt-24">
-      <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <h1 class="mb-1 text-xl font-semibold tracking-tight">🕯️ CIND3R3LLA</h1>
-        <p class="mb-6 text-sm text-slate-500">Operator console — sign in</p>
-        ${
-          error
-            ? html`<div
-                class="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-              >
-                ${error}
-              </div>`
-            : html``
-        }
-        <!-- Passkey status/errors are shown here by /assets/auth.js (CSP: no inline JS). -->
-        <div
-          id="passkey-status"
-          class="mb-4 hidden rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-        ></div>
-
-        <button
-          id="passkey-login"
-          type="button"
-          class="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-700"
+    <div class="lg">
+      <div class="brand">
+        <span class="wm" aria-label="CIND3R3LLA"
+          >CIND<span style="color:#EB4C8C">3</span>R<span style="color:#EB4C8C">3</span>LLA</span
         >
-          Sign in with a passkey
-        </button>
-        <p class="mt-3 text-center text-xs text-slate-400">
-          Use your device biometric, PIN, or a security key.
-        </p>
-
-        ${
-          breakGlass
-            ? html`
-                <details class="mt-6 border-t border-slate-100 pt-4">
-                  <summary class="cursor-pointer text-sm text-slate-500">
-                    Break-glass: sign in with password
-                  </summary>
-                  <form method="post" action="/login" class="mt-3 flex flex-col gap-3">
-                    <input type="hidden" name="_csrf" value="${csrfToken}" />
-                    <input
-                      name="username"
-                      autocomplete="username"
-                      placeholder="Username"
-                      required
-                      class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                    <input
-                      name="password"
-                      type="password"
-                      autocomplete="current-password"
-                      placeholder="Password"
-                      required
-                      class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                    ${
-                      totpRequired
-                        ? html`<input
-                            name="totp"
-                            inputmode="numeric"
-                            autocomplete="one-time-code"
-                            placeholder="6-digit code"
-                            class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                          />`
-                        : html``
-                    }
-                    <button
-                      type="submit"
-                      class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-                    >
-                      Sign in with password
-                    </button>
-                  </form>
-                </details>
-              `
-            : html``
-        }
+        <span class="brand-sub">Admin Panel, sign in</span>
       </div>
+      <div class="lg-b">
+        ${error ? html`<div class="nb nb-warn" role="alert"><span class="nbt"><span class="dot" aria-hidden="true"></span><span>${error}</span></span></div>` : html``}
+        <!-- Passkey status/errors are shown here by /assets/auth.js (CSP: no inline JS). -->
+        <div id="passkey-status" class="hidden nb nb-warn" role="alert"></div>
+
+        <button id="passkey-login" type="button" class="bt b1">Sign in with a passkey</button>
+        <p class="mut sm" style="margin:0">Use your device biometric, PIN, or a security key.</p>
+      </div>
+
+      ${
+        breakGlass
+          ? html`
+              <details>
+                <summary>Break-glass: sign in with password</summary>
+                <form method="post" action="/login" class="lg-b">
+                  <input type="hidden" name="_csrf" value="${csrfToken}" />
+                  <input name="username" autocomplete="username" placeholder="Username" aria-label="Username" required />
+                  <input
+                    name="password"
+                    type="password"
+                    autocomplete="current-password"
+                    placeholder="Password"
+                    aria-label="Password"
+                    required
+                  />
+                  ${
+                    totpRequired
+                      ? html`<input
+                          name="totp"
+                          inputmode="numeric"
+                          autocomplete="one-time-code"
+                          placeholder="6-digit code"
+                          aria-label="6-digit code"
+                        />`
+                      : html``
+                  }
+                  <button type="submit" class="bt b2">Sign in with password</button>
+                </form>
+              </details>
+            `
+          : html``
+      }
     </div>
     <script src="/assets/webauthn-browser.js"></script>
     <script src="/assets/auth.js"></script>
@@ -170,7 +142,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): voi
 
   // --- Login page ---
   app.get('/login', async (req, reply) => {
-    if (req.session) return reply.redirect('/dashboard');
+    if (req.session) return reply.redirect('/home');
     reply.type('text/html');
     // Reuse an existing valid login-CSRF token rather than always minting a new
     // one. Otherwise a concurrent/background GET /login — e.g. the browser's
@@ -227,7 +199,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): voi
     }
     ctx.loginLimiter.recordSuccess(client);
     await startSession(ctx, reply, req, adminCfg.adminUsername, 'passkey');
-    return reply.send({ ok: true, redirect: '/dashboard' });
+    return reply.send({ ok: true, redirect: '/home' });
   });
 
   // --- Break-glass password path (gated by settings) ---
@@ -298,7 +270,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): voi
     ctx.loginLimiter.recordSuccess(client);
     reply.clearCookie(LOGIN_CSRF_COOKIE, { path: '/login' });
     await startSession(ctx, reply, req, username, 'password');
-    return reply.redirect('/dashboard');
+    return reply.redirect('/home');
   });
 
   app.post('/logout', async (req, reply) => {

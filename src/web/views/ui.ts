@@ -1,6 +1,21 @@
-/** Shared administration UI helpers. */
+/**
+ * The parts every page of the Admin Panel is built from (CCB-S6-035, D-300).
+ *
+ * A page is a HEAD, then SECTIONS. A section is a band with a small heading, one line that
+ * says what it is for, whether it holds for this bot or for all bots, and ruled ROWS. A row
+ * is a setting: its name in plain words, one line saying what it does, and its control with
+ * its unit. The special settings of a section sit in its own closed "Advanced", right below
+ * its ordinary ones.
+ *
+ * A section whose rows are settings is ONE form. Without a script it has its own Save
+ * button; with it, the changed settings of the whole page gather in one bar.
+ *
+ * Every row carries `data-find` and `data-hint`. The search reads its index from them, so a
+ * setting is findable because it is on a page and for no other reason.
+ */
 
-import { escapeHtml, html, raw, type SafeHtml } from '../html.js';
+import { escapeHtml, html, raw, SafeHtml } from '../html.js';
+import { groupOf, pageById, type PanelPage } from '../panel/structure.js';
 
 export function fmtDate(iso: string | null): string {
   if (!iso) return 'Not available';
@@ -9,52 +24,579 @@ export function fmtDate(iso: string | null): string {
   return date.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 }
 
-export type Tone = 'green' | 'red' | 'amber' | 'slate' | 'blue';
-
-const TONES: Record<Tone, string> = {
-  green: 'bg-emerald-100 text-emerald-800',
-  red: 'bg-red-100 text-red-800',
-  amber: 'bg-amber-100 text-amber-800',
-  slate: 'bg-slate-200 text-slate-700',
-  blue: 'bg-sky-100 text-sky-800',
-};
-
-export function badge(text: string, tone: Tone = 'slate'): SafeHtml {
-  return html`<span
-    class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${TONES[tone]}"
-  >
-    ${text}
-  </span>`;
+export function truncate(value: string, length: number): string {
+  return value.length > length ? `${value.slice(0, length)}...` : value;
 }
 
+/** A name turned into something an address can carry: `Wake word` becomes `wake-word`. */
+export function slug(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}
+
+function plain(value: string | SafeHtml | undefined): string {
+  if (value === undefined) return '';
+  const text = value instanceof SafeHtml ? value.value.replace(/<[^>]*>/g, ' ') : value;
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/* ── The page head ─────────────────────────────────────────────────────── */
+
+export interface PageHeadOptions {
+  /** Replaces the page's own name: a single law, a single stream. */
+  title?: string;
+  /** Replaces the page's one line. */
+  purpose?: string | SafeHtml;
+  /** The current tab's id, when the page has tabs. */
+  tab?: string;
+  /** Carried on every tab link, so the tabs stay on the same bot or filter. */
+  tabQuery?: string;
+  /** A way back, shown above the title, for a page reached from a list. */
+  back?: { href: string; label: string };
+}
+
+/** The head of a page of the structure: its group, its name, what it is for, its tabs. */
+export function pageHead(pageId: string, opts: PageHeadOptions = {}): SafeHtml {
+  const page: PanelPage | undefined = pageById(pageId);
+  const group = page ? groupOf(page) : undefined;
+  const title = opts.title ?? page?.label ?? pageId;
+  const purpose = opts.purpose ?? page?.purpose ?? '';
+  const kicker = opts.back
+    ? html`<span class="pk"><a href="${opts.back.href}">${group ? `${group.label}, ` : ''}${opts.back.label}</a></span>`
+    : group
+      ? html`<span class="pk">${group.label}</span>`
+      : '';
+  const query = opts.tabQuery ? `?${opts.tabQuery}` : '';
+  const tabs =
+    page?.tabs && opts.tab !== undefined && !opts.back
+      ? html`<nav class="tabs" aria-label="${page.label}">
+          ${page.tabs.map(
+            (tab) =>
+              html`<a class="tab" href="${tab.href}${query}" ${tab.id === opts.tab ? raw('aria-current="page"') : ''}
+                >${tab.label}${tab.id === opts.tab ? html`<span class="tul" aria-hidden="true"></span>` : ''}</a
+              >`,
+          )}
+        </nav>`
+      : '';
+  return html`<div class="ph">
+      ${kicker}
+      <h1>${title}</h1>
+      ${purpose ? html`<p>${purpose}</p>` : ''}
+    </div>
+    ${tabs}`;
+}
+
+/** A head for a page outside the structure. Kept for views from before it. */
+export function pageHeader(title: string, subtitle?: string): SafeHtml {
+  return html`<div class="ph">
+    <h1>${title}</h1>
+    ${subtitle ? html`<p>${subtitle}</p>` : null}
+  </div>`;
+}
+
+/* ── Controls ──────────────────────────────────────────────────────────── */
+
+/**
+ * A control, and what a row needs to know about it: whether its value is the one the panel
+ * ships with, and how to say that value.
+ */
+export interface Control {
+  html: SafeHtml;
+  /** The value is not the shipped one. */
+  changed: boolean;
+  /** The shipped value, in words, for "Default: ...". Undefined when the row states none. */
+  defaultText?: string;
+  /** Lay the control out under the label, the full width of the text column. */
+  wide?: boolean;
+  /** The control's `name`, for the row's address. */
+  name?: string;
+}
+
+interface Common {
+  /** The shipped value. Given, the row says when the value differs and what it was. */
+  def?: string | number | boolean;
+  /** How to say the shipped value, when the raw one would not read well. */
+  defText?: string;
+  /** The form this control belongs to, when it does not sit inside it. */
+  form?: string;
+  disabled?: boolean;
+  id?: string;
+  /** What a screen reader calls it. The row sets this from its label. */
+  label?: string;
+  required?: boolean;
+}
+
+function common(name: string, o: Common): SafeHtml {
+  return html`${o.form ? raw(`form="${escapeHtml(o.form)}"`) : ''} ${o.id ? raw(`id="${escapeHtml(o.id)}"`) : ''}
+  ${o.disabled ? raw('disabled') : ''} ${o.required ? raw('required') : ''} data-ctl="${name}"`;
+}
+
+function withUnit(inner: SafeHtml, unit: string | undefined): SafeHtml {
+  return unit ? html`${inner}<span class="un">${unit}</span>` : inner;
+}
+
+export const field = {
+  text(
+    name: string,
+    value: string,
+    o: Common & { placeholder?: string; maxlength?: number; unit?: string; type?: string; pattern?: string; mono?: boolean } = {},
+  ): Control {
+    const def = o.def === undefined ? undefined : String(o.def);
+    return {
+      name,
+      changed: def !== undefined && value !== def,
+      ...(def !== undefined ? { defaultText: o.defText ?? (def === '' ? 'empty' : def) } : {}),
+      html: withUnit(
+        html`<span class="fw"
+          ><input
+            class="fd"
+            type="${o.type ?? 'text'}"
+            name="${name}"
+            value="${value}"
+            ${o.placeholder ? raw(`placeholder="${escapeHtml(o.placeholder)}"`) : ''}
+            ${o.maxlength ? raw(`maxlength="${String(o.maxlength)}"`) : ''}
+            ${o.pattern ? raw(`pattern="${escapeHtml(o.pattern)}"`) : ''}
+            ${def !== undefined ? raw(`data-default="${escapeHtml(def)}"`) : ''}
+            ${common(name, o)}
+        /></span>`,
+        o.unit,
+      ),
+    };
+  },
+
+  number(
+    name: string,
+    value: number,
+    o: Common & { min?: number; max?: number; step?: number | string; unit?: string } = {},
+  ): Control {
+    const def = o.def === undefined ? undefined : String(o.def);
+    return {
+      name,
+      changed: def !== undefined && String(value) !== def,
+      ...(def !== undefined ? { defaultText: o.defText ?? `${def}${o.unit ? ` ${o.unit}` : ''}` } : {}),
+      html: withUnit(
+        html`<span class="fw fw-num"
+          ><input
+            class="fd"
+            type="number"
+            name="${name}"
+            value="${String(value)}"
+            ${o.min !== undefined ? raw(`min="${String(o.min)}"`) : ''}
+            ${o.max !== undefined ? raw(`max="${String(o.max)}"`) : ''}
+            ${o.step !== undefined ? raw(`step="${String(o.step)}"`) : ''}
+            ${def !== undefined ? raw(`data-default="${escapeHtml(def)}"`) : ''}
+            ${common(name, o)}
+        /></span>`,
+        o.unit,
+      ),
+    };
+  },
+
+  select(
+    name: string,
+    value: string,
+    options: readonly (readonly [value: string, label: string])[],
+    o: Common = {},
+  ): Control {
+    const def = o.def === undefined ? undefined : String(o.def);
+    const defLabel = options.find(([v]) => v === def)?.[1];
+    return {
+      name,
+      changed: def !== undefined && value !== def,
+      ...(def !== undefined ? { defaultText: o.defText ?? defLabel ?? def } : {}),
+      html: html`<span class="fw"
+        ><select class="fd" name="${name}" ${def !== undefined ? raw(`data-default="${escapeHtml(def)}"`) : ''} ${common(name, o)}>
+          ${options.map(
+            ([v, label]) => html`<option value="${v}" ${v === value ? raw('selected') : ''}>${label}</option>`,
+          )}
+        </select></span
+      >`,
+    };
+  },
+
+  /**
+   * A switch. A real checkbox, so it submits with the form and works with no script; `value`
+   * is what the handler reads when it is on.
+   */
+  toggle(
+    name: string,
+    checked: boolean,
+    o: Common & { value?: string; on?: string; off?: string; needs?: { name: string; met: boolean } } = {},
+  ): Control {
+    const def = o.def === undefined ? undefined : Boolean(o.def);
+    const on = o.on ?? 'On';
+    const off = o.off ?? 'Off';
+    return {
+      name,
+      changed: def !== undefined && checked !== def,
+      ...(def !== undefined ? { defaultText: o.defText ?? (def ? on : off) } : {}),
+      html: html`<label class="sw"
+          ><input
+            type="checkbox"
+            role="switch"
+            name="${name}"
+            value="${o.value ?? 'on'}"
+            ${checked ? raw('checked') : ''}
+            ${def !== undefined ? raw(`data-default="${def ? '1' : '0'}"`) : ''}
+            ${o.needs ? raw(`data-needs="${escapeHtml(o.needs.name)}"${o.needs.met ? '' : ' disabled'}`) : ''}
+            ${o.label ? raw(`aria-label="${escapeHtml(o.label)}"`) : ''}
+            ${common(name, o)} /><span class="trk"></span><span class="knb"></span></label
+        ><span class="sww" data-on="${on}" data-off="${off}" aria-hidden="true"></span>`,
+    };
+  },
+
+  area(
+    name: string,
+    value: string,
+    o: Common & { rows?: number; maxlength?: number; placeholder?: string; mono?: boolean } = {},
+  ): Control {
+    const def = o.def === undefined ? undefined : String(o.def);
+    return {
+      name,
+      wide: true,
+      changed: def !== undefined && value !== def,
+      ...(def !== undefined ? { defaultText: o.defText ?? (def === '' ? 'empty' : truncate(def, 160)) } : {}),
+      html: html`<span class="fw"
+        ><textarea
+          class="fd${o.mono ? ' font-mono' : ''}"
+          name="${name}"
+          rows="${String(o.rows ?? 4)}"
+          ${o.maxlength ? raw(`maxlength="${String(o.maxlength)}"`) : ''}
+          ${o.placeholder ? raw(`placeholder="${escapeHtml(o.placeholder)}"`) : ''}
+          ${def !== undefined ? raw(`data-default="${escapeHtml(def)}"`) : ''}
+          ${common(name, o)}
+        >
+${value}</textarea
+        ></span
+      >`,
+    };
+  },
+};
+
+/* ── Rows ──────────────────────────────────────────────────────────────── */
+
+export interface RowOptions {
+  /** The setting's name, in plain words. */
+  label: string;
+  /** One line: what it does. */
+  hint?: string | SafeHtml;
+  control?: Control | SafeHtml;
+  /** The row's address within the page. Defaults to the control's name, then the label. */
+  id?: string;
+  /** Said in amber under the hint: something about this setting needs attention. */
+  warn?: string | SafeHtml;
+  /** Why the control cannot be used, and what has to be done first (point 8c). */
+  blocked?: string | SafeHtml;
+  /** Let the control take the room it needs instead of the control column's width. */
+  free?: boolean;
+  /** Let the text column run wider, for a row with no control. */
+  wideText?: boolean;
+}
+
+function isControl(value: Control | SafeHtml | undefined): value is Control {
+  return value !== undefined && !(value instanceof SafeHtml);
+}
+
+/** One ruled row: a setting, or one fact, or one thing with its action. */
+export function row(o: RowOptions): SafeHtml {
+  const control = o.control;
+  const ctl = isControl(control) ? control : undefined;
+  const id = o.id ?? (ctl?.name ? `s-${slug(ctl.name)}` : `s-${slug(o.label)}`);
+  const inner = ctl ? ctl.html : (control as SafeHtml | undefined);
+  const defaultNote =
+    ctl?.defaultText !== undefined
+      ? html`<span class="df${ctl.changed ? ' on' : ''}" data-default-note>Changed. Default: ${ctl.defaultText}</span>`
+      : '';
+  return html`<div class="rw" id="${id}" data-find="${o.label}" data-hint="${truncate(plain(o.hint), 200)}"${ctl?.changed ? raw(' data-changed') : ''}>
+    <div class="rl${o.wideText || inner === undefined ? ' rl-wide' : ''}">
+      <span class="rn"><span>${o.label}</span><span class="chg">unsaved</span></span>
+      ${o.hint ? html`<span class="rh">${o.hint}</span>` : ''}
+      ${o.warn ? html`<span class="rwn">${o.warn}</span>` : ''}
+      ${o.blocked ? html`<span class="rwn" data-blocked>${o.blocked}</span>` : ''}
+      ${defaultNote ? html`<span class="dfw">${defaultNote}</span>` : ''}
+    </div>
+    ${inner === undefined ? '' : html`<div class="rc${ctl?.wide ? ' rc-wide' : ''}${o.free ? ' rc-free' : ''}">${inner}</div>`}
+  </div>`;
+}
+
+/* ── Sections ──────────────────────────────────────────────────────────── */
+
+/** Who a section's settings hold for: `'bot'`, `'all'`, or words for anything else (a channel, a stream). */
+export type Scope = string;
+
+export function scopeText(scope: Scope, botName?: string | null): string {
+  if (scope === 'bot') return botName ? `This bot: ${botName}` : 'This bot';
+  if (scope === 'all') return 'All bots';
+  return scope;
+}
+
+export interface FormSpec {
+  action: string;
+  csrf: string;
+  /** Hidden fields the handler reads: which section, which bot. */
+  hidden?: Record<string, string | number | null | undefined>;
+  /** The no-script button's words. */
+  save?: string;
+  /** An id, so a control elsewhere on the page can belong to this form. */
+  id?: string;
+  /** The form sends a file. It keeps its own button and stays out of the save bar. */
+  multipart?: boolean;
+  /** The form is an action and not a set of settings: it keeps its own button. */
+  action_only?: boolean;
+}
+
+export interface SectionOptions {
+  title: string;
+  /** One line: what the section is for. */
+  purpose?: string | SafeHtml;
+  scope?: Scope;
+  /** The selected bot's name, said beside "This bot". */
+  botName?: string | null;
+  /** The section's address within the page. Defaults to its title. */
+  id?: string;
+  /** Given, the rows are settings saved together. */
+  form?: FormSpec;
+  /** The ordinary rows. */
+  rows?: (SafeHtml | null | false | '')[];
+  /** The special ones, in the section's own closed "Advanced". */
+  advanced?: (SafeHtml | null | false | '')[];
+  /** Anything that is not a row, below the rows: a table, a note. */
+  body?: SafeHtml;
+  /** At the right end of the band: a link or a small action. */
+  aside?: SafeHtml;
+}
+
+function present(list: (SafeHtml | null | false | '')[] | undefined): SafeHtml[] {
+  return (list ?? []).filter((item): item is SafeHtml => typeof item === 'object' && item !== null);
+}
+
+/** One section of a page. */
+export function section(o: SectionOptions): SafeHtml {
+  const rows = present(o.rows);
+  const advanced = present(o.advanced);
+  const id = o.id ?? slug(o.title);
+  const changedInAdvanced = advanced.filter((r) => r.value.includes(' data-changed')).length;
+  const advancedBlock =
+    advanced.length > 0
+      ? html`<details class="adv" data-dz id="${id}-advanced">
+          <summary class="rw">
+            <span>Advanced</span>
+            <span class="adv-n"
+              >${String(advanced.length)} setting${advanced.length === 1 ? '' : 's'}${changedInAdvanced > 0
+                ? html`, <span class="adv-c">${String(changedInAdvanced)} changed from the default</span>`
+                : ', all at their defaults'}</span
+            >
+            <svg class="chv" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 8l4 4-4 4" /></svg>
+          </summary>
+          <div class="dzc"><div>${advanced}</div></div>
+        </details>`
+      : '';
+
+  const band = html`<div class="bn">
+    <h2 class="bh">${o.title}</h2>
+    ${o.scope ? html`<span class="sc" data-scope="${o.scope === 'bot' || o.scope === 'all' ? o.scope : 'other'}">${scopeText(o.scope, o.botName)}</span>` : ''}
+    ${o.aside ? html`<span class="bx">${o.aside}</span>` : ''}
+  </div>`;
+  const purpose = o.purpose ? html`<p class="sp">${o.purpose}</p>` : '';
+  const inner = html`${band}${purpose}${rows}${advancedBlock}${o.body ?? ''}`;
+
+  if (!o.form) {
+    return html`<section class="sec" id="${id}" data-section="${o.title}">${inner}</section>`;
+  }
+  const f = o.form;
+  const settings = !f.multipart && !f.action_only;
+  return html`<section class="sec" id="${id}" data-section="${o.title}">
+    <form
+      method="post"
+      action="${f.action}"
+      ${f.id ? raw(`id="${escapeHtml(f.id)}"`) : ''}
+      ${f.multipart ? raw('enctype="multipart/form-data"') : ''}
+      ${settings ? raw('data-save') : ''}
+    >
+      <input type="hidden" name="_csrf" value="${f.csrf}" />
+      ${Object.entries(f.hidden ?? {}).map(([name, value]) =>
+        value === null || value === undefined
+          ? ''
+          : html`<input type="hidden" name="${name}" value="${String(value)}" />`,
+      )}
+      ${inner}
+      <div class="sa${settings ? ' sa-nojs' : ''}">
+        <button type="submit" class="bt b1">${f.save ?? 'Save'}</button>
+      </div>
+    </form>
+  </section>`;
+}
+
+/* ── Notices, tags, tiles, tables ──────────────────────────────────────── */
+
+/** A line across the page. `warn` is amber: something needs the operator. */
+export function notice(
+  tone: 'warn' | 'ok' | 'plain',
+  title: string | SafeHtml,
+  detail?: string | SafeHtml,
+  action?: SafeHtml,
+): SafeHtml {
+  return html`<div class="nb nb-${tone}" role="${tone === 'warn' ? 'alert' : 'status'}"${tone === 'warn' ? raw(' data-error') : ''}>
+    <div class="nbm">
+      <span class="nbt">${tone === 'warn' ? html`<span class="dot" aria-hidden="true"></span>` : ''}<span>${title}</span></span>
+      ${detail ? html`<span class="nbd">${detail}</span>` : ''}
+    </div>
+    ${action ?? ''}
+  </div>`;
+}
+
+/** The line a page shows after a form was saved the plain way, or refused. */
+export function flash(query: { saved?: string; error?: string; ok?: string } | undefined): SafeHtml {
+  if (!query) return html``;
+  if (query.error) return notice('warn', 'Not saved', query.error);
+  if (query.saved !== undefined || query.ok !== undefined) {
+    return notice('ok', query.ok && query.ok !== '1' ? query.ok : 'Saved');
+  }
+  return html``;
+}
+
+export type Tone = 'green' | 'red' | 'amber' | 'slate' | 'blue';
+
+/**
+ * A small label. The panel has no colour but amber, so the tones are: on (white), warning
+ * (amber), and plain.
+ */
+export function badge(text: string, tone: Tone = 'slate'): SafeHtml {
+  const cls = tone === 'green' ? 'tag tag-on' : tone === 'red' || tone === 'amber' ? 'tag tag-warn' : 'tag';
+  return html`<span class="${cls}">${text}</span>`;
+}
+
+export function tag(text: string, kind: 'on' | 'off' | 'warn' | 'plain' = 'plain'): SafeHtml {
+  return html`<span class="tag${kind === 'plain' ? '' : ` tag-${kind}`}">${text}</span>`;
+}
+
+/** A band and what is under it, for content that is not rows. Views from before the rows. */
 export function card(title: string, content: SafeHtml, extraCls = ''): SafeHtml {
-  return html`<section class="admin-card ${extraCls}">
+  return html`<section class="admin-card sec ${extraCls}" id="${slug(title)}" data-section="${title}">
     <h2 class="admin-card-title">${title}</h2>
     ${content}
   </section>`;
 }
 
-export function pageHeader(title: string, subtitle?: string): SafeHtml {
-  return html`<div class="admin-page-header">
-    <h1 class="admin-page-title">${title}</h1>
-    ${subtitle ? html`<p class="admin-page-subtitle">${subtitle}</p>` : null}
-  </div>`;
-}
-
 export function stat(label: string, value: string | number, tone: Tone = 'slate'): SafeHtml {
-  const toneClass: Record<Tone, string> = {
-    green: 'text-emerald-700',
-    red: 'text-red-700',
-    amber: 'text-amber-700',
-    slate: 'text-slate-900',
-    blue: 'text-sky-700',
-  };
-
-  return html`<div class="admin-stat">
-    <div class="admin-stat-label">${label}</div>
-    <div class="admin-stat-value ${toneClass[tone]}">${value}</div>
+  return html`<div class="tc">
+    <span class="tcl">${label}</span>
+    <span class="tcv"${tone === 'red' || tone === 'amber' ? raw(' style="color:#F2C88A"') : ''}>${value}</span>
   </div>`;
 }
+
+/** A status tile: label, value, and the one line that says what it means. */
+export function statusTile(label: string, value: string, note?: string): SafeHtml {
+  return html`<div class="tc">
+    <span class="tcl">${label}</span>
+    <span class="tcv">${value}</span>
+    ${note ? html`<span class="tcn">${note}</span>` : null}
+  </div>`;
+}
+
+export function statusTiles(tiles: readonly SafeHtml[]): SafeHtml {
+  return html`<div class="tl">${[...tiles]}</div>`;
+}
+
+/** Label and value, ruled. */
+export function factList(
+  rows: readonly (readonly [string, string | SafeHtml])[],
+  _columns: 1 | 2 = 2,
+): SafeHtml {
+  return html`<dl class="kv">
+    ${rows.map(
+      ([label, value]) => html`<div>
+        <dt>${label}</dt>
+        <dd>${value}</dd>
+      </div>`,
+    )}
+  </dl>`;
+}
+
+/** A table that scrolls sideways by itself on a narrow screen instead of the page. */
+export function table(head: readonly (string | SafeHtml)[], body: readonly SafeHtml[], minWidth = 620): SafeHtml {
+  return html`<div class="tw">
+    <table class="t" style="min-width:${String(minWidth)}px">
+      <thead>
+        <tr>
+          ${head.map((h) => html`<th scope="col">${h}</th>`)}
+        </tr>
+      </thead>
+      <tbody>
+        ${[...body]}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+/**
+ * A heading inside a section, with an optional control on the right. Views from before the
+ * rows.
+ */
+export function sectionHeader(opts: {
+  title: string;
+  eyebrow?: string;
+  blurb?: string;
+  action?: SafeHtml;
+}): SafeHtml {
+  return html`<header class="admin-section-header">
+    <div>
+      ${opts.eyebrow ? html`<span class="admin-section-eyebrow">${opts.eyebrow}</span>` : null}
+      <h2 class="admin-section-title">${opts.title}</h2>
+      ${opts.blurb ? html`<p class="admin-section-blurb">${opts.blurb}</p>` : null}
+    </div>
+    ${opts.action ?? null}
+  </header>`;
+}
+
+/**
+ * A POST that does one thing.
+ *
+ * The CSRF field is not optional and not the caller's to forget. `confirm` asks first, in the
+ * browser's own dialog; without a script the step simply runs, as it always did.
+ */
+export function actionForm(opts: {
+  action: string;
+  csrf: string;
+  label: string;
+  fields?: Record<string, string | number>;
+  tone?: 'primary' | 'quiet' | 'danger';
+  confirm?: string;
+  small?: boolean;
+  disabled?: boolean;
+}): SafeHtml {
+  const tone = opts.tone ?? 'quiet';
+  const cls = tone === 'primary' ? 'b1' : tone === 'danger' ? 'b3' : 'b2';
+  return html`<form method="post" action="${opts.action}" class="admin-action-form">
+    <input type="hidden" name="_csrf" value="${opts.csrf}" />
+    ${Object.entries(opts.fields ?? {}).map(
+      ([name, value]) => html`<input type="hidden" name="${name}" value="${String(value)}" />`,
+    )}
+    <button
+      type="submit"
+      class="bt ${cls}${opts.small ? ' bt-s' : ''}"
+      ${opts.confirm ? raw(`data-confirm="${escapeHtml(opts.confirm)}"`) : ''}
+      ${opts.disabled ? raw('disabled') : ''}
+    >
+      ${opts.label}
+    </button>
+  </form>`;
+}
+
+/** A link that looks like a button, for going somewhere to settle something. */
+export function linkButton(href: string, label: string, tone: 'primary' | 'quiet' = 'quiet'): SafeHtml {
+  return html`<a class="bt ${tone === 'primary' ? 'b1' : 'b2'}" href="${href}">${label}</a>`;
+}
+
+/** A quiet link at the end of a row or a band. */
+export function textLink(href: string, label: string): SafeHtml {
+  return html`<a class="tb" href="${href}">${label}</a>`;
+}
+
+/* ── The scope panel of pages not yet rewritten in sections ────────────── */
 
 /**
  * One row of a scope panel: a control, where it lives, and who deviates.
@@ -217,112 +759,3 @@ export function scopePanel(opts: {
   );
 }
 
-export function truncate(value: string, length: number): string {
-  return value.length > length ? `${value.slice(0, length)}...` : value;
-}
-
-/* ── THE LAYOUT VOCABULARY (CCB-S5-036, D-194) ───────────────────────────────
- *
- * DERIVED FROM THE PAGES, NOT INVENTED FOR THEM. All 26 views were read and counted; each
- * of these earns its place by replacing hand-rolled uses that already exist, and the counts
- * are stated so a later reader can check the claim rather than trust it:
- *
- *   factList        25 uses across 11 different class strings
- *   statusTiles     16 uses across 4 BYTE-IDENTICAL CSS grid rules
- *   sectionHeader   14 uses across 7 class names, three of which already lie about
- *                   where they are used (`runtime-control-*` on the routing page)
- *   actionForm      18 uses across 4 tones
- *
- * WHAT IS DELIBERATELY NOT HERE. Numbered process steps (3 uses, all different shapes),
- * the technical-details disclosure (4 uses, identical, but each cancels a different
- * margin), and the wizard's journey stepper (1). A vocabulary that reaches for one-offs is
- * how these rot; three uses is a pattern only if the fourth is coming.
- *
- * SPACING IS NOT HERE EITHER, ON PURPOSE. `.admin-content > * + *` and `.admin-stack > * + *`
- * own vertical rhythm in CSS, so the CONTAINER spaces its children and a page author cannot
- * produce flush sections by omission. That direction is the whole fix: `.admin-card` has
- * padding and no margin, so before this the Channel Bridge's six cards sat at 0px apart.
- * Measured after: 22px, every gap.
- */
-
-/** One label/value row set. Replaces 25 hand-rolled `<dl>` grids. */
-export function factList(
-  rows: readonly (readonly [string, string | SafeHtml])[],
-  columns: 1 | 2 = 2,
-): SafeHtml {
-  return html`<dl class="admin-facts" data-columns="${String(columns)}">
-    ${rows.map(
-      ([label, value]) => html`<div class="admin-fact">
-        <dt class="admin-fact-label">${label}</dt>
-        <dd class="admin-fact-value">${value}</dd>
-      </div>`,
-    )}
-  </dl>`;
-}
-
-/** A status tile: label, value, and the one line that says what it means. */
-export function statusTile(label: string, value: string, note?: string): SafeHtml {
-  return html`<article class="admin-tile">
-    <span class="admin-tile-label">${label}</span>
-    <strong class="admin-tile-value">${value}</strong>
-    ${note ? html`<small class="admin-tile-note">${note}</small>` : null}
-  </article>`;
-}
-
-/** The grid the tiles sit in. Four across, as all four hand-rolled versions were. */
-export function statusTiles(tiles: readonly SafeHtml[]): SafeHtml {
-  return html`<div class="admin-tiles">${[...tiles]}</div>`;
-}
-
-/**
- * A heading inside a card or a page, with an optional control on the right.
- *
- * The eyebrow is optional because half the existing uses have none, and the trailing
- * control is `SafeHtml` rather than a button spec because the seven existing versions put
- * a link, a form and a plain button there and none of them is wrong.
- */
-export function sectionHeader(opts: {
-  title: string;
-  eyebrow?: string;
-  blurb?: string;
-  action?: SafeHtml;
-}): SafeHtml {
-  return html`<header class="admin-section-header">
-    <div>
-      ${opts.eyebrow ? html`<span class="admin-section-eyebrow">${opts.eyebrow}</span>` : null}
-      <h2 class="admin-section-title">${opts.title}</h2>
-      ${opts.blurb ? html`<p class="admin-section-blurb">${opts.blurb}</p>` : null}
-    </div>
-    ${opts.action ?? null}
-  </header>`;
-}
-
-/**
- * A POST that does one thing.
- *
- * The CSRF field is not optional and not the caller's to forget: 18 hand-rolled versions
- * each wrote it out, and the one that does not is a route that refuses with no explanation.
- */
-export function actionForm(opts: {
-  action: string;
-  csrf: string;
-  label: string;
-  fields?: Record<string, string | number>;
-  tone?: 'primary' | 'quiet' | 'danger';
-  confirm?: string;
-}): SafeHtml {
-  const tone = opts.tone ?? 'quiet';
-  return html`<form method="post" action="${opts.action}" class="admin-action-form">
-    <input type="hidden" name="_csrf" value="${opts.csrf}" />
-    ${Object.entries(opts.fields ?? {}).map(
-      ([name, value]) => html`<input type="hidden" name="${name}" value="${String(value)}" />`,
-    )}
-    <button
-      type="submit"
-      class="admin-action-button admin-action-${tone}"
-      ${opts.confirm ? raw(`data-confirm="${escapeHtml(opts.confirm)}"`) : ''}
-    >
-      ${opts.label}
-    </button>
-  </form>`;
-}

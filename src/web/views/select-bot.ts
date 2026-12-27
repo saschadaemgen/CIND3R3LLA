@@ -25,13 +25,13 @@ import { log } from '../../log.js';
  *
  * So only a same-site absolute path is accepted, and `//host` is refused explicitly because
  * it starts with a slash and is a protocol-relative URL to another origin. Anything that does
- * not qualify falls back to the dashboard, which is always safe and always exists.
+ * not qualify falls back to Home, which is always safe and always exists.
  */
 function safeReturn(raw: unknown): string {
-  if (typeof raw !== 'string') return '/dashboard';
-  if (!raw.startsWith('/') || raw.startsWith('//')) return '/dashboard';
+  if (typeof raw !== 'string') return '/home';
+  if (!raw.startsWith('/') || raw.startsWith('//')) return '/home';
   // A backslash is treated as a slash by some parsers, so `/\evil.example` is the same trick.
-  if (raw.includes('\\')) return '/dashboard';
+  if (raw.includes('\\')) return '/home';
   return raw;
 }
 

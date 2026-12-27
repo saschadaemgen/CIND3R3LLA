@@ -33,39 +33,70 @@ export interface LiveSettings {
   holdAbuseThreshold: number;
 }
 
+/**
+ * What the panel says about each live setting: its name in plain words, the one line that
+ * says what it does, its unit and its bounds. The bounds are the ones `set` enforces; they
+ * are stated here so that the page offers what will be accepted.
+ */
 export const SETTING_DEFS: {
   key: keyof LiveSettings;
   label: string;
   help: string;
+  unit?: string;
+  min?: number;
+  max?: number;
+  /** A limit or a threshold rather than something changed in daily use. */
+  advanced?: boolean;
+  group: 'logs' | 'files' | 'holds';
 }[] = [
   {
     key: 'logLevel',
-    label: 'Log level',
-    help: 'Verbosity of the bot + admin logs (applies immediately).',
+    label: 'How much is written to the log',
+    help: 'From errors only to everything. Applies at once, for the bots and for this panel.',
+    group: 'logs',
   },
   {
     key: 'fileTimeoutMinutes',
-    label: 'File receive timeout (minutes)',
-    help: 'How long to wait for an XFTP file download before treating it as failed.',
+    label: 'How long to wait for a file',
+    help: 'A picture, video or file a member sends is fetched from a relay. After this long without it, the receipt counts as failed.',
+    unit: 'minutes',
+    min: 1,
+    max: 720,
+    group: 'files',
   },
   {
     key: 'fileAlertHours',
-    label: 'File alert threshold (hours)',
-    help: 'Dashboard flags media still missing after this long (XFTP relays expire files after ~48h).',
+    label: 'Warn about a missing file after',
+    help: 'Home lists a file that is still missing after this long. The relays drop a file after about 48 hours.',
+    unit: 'hours',
+    min: 1,
+    max: 168,
+    advanced: true,
+    group: 'files',
   },
   {
     key: 'holdDays',
-    label: 'Evidence hold period (days)',
-    help: 'How long an illegal-content report holds an item against destruction. When it expires, any deletion the member asked for runs automatically. Escalations and hash-match quarantines never expire.',
+    label: 'How long a report keeps an item from being deleted',
+    help: 'A report of illegal content holds the item against deletion for this long. When it runs out, a deletion the member asked for is carried out. Escalated items and screening matches are held without limit.',
+    unit: 'days',
+    min: 1,
+    max: 730,
+    group: 'holds',
   },
   {
     key: 'holdAbuseThreshold',
-    label: 'Hold abuse threshold (dismissed reports)',
-    help: 'After this many of a reporting source’s illegal reports are dismissed, its reports stop creating holds. Set to 0 to accept every report.',
+    label: 'Stop holding items for a source after',
+    help: 'After this many of one source\'s reports of illegal content were dismissed, its reports no longer hold anything. 0 accepts every report.',
+    unit: 'dismissed reports',
+    min: 0,
+    max: 1000,
+    advanced: true,
+    group: 'holds',
   },
 ];
 
-function defaults(envLogLevel: LogLevel): LiveSettings {
+/** What a deployment starts with. The log level starts as the environment sets it. */
+export function liveSettingDefaults(envLogLevel: LogLevel): LiveSettings {
   return {
     logLevel: envLogLevel,
     fileTimeoutMinutes: 5,
@@ -90,7 +121,7 @@ export class SettingsService {
     private readonly db: Queryable,
     envLogLevel: LogLevel,
   ) {
-    this.values = defaults(envLogLevel);
+    this.values = liveSettingDefaults(envLogLevel);
   }
 
   /** Loads persisted settings and applies side effects. */

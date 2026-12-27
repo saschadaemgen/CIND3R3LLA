@@ -92,6 +92,10 @@
     if (ver.status !== 200 || !ver.data.ok) throw new Error(ver.data.error || 'step-up failed');
   }
 
+  // The panel's save bar sends its changes itself, so it asks for the same re-verification
+  // through this instead of through a form's submit (CCB-S6-035).
+  if (W) window.CinderellaAuth = { stepUp: stepUp };
+
   if (document.body && document.body.dataset && document.body.dataset.stepupRequired === '1' && W) {
     document.addEventListener(
       'submit',

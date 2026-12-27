@@ -1,8 +1,8 @@
-/** Registers all admin console views (Stage 5). */
+/** Registers every page of the Admin Panel. */
 
 import type { FastifyInstance } from 'fastify';
 import type { ViewContext } from '../server.js';
-import { registerDashboard } from './dashboard.js';
+import { registerHome } from './home.js';
 import { registerMessages } from './messages.js';
 import { registerApprovals } from './approvals.js';
 import { registerConsent } from './consent.js';
@@ -30,10 +30,12 @@ import { registerAdminMedia } from './admin-media.js';
 import { registerScreening } from './screening.js';
 import { registerBackup } from './backup.js';
 import { registerSelectBot } from './select-bot.js';
+import { registerBots } from './bots.js';
+import { registerPublishingHow } from './publishing-how.js';
 
 export function registerAdminViews(app: FastifyInstance, ctx: ViewContext): void {
   registerSelectBot(app, ctx);
-  registerDashboard(app, ctx);
+  registerHome(app, ctx);
   registerMessages(app, ctx);
   registerConsent(app, ctx);
   registerApprovals(app, ctx);
@@ -60,4 +62,6 @@ export function registerAdminViews(app: FastifyInstance, ctx: ViewContext): void
   registerAdminMedia(app, ctx);
   registerScreening(app, ctx);
   registerBackup(app, ctx);
+  registerBots(app, ctx);
+  registerPublishingHow(app, ctx);
 }
