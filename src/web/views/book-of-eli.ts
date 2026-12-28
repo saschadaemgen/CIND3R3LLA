@@ -126,6 +126,7 @@ import {
   ruleFamilies,
 } from '../../interaction/rule-overview.js';
 import { createPromptRule } from '../../db/prompt-rules.js';
+import { failureText } from '../failure.js';
 
 /** Where the Book is read. Forms still post to `/book/...`, where they always posted. */
 const BOOK = '/character/book';
@@ -139,10 +140,6 @@ function lawHref(id: string): string {
 function bodyString(body: unknown, key: string): string {
   const value = (body as Record<string, unknown> | null)?.[key];
   return typeof value === 'string' ? value : '';
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function plural(n: number, one: string, many: string): string {
@@ -732,7 +729,7 @@ function assembleFor(rules: PromptRuleSet, mode: AiReplyMode, bot: PreviewBot): 
     };
     return systemPrompt(request, effectiveMaxChars(request));
   } catch (error) {
-    return `(could not assemble: ${errorMessage(error)})`;
+    return `(could not assemble: ${failureText('assembling a prompt', error)})`;
   }
 }
 
@@ -1389,7 +1386,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
     try {
       await createPromptRule(ctx.db, proposed, actor);
     } catch (err) {
-      return reply.redirect(back(errorMessage(err)));
+      return reply.redirect(back(failureText('writing a law', err)));
     }
     invalidatePromptRules();
     return reply.redirect(`${lawHref(id)}?saved=1`);
@@ -1608,7 +1605,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
         return reply.redirect(change ? `${lawHref(ruleId)}?saved=1` : lawHref(ruleId));
       } catch (error) {
         return reply.redirect(
-          `${lawHref(ruleId)}?error=` + encodeURIComponent(errorMessage(error)),
+          `${lawHref(ruleId)}?error=` + encodeURIComponent(failureText('changing a law', error)),
         );
       }
     },
@@ -1684,7 +1681,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
           actor,
         );
       } catch (err) {
-        return reply.redirect(back(err instanceof Error ? err.message : String(err)));
+        return reply.redirect(back(failureText('changing a law for one bot', err)));
       }
       invalidatePromptRules();
       return reply.redirect(back('', true));
@@ -1882,7 +1879,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
       if (done) invalidatePromptRules();
       return reply.redirect(done ? `${HISTORY}?saved=1` : HISTORY);
     } catch (error) {
-      return reply.redirect(`${HISTORY}?error=` + encodeURIComponent(errorMessage(error)));
+      return reply.redirect(`${HISTORY}?error=` + encodeURIComponent(failureText('changing a law', error)));
     }
   });
 }

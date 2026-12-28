@@ -358,27 +358,18 @@ async function main(): Promise<void> {
   );
   await updateEmbedInstance(db, inst.id, inst.name, normalizeEmbedSettings(D));
 
-  // Analytics — off by default (connect-src 'none'); configured → CSP host + script.
+  // No setting adds a script (D-310): one stored before is on no page and in no policy.
+  await db.query(
+    `UPDATE embed_instances SET settings = jsonb_set(settings, '{seo,analytics}', '{"scriptUrl":"https://analytics.example.test/a.js"}'::jsonb) WHERE id = $1`,
+    [inst.id],
+  );
   const noAnalytics = await app.inject({ method: 'GET', url: base });
   check(
-    'analytics: off by default (connect-src self for polling, no analytics host)',
-    (noAnalytics.headers['content-security-policy'] ?? '')
-      .toString()
-      .includes("connect-src 'self'"),
-  );
-  await updateEmbedInstance(
-    db,
-    inst.id,
-    inst.name,
-    withSeo({ analytics: { scriptUrl: 'https://analytics.example.test/a.js' } }),
-  );
-  const withAnalytics = await app.inject({ method: 'GET', url: base });
-  check(
-    'analytics: configured → script tag + CSP host (not global)',
-    withAnalytics.body.includes('analytics.example.test/a.js') &&
-      (withAnalytics.headers['content-security-policy'] ?? '')
-        .toString()
-        .includes('https://analytics.example.test'),
+    'a script address stored before D-310 does nothing',
+    noAnalytics.statusCode === 200 &&
+      (noAnalytics.headers['content-security-policy'] ?? '').toString().includes("connect-src 'self'") &&
+      !noAnalytics.body.includes('analytics.example.test') &&
+      !(noAnalytics.headers['content-security-policy'] ?? '').toString().includes('analytics.example.test'),
   );
   await updateEmbedInstance(db, inst.id, inst.name, normalizeEmbedSettings(D));
 

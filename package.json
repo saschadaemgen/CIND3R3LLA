@@ -41,6 +41,7 @@
     "verify:accent-browser": "tsx scripts/verify-accent-browser.ts",
     "verify:admin-setup-workflow": "tsx scripts/verify-admin-setup-workflow.ts",
     "verify:security": "tsx scripts/verify-security.ts",
+    "verify:hardening": "tsx scripts/verify-hardening.ts",
     "verify:public": "tsx scripts/verify-public.ts",
     "verify:interaction": "tsx scripts/verify-interaction.ts",
     "verify:ai": "tsx scripts/verify-ai-resolver.ts",

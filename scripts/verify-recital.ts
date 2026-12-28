@@ -52,6 +52,7 @@ import { InteractionService } from '../src/interaction/settings.js';
 import { resolveAssetPath } from '../src/media/assets.js';
 import type { AdminConfig, Config } from '../src/config.js';
 import { ownTemp } from './lib/temp.js';
+import { answerOf } from './lib/admin-form.js';
 
 let failures = 0;
 const PASSWORD = 'correct-horse-battery-staple';
@@ -636,10 +637,10 @@ async function main(): Promise<void> {
   });
   check(
     'a file that is not an image is REFUSED, and the operator is told why',
-    decodeURIComponent(String(notAnImage.headers['location'] ?? '')).includes(
+    answerOf(cookie, notAnImage.headers['location'] ?? '').includes(
       'could not be read as an image',
     ),
-    decodeURIComponent(String(notAnImage.headers['location'] ?? '')).slice(0, 100),
+    answerOf(cookie, notAnImage.headers['location'] ?? '').slice(0, 100),
   );
 
   await app.inject({ ...form(''), url: '/book/recital/chapter/who-i-am/image/clear' });

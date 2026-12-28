@@ -174,9 +174,6 @@ export interface SeoSettings {
     media: boolean;
   };
   feed: { enabled: boolean };
-  /** Privacy-respecting analytics — external script URL (empty → OFF). Setting it
-   * relaxes ONLY this instance's page CSP (the operator is told). */
-  analytics: { scriptUrl: string };
 }
 
 /** Bounds of the time one picture of the slideshow is shown. */
@@ -237,7 +234,6 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
       media: true,
     },
     feed: { enabled: true },
-    analytics: { scriptUrl: '' },
   },
 };
 
@@ -353,7 +349,6 @@ export function normalizeSeo(input: unknown): SeoSettings {
   const org = asRecord(o['org']);
   const jl = asRecord(o['jsonld']);
   const feed = asRecord(o['feed']);
-  const an = asRecord(o['analytics']);
   const pt = jl['postingType'];
   const locale = typeof og['locale'] === 'string' ? og['locale'] : '';
   return {
@@ -388,7 +383,6 @@ export function normalizeSeo(input: unknown): SeoSettings {
       media: bool(jl['media'], d.jsonld.media),
     },
     feed: { enabled: bool(feed['enabled'], d.feed.enabled) },
-    analytics: { scriptUrl: httpsUrl(an['scriptUrl'], d.analytics.scriptUrl) },
   };
 }
 

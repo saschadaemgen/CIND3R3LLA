@@ -1474,14 +1474,14 @@ async function main(): Promise<void> {
 
   const loginPage = await app.inject({ method: 'GET', url: '/login' });
   const token = /name="_csrf" value="([a-f0-9]{64})"/.exec(loginPage.body)?.[1] ?? '';
-  const loginCookie = cookieOf(loginPage.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+  const loginCookie = cookieOf(loginPage.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
   const login = await app.inject({
     method: 'POST',
     url: '/login',
     payload: { username: 'operator', password: PASSWORD, _csrf: token },
     headers: { cookie: loginCookie },
   });
-  const session = cookieOf(login.headers['set-cookie'], 'cinderella_session') ?? '';
+  const session = cookieOf(login.headers['set-cookie'], '__Host-cinderella_session') ?? '';
 
   // The page is Character, Personality since CCB-S6-035, and its form still posts to
   // /ai/personality. What the dials turn into ("what the model is told") left this page for

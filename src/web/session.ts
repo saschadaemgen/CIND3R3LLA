@@ -13,7 +13,15 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Queryable } from '../db/pool.js';
 
-export const SESSION_COOKIE = 'cinderella_session';
+/**
+ * The `__Host-` prefix is a rule the browser enforces (CCB-S6-040): only this very host can have
+ * set such a cookie, over TLS and for every path. No other site under the same domain can plant
+ * one in front of it.
+ */
+export const SESSION_COOKIE = '__Host-cinderella_session';
+/** A browser somebody has signed in with before. It opens nothing, see `auth.ts`. */
+const KNOWN_COOKIE = '__Host-cinderella_known';
+const KNOWN_FOR_DAYS = 365;
 
 export type AuthMethod = 'passkey' | 'password';
 
@@ -193,7 +201,27 @@ export function setSessionCookie(reply: FastifyReply, sessionId: string, maxAgeM
 }
 
 export function clearSessionCookie(reply: FastifyReply): void {
-  reply.clearCookie(SESSION_COOKIE, { path: '/' });
+  reply.clearCookie(SESSION_COOKIE, { path: '/', secure: true });
+}
+
+/** Marks this browser as one that has signed in, under a number of its own. */
+export function setKnownBrowser(req: FastifyRequest, reply: FastifyReply): void {
+  reply.setCookie(KNOWN_COOKIE, knownBrowser(req) ?? randomBytes(16).toString('hex'), {
+    path: '/',
+    httpOnly: true,
+    secure: true,
+    sameSite: 'strict',
+    signed: true,
+    maxAge: KNOWN_FOR_DAYS * 86400,
+  });
+}
+
+/** The number of a browser that has signed in before, or null. */
+export function knownBrowser(req: FastifyRequest): string | null {
+  const raw = req.cookies[KNOWN_COOKIE];
+  if (!raw) return null;
+  const read = req.unsignCookie(raw);
+  return read.valid && /^[0-9a-f]{32}$/.test(read.value) ? read.value : null;
 }
 
 function requestCsrfToken(req: FastifyRequest): string | null {

@@ -303,7 +303,7 @@ async function main(): Promise<void> {
 
   const loginPage = await app.inject({ method: 'GET', url: '/login' });
   const token = /name="_csrf" value="([a-f0-9]{64})"/.exec(loginPage.body)?.[1] ?? '';
-  const loginCookie = cookieOf(loginPage.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+  const loginCookie = cookieOf(loginPage.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
 
   const login = await app.inject({
     method: 'POST',
@@ -312,7 +312,7 @@ async function main(): Promise<void> {
     headers: { cookie: loginCookie },
   });
 
-  const session = cookieOf(login.headers['set-cookie'], 'cinderella_session') ?? '';
+  const session = cookieOf(login.headers['set-cookie'], '__Host-cinderella_session') ?? '';
   const headers = { cookie: session };
 
   // ── THE PAGE MOVED AND WAS REBUILT (CCB-S6-035) ──────────────────────────────

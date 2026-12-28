@@ -69,6 +69,7 @@ import {
   type Control,
 } from './ui.js';
 import { resolveSelectedBot, type SelectedBot } from '../selected-bot.js';
+import { failureText } from '../failure.js';
 
 const ROLES: SdkGroupRole[] = [
   'owner',
@@ -98,10 +99,6 @@ function roleName(role: SdkGroupRole | null | undefined): string {
 /** A sentence written over several lines of source, as the one line it is on the page. */
 function one(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function bodyString(body: Record<string, unknown>, key: string): string {
@@ -1039,7 +1036,7 @@ export function registerModeration(app: FastifyInstance, ctx: ViewContext): void
       invalidateModerationRules();
       return await back(req, reply, '/moderation/rules', { saved: '1' }, botId, hash);
     } catch (error) {
-      return back(req, reply, '/moderation/rules', { error: errorMessage(error) }, botId, hash);
+      return back(req, reply, '/moderation/rules', { error: failureText('changing the moderation', error) }, botId, hash);
     }
   });
 
@@ -1080,7 +1077,7 @@ export function registerModeration(app: FastifyInstance, ctx: ViewContext): void
         '#mode',
       );
     } catch (error) {
-      return back(req, reply, '/moderation/rules', { error: errorMessage(error) }, botId, '#mode');
+      return back(req, reply, '/moderation/rules', { error: failureText('changing the moderation', error) }, botId, '#mode');
     }
   });
 
@@ -1134,7 +1131,7 @@ export function registerModeration(app: FastifyInstance, ctx: ViewContext): void
         botId,
       );
     } catch (error) {
-      return back(req, reply, '/moderation/active', { error: errorMessage(error) }, botId);
+      return back(req, reply, '/moderation/active', { error: failureText('changing the moderation', error) }, botId);
     }
   });
 }

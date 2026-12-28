@@ -8,11 +8,11 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import type { AdminContext } from '../server.js';
-import { verifyCredentials, verifyTotp } from '../auth.js';
+import { PasswordLine, signInKey, verifyCredentials, verifyTotp } from '../auth.js';
 import { writeAudit } from '../../db/audit.js';
 import { countCredentials, getTotp } from '../../db/webauthn.js';
 import { html, page, wordmark, type SafeHtml } from '../html.js';
-import { clearSessionCookie, setSessionCookie, type AuthMethod } from '../session.js';
+import { clearSessionCookie, knownBrowser, setKnownBrowser, setSessionCookie, type AuthMethod } from '../session.js';
 import {
   buildAuthenticationOptions,
   buildRegistrationOptions,
@@ -24,8 +24,8 @@ import { alertSecurityEvent } from './alert.js';
 /** How long a passkey step-up stays valid for sensitive actions. */
 export const STEP_UP_WINDOW_MS = 5 * 60 * 1000;
 
-const WA_COOKIE = 'cinderella_wa';
-const LOGIN_CSRF_COOKIE = 'cinderella_login_csrf';
+const WA_COOKIE = '__Host-cinderella_wa';
+const LOGIN_CSRF_COOKIE = '__Host-cinderella_login_csrf';
 
 function setChallengeCookie(reply: FastifyReply, id: string): void {
   reply.setCookie(WA_COOKIE, id, {
@@ -48,7 +48,7 @@ function readChallengeCookie(req: FastifyRequest): string | null {
 function setFreshLoginToken(reply: FastifyReply): string {
   const token = randomBytes(32).toString('hex');
   reply.setCookie(LOGIN_CSRF_COOKIE, token, {
-    path: '/login',
+    path: '/',
     httpOnly: true,
     secure: true,
     sameSite: 'strict',
@@ -132,11 +132,13 @@ async function startSession(
     await ctx.sessions.destroyOthers(id);
   }
   setSessionCookie(reply, id, absoluteMaxMs(ctx));
+  setKnownBrowser(req, reply);
   await writeAudit(ctx.db, username, 'auth.login', `method:${method}`, { ip: req.ip });
 }
 
 export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): void {
   const { db, adminCfg, security } = ctx;
+  const passwords = new PasswordLine();
 
   // --- Login page ---
   app.get('/login', async (req, reply) => {
@@ -162,14 +164,14 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): voi
   });
 
   app.post<{ Body: unknown }>('/webauthn/login/verify', async (req, reply) => {
-    const client = req.ip;
+    const client = signInKey('passkey', req.ip, knownBrowser(req));
     if (ctx.loginLimiter.isLocked(client)) {
       return reply.code(429).send({ error: 'Too many attempts. Try again later.' });
     }
     const challengeId = readChallengeCookie(req);
     const challenge = challengeId ? ctx.challenges.take(challengeId, 'login') : null;
     if (!challenge) return reply.code(400).send({ error: 'challenge expired — reload and retry' });
-    reply.clearCookie(WA_COOKIE, { path: '/' });
+    reply.clearCookie(WA_COOKIE, { path: '/', secure: true });
 
     const result = await completeAuthentication(
       db,
@@ -181,12 +183,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): voi
     if (!result.ok) {
       ctx.loginLimiter.recordFailure(client);
       await writeAudit(db, adminCfg.adminUsername, 'auth.login_failed', `method:passkey`, {
-        ip: client,
+        ip: req.ip,
         reason: result.reason,
       });
       if (result.reason === 'counter-regression') {
         await alertSecurityEvent(security.get(), 'passkey.counter_regression', {
-          ip: client,
+          ip: req.ip,
         });
         return reply.code(403).send({ error: 'This passkey was locked (security anomaly).' });
       }
@@ -203,7 +205,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): voi
   // --- Break-glass password path (gated by settings) ---
   app.post('/login', async (req, reply) => {
     reply.type('text/html');
-    const client = req.ip;
+    const known = knownBrowser(req);
+    const client = signInKey('password', req.ip, known);
     const bg = security.get().breakGlass;
 
     if (!bg.enabled) {
@@ -239,7 +242,16 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): voi
       return loginPage(ctx, setFreshLoginToken(reply), 'Session expired. Please try again.');
     }
 
-    const ok = await verifyCredentials(adminCfg, username, password);
+    const checked = await passwords.run(known !== null, () => verifyCredentials(adminCfg, username, password));
+    if (checked === null) {
+      reply.code(429);
+      return loginPage(
+        ctx,
+        setFreshLoginToken(reply),
+        'Too many people are signing in just now. Try again in a moment, or use a passkey.',
+      );
+    }
+    const ok = checked;
     let totpOk = true;
     if (ok && bg.totpRequired) {
       const t = await getTotp(db);
@@ -250,15 +262,16 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): voi
       const locked = ctx.loginLimiter.recordFailure(client);
       await writeAudit(
         db,
-        username || adminCfg.adminUsername,
+        // Never what was typed: it is a stranger's text, or a password in the wrong field.
+        username === adminCfg.adminUsername ? username : 'an unknown name',
         'auth.login_failed',
         'method:password',
         {
-          ip: client,
+          ip: req.ip,
           totp: bg.totpRequired ? totpOk : undefined,
         },
       );
-      if (locked) await alertSecurityEvent(security.get(), 'auth.lockout', { ip: client });
+      if (locked) await alertSecurityEvent(security.get(), 'auth.lockout', { ip: req.ip });
       reply.code(401);
       const msg =
         ok && !totpOk ? 'Invalid or missing authentication code.' : 'Invalid credentials.';
@@ -266,7 +279,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): voi
     }
 
     ctx.loginLimiter.recordSuccess(client);
-    reply.clearCookie(LOGIN_CSRF_COOKIE, { path: '/login' });
+    reply.clearCookie(LOGIN_CSRF_COOKIE, { path: '/', secure: true });
     await startSession(ctx, reply, req, username, 'password');
     return reply.redirect('/home');
   });
@@ -290,7 +303,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): voi
       const challengeId = readChallengeCookie(req);
       const challenge = challengeId ? ctx.challenges.take(challengeId, 'register') : null;
       if (!challenge) return reply.code(400).send({ error: 'challenge expired — retry' });
-      reply.clearCookie(WA_COOKIE, { path: '/' });
+      reply.clearCookie(WA_COOKIE, { path: '/', secure: true });
       const body = req.body ?? {};
       if (!body.response) return reply.code(400).send({ error: 'missing response' });
       const result = await completeRegistration(
@@ -321,7 +334,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AdminContext): voi
     const challengeId = readChallengeCookie(req);
     const challenge = challengeId ? ctx.challenges.take(challengeId, 'login') : null;
     if (!challenge) return reply.code(400).send({ error: 'challenge expired — retry' });
-    reply.clearCookie(WA_COOKIE, { path: '/' });
+    reply.clearCookie(WA_COOKIE, { path: '/', secure: true });
     const result = await completeAuthentication(
       db,
       adminCfg,

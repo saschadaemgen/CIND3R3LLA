@@ -10,10 +10,11 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Refusal } from './clean-refusal.js';
-import { ffmpeg, finishHeader, videoTraces } from './video-clean.js';
+import { ffmpeg, ffmpegWrite, openAs, type Reader } from './ffmpeg.js';
+import { finishHeader, videoTraces } from './video-clean.js';
 
 interface Kind {
-  read: string;
+  read: Reader;
   write: string[];
 }
 
@@ -30,8 +31,8 @@ export function isCleanableAudio(mime: string | null): boolean {
   return mime !== null && Object.hasOwn(KINDS, mime.toLowerCase());
 }
 
-const decoded = async (file: string, read: string): Promise<string> =>
-  (await ffmpeg(['-v', 'error', '-protocol_whitelist', 'file', '-f', read, '-i', file, '-map', '0:a:0', '-f', 'md5', '-'])).stdout.trim();
+const decoded = async (file: string, read: Reader): Promise<string> =>
+  (await ffmpeg(['-v', 'error', ...openAs(read, file), '-map', '0:a:0', '-f', 'md5', '-'])).stdout.trim();
 
 export async function cleanAudio(source: Buffer, mime: string, out: string): Promise<void> {
   const type = mime.toLowerCase();
@@ -42,13 +43,13 @@ export async function cleanAudio(source: Buffer, mime: string, out: string): Pro
   try {
     const plain = join(dir, 'source');
     await writeFile(plain, source, { mode: 0o600 });
-    const input = ['-protocol_whitelist', 'file', '-f', kind.read, '-i', plain];
+    const input = openAs(kind.read, plain);
     const streams = await streamsOf(input);
     if (streams.sound !== 1) throw new Refusal(streams.sound === 0 ? 'holds no sound that can be read' : 'holds more than one sound track');
     // A cover is a picture tag and goes. A film under a sound's name would be lost, so it stays unpublished.
     if (streams.film) throw new Refusal('holds pictures besides the sound');
-    await ffmpeg([
-      '-y', ...input,
+    await ffmpegWrite([
+      ...input,
       '-map', '0:a:0', '-vn', '-sn', '-dn',
       '-c', 'copy',
       '-map_metadata', '-1',
@@ -57,8 +58,7 @@ export async function cleanAudio(source: Buffer, mime: string, out: string): Pro
       '-fflags', '+bitexact',
       '-flags:a', '+bitexact',
       ...kind.write,
-      out,
-    ]);
+    ], out, source.length * 2 + 1024 * 1024);
     if (type === 'audio/mp4') await finishHeader(out);
     const left = await audioTraces(out, type);
     if (left.length > 0) throw new Refusal(`still holds ${left.join(', ')} after cleaning`);

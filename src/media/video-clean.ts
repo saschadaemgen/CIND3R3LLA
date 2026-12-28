@@ -20,15 +20,11 @@
  * What it cannot remove is what the picture shows and what the sound says.
  */
 
-import { execFile } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import ffmpegPath from 'ffmpeg-static';
+import { describeFile, ffmpeg, ffmpegWrite, openFile, VIDEO_READERS } from './ffmpeg.js';
 
-const run = promisify(execFile);
-const TIMEOUT_MS = 180_000;
 const SCRATCH = 'cinderella-clean-';
 
 /** The containers this can write, by the type a video is stored under. */
@@ -51,31 +47,6 @@ const MESSAGE_UNITS: Readonly<Record<string, string>> = {
   av1: '5',
 };
 
-function binary(): string {
-  const resolved: unknown = ffmpegPath;
-  if (typeof resolved !== 'string' || resolved.length === 0) {
-    throw new Error('ffmpeg-static resolved no binary');
-  }
-  return resolved;
-}
-
-/** Runs ffmpeg. Its command line and its words can hold a member's file name, so an error
- * from here says only how it ended. */
-export async function ffmpeg(args: string[]): Promise<{ stdout: string; stderr: string }> {
-  try {
-    return await run(binary(), ['-hide_banner', '-nostdin', ...args], {
-      timeout: TIMEOUT_MS,
-      windowsHide: true,
-      maxBuffer: 16 * 1024 * 1024,
-    });
-  } catch (error) {
-    const e = error as { code?: unknown; killed?: boolean; stderr?: string };
-    // `ffmpeg -i file` alone always "fails": it was asked for no output. Its words are the answer.
-    if (args.length === 2 && args[0] === '-i') return { stdout: '', stderr: e.stderr ?? '' };
-    throw new Error(e.killed ? 'ffmpeg took too long' : `ffmpeg exit ${typeof e.code === 'number' ? String(e.code) : 'unknown'}`);
-  }
-}
-
 const codecOf = (words: string): string => /Stream #\d+:\d+[^\n]*?: Video: (\w+)/.exec(words)?.[1] ?? '';
 
 /** One at a time: a boot that finds many must not run many. */
@@ -97,11 +68,11 @@ async function clean(source: Buffer, mime: string, out: string): Promise<void> {
   try {
     const plain = join(dir, 'source');
     await writeFile(plain, source, { mode: 0o600 });
-    const { stderr } = await ffmpeg(['-i', plain]);
+    const input = await openFile(plain, VIDEO_READERS);
+    const stderr = await describeFile(input);
     const units = MESSAGE_UNITS[codecOf(stderr)];
-    await ffmpeg([
-      '-y',
-      '-i', plain,
+    await ffmpegWrite([
+      ...input,
       // The picture and the first sound. Not `0`: that would carry every track there is.
       '-map', '0:V:0',
       '-map', '0:a:0?',
@@ -119,8 +90,8 @@ async function clean(source: Buffer, mime: string, out: string): Promise<void> {
         ? ['-write_tmcd', '0', '-movflags', '+faststart']
         : []),
       '-f', format,
-      out,
-    ]);
+      // The same picture and sound, copied: it cannot rightly come out much larger.
+    ], out, source.length * 2 + 16 * 1024 * 1024);
     await finishHeader(out);
     const left = await videoTraces(out);
     if (left.length > 0) throw new Error(`the copy still holds ${left.join(', ')}`);
@@ -249,12 +220,13 @@ const BOXES: Readonly<Record<string, readonly string[]>> = {
 /** What is still in this file besides picture and sound. Empty for a clean one. */
 export async function videoTraces(file: string): Promise<string[]> {
   const found = new Set<string>();
-  const { stderr } = await ffmpeg(['-i', file]);
+  const input = await openFile(file, VIDEO_READERS);
+  const stderr = await describeFile(input);
   for (const m of stderr.matchAll(/^\s*Stream #\d+:\d+[^\n]*?: (Data|Subtitle|Attachment|Unknown)\b/gm)) {
     found.add(`a ${(m[1] ?? '').toLowerCase()} track`);
   }
   if (/^\s*Chapters?:?\s*$/m.test(stderr) || /Chapter #\d/.test(stderr)) found.add('chapters');
-  const { stdout } = await ffmpeg(['-i', file, '-map', '0', '-c', 'copy', '-f', 'ffmetadata', '-']);
+  const { stdout } = await ffmpeg([...input, '-map', '0', '-c', 'copy', '-f', 'ffmetadata', '-']);
   for (const line of stdout.split(/\r?\n/)) {
     const m = /^([^=;[][^=]*)=(.*)$/.exec(line);
     if (!m) continue;
@@ -266,7 +238,7 @@ export async function videoTraces(file: string): Promise<string[]> {
   if (units) {
     // Only the messages are let through, and there must be none.
     const { stdout: messages } = await ffmpeg([
-      '-i', file, '-map', '0:V:0', '-c', 'copy', '-bsf:v', `filter_units=pass_types=${units}`, '-f', 'framecrc', '-',
+      ...input, '-map', '0:V:0', '-c', 'copy', '-bsf:v', `filter_units=pass_types=${units}`, '-f', 'framecrc', '-',
     ]);
     if (messages.split(/\r?\n/).some((l) => l !== '' && !l.startsWith('#'))) {
       found.add('a message inside the picture stream');

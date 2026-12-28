@@ -233,10 +233,27 @@ deliberately. The unbidden budgets default to 3 per room per day with a 60-minut
 separate for music and spots, raisable on the Music page.
 
 **Existing installs must update the nginx vhost**: the repo's `nginx-admin.conf` now carries
-`client_max_body_size 150m` on the console location (tracks ride as base64 form bodies), and
+`client_max_body_size 150m` for the track upload (tracks ride as base64 form bodies), and
 the old `1m` refuses every upload with a 413 before the app sees it. `proxy_read_timeout`
 needs NO raise: the encode runs in the queue, which is the design answer to the 504 the first
 upload hit.
+
+### The limits and the vhost of CCB-S6-040 (D-310)
+
+`deploy.sh` installs neither the unit nor the vhost. Both are this application's own files; keep a copy
+beside each and test before a reload:
+
+```bash
+cp -a /etc/systemd/system/cinderella.service /etc/systemd/system/cinderella.service.bak-ccb-s6-040
+cp deploy/cinderella.service /etc/systemd/system/cinderella.service
+systemd-analyze verify /etc/systemd/system/cinderella.service && systemctl daemon-reload
+systemctl restart cinderella
+```
+
+In the vhost: `X-Forwarded-For` is SET to `$remote_addr` in every location, a body is at most 2 MB, and the
+routes that take a file have locations of their own. A new route with a `bodyLimit` needs a place there;
+`verify:hardening` compares the two. The first deploy of it signs the operator out once, because the
+session cookie has a new name.
 
 ### Migration 062 changes what publishes a channel announcement (CCB-S5-043, D-215)
 

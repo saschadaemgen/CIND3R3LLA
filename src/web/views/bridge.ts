@@ -126,9 +126,9 @@ import {
   NotAChannelLinkError,
 } from '../../bot/runtime/admin-actions.js';
 import { describeChatError, plainServerError } from '../../bot/runtime/chat-error.js';
-import { log } from '../../log.js';
 import { status } from '../status.js';
 import { writeAudit } from '../../db/audit.js';
+import { failureLine, isOurSentence, logFailure } from '../failure.js';
 
 const CHANNELS = '/abilities/channel-bridge';
 const MAPPINGS = '/abilities/channel-bridge/mappings';
@@ -1605,27 +1605,17 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
    *   - `noteBridgeError` fills this page's own "Last error" card, which said
    *     "none this process" through both failures.
    *
-   * The BANNER gets a bounded version. A `chatError` payload is unbounded JSON and the
-   * banner is reached through a redirect querystring, so the whole thing would ride a
-   * URL past what nginx will accept; the log is where the untruncated copy lives, and
-   * the banner says so rather than quietly ending mid-object.
+   * The BANNER says it in words, or names the number it stands under in the log (CCB-S6-040).
    */
-  const BANNER_MAX = 300;
-
   const reportActionFailure = (where: string, botProfileId: number | null, err: unknown): string => {
     const detail = describeChatError(err);
-    log.error(`bridge console: ${where} failed`, {
-      botProfileId,
-      error: detail,
-    });
+    const number = logFailure(`bridge console, bot ${String(botProfileId)}: ${where}`, err);
     status.error(`Channel bridge: ${where} failed: ${detail}`);
     noteBridgeError(`console:${where}`, err);
     // A server that did not answer is a thing a person can understand and act on (CCB-S6-028).
     const plain = plainServerError(err);
     if (plain !== null) return plain;
-    return detail.length > BANNER_MAX
-      ? `${detail.slice(0, BANNER_MAX)}... (full detail in the server log)`
-      : detail;
+    return isOurSentence(err) ? err.message : failureLine(number);
   };
 
   app.post<{ Body: Record<string, unknown> }>('/bridge/connect', async (req, reply) => {

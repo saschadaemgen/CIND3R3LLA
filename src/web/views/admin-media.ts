@@ -40,6 +40,16 @@ import { log } from '../../log.js';
 import { servableMediaPath } from '../../media/quarantine.js';
 import type { ViewContext } from '../server.js';
 
+/** What may open inside the panel. Everything else is a download. */
+const SHOWN_IN_PLACE = new Set([
+  'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp', 'image/heic', 'image/avif', 'image/tiff',
+  'video/mp4', 'video/webm', 'video/quicktime', 'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/opus', 'audio/wav',
+]);
+const KEPT_AS: Readonly<Record<string, string>> = {
+  'image/svg+xml': '.svg', 'application/pdf': '.pdf', 'text/plain': '.txt', 'application/zip': '.zip',
+  'application/json': '.json', 'video/x-matroska': '.mkv', 'video/x-msvideo': '.avi',
+};
+
 export function registerAdminMedia(app: FastifyInstance, ctx: ViewContext): void {
   app.get<{ Params: { id: string } }>('/media/msg/:id', async (req, reply) => {
     const id = Number.parseInt(req.params.id, 10);
@@ -80,7 +90,14 @@ export function registerAdminMedia(app: FastifyInstance, ctx: ViewContext): void
     const info = await stat(abs);
     if (!info.isFile()) return reply.code(404).type('text/plain').send('Not found');
 
-    reply.header('content-type', row.media_mime ?? 'application/octet-stream');
+    // Shown in place only when a browser can do nothing with it but show it. An SVG, a page or
+    // anything unknown is a document of a stranger's, and would open as one of this panel's: it
+    // is handed over as a file to keep, and even then as one that may run and load nothing.
+    const mime = (row.media_mime ?? '').toLowerCase();
+    const inline = SHOWN_IN_PLACE.has(mime);
+    reply.header('content-type', inline ? mime : 'application/octet-stream');
+    reply.header('content-disposition', inline ? 'inline' : `attachment; filename="message-${String(id)}${KEPT_AS[mime] ?? '.bin'}"`);
+    reply.header('content-security-policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
     // The PLAINTEXT length: an encrypted original is longer on disk than the image
     // it holds (CCB-S3-012).
     reply.header('content-length', String(await mediaPlaintextSize(abs)));

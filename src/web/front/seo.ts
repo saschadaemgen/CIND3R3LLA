@@ -6,7 +6,7 @@
  * instance's `seo` config so the render path stays single (D-015): templates
  * (CCB-S2-005) and the design editor (CCB-S2-006) keep plugging into the same seam.
  *
- * Builders: resolveSeoHead (meta/OG/Twitter/feed/analytics), buildJsonLd (the full
+ * Builders: resolveSeoHead (meta/OG/Twitter/feed), buildJsonLd (the full
  * schema.org @graph, toggle-driven), buildSitemapXml / buildSitemapIndexXml,
  * buildFeedXml (RSS 2.0), buildRobotsTxt, buildOgSvg (auto social image).
  */
@@ -70,8 +70,6 @@ export interface SeoHead {
   twitterImageUrl: string;
   /** rel=alternate feed URL ('' → omit). */
   feedUrl: string;
-  /** External analytics script ('' → omit; also gates the CSP allowance). */
-  analyticsScriptUrl: string;
   /** Serialized JSON-LD @graph ('' → omit). */
   jsonLd: string;
   /** `<link rel=prev>` for the previous crawlable page ('' → omit; CCB-S2-007). */
@@ -199,7 +197,6 @@ export function resolveSeoHead(c: SeoContext): SeoHead {
     twitterSite: seo.og.twitterSite,
     twitterImageUrl: ogImageUrl,
     feedUrl: seo.feed.enabled ? `${c.basePath}/feed.xml` : '',
-    analyticsScriptUrl: seo.analytics.scriptUrl,
     jsonLd,
     prevUrl,
     nextUrl,
@@ -271,7 +268,6 @@ export function itemSeoHead(c: ItemSeoContext): SeoHead {
     twitterSite: seo.og.twitterSite,
     twitterImageUrl: ogImageUrl,
     feedUrl: '',
-    analyticsScriptUrl: seo.analytics.scriptUrl,
     jsonLd: itemJsonLd(c, canonicalUrl, short || instanceName, description),
     prevUrl: '',
     nextUrl: '',

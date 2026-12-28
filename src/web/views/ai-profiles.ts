@@ -52,12 +52,9 @@ import type { ViewContext } from '../server.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { groupsOf, refuseLeftGroup, LEFT_HEADING, type GroupList } from '../panel/groups.js';
 import { actionForm, field, notice, pageHead, row, section, table, tag, textLink, type SelectOption } from './ui.js';
+import { failureText } from '../failure.js';
 
 const PAGE = '/moderation/access';
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function positiveId(value: unknown, label: string): number {
   const parsed = typeof value === 'string' ? Number.parseInt(value, 10) : Number.NaN;
@@ -717,7 +714,7 @@ export function registerAiProfiles(app: FastifyInstance, ctx: ViewContext): void
       return reply.redirect(`${PAGE}?saved=${encodeURIComponent(action)}${list}${hash}`);
     } catch (error) {
       const list = returnProfileId !== null ? `&profile=${String(returnProfileId)}` : '';
-      return reply.redirect(`${PAGE}?error=${encodeURIComponent(errorMessage(error))}${list}`);
+      return reply.redirect(`${PAGE}?error=${encodeURIComponent(failureText('saving who may do what', error))}${list}`);
     }
   });
 }

@@ -28,9 +28,9 @@
 
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import sharp from 'sharp';
 import { parseFile, type IAudioMetadata } from 'music-metadata';
 import type { Queryable } from '../../db/pool.js';
+import { openPicture } from '../../media/picture.js';
 import { ENCODE_VERSION, EncodeError, encodeMusicVideo, probeMedia } from '../../media/encode.js';
 import { log } from '../../log.js';
 import { getTrack, insertTrack, setTrackCover, setTrackEncoded, type Track, type TrackKind } from './store.js';
@@ -124,7 +124,7 @@ export async function storeTrackCover(
   const dir = join(musicRoot, String(trackId));
   await mkdir(dir, { recursive: true });
   const coverPath = join(dir, 'cover.jpg');
-  const out = await sharp(imageBytes)
+  const out = await openPicture(imageBytes)
     .rotate()
     .resize(1280, 1280, { fit: 'inside', withoutEnlargement: true })
     .jpeg({ quality: 85 })

@@ -77,8 +77,10 @@ async function main(): Promise<void> {
   const { app, db, botIds } = await buildPreviewApp(0, true);
   await app.ready();
   const cookie = await previewCookie(app);
+  let strangers = 0;
   const get = async (url: string, withSession = true): Promise<Fetched> => {
-    const r = await app.inject({ url, headers: withSession ? { cookie } : {} });
+    // Strangers one by one: a single one may not ask this often (CCB-S6-040).
+    const r = await app.inject({ url, headers: withSession ? { cookie } : {}, ...(withSession ? {} : { remoteAddress: `198.51.100.${String((strangers = (strangers + 1) % 250))}` }) });
     return { url, status: r.statusCode, body: r.body, headers: r.headers, location: String(r.headers['location'] ?? '') };
   };
 

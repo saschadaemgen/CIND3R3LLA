@@ -62,6 +62,7 @@ import {
   REASONING_SOURCE,
   SERVED_CONTEXT_TOKENS,
 } from '../../interaction/reasoning.js';
+import { failureText } from '../failure.js';
 
 /**
  * What the two requests carry besides the reasoning field, stated on the Runtime page.
@@ -123,7 +124,11 @@ function refusalText(error: unknown): string {
   if (message === 'Local AI runtime is not initialized.') {
     return 'The engine was not started in this service, so there is nothing to change here.';
   }
-  return message;
+  // A stored line is the last try's own error, which the engine has logged.
+  if (typeof error === 'string') {
+    return 'The model server could not be reached, or its answer could not be read. The reason is in the log of the service.';
+  }
+  return failureText('asking the model server', error);
 }
 
 function displayTime(value: string | null): string {

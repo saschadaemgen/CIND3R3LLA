@@ -377,14 +377,9 @@
       }
       throw new Error(sectionName(form) + ': ' + (why || 'the server answered ' + res.status));
     }
-    // A handler that refuses a value sends the page back with the reason in the address.
-    try {
-      var landed = new URL(res.url);
-      var refused = landed.searchParams.get('error') || landed.searchParams.get('err');
-      if (refused) throw new Error(sectionName(form) + ': ' + refused);
-    } catch (e) {
-      if (e instanceof Error && e.message.indexOf(sectionName(form)) === 0) throw e;
-    }
+    // A handler that refuses a value sends the page back, and the reason with it.
+    var refused = res.headers.get('x-not-done');
+    if (refused) throw new Error(sectionName(form) + ': ' + decodeURIComponent(refused));
   }
 
   async function saveAll() {

@@ -85,6 +85,7 @@ import { buildServer, registerNav } from '../src/web/server.js';
 import { registerAdminViews } from '../src/web/views/index.js';
 import { setLogLevel } from '../src/log.js';
 import { CORE_INTENTS } from '../src/interaction/intent.js';
+import { answerOf } from './lib/admin-form.js';
 
 let failures = 0;
 
@@ -760,14 +761,14 @@ async function main(): Promise<void> {
 
   const loginPage = await app.inject({ method: 'GET', url: '/login' });
   const token = /name="_csrf" value="([a-f0-9]{64})"/.exec(loginPage.body)?.[1] ?? '';
-  const loginCookie = cookieOf(loginPage.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+  const loginCookie = cookieOf(loginPage.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
   const login = await app.inject({
     method: 'POST',
     url: '/login',
     payload: { username: 'operator', password: PASSWORD, _csrf: token },
     headers: { cookie: loginCookie },
   });
-  const session = cookieOf(login.headers['set-cookie'], 'cinderella_session') ?? '';
+  const session = cookieOf(login.headers['set-cookie'], '__Host-cinderella_session') ?? '';
   const flat = (body: string): string => body.replace(/\s+/g, ' ');
   // What a person READS: the page without its attributes (CCB-S6-035). A row of the panel
   // also writes its one line into `data-hint` for the search, so a sentence counted in the
@@ -1016,7 +1017,7 @@ async function main(): Promise<void> {
   check('a ladder that mutes before warning is refused', badLadder.statusCode === 302);
   check(
     'and the refusal says what to do about it',
-    decodeURIComponent(String(badLadder.headers['location'] ?? '')).includes(
+    answerOf(session, badLadder.headers['location'] ?? '').includes(
       'without ever warning them',
     ),
     String(badLadder.headers['location'] ?? ''),

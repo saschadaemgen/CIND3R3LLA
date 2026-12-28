@@ -19,16 +19,21 @@ export interface ExtractedLink {
 const URL_RE = /\bhttps?:\/\/[^\s<>[\]{}"'`]+/gi;
 const TRAILING_PUNCT_RE = /[.,;:!?)\]}>"'`]+$/;
 
+/** Leads to a page of the web and nowhere else (CCB-S6-040). */
+export function isWebAddress(address: string): boolean {
+  try {
+    return ['http:', 'https:'].includes(new URL(address).protocol);
+  } catch {
+    return false;
+  }
+}
+
 function normalizeUrl(raw: string): string | undefined {
   const trimmed = raw.replace(TRAILING_PUNCT_RE, '').trim();
   if (!trimmed) return undefined;
-  try {
-    // Validate; keep the original form (do not re-serialize, to avoid surprises).
-    new URL(trimmed);
-    return trimmed;
-  } catch {
-    return undefined;
-  }
+  // Validate; keep the original form (do not re-serialize, to avoid surprises). A preview is
+  // written by the sender's app and may name anything, so only an address of the web counts.
+  return isWebAddress(trimmed) ? trimmed : undefined;
 }
 
 /** URLs found in free text. */

@@ -181,7 +181,8 @@ async function sectionConsoles(): Promise<void> {
     // empty journal, and could not tell which of two commands had failed.
     check(
       `  and logs, so the journal has the untruncated copy`,
-      src.includes('log.error'),
+      // `logFailure` writes what `describeChatError` says, whole and under a number (D-310).
+      src.includes('log.error') || src.includes('logFailure('),
     );
   }
 

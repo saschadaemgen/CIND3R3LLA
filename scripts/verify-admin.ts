@@ -115,11 +115,11 @@ async function main(): Promise<void> {
   // --- 2) Login page + login CSRF ---
   const loginPage = await app.inject({ method: 'GET', url: '/login' });
   check('login page renders', loginPage.statusCode === 200 && loginPage.body.includes('Sign in'));
-  const loginCsrfCookie = rawCookie(loginPage.headers['set-cookie'], 'cinderella_login_csrf');
+  const loginCsrfCookie = rawCookie(loginPage.headers['set-cookie'], '__Host-cinderella_login_csrf');
   check('login page sets a login-CSRF cookie', loginCsrfCookie !== null);
   const formTokenMatch = /name="_csrf" value="([a-f0-9]{64})"/.exec(loginPage.body);
   check('login form embeds the CSRF token', formTokenMatch !== null);
-  const loginCookiePair = cookieOf(loginPage.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+  const loginCookiePair = cookieOf(loginPage.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
 
   const loginNoToken = await app.inject({
     method: 'POST',
@@ -133,7 +133,7 @@ async function main(): Promise<void> {
   async function tryLogin(password: string, ip: string): Promise<number> {
     const pageRes = await app.inject({ method: 'GET', url: '/login', remoteAddress: ip });
     const tokenM = /name="_csrf" value="([a-f0-9]{64})"/.exec(pageRes.body);
-    const cookiePair = cookieOf(pageRes.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+    const cookiePair = cookieOf(pageRes.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
     const res = await app.inject({
       method: 'POST',
       url: '/login',
@@ -159,12 +159,13 @@ async function main(): Promise<void> {
   check('lockout also blocks correct password from that client', lockedGood === 429);
 
   // --- 3b) X-Forwarded-For spoofing must NOT bypass the rate limiter ---
-  // trustProxy:'loopback' means only nginx (127.0.0.1) is trusted; nginx appends
-  // the real peer, so the rightmost XFF entry is the stable real client. An
-  // attacker rotating the LEFTMOST value cannot dodge the per-client lockout.
-  async function tryLoginXff(leftmost: string): Promise<number> {
-    // Simulate what nginx forwards: attacker-supplied entry + real peer appended.
-    const xff = `${leftmost}, 203.0.113.77`;
+  // The topology that runs (CCB-S6-040): the splitter hands the visitor over to nginx on
+  // 127.0.0.1, nginx takes the address from there and SETS the header to it, and the
+  // application believes the last entry only. Both shapes are driven: the header as nginx sets
+  // it, and one a visitor's own entries still stand in front of. `verify:hardening` drives a
+  // web server that does not know the visitor.
+  async function tryLoginXff(leftmost: string | null, peer: string): Promise<number> {
+    const xff = leftmost === null ? peer : `${leftmost}, ${peer}`;
     const pageRes = await app.inject({
       method: 'GET',
       url: '/login',
@@ -172,7 +173,7 @@ async function main(): Promise<void> {
       headers: { 'x-forwarded-for': xff },
     });
     const tokenM = /name="_csrf" value="([a-f0-9]{64})"/.exec(pageRes.body);
-    const cookiePair = cookieOf(pageRes.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+    const cookiePair = cookieOf(pageRes.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
     const res = await app.inject({
       method: 'POST',
       url: '/login',
@@ -182,21 +183,19 @@ async function main(): Promise<void> {
     });
     return res.statusCode;
   }
-  let xffLockout = false;
-  for (let i = 0; i < 8; i++) {
-    // Rotate the spoofable leftmost value on every attempt.
-    const code = await tryLoginXff(`10.9.8.${i}`);
-    if (code === 429) {
-      xffLockout = true;
-      break;
-    }
-  }
-  check('rotating X-Forwarded-For does NOT bypass lockout (keyed on real peer)', xffLockout);
+  const attempts = async (peer: string, spoof: boolean): Promise<number[]> => {
+    const codes: number[] = [];
+    for (let i = 0; i < 7; i++) codes.push(await tryLoginXff(spoof ? `10.9.8.${i}` : null, peer));
+    return codes;
+  };
+  check('behind nginx a visitor is locked out by the address nginx sets', (await attempts('203.0.113.76', false))[6] === 429);
+  check('an entry of the visitor\'s own in front of it does not bypass that', (await attempts('203.0.113.77', true))[6] === 429);
+  check('and somebody else at the same nginx is not locked out', (await tryLoginXff(null, '203.0.113.78')) === 401);
 
   // --- 4) Successful login from a clean client ---
   const pageRes = await app.inject({ method: 'GET', url: '/login', remoteAddress: '203.0.113.9' });
   const tokenM = /name="_csrf" value="([a-f0-9]{64})"/.exec(pageRes.body);
-  const cookiePair = cookieOf(pageRes.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+  const cookiePair = cookieOf(pageRes.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
   const loginRes = await app.inject({
     method: 'POST',
     url: '/login',
@@ -209,7 +208,7 @@ async function main(): Promise<void> {
     loginRes.statusCode === 302 && loginRes.headers.location === '/home',
     `status=${loginRes.statusCode} location=${String(loginRes.headers.location)}`,
   );
-  const sessionSetCookie = rawCookie(loginRes.headers['set-cookie'], 'cinderella_session');
+  const sessionSetCookie = rawCookie(loginRes.headers['set-cookie'], '__Host-cinderella_session');
   check('session cookie is set', sessionSetCookie !== null);
   check(
     'session cookie flags: HttpOnly, Secure, SameSite=Strict, Path=/',
@@ -220,7 +219,7 @@ async function main(): Promise<void> {
       /path=\//i.test(sessionSetCookie),
     sessionSetCookie ?? '',
   );
-  const sessionPair = cookieOf(loginRes.headers['set-cookie'], 'cinderella_session') ?? '';
+  const sessionPair = cookieOf(loginRes.headers['set-cookie'], '__Host-cinderella_session') ?? '';
 
   // --- 5) Session persists across requests ---
   const home1 = await app.inject({ method: 'GET', url: '/home', headers: { cookie: sessionPair } });
@@ -300,7 +299,7 @@ async function main(): Promise<void> {
   const forged = await app.inject({
     method: 'GET',
     url: '/home',
-    headers: { cookie: `cinderella_session=${'ab'.repeat(32)}.forgedsig` },
+    headers: { cookie: `__Host-cinderella_session=${'ab'.repeat(32)}.forgedsig` },
   });
   check(
     'forged session cookie is rejected',

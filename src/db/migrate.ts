@@ -62,7 +62,7 @@ function describePgError(err: unknown): string {
  * the migrations that were applied in this run.
  */
 export async function runMigrations(): Promise<string[]> {
-  const pool = getPool();
+  const pool = getPool({ patient: true });
   const client = await pool.connect();
   const applied: string[] = [];
   try {

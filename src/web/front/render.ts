@@ -120,7 +120,7 @@ export interface RenderContext {
   /** Where a post's picture, own page and report lie, when the page itself lies elsewhere. */
   itemBase?: string;
   origin: string;
-  /** Fully-resolved SEO head (meta/OG/Twitter/feed/analytics/JSON-LD). */
+  /** Fully-resolved SEO head (meta/OG/Twitter/feed/JSON-LD). */
   seo: SeoHead;
   /** CSP nonce for the inline <style> and <script>. */
   nonce: string;
@@ -1032,7 +1032,7 @@ ${SIZE_CSS}
 @keyframes counted{from{opacity:.2;border-color:var(--accent)}to{opacity:1}}`;
 
 /**
- * The document `<head>` — meta/robots/canonical/OG/Twitter/JSON-LD/feed/analytics
+ * The document `<head>` — meta/robots/canonical/OG/Twitter/JSON-LD/feed
  * plus the inlined theme CSS and no-flash boot. Shared by the stream page and the
  * item permalink page (CCB-S3-025) so both emit identical, correct head markup from
  * one SeoHead. `feedUrl`, `prevUrl`, `nextUrl` are omitted when empty, so the item
@@ -1092,7 +1092,6 @@ export function documentHead(
           ${raw(css)}
         </style>
         <style nonce="${nonce}">${raw(MEDIA_CSS)}</style>
-        ${seo.analyticsScriptUrl ? html`<script src="${seo.analyticsScriptUrl}" async></script>` : null}
       </head>`;
 }
 

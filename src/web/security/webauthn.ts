@@ -35,6 +35,7 @@ import {
 } from '../../db/webauthn.js';
 import type { SecuritySettings } from '../../security/settings.js';
 import { log } from '../../log.js';
+import { failureLine, logFailure } from '../failure.js';
 
 export interface RpConfig {
   rpID: string;
@@ -145,7 +146,7 @@ export async function completeRegistration(
       requireUserVerification: sec.passkey.userVerification === 'required',
     });
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'verification failed' };
+    return { ok: false, error: failureLine(logFailure('adding a passkey', err)) };
   }
   if (!verification.verified || !verification.registrationInfo) {
     return { ok: false, error: 'registration could not be verified' };

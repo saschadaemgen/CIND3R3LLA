@@ -19,6 +19,7 @@ import type { Playable } from '../media/video-playable.js';
 import type { Queryable } from './pool.js';
 import type { MediaFrame } from '../web/front/media.js';
 import type { PublicAnimation } from '../web/front/gifs.js';
+import { isWebAddress } from '../capture/links.js';
 
 /** Message types the archive understands (matches the `message_type` enum). */
 export const ARCHIVE_TYPES = ['text', 'image', 'video', 'voice', 'link', 'file'] as const;
@@ -494,6 +495,8 @@ function toLinks(v: unknown): PublicLink[] {
   for (const raw of v) {
     if (raw && typeof raw === 'object' && typeof (raw as { url?: unknown }).url === 'string') {
       const r = raw as { url: string; title?: unknown };
+      // A link stored before the rule for it, or by another way in, is not published either.
+      if (!isWebAddress(r.url)) continue;
       out.push({ url: r.url, title: typeof r.title === 'string' ? r.title : null });
     }
   }

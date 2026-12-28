@@ -14,10 +14,10 @@
 
 import { spawn } from 'node:child_process';
 import { resolve, sep } from 'node:path';
-import ffmpegPath from 'ffmpeg-static';
 import type { Queryable } from '../../db/pool.js';
 import { log } from '../../log.js';
 import { status } from '../../web/status.js';
+import { ffmpegBinary, FFMPEG_ALWAYS, openFile, SOUND_READERS } from '../../media/ffmpeg.js';
 import type { Track } from './store.js';
 
 export interface SongLevels {
@@ -87,15 +87,15 @@ export function levelMeter(): { add(samples: Float32Array): void; done(): { bass
   };
 }
 
-function measure(file: string): Promise<SongLevels> {
-  const binary: unknown = ffmpegPath;
-  if (typeof binary !== 'string') return Promise.reject(new Error('ffmpeg-static resolved no binary'));
+async function measure(file: string): Promise<SongLevels> {
+  const binary = ffmpegBinary();
+  const input = await openFile(file, SOUND_READERS);
   return new Promise((done, fail) => {
     const meter = levelMeter();
     const p = spawn(
       binary,
-      ['-nostdin', '-v', 'error', '-i', file, '-vn', '-t', String(MOST_SECONDS), '-ac', '1', '-ar', String(RATE), '-f', 'f32le', 'pipe:1'],
-      { windowsHide: true, timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'] },
+      [...FFMPEG_ALWAYS, '-v', 'error', ...input, '-vn', '-t', String(MOST_SECONDS), '-ac', '1', '-ar', String(RATE), '-f', 'f32le', 'pipe:1'],
+      { windowsHide: true, timeout: 120_000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'] },
     );
     let rest = Buffer.alloc(0);
     let said = '';

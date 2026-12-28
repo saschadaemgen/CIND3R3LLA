@@ -37,6 +37,7 @@ import type { CapturedMessage } from '../capture/message.js';
 import { InteractionEngine } from '../interaction/engine.js';
 import { log } from '../log.js';
 import type { ViewContext } from '../web/server.js';
+import { SESSION_COOKIE } from '../web/session.js';
 
 /** Messages one visitor may send before the demo asks them to reset. */
 export const SESSION_MESSAGE_BUDGET = 25;
@@ -142,7 +143,7 @@ export function registerDemo(app: FastifyInstance, ctx: ViewContext): void {
    */
   app.post('/demo/enter', async (req, reply) => {
     const { id } = await ctx.sessions.create('demo-visitor', 'password');
-    reply.setCookie('cinderella_session', id, {
+    reply.setCookie(SESSION_COOKIE, id, {
       path: '/',
       httpOnly: true,
       sameSite: 'strict',

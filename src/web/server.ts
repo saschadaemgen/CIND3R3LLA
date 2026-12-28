@@ -27,8 +27,10 @@ import { status } from './status.js';
 import { log } from '../log.js';
 import { GlobalRateLimiter, LoginRateLimiter } from './auth.js';
 import {
+  escapeHtml,
   html,
   page,
+  wordmark,
   reportBarHtml,
   approvalBarHtml,
   renderBotSwitcher,
@@ -47,7 +49,11 @@ import { LIVE_PATH, liveLinesHtml, liveStateHtml, readLive } from './panel/live.
 import { ZONE_COOKIE, inZone } from './panel/clock.js';
 import { ACCENT_MARKER, accentCss, accentHref } from './panel/accent.js';
 import { assetStamper } from './asset-version.js';
-import { applySecurityHeaders } from './security/headers.js';
+import { applySecurityHeaders, guardHeaders } from './security/headers.js';
+import { failureLine, logFailure, refusedLine } from './failure.js';
+import { keepSaid, restoreSaid } from './said.js';
+import { pruneFailedSignIns } from '../db/audit.js';
+import { removeUnusedAssets } from '../media/assets.js';
 import { ipAllowed } from './security/access.js';
 import { ChallengeStore } from './security/webauthn.js';
 import { registerAuthRoutes, STEP_UP_WINDOW_MS } from './security/routes.js';
@@ -135,12 +141,46 @@ function isSensitive(method: string, path: string): boolean {
   return true;
 }
 
+/** How long a request may take to arrive, and a connection may stand without a sign of life. */
+const REQUEST_MS = 120_000;
+const CONNECTION_MS = 310_000;
+
+const LOOPBACK = /^(?:127\.|::1$|::ffff:127\.)/;
+
+/** One plain page for a failure, for a browser. Everything else is told the same as JSON. */
+function failurePage(line: string, front: boolean): string {
+  // On the public front only the sentence: it may stand in the frame of somebody's website.
+  if (front) return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Not available</title><p>${escapeHtml(line)}</p></html>`;
+  return page({
+    title: 'That did not work',
+    chrome: false,
+    body: html`<div class="lg">
+      <div class="brand">${wordmark()}<span class="brand-sub">Admin Panel</span></div>
+      <div class="lg-b">
+        <div class="nb nb-warn" role="alert" data-error>
+          <span class="nbt"><span class="dot" aria-hidden="true"></span><span>${line}</span></span>
+        </div>
+        <p class="mut sm" style="margin:0">Your browser's back button leads to the page you came from.</p>
+        <a class="bt b2" href="/home">Go to Home</a>
+      </div>
+    </div>`,
+  });
+}
+
 export function buildServer(deps: ServerDeps): FastifyInstance {
   const { db, adminCfg, cfg, settings, security } = deps;
   const archive = deps.archive ?? ArchiveService.withDefaults(db);
   const interaction = deps.interaction ?? InteractionService.withDefaults(db);
   const plugins = deps.plugins ?? PluginService.withDefaults(db);
-  const app = Fastify({ trustProxy: 'loopback', logger: false });
+  const app = Fastify({
+    // ONE proxy is believed: the web server on this machine, about whom it is speaking to
+    // (CCB-S6-040). What a visitor says about their own address stands further to the left in
+    // the same line and is never read, whether or not the web server replaced it.
+    trustProxy: (address: string, hop: number) => hop === 0 && LOOPBACK.test(address),
+    logger: false,
+    requestTimeout: REQUEST_MS,
+    connectionTimeout: CONNECTION_MS,
+  });
 
   const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -226,7 +266,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       reply.header('x-content-type-options', 'nosniff');
       return payload;
     }
+    // A member's file brings a policy of its own, stricter than the panel's and not a setting.
+    const own = path.startsWith('/media/msg/') ? reply.getHeader('content-security-policy') : undefined;
     applySecurityHeaders(reply, security.get());
+    if (own !== undefined) reply.header('content-security-policy', own);
     if (typeof payload === 'string' && String(reply.getHeader('content-type') ?? '').startsWith('text/html')) {
       payload = stampAssets(payload).replace(ACCENT_MARKER, accentHref(settings.get().panelAccent));
     }
@@ -286,17 +329,44 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return payload;
   });
 
+  // What a form is answered with says it on the page and not in the address (CCB-S6-040), and
+  // after that every header is looked at once more. The last hook on purpose.
+  app.addHook('onSend', async (req, reply, payload) => {
+    const location = reply.getHeader('location');
+    if (req.session && isMutating(req.method) && typeof location === 'string') {
+      reply.header('location', keepSaid(req.session.sessionId, location));
+    }
+    guardHeaders(reply);
+    return payload;
+  });
+
   // A page that breaks says so (CCB-S6-043). Three public streams answered with an error for a
   // night and no line of any log had it. Named by the route, not the address: an address holds
   // what a visitor searched for. On the dashboard once an hour for each route.
   const toldAt = new Map<string, number>();
+  const failureOf = new WeakMap<FastifyRequest, string>();
   app.addHook('onError', async (req, _reply, error) => {
     if ((error.statusCode ?? 500) < 500) return;
     const route = `${req.method} ${req.routeOptions.url ?? '(no route)'}`;
-    log.error(`Web: ${route} failed: ${error.stack ?? error.message}`);
+    const number = logFailure(route, error);
+    failureOf.set(req, number);
     if (Date.now() - (toldAt.get(route) ?? 0) < 3_600_000) return;
     toldAt.set(route, Date.now());
-    status.error(`A page of the website failed (${route}): ${error.message}. Visitors get an error there until it is repaired.`);
+    status.error(`A page of the website failed (${route}), number ${number} in the log of the service. Visitors get an error there until it is repaired.`);
+  });
+
+  // What the person in front of it is told: a plain sentence and the number, never the error
+  // itself, which can name a table, a file or a server (CCB-S6-040).
+  app.setErrorHandler((error, req, reply) => {
+    const given = (error as { statusCode?: unknown }).statusCode;
+    const code = typeof given === 'number' && given >= 400 && given <= 599 ? given : 500;
+    const number = code >= 500 ? (failureOf.get(req) ?? logFailure(`${req.method} ${req.routeOptions.url ?? '(no route)'}`, error)) : null;
+    const line = number === null ? refusedLine(code) : failureLine(number);
+    void reply.code(code).header('cache-control', 'no-store');
+    if (String(req.headers['accept'] ?? '').includes('text/html')) {
+      return reply.type('text/html; charset=utf-8').send(failurePage(line, isPublicFront(req.url.split('?')[0] ?? req.url)));
+    }
+    return reply.type('application/json; charset=utf-8').send({ statusCode: code, error: line });
   });
 
   // The times on a page are the browser's (CCB-S6-042). First of all hooks that wait for
@@ -305,23 +375,30 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     inZone(req.cookies?.[ZONE_COOKIE], done);
   });
 
+  // The web server in front has to say who is there. When it says "this machine" for a visitor,
+  // every visitor is one address and the limits below hold for all of them together.
+  let nobodyTold = true;
+  const noteMissingAddress = (req: FastifyRequest): void => {
+    if (!nobodyTold || req.headers['x-forwarded-for'] === undefined || !LOOPBACK.test(req.ip)) return;
+    nobodyTold = false;
+    const text = 'The web server in front does not pass on who is visiting: every visitor looks like this machine. Sign-in limits and the address list hold for all of them together until that is repaired.';
+    log.error(`Web: ${text}`);
+    status.error(text);
+  };
+
   // Global rate limit + IP access policy + session read + auth guard.
   app.addHook('onRequest', async (req, reply) => {
     loginLimiter.prune();
     globalLimiter.prune();
     challenges.prune();
 
+    noteMissingAddress(req);
     const path = req.url.split('?')[0] ?? req.url;
 
     // The public archive front is a public surface: exempt from the admin rate
     // limit, the admin IP allow/deny policy, and the auth guard. (A
     // public-appropriate rate limit + caching are the flagged follow-up.)
     const isPublicSurface = isPublicFront(path);
-
-    // Global request-rate limit (assets + public surfaces excluded).
-    if (!path.startsWith('/assets/') && !isPublicSurface && !globalLimiter.allow(req.ip)) {
-      return reply.code(429).send({ error: 'rate limit exceeded' });
-    }
 
     // Optional IP allow/deny for the ADMIN surface only (health + assets + public
     // surfaces exempt — the archive and the site must reach everyone).
@@ -334,6 +411,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     }
 
     req.session = await readSession(req, sessions, path !== LIVE_PATH);
+    // Request-rate limit (assets + public surfaces excluded). For strangers only: whoever is
+    // signed in passes and is not counted, or signing in again would find the limit used up.
+    if (!req.session && !path.startsWith('/assets/') && !isPublicSurface && !globalLimiter.allow(req.ip)) {
+      return reply.code(429).send({ error: 'rate limit exceeded' });
+    }
+    if (req.session && !isPublicSurface && req.query && typeof req.query === 'object') {
+      restoreSaid(req.session.sessionId, req.query as Record<string, unknown>);
+      const refused = (req.query as Record<string, unknown>)['error'];
+      // For the page's own script, which sends a form and asks whether it was refused.
+      if (typeof refused === 'string') reply.header('x-not-done', encodeURIComponent(refused.toWellFormed()));
+    }
 
     const isPublic =
       isPublicSurface ||
@@ -512,7 +600,12 @@ export async function startAdminServer(deps: ServerDeps): Promise<FastifyInstanc
     const s = deps.security.get().session;
     return { idleMs: s.idleTimeoutMinutes * 60000, absoluteMs: s.absoluteMaxHours * 3600000 };
   });
-  const pruneTimer = setInterval(() => void sweeper.prune().catch(() => undefined), 30 * 60 * 1000);
+  const housekeeping = (): void => {
+    sweeper.prune().catch((err: unknown) => log.warn(`Web: old sessions were not removed: ${String(err)}`));
+    pruneFailedSignIns(deps.db).catch((err: unknown) => log.warn(`Web: old failed sign-ins were not removed: ${String(err)}`));
+    removeUnusedAssets(deps.db, deps.cfg.assetRoot).catch((err: unknown) => log.warn(`Web: unused pictures were not removed: ${String(err)}`));
+  };
+  const pruneTimer = setInterval(housekeeping, 30 * 60 * 1000);
   if (typeof pruneTimer.unref === 'function') pruneTimer.unref();
   await app.listen({ host: '127.0.0.1', port: deps.adminCfg.adminPort });
   log.info(

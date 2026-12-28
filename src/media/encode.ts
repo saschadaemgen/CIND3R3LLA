@@ -34,13 +34,9 @@
  * cache is derivable from the originals and can always be rebuilt.
  */
 
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import ffmpegPath from 'ffmpeg-static';
-
-const run = promisify(execFile);
+import { describeFile, ffmpegWrite, openFile, SOUND_READERS, VIDEO_READERS } from './ffmpeg.js';
 
 /**
  * Bump when the recipe changes; cached encodes with an older stamp re-encode.
@@ -80,19 +76,6 @@ const ENCODE_TIMEOUT_MS = 5 * 60_000;
 
 export class EncodeError extends Error {}
 
-function binary(): string {
-  // ffmpeg-static types its export as `string`, but a broken install resolves
-  // null at runtime; widen before checking rather than trusting the annotation.
-  const resolved: unknown = ffmpegPath;
-  if (typeof resolved !== 'string' || resolved.length === 0) {
-    // A fault, not a choice (CCB-S3-023): the dependency is pinned, so its
-    // absence means a broken install, and the send falls back to the coverless
-    // shape rather than silently losing the track.
-    throw new EncodeError('ffmpeg-static resolved no binary; the install is broken.');
-  }
-  return resolved;
-}
-
 /**
  * Encodes cover + audio into the one-message video shape.
  *
@@ -122,21 +105,22 @@ export async function encodeMusicVideo(input: {
 }): Promise<void> {
   await mkdir(dirname(input.outPath), { recursive: true });
   try {
-    await run(
-      binary(),
+    const audio = await openFile(input.audioPath, SOUND_READERS);
+    await ffmpegWrite(
       [
-        '-y',
-        '-loop', '1',
-        '-i', input.coverPath,
-        '-i', input.audioPath,
+        // The cover is a picture this program wrote; a "%" in its path is a letter, not a series.
+        '-protocol_whitelist', 'file', '-f', 'image2', '-pattern_type', 'none', '-loop', '1', '-i', input.coverPath,
+        ...audio,
         ...ENCODE_RECIPE,
-        input.outPath,
       ],
-      { timeout: ENCODE_TIMEOUT_MS, windowsHide: true },
+      input.outPath,
+      // The sound is copied and a still picture is small.
+      (await stat(input.audioPath)).size * 4 + 64 * 1024 * 1024,
+      ENCODE_TIMEOUT_MS,
     );
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new EncodeError(`ffmpeg failed: ${detail.slice(0, 500)}`);
+    throw new EncodeError(`the video could not be made: ${detail}`);
   }
 }
 
@@ -157,15 +141,8 @@ export interface ProbedMedia {
  * tag that VBR files get wrong (the 64 kb/s lesson in 1c23e55).
  */
 export async function probeMedia(path: string): Promise<ProbedMedia> {
-  let stderr = '';
-  try {
-    await run(binary(), ['-hide_banner', '-i', path], {
-      timeout: 30_000,
-      windowsHide: true,
-    });
-  } catch (error) {
-    stderr = (error as { stderr?: string }).stderr ?? '';
-  }
+  // A file of no listed kind has no length and no size here, as one that cannot be read.
+  const stderr = await openFile(path, [...SOUND_READERS, ...VIDEO_READERS]).then(describeFile).catch(() => '');
   const duration = /Duration:\s*(\d+):(\d\d):(\d\d(?:\.\d+)?)/.exec(stderr);
   const durationSeconds =
     duration === null

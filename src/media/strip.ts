@@ -24,11 +24,11 @@
 
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
-import sharp from 'sharp';
 import { log } from '../log.js';
 import { stripAnimation, tooLargeToPlay } from './animation.js';
 import { canBecomeVideo, makeGifVideo } from './gif-video.js';
 import { readMediaFile } from './at-rest.js';
+import { openPicture } from './picture.js';
 import { readExifSummary, type ExifSummary } from './exif.js';
 import { cleanVideo, isCleanableVideo } from './video-clean.js';
 import { cleanAudio, isCleanableAudio } from './audio-clean.js';
@@ -152,7 +152,7 @@ export async function stripToDerivative(
           `read (${err instanceof Error ? err.message : String(err)}).`,
       );
     }
-    const out = animated?.out ?? (await sharp(source, { failOn: 'none' }).rotate().toBuffer());
+    const out = animated?.out ?? (await openPicture(source, { failOn: 'none' }).rotate().toBuffer());
     // Written to a temporary name and renamed, so a crash midway cannot leave a
     // truncated derivative that would then be served as though it were complete.
     const tmp = `${absDest}.tmp`;

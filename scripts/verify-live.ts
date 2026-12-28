@@ -29,6 +29,7 @@ import { all, first, parse, text } from './lib/mini-dom.js';
 import { tempDir } from './lib/temp.js';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
+import { answerOf } from './lib/admin-form.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -240,7 +241,7 @@ async function main(): Promise<void> {
   };
   const csrf = /data-csrf="([^"]+)"/.exec((await app.inject({ url: '/home', headers: { cookie: again } })).body)?.[1] ?? '';
   const post = async (url: string, fields: Record<string, string>): Promise<string> =>
-    decodeURIComponent(String((await app.inject({ method: 'POST', url, headers: { cookie: again, 'x-csrf-token': csrf, 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams(fields).toString() })).headers['location']));
+    answerOf(again, (await app.inject({ method: 'POST', url, headers: { cookie: again, 'x-csrf-token': csrf, 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams(fields).toString() })).headers['location']);
   const existing = (await listBridgeMappings(db))[0];
   check('the pairing that was there keeps its values', existing?.intervalMinutes === 60 && existing.maxRepeats === 3, JSON.stringify(existing));
   const made = await post('/bridge/mappings/create', { botProfileId: String(bot), sourceGroupId: '902', destGroupId: '6', when: 'at-once', intervalMinutes: '60', messageCount: '30', maxRepeats: '1' });

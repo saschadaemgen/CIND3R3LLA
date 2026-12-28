@@ -174,7 +174,6 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
         media: s('seo_jsonld_media') === 'on',
       },
       feed: { enabled: s('seo_feed_enabled') === 'on' },
-      analytics: { scriptUrl: s('seo_analytics_scriptUrl') },
     },
   });
 }
@@ -292,7 +291,6 @@ const CONTENTS: readonly (readonly [string, string])[] = [
   ['slideshow', 'Slideshow'],
   ['search-engines', 'Search engines'],
   ['link-preview', 'When a link is shared'],
-  ['counting', 'Counting visitors'],
   ['website', 'Put it on a website'],
   ['remove', 'Remove'],
 ];
@@ -718,23 +716,6 @@ function linkPreviewSection(seo: EmbedSettings['seo']): SafeHtml {
   });
 }
 
-function countingSection(seo: EmbedSettings['seo']): SafeHtml {
-  return section({
-    title: 'Counting visitors',
-    id: 'counting',
-    scope: SCOPE,
-    purpose:
-      "The panel keeps the last day this stream was opened and nothing more: no count of visits and nothing about a visitor. To count visits, a counting script of your choice can be loaded on this stream's public pages.",
-    rows: [
-      row({
-        label: 'Counting script',
-        hint: "Its https address. Empty: none, which is how a stream starts. Setting one lets that one server deliver script to this stream's public pages and receive requests from them; the other streams and this panel stay as strict as they are. A script loaded this way runs inside the page and can read what is shown there, so use one you trust.",
-        control: line('seo_analytics_scriptUrl', seo.analytics.scriptUrl, SHIPPED.seo.analytics.scriptUrl, 'https://'),
-      }),
-    ],
-  });
-}
-
 function websiteSection(instance: EmbedInstance, origin: string): SafeHtml {
   const address = `${origin}/embed/${instance.id}`;
   const s = instance.settings;
@@ -1027,7 +1008,6 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
         ${slideshowSection(s.slideshow, songs)}${saveHere}
         ${searchEnginesSection(instance)}${saveHere}
         ${linkPreviewSection(s.seo)}${saveHere}
-        ${countingSection(s.seo)}${saveHere}
       </form>`;
 
       // The steps of "Channels in this stream". After the settings form in the page, and

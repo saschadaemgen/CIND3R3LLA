@@ -123,6 +123,7 @@ import { botIdentity } from '../../interaction/settings.js';
 import { previewMusicFacts } from '../music-facts.js';
 import { MAX_HISTORY_LIMITS } from '../../interaction/history.js';
 import { resolveSelectedBot, type SelectedBot } from '../selected-bot.js';
+import { failureText } from '../failure.js';
 
 const D = DEFAULT_INTERACTION;
 
@@ -2854,7 +2855,7 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       await interaction.save(next, actor);
       return reply.redirect(back({ saved: '1' }));
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not save these settings.';
+      const message = failureText('saving how she talks', err);
       return reply.redirect(back({ error: message }));
     }
   });

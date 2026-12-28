@@ -92,6 +92,7 @@ import {
   symbolFor,
 } from './ui.js';
 import { setBotProfileWords } from '../../profiles/service.js';
+import { failureText } from '../failure.js';
 
 /**
  * The roles a SimpleX group knows, lowest first. The order and the values are what the
@@ -1684,7 +1685,7 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
           : optionalPositiveInteger(body['profileId']) !== null && action !== 'delete-profile'
             ? `&profile=${String(optionalPositiveInteger(body['profileId']))}`
             : '';
-      return reply.redirect(`/engine/bot-setup?error=${encodeURIComponent(errorMessage(error))}${where}`);
+      return reply.redirect(`/engine/bot-setup?error=${encodeURIComponent(failureText('a step of the bot setup', error))}${where}`);
     }
   });
 
@@ -1743,7 +1744,7 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
         if (!(err instanceof AssetError)) {
           log.error(`Bot avatar upload failed: ${errorMessage(err)}`);
         }
-        return reply.redirect(back('error=' + encodeURIComponent(errorMessage(err))));
+        return reply.redirect(back('error=' + encodeURIComponent(failureText('changing the picture of a bot', err))));
       }
     },
   );
@@ -1753,9 +1754,7 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
     const back = (query: string): string =>
       `/engine/bot-setup?${query}&profile=${encodeURIComponent(req.params.id)}`;
     try {
-      // The row is cleared; the file is left on disk, exactly as the recital's clear does it.
-      // Deleting it would be the one destructive operation on this page, and an operator who
-      // clears a face by accident would rather re-upload it than go and find it again.
+      // The file goes with its last use, at the next clean-up (`removeUnusedAssets`).
       await setBotAvatarPath(
         ctx.db,
         positiveInteger(req.params.id, 'Bot profile ID', 0),
@@ -1767,7 +1766,7 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
       const applied = await applyFaceIfRunning(ctx, positiveInteger(req.params.id, 'Bot profile ID', 0));
       return reply.redirect(back(applied === 'avatar' ? 'saved=avatar-cleared' : `saved=${applied}`));
     } catch (err) {
-      return reply.redirect(back('error=' + encodeURIComponent(errorMessage(err))));
+      return reply.redirect(back('error=' + encodeURIComponent(failureText('changing the picture of a bot', err))));
     }
   });
 

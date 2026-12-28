@@ -1038,3 +1038,9 @@ event, for a channel whose owner changed the picture.
 `src=<id>`, repeatable, on `/embed/:id`, `/page`, `/state`, `/slideshow` and `/view/:token`: the groups and
 channels to show. The answer of `/view/:token` has three more fields: `channel` (the word, or null),
 `link` and `group`. No message between the website and the frames is new or changed.
+
+## Links (CCB-S6-040, D-310)
+
+A link preview is written by the sender's app and its `uri` may be anything. It is stored, searched and
+published only when it is `http:` or `https:`; a preview with another address leaves no link, and the
+message itself is unchanged.

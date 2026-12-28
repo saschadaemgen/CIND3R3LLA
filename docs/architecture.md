@@ -121,7 +121,7 @@ Parse (`message.ts::parseGroupMessage`, keeps only group + `groupRcv` + `rcvMsgC
 
 ## 7. The admin console
 
-`web/server.ts` builds Fastify with `trustProxy: 'loopback'` (`server.ts:82`), listening on `127.0.0.1:ADMIN_PORT` (default 8787), never a public interface; nginx TLS fronts it at `<admin-host>`. Server-rendered HTML with htmx (`public/assets/htmx.min.js`, vendored by `scripts/copy-assets.mjs`, detected via the `hx-request` header) plus Tailwind (`assets/app.css` → `public/assets/app.css`); no SPA. Since CCB-S3-015 Stage 3 the console wears the **website's dark-neon design system** (cyan accent): `assets/app.css` carries the site design tokens (originally mirrored from the site's `css.ts`, which left with the site under D-089; the copy in `assets/app.css` is now the console's own and no longer tracks it), `@font-face` declarations for Source Sans 3 / JetBrains Mono — the woff2 files themselves are **not tracked and not produced by the build** (they left with the site, `NOTICE`; `scripts/copy-assets.mjs` copies no fonts), so a fresh clone falls back to the stacks' system fonts and only a host with the leftover files under git-ignored `public/assets/site/fonts/` renders the named faces; this sentence claimed "self-hosted woff2" until the Season 5 close — and un-layered overrides that remap the light Tailwind utilities to the dark palette centrally — so no view was rewritten. Only the admin links `app.css` (the public front and marketing site inline their own CSS), and the theme adds no inline styles and needs no CSP change (same-origin sheet + `default-src 'self'` fonts). Controls enforced in-process: configurable security headers (`applySecurityHeaders`), a global rate limit and IP allow/deny policy (`GlobalRateLimiter`, `ipAllowed`), session read + auth guard, CSRF on all mutations (`csrfOk`), and step-up re-verification for sensitive mutations. Primary auth is passkeys/WebAuthn (`@simplewebauthn`) with an Argon2id break-glass path (+ optional TOTP). Sessions are persisted in PostgreSQL (`admin_sessions`, `007_sessions.sql`).
+`web/server.ts` builds Fastify believing exactly one proxy, the local nginx (D-310), listening on `127.0.0.1:ADMIN_PORT` (default 8787), never a public interface; nginx TLS fronts it at `<admin-host>`. Server-rendered HTML with htmx (`public/assets/htmx.min.js`, vendored by `scripts/copy-assets.mjs`, detected via the `hx-request` header) plus Tailwind (`assets/app.css` → `public/assets/app.css`); no SPA. Since CCB-S3-015 Stage 3 the console wears the **website's dark-neon design system** (cyan accent): `assets/app.css` carries the site design tokens (originally mirrored from the site's `css.ts`, which left with the site under D-089; the copy in `assets/app.css` is now the console's own and no longer tracks it), `@font-face` declarations for Source Sans 3 / JetBrains Mono — the woff2 files themselves are **not tracked and not produced by the build** (they left with the site, `NOTICE`; `scripts/copy-assets.mjs` copies no fonts), so a fresh clone falls back to the stacks' system fonts and only a host with the leftover files under git-ignored `public/assets/site/fonts/` renders the named faces; this sentence claimed "self-hosted woff2" until the Season 5 close — and un-layered overrides that remap the light Tailwind utilities to the dark palette centrally — so no view was rewritten. Only the admin links `app.css` (the public front and marketing site inline their own CSS), and the theme adds no inline styles and needs no CSP change (same-origin sheet + `default-src 'self'` fonts). Controls enforced in-process: configurable security headers (`applySecurityHeaders`), a global rate limit and IP allow/deny policy (`GlobalRateLimiter`, `ipAllowed`), session read + auth guard, CSRF on all mutations (`csrfOk`), and step-up re-verification for sensitive mutations. Primary auth is passkeys/WebAuthn (`@simplewebauthn`) with an Argon2id break-glass path (+ optional TOTP). Sessions are persisted in PostgreSQL (`admin_sessions`, `007_sessions.sql`).
 
 ## 8. Configuration and secrets
 
@@ -4923,3 +4923,26 @@ gives null where it is not certain; none overrides a consent intent or an outrig
 - **`endWhole` and `collapseRepeats`** run on every reply of the transport.
 - **Checks.** `verify:thread`; `verify:thread-live <scene> [runs]` asks the production model and can be
   run against older code, which is how the numbers before were got.
+
+## One door each: headers, words, network, files (CCB-S6-040, D-310)
+
+- **`web/security/headers.ts`**: `applySecurityHeaders` writes the panel's headers, `guardHeaders` is the last
+  `onSend` hook and makes every header sendable. `isHeaderText` and `securityProblem` are in
+  `security/settings.ts`, which also reports a stored value it had to replace.
+- **`web/failure.ts`**: `failureText(where, err)` is what a route shows for an error it caught;
+  `logFailure` writes the detail and returns its number. Routes that throw get the same from the error
+  handler in `server.ts`, as a page or as JSON.
+- **`web/said.ts`**: a route answers a form with `?error=` and words, as ever. On the way out of a POST the
+  words are kept in memory for the session and the address gets a mark; on the way into a page the mark
+  becomes the words again, in `req.query`. A new parameter that carries words is added to `WORDS` there;
+  `verify:hardening` reads the routes and goes red for one that is not. Lost at a restart, on purpose.
+  The page's own script reads the refusal from the header `x-not-done`.
+- **`security/outbound.ts`**: `postOutside` for an address an operator typed.
+- **`media/ffmpeg.ts`** and **`media/picture.ts`**: nothing else in `src/` may name `ffmpeg-static` or
+  `sharp`, and the check reads the tree for it. `openFile` tells the kind and names the reader,
+  `ffmpegWrite` bounds the result, `openPicture` bounds the picture.
+- **`web/auth.ts`**: `signInKey` says for whom a failed sign-in is counted, `PasswordLine` how many
+  passwords are checked at a time.
+- **Every half hour** the panel removes expired sessions, old failed sign-ins and pictures of bots and
+  chapters that nothing uses (`startAdminServer`).
+- **Checks.** `verify:hardening`, on a real socket where Node or the visitor's address is the matter.

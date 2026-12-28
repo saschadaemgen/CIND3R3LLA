@@ -77,6 +77,7 @@ import { MUSIC_DEFAULTS } from '../../plugins/music/settings.js';
 import { groupSelectOptions, groupsOf, refuseLeftGroup, type GroupList } from '../panel/groups.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { abilityStateParts, abilityStateRow } from './plugins.js';
+import { failureText } from '../failure.js';
 
 /** Uploads arrive as base64 form fields, the recital-image pattern (no multipart). */
 const TRACK_MAX_BYTES = 100 * 1024 * 1024;
@@ -1629,7 +1630,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         }
         return reply.redirect(withQuery(said(at, `Added "${title}", ${covered}.`), 'added=1'));
       } catch (error) {
-        return fail(error instanceof Error ? error.message : String(error));
+        return fail(failureText('adding a track', error));
       }
     },
   );
@@ -1678,7 +1679,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         await writeAudit(db, req.session?.username ?? 'unknown', 'music.track.cover', `track:${String(id)}`, {});
         return answered(req, reply, true) ?? reply.redirect(saved(at));
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = failureText('changing a cover', error);
         return answered(req, reply, false, message.slice(0, 200)) ?? reply.redirect(refused(at, `Cover failed: ${message.slice(0, 200)}`));
       }
     },

@@ -84,7 +84,7 @@ SearchAction, Organization, CollectionPage + BreadcrumbList / ItemList, postings
 ImageObject/VideoObject), `sitemap.xml` + sitemap index, admin-defaulted `robots.txt`,
 per-instance meta (title template, description, keywords, canonical base, robots),
 full OG/Twitter + operator/auto social image, an RSS feed, and a privacy-respecting
-per-instance analytics hook (off by default, CSP-scoped — D-017). All admin-edited on
+per-instance analytics hook (D-017; removed again by D-310). All admin-edited on
 the embed instance, all consent-gated. See [`src/web/front/seo.ts`](../src/web/front/seo.ts).
 
 **Theming shipped (CCB-S2-005):** the SimpleGo house palette with **dark by default**
@@ -2278,3 +2278,12 @@ has the same problem in the other direction (it suggests video channels).
   and keeps her picture; only its tag among the sources is the channel's.
 - **A group that is renamed** keeps the name that was saved until the operator changes it.
 - **Search engines are not told** which group or channel a chosen view is of.
+
+## The hardened panel (CCB-S6-040, D-310): what it leaves
+
+- [ ] **A newer ffmpeg.** `ffmpeg-static` has nothing newer than 6.1.1. Debian 13 has 7.1, kept current by the
+  system; it needs a package on the shared host and a run of the media checks against it.
+- [ ] **Counting visits** by an outside service is gone. If it is wanted again, the public pages need an
+  origin of their own first.
+- [ ] **An address list or a page policy can still shut the operator out.** Both pages warn; neither tries
+  the new value before it holds.

@@ -509,9 +509,9 @@ async function main(): Promise<void> {
     method: 'POST',
     url: '/login',
     payload: { username: OPERATOR, password: PASSWORD, _csrf: loginToken },
-    headers: { cookie: cookieOf(loginPage.headers['set-cookie'], 'cinderella_login_csrf') },
+    headers: { cookie: cookieOf(loginPage.headers['set-cookie'], '__Host-cinderella_login_csrf') },
   });
-  const session = cookieOf(login.headers['set-cookie'], 'cinderella_session');
+  const session = cookieOf(login.headers['set-cookie'], '__Host-cinderella_session');
 
   const room = (ids: number[], name: string) => ({ ids, name });
   const fake = [

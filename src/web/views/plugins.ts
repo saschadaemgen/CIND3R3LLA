@@ -68,6 +68,7 @@ import {
 import { CryptoPriceService, type PinCheck } from '../../plugins/crypto-prices/service.js';
 import { providerHealth, recentFailures, type AttemptOutcome } from '../../plugins/crypto-prices/attempts.js';
 import { deleteMapping, listMappings, updateMapping, upsertMapping } from '../../db/asset-mappings.js';
+import { failureText } from '../failure.js';
 
 /** How a pin came about, in the operator's words (CCB-S6-026). */
 const PIN_ORIGIN: Record<string, string> = {
@@ -484,7 +485,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
     try {
       await plugins.setEnabled(req.params.id, enabled, req.session?.username ?? 'unknown');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not change the ability.';
+      const message = failureText('switching an ability', err);
       return reply.redirect(`/abilities?error=${encodeURIComponent(message)}`);
     }
     return reply.redirect('/abilities?saved=1#for-all-bots');
@@ -522,7 +523,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
     try {
       await plugins.setEnabledForBot(parsed, req.params.id, enabled, req.session?.username ?? 'unknown');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not change the ability.';
+      const message = failureText('switching an ability', err);
       return reply.redirect(refusedAt(message));
     }
     return reply.redirect(switchReturn(body['returnTo'], 'saved=1') ?? `/abilities?saved=1&bot=${String(parsed)}`);
@@ -979,7 +980,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
       }
       return reply.redirect(`${pageAt}?saved=1${anchor}`);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not save.';
+      const message = failureText('saving an ability', err);
       return reply.redirect(`${pageAt}?error=${encodeURIComponent(message)}`);
     }
   });
@@ -1244,7 +1245,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
       return reply.redirect('/abilities/web-search?saved=1');
     } catch (error) {
       return reply.redirect(
-        '/abilities/web-search?error=' + encodeURIComponent(error instanceof Error ? error.message : String(error)),
+        '/abilities/web-search?error=' + encodeURIComponent(failureText('saving the web search', error)),
       );
     }
   });

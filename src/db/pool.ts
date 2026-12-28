@@ -7,6 +7,7 @@
 
 import { Pool } from 'pg';
 import { loadConfig } from '../config.js';
+import { log } from '../log.js';
 
 /**
  * The minimal query surface the DB layer depends on. Both `pg.Pool` and
@@ -22,9 +23,24 @@ export interface Queryable {
 
 let pool: Pool | undefined;
 
-export function getPool(): Pool {
+/**
+ * One question to the database may take this long, and waiting for a free connection this long
+ * (CCB-S6-040). Far beyond anything asked here: it ends what would otherwise hang for ever and
+ * take the ten connections everything shares with it. The migrations run without it, because a
+ * new index over a grown table may rightly take its time.
+ */
+const STATEMENT_MS = 120_000;
+const CONNECT_MS = 30_000;
+
+export function getPool(o: { patient?: boolean } = {}): Pool {
   if (!pool) {
-    pool = new Pool({ connectionString: loadConfig().databaseUrl });
+    pool = new Pool({
+      connectionString: loadConfig().databaseUrl,
+      connectionTimeoutMillis: CONNECT_MS,
+      ...(o.patient ? {} : { statement_timeout: STATEMENT_MS }),
+    });
+    // An idle connection that breaks says so here, and unheard it would end the process.
+    pool.on('error', (err) => log.warn(`Database: an idle connection was lost: ${err.message}`));
   }
   return pool;
 }

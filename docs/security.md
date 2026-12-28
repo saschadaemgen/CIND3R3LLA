@@ -29,10 +29,11 @@ implementation.
   and a domain-based Relying Party ID; a bare IP or plain HTTP would not work.
   The RP ID is derived from the host of `PUBLIC_ORIGIN` (`src/config.ts:158-167`;
   see also the header comment in `deploy/nginx-admin.conf:14-15`).
-- **`trustProxy` is pinned to `'loopback'`** (`src/web/server.ts:82`) so only the
-  local nginx hop is trusted for `X-Forwarded-For`; `req.ip` therefore reflects
-  the real client (`X-Real-IP`/`X-Forwarded-For` set in
-  `deploy/nginx-admin.conf:56-58`). The console surfaces this as a non-editable
+- **Exactly one proxy is believed** (`trustProxy` in `src/web/server.ts`, D-310): the web server on
+  this machine, and of what it passes on only the last entry of `X-Forwarded-For`. nginx sets that
+  entry to `$remote_addr`, which is the visitor because the host takes the address from the splitter
+  (`real_ip_header proxy_protocol`, written out in `deploy/nginx-admin.conf`). `verify:hardening`
+  drives this over a real socket in all three shapes the header can arrive in. The console surfaces this as a non-editable
   "pinned" status row (`src/web/views/security.ts:508-509`).
 - **Host header safety:** the vhost matches only its exact `server_name` and is
   not `default_server`, so unknown Host headers never reach Cinderella
@@ -170,11 +171,13 @@ Two independent limiters (`src/web/auth.ts`), both reading live settings:
   locked for `lockoutMinutes` (defaults 5 / 15 / 15 —
   `src/security/settings.ts:98-103`). Enforced on both the passkey verify path
   (`src/web/security/routes.ts:195-197,212`) and the password path
-  (`src/web/security/routes.ts:247-249,280`).
-- **Global request-rate limiter** (`GlobalRateLimiter`, `src/web/auth.ts:71-95`):
-  optional per-client requests/minute (`globalPerMinute`, `0` = off; default off).
-  Enforced in the `onRequest` hook, with `/assets/` excluded so the UI still
-  loads (`src/web/server.ts:141-144`). Over-limit requests get `429`.
+  (`src/web/security/routes.ts:247-249,280`). Since D-310 the two ways in are counted apart, an IPv6
+  client by its network, and a browser that has signed in before for itself (`signInKey`), so nothing a
+  stranger does shuts the operator out. Passwords are checked one at a time, with a line of its own for
+  such a browser (`PasswordLine`).
+- **Request-rate limiter** (`GlobalRateLimiter`): requests a minute from one address that is NOT
+  signed in (`globalPerMinute`, `0` = off; default 300). Whoever is signed in passes. Over-limit
+  requests get `429`; `/assets/` and the public front are excluded.
 
 ### 3.4 IP allow/deny — present
 
@@ -217,6 +220,8 @@ nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy` (configurable),
 - Written by `writeAudit` (`src/db/audit.ts:17-29`) across the auth and security
   flows — logins, failed logins, step-ups, passkey register/rename/revoke,
   counter-regression, TOTP changes, and every settings save.
+- Failed sign-ins hold no text of the visitor's, and are removed after 90 days or beyond 5000 (D-310).
+  Everything the operator did stays.
 
 ### 3.7 Security-event feed — present
 
@@ -228,9 +233,10 @@ nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy` (configurable),
 ### 3.8 Webhook alerting — present (narrow)
 
 - `alertSecurityEvent` posts a compact JSON payload to a configured HTTPS webhook,
-  best-effort with a 5-second timeout; failures are swallowed so they can never
-  break the auth path (`src/web/security/alert.ts`). Off when no URL is set; the
-  URL is validated to `https://` on save (`src/security/settings.ts:165-166`).
+  best-effort with a 5-second timeout; a failure is logged and never
+  breaks the auth path (`src/web/security/alert.ts`). Off when no URL is set. The address has to be
+  `https://` and lead to the open internet: refused on saving, looked at again in every address its
+  name stands for when it is called, and a redirect is not followed (`src/security/outbound.ts`, D-310).
 - > **Note:** the outline implies broad "security-event alerting." In code the
   > webhook fires for exactly **two** events: passkey **counter regression**
   > (`src/web/security/routes.ts:217-222`) and login **lockout**
@@ -791,7 +797,7 @@ connect-src 'self'` (embeddable anywhere, no external assets; `media-src 'self'`
   `referrer-policy: no-referrer`, and `cache-control: no-store` (consent freshness —
   publish/unpublish/delete reflect immediately). `connect-src 'self'` is the sole CSP
   allowance for the live-update poll (CCB-S2-006) — same-origin `fetch` only, no
-  third party; a configured analytics origin is added on top for that one instance
+  third party
   (D-017). The inline themed `<style>` and the nonce'd `<script>`s (height, theme
   toggle, and the live-update client) carry the per-response nonce; there is no
   `'unsafe-inline'`.
@@ -854,14 +860,12 @@ connect-src 'self'` (embeddable anywhere, no external assets; `media-src 'self'`
   same consent-gated data — no unpublished content is ever referenced or emitted
   (feed items come from `published_messages`; the sitemap lists only public front
   URLs; `verify:public` asserts no unpublished text appears in any of them). Every
-  operator-supplied URL (canonical base, OG image, org/logo, analytics) is validated
+  operator-supplied URL (canonical base, OG image, org/logo) is validated
   as **https-only** in `normalizeSeo` so a stored/posted value can't inject
   `javascript:`; the JSON-LD escapes `<` so message text can't break out of the
   script block; XML outputs are entity-escaped.
-- **Analytics (D-017).** Off by default and per-instance. A configured analytics
-  script origin is added to `script-src`/`connect-src` for **that instance's public
-  page only** (`applyEmbedHeaders`) — never the admin CSP, never globally, and the
-  admin form states this. (Since CCB-S2-012, `robots.txt` is `Allow: /` with explicit
+- **No foreign script (D-310, replaces D-017).** Only the page's own scripts run, by their nonce, and
+  no setting adds another: these pages share their origin with the Admin Panel. (Since CCB-S2-012, `robots.txt` is `Allow: /` with explicit
   admin-surface disallows — see §11 — and the sitemap index also lists the marketing
   site's sitemap.)
 
@@ -1884,8 +1888,7 @@ make the view open any PUBLIC item, and nothing more.
 
 The policy changed in one place: stream pages may now frame their own origin
 (`frame-src 'self'`, before `'none'`), which the fallback for a silent host and the unframed
-stream need. The view document frames nothing, loads from its own origin only and has no
-analytics host. It sets no cookie and uses no storage; the browser check reads cookies, local
+stream need. The view document frames nothing, loads from its own origin only. It sets no cookie and uses no storage; the browser check reads cookies, local
 and session storage and IndexedDB after a full session.
 
 **What a public video carries (read, not changed).** A video has no stripper
@@ -2087,4 +2090,22 @@ rules, the recorded answers of production's model, and the worst that model coul
 ## An error on a public page (CCB-S6-043, D-308)
 
 - Logged by its route and never by its address, which holds what a visitor searched for, and on the
-  dashboard once an hour for each route. The visitor gets the bare error.
+  dashboard once an hour for each route. The visitor gets a plain sentence and a number (D-310).
+
+## What holds for the real panel since the review (CCB-S6-040, D-310)
+
+- **No value can end the process through a header.** Refused on saving, replaced by the shipped value
+  when already stored, and every header of every answer is looked at once more before it is sent.
+- **No error text and no sign-in secret stands in an address.** An address holds a mark good for one
+  session; the picture of an authenticator secret can be shown once. The detail of a failure is in the
+  log of the service under the number the page names.
+- **Files somebody sent** go to ffmpeg and to the picture decoder through one door each, with the kind
+  named, no other source than the file, and bounds on time, memory and size.
+- **`/media/msg/:id`** sends its own policy (`default-src 'none'; ... sandbox`), which is no setting. Only
+  listed kinds open in place; everything else is a download without a type a browser would open.
+- **Cookies** are `__Host-`: the session, the two of the sign-in, and `__Host-cinderella_known`, which
+  opens nothing and only says that this browser has signed in before.
+- **Bounds**: `MemoryMax`, `CPUQuota` and `TasksMax` in the unit, two minutes for a request to arrive and
+  for a question to the database, 2 MB for a body except on the routes that take a file.
+- **Not covered:** an operator who is signed in can still set an address list or a page policy that shuts
+  the panel to themself. Both pages say so.

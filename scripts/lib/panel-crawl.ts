@@ -307,7 +307,7 @@ export async function previewCookie(app: FastifyInstance): Promise<string> {
   const res = await app.inject({ url: '/preview-login' });
   const raw = res.headers['set-cookie'];
   const all = Array.isArray(raw) ? raw : [String(raw ?? '')];
-  const cookie = all.find((c) => c.startsWith('cinderella_session='))?.split(';')[0] ?? '';
+  const cookie = all.find((c) => c.startsWith('__Host-cinderella_session='))?.split(';')[0] ?? '';
   if (!cookie) throw new Error('the preview did not hand out a session');
   return cookie;
 }

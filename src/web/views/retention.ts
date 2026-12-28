@@ -49,6 +49,7 @@ import {
 } from '../../bot/runtime/admin-actions.js';
 import { writeAudit } from '../../db/audit.js';
 import { log } from '../../log.js';
+import { failureText } from '../failure.js';
 
 /**
  * The core's own vocabulary, from `ciTTL` in `Commands.hs` (D-209).
@@ -325,8 +326,7 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
       });
       return reply.redirect(`${RETENTION}?swept=${String(outcome.swept)}#now`);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      log.error(`retention console: the sweep failed: ${message}`);
+      const message = failureText('the retention sweep', err);
       return reply.redirect(`${RETENTION}?error=${encodeURIComponent(message)}`);
     }
   });

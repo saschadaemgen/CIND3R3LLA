@@ -5,6 +5,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { restoreSaid } from '../../src/web/said.js';
 
 const cookieOf = (raw: unknown, name: string): string => {
   const all = Array.isArray(raw) ? (raw as string[]) : [String(raw ?? '')];
@@ -54,9 +55,9 @@ export async function signIn(app: FastifyInstance, username: string, password: s
     method: 'POST',
     url: '/login',
     payload: { username, password, _csrf: /name="_csrf" value="([^"]+)"/.exec(first.body)?.[1] ?? '' },
-    headers: { cookie: cookieOf(first.headers['set-cookie'], 'cinderella_login_csrf') },
+    headers: { cookie: cookieOf(first.headers['set-cookie'], '__Host-cinderella_login_csrf') },
   });
-  const cookie = cookieOf(login.headers['set-cookie'], 'cinderella_session');
+  const cookie = cookieOf(login.headers['set-cookie'], '__Host-cinderella_session');
   if (!cookie) throw new Error(`the sign-in was refused (${String(login.statusCode)})`);
   const post = async (url: string, payload: string): Promise<number> => {
     const r = await app.inject({
@@ -82,4 +83,16 @@ export async function signIn(app: FastifyInstance, username: string, password: s
     },
     send: (action, fields) => post(action, new URLSearchParams(fields).toString()),
   };
+}
+
+/**
+ * Where a form was answered to, with the words the page will show in place of their marks
+ * (CCB-S6-040). The address itself holds none, so a check that reads what was said reads it here.
+ */
+export function answerOf(cookies: string, location: unknown): string {
+  const where = typeof location === 'string' ? location : '';
+  const signed = /__Host-cinderella_session=([^;]+)/.exec(cookies)?.[1] ?? '';
+  const query: Record<string, unknown> = Object.fromEntries(new URL(where, 'http://panel').searchParams);
+  restoreSaid(decodeURIComponent(signed).split('.')[0] ?? '', query);
+  return `${where.split('?')[0] ?? ''}?${Object.entries(query).map(([k, v]) => `${k}=${String(v)}`).join('&')}`;
 }

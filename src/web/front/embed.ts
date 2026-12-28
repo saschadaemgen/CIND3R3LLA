@@ -21,10 +21,10 @@ import { publicFileName } from './file-name.js';
 import { groupSize, shownSize, type ShownSize } from '../../capture/group-size.js';
 import { buildShowStart, buildViewItem, renderViewPage, VIEW_TOKEN } from './full-view.js';
 import { getMemberPicture } from '../../db/member-pictures.js';
-import { open, stat } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import sharp from 'sharp';
+import { drawOwnSvg, openPicture } from '../../media/picture.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { songLevels } from '../../plugins/music/levels.js';
 import { getPlayableTrack, getTrack } from '../../plugins/music/store.js';
@@ -189,20 +189,17 @@ interface EmbedQuery {
 }
 
 /**
- * The embed page headers: embeddable anywhere, indexable, consent-fresh. When the
- * operator configures an analytics script, its origin is added to script-src +
- * connect-src for THIS instance's page only — the CSP is never weakened silently
- * or globally (the admin form states this tradeoff).
+ * The embed page headers: embeddable anywhere, indexable, consent-fresh. The only script that
+ * runs is the page's own, by its nonce: these pages share their origin with the Admin Panel, so
+ * no setting may add another (CCB-S6-040).
  */
 function applyEmbedHeaders(
   reply: FastifyReply,
   nonce: string,
-  analyticsHost: string,
   playsVideos = false,
   ownFonts = false,
   ownFrames = true,
 ): void {
-  const scriptSrc = analyticsHost ? `'nonce-${nonce}' ${analyticsHost}` : `'nonce-${nonce}'`;
   // frame-src names the nocookie player origin and nothing else (CCB-S3-014 §4), on a page that
   // contains a video card, and on a STREAM page whenever its instance embeds videos (CCB-S6-029):
   // that page loads more posts by itself, and a card that arrived later was drawn, pressed and
@@ -218,9 +215,7 @@ function applyEmbedHeaders(
       ? `frame-src 'self' ${VIDEO_FRAME_ORIGIN}`
       : "frame-src 'self'";
   // 'self' is required for the live-update client's same-origin poll (CCB-S2-006):
-  // fetch() to /embed/:id/state and /fragment. An analytics origin, if configured,
-  // is added on top for this instance only.
-  const connectSrc = analyticsHost ? `'self' ${analyticsHost}` : "'self'";
+  // fetch() to /embed/:id/state and /fragment.
   reply.header(
     'content-security-policy',
     [
@@ -232,11 +227,11 @@ function applyEmbedHeaders(
       ...(ownFonts ? ["font-src 'self'"] : []),
       frameSrc,
       `style-src 'nonce-${nonce}'`,
-      `script-src ${scriptSrc}`,
+      `script-src 'nonce-${nonce}'`,
       'frame-ancestors *',
       "base-uri 'none'",
       "form-action 'self'",
-      `connect-src ${connectSrc}`,
+      "connect-src 'self'",
     ].join('; '),
   );
   reply.header('x-content-type-options', 'nosniff');
@@ -347,7 +342,6 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       layout: s.layout,
     };
     const nonce = randomBytes(16).toString('base64');
-    const analyticsHost = analyticsOrigin(s.seo.analytics.scriptUrl);
     const videoOpts = {
       embed: s.video.embed,
       providers: s.video.providers,
@@ -390,7 +384,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         : {}),
     };
 
-    applyEmbedHeaders(reply, nonce, analyticsHost, playsVideos, view !== null);
+    applyEmbedHeaders(reply, nonce, playsVideos, view !== null);
     reply.type('text/html; charset=utf-8');
     if (s.seamless) reply.header('vary', 'sec-fetch-dest');
     return view ? renderSeamlessPage(renderCtx, view) : renderEmbedPage(renderCtx);
@@ -448,7 +442,6 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       });
 
       const nonce = randomBytes(16).toString('base64');
-      const analyticsHost = analyticsOrigin(s.seo.analytics.scriptUrl);
       const videoOpts = {
         embed: s.video.embed,
         providers: s.video.providers,
@@ -489,7 +482,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         scope: 'channels',
       };
 
-      applyEmbedHeaders(reply, nonce, analyticsHost, hasVideoCard);
+      applyEmbedHeaders(reply, nonce, hasVideoCard);
       reply.type('text/html; charset=utf-8');
       return renderChannelBlockPage(renderCtx);
     },
@@ -588,7 +581,6 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       ogFallbackImageId,
     });
     const nonce = randomBytes(16).toString('base64');
-    const analyticsHost = analyticsOrigin(s.seo.analytics.scriptUrl);
     const videoOpts = {
       embed: s.video.embed,
       providers: s.video.providers,
@@ -600,7 +592,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       item.type === 'link' &&
       videoOpts.providers.includes(item.video.provider);
 
-    applyEmbedHeaders(reply, nonce, analyticsHost, hasVideoCard);
+    applyEmbedHeaders(reply, nonce, hasVideoCard);
     reply.type('text/html; charset=utf-8');
     return renderItemPage({
       item,
@@ -748,9 +740,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     basePath: string,
   ): Promise<unknown> {
     const nonce = randomBytes(16).toString('base64');
-    // As strict as the stream and no wider: own origin only, no analytics, no frames of its
+    // As strict as the stream and no wider: own origin only, no frames of its
     // own, and framed wherever the stream may be framed.
-    applyEmbedHeaders(reply, nonce, '', false, true, false);
+    applyEmbedHeaders(reply, nonce, false, true, false);
     reply.header('x-robots-tag', 'noindex');
     const token = req.query.item;
     let direct = null;
@@ -1191,7 +1183,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const own = rows[0]?.avatar_path;
     const file = own ? resolve(ctx.cfg.assetRoot, own) : ctx.cfg.avatarPath;
     try {
-      const png = await sharp(file).rotate().resize(96, 96, { fit: 'cover' }).png().toBuffer();
+      const png = await openPicture(await readFile(file)).rotate().resize(96, 96, { fit: 'cover' }).png().toBuffer();
       reply.header('content-type', 'image/png');
       reply.header('x-content-type-options', 'nosniff');
       reply.header('cache-control', 'public, max-age=300');
@@ -1277,7 +1269,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       instance.settings.seo.og.siteName,
       instance.settings.theme.colorAccent,
     );
-    const png = await sharp(Buffer.from(svg)).png().toBuffer();
+    const png = await drawOwnSvg(svg);
     reply.header('content-type', 'image/png');
     reply.header('cache-control', 'public, max-age=3600');
     return reply.send(png);
@@ -1488,7 +1480,7 @@ function resolveChannelSelection(raw: string | string[] | undefined): string[] {
 
 async function firstFrame(filePath: string, messageId: number): Promise<Buffer | null> {
   try {
-    return await sharp(await readMediaFile(filePath)).png().toBuffer();
+    return await openPicture(await readMediaFile(filePath)).png().toBuffer();
   } catch (error) {
     log.warn(
       `Media: no still for published item ${messageId} (${
@@ -1538,16 +1530,6 @@ async function healMissingDerivative(
 
 function dispositionFor(type: ArchiveType): string {
   return type === 'image' || type === 'video' || type === 'voice' ? 'inline' : 'attachment';
-}
-
-/** The origin of a configured analytics script URL ('' when unset/invalid). */
-function analyticsOrigin(scriptUrl: string): string {
-  if (!scriptUrl) return '';
-  try {
-    return new URL(scriptUrl).origin;
-  } catch {
-    return '';
-  }
 }
 
 /** Canonical query — the active filters, sans defaults, deterministic order. */

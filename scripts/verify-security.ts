@@ -107,14 +107,14 @@ async function main(): Promise<void> {
   async function login(): Promise<string> {
     const lp = await app.inject({ method: 'GET', url: '/login' });
     const token = /name="_csrf" value="([a-f0-9]{64})"/.exec(lp.body)?.[1] ?? '';
-    const cp = cookieOf(lp.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+    const cp = cookieOf(lp.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
     const res = await app.inject({
       method: 'POST',
       url: '/login',
       payload: { username: 'operator', password: PASSWORD, _csrf: token },
       headers: { cookie: cp },
     });
-    return cookieOf(res.headers['set-cookie'], 'cinderella_session') ?? '';
+    return cookieOf(res.headers['set-cookie'], '__Host-cinderella_session') ?? '';
   }
 
   let session = await login();
@@ -163,11 +163,11 @@ async function main(): Promise<void> {
   {
     const g1 = await app.inject({ method: 'GET', url: '/login' });
     const tokA = /name="_csrf" value="([a-f0-9]{64})"/.exec(g1.body)?.[1] ?? '';
-    const cookie1 = cookieOf(g1.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+    const cookie1 = cookieOf(g1.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
     const g2 = await app.inject({ method: 'GET', url: '/login', headers: { cookie: cookie1 } });
     check(
       '2nd GET /login does NOT rotate the login-CSRF cookie',
-      cookieOf(g2.headers['set-cookie'], 'cinderella_login_csrf') === null,
+      cookieOf(g2.headers['set-cookie'], '__Host-cinderella_login_csrf') === null,
     );
     const post = await app.inject({
       method: 'POST',
@@ -401,7 +401,7 @@ async function main(): Promise<void> {
   );
   check(
     'webauthn login options sets a signed challenge cookie',
-    cookieOf(opt.headers['set-cookie'], 'cinderella_wa') !== null,
+    cookieOf(opt.headers['set-cookie'], '__Host-cinderella_wa') !== null,
   );
 
   // --- 3) Security settings persist + audit (a representative sample) ---
@@ -509,7 +509,7 @@ async function main(): Promise<void> {
   async function badLogin(ip: string): Promise<number> {
     const lp = await app.inject({ method: 'GET', url: '/login', remoteAddress: ip });
     const t = /name="_csrf" value="([a-f0-9]{64})"/.exec(lp.body)?.[1] ?? '';
-    const cp = cookieOf(lp.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+    const cp = cookieOf(lp.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
     const r = await app.inject({
       method: 'POST',
       url: '/login',
@@ -564,7 +564,7 @@ async function main(): Promise<void> {
   // check precedes credential/CSRF checks).
   const lp2 = await app.inject({ method: 'GET', url: '/login' });
   const t2 = /name="_csrf" value="([a-f0-9]{64})"/.exec(lp2.body)?.[1] ?? '';
-  const cp2 = cookieOf(lp2.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+  const cp2 = cookieOf(lp2.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
   const pwWhenOff = await app.inject({
     method: 'POST',
     url: '/login',
@@ -781,12 +781,15 @@ async function main(): Promise<void> {
     const auditsBefore = Number(
       (await pg.query<{ n: string }>(`SELECT count(*) n FROM audit_log`)).rows[0]?.n ?? 0,
     );
+    let refusedAt = '';
     for (const bad of ['check', 'http://alerts.example.org/hook', 'https://alerts.example.org/a b', 'javascript:alert(1)']) {
       const where = await post(bad);
+      refusedAt = where;
+      const said = await app.inject({ method: 'GET', url: where, headers: authed });
       check(
         `"${bad}" is refused in words and the address in use stays`,
         where.startsWith(`${SECURITY_PAGE}?error=`) &&
-          decodeURIComponent(where).includes('has to begin with https://') &&
+          said.body.includes('has to begin with https://, hold no space') &&
           security.get().alerting.webhookUrl === 'https://alerts.example.org/hook',
         where,
       );
@@ -797,7 +800,7 @@ async function main(): Promise<void> {
     );
     const refusedPage = await app.inject({
       method: 'GET',
-      url: `${SECURITY_PAGE}?error=${encodeURIComponent('The address to notify has to begin with https://, hold no space and be at most 500 characters. Nothing was changed.')}`,
+      url: refusedAt,
       headers: authed,
     });
     check(

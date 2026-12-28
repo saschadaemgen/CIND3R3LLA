@@ -67,6 +67,7 @@ import {
   table,
   tag,
 } from './ui.js';
+import { failureText } from '../failure.js';
 
 /** Where the page is read. Its forms still post to `/book/recital/...`. */
 const RECITAL = '/character/recital';
@@ -600,7 +601,7 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
           );
         }
         return reply.redirect(
-          `${RECITAL}?error=` + encodeURIComponent(err instanceof Error ? err.message : String(err)) + at,
+          `${RECITAL}?error=` + encodeURIComponent(failureText('changing the picture of a chapter', err)) + at,
         );
       }
     },
@@ -609,9 +610,7 @@ export function registerRecital(app: FastifyInstance, ctx: ViewContext): void {
   app.post<{ Params: { id: string } }>(
     '/book/recital/chapter/:id/image/clear',
     async (req, reply) => {
-      // The row is cleared; the file is left on disk. Deleting it would be the one destructive
-      // operation on this page, and an operator who clears an image by accident would rather
-      // re-assign it than re-find it. Asset files are operator-supplied and few.
+      // The file goes with its last use, at the next clean-up (`removeUnusedAssets`).
       await setRecitalChapterImage(ctx.db, req.params.id, null);
       return reply.redirect(`${RECITAL}?saved=1#chapter-${encodeURIComponent(req.params.id)}`);
     },

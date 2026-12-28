@@ -12,6 +12,7 @@ import argon2 from 'argon2';
 import { authenticator } from 'otplib';
 import type { AdminConfig } from '../config.js';
 import { log } from '../log.js';
+import { ipv6ToHex } from './security/access.js';
 
 export interface RateLimitConfig {
   maxAttempts: number;
@@ -67,7 +68,45 @@ export class LoginRateLimiter {
   }
 }
 
-/** Optional global per-client request-rate limiter (fixed 60s window). */
+/**
+ * Who a sign-in is counted for (CCB-S6-040).
+ *
+ * A browser that has signed in before is counted for itself, so what strangers do at the same
+ * address, or from everywhere at once, never locks the operator out of it. Everybody else is
+ * counted by address, and an IPv6 address by its network, because one person has the whole of
+ * that. The two ways in are counted apart: a mistyped password does not close the passkey.
+ */
+export function signInKey(way: 'password' | 'passkey', ip: string, known: string | null): string {
+  if (known !== null) return `${way}:known:${known}`;
+  const v6 = ip.includes('.') ? null : ipv6ToHex(ip);
+  return `${way}:${v6 === null ? ip : v6.slice(0, 16)}`;
+}
+
+/**
+ * How many passwords are checked at the same time. One check costs a processor core and 64 MB
+ * for a moment, on purpose, and anybody may ask for one. A known browser has a line of its own.
+ */
+export class PasswordLine {
+  private readonly lines = { known: { at: Promise.resolve(), waiting: 0 }, other: { at: Promise.resolve(), waiting: 0 } };
+
+  constructor(private readonly most = 8) {}
+
+  /** Null when too many are waiting already. */
+  async run<T>(known: boolean, work: () => Promise<T>): Promise<T | null> {
+    const line = known ? this.lines.known : this.lines.other;
+    if (line.waiting >= this.most) return null;
+    line.waiting++;
+    const mine = line.at.then(work);
+    line.at = mine.then(() => undefined, () => undefined);
+    try {
+      return await mine;
+    } finally {
+      line.waiting--;
+    }
+  }
+}
+
+/** Per-client request-rate limiter (fixed 60s window). */
 export class GlobalRateLimiter {
   private readonly hits = new Map<string, number[]>();
 
@@ -79,7 +118,8 @@ export class GlobalRateLimiter {
     if (limit <= 0) return true;
     const now = Date.now();
     const arr = (this.hits.get(client) ?? []).filter((t) => now - t < 60000);
-    arr.push(now);
+    // Not counted beyond the limit, or a flood would fill the memory it is there to protect.
+    if (arr.length <= limit) arr.push(now);
     this.hits.set(client, arr);
     return arr.length <= limit;
   }

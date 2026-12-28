@@ -153,14 +153,14 @@ async function main(): Promise<void> {
   // --- Login ---
   const loginPageRes = await app.inject({ method: 'GET', url: '/login' });
   const loginToken = /name="_csrf" value="([a-f0-9]{64})"/.exec(loginPageRes.body)?.[1] ?? '';
-  const loginCookie = cookieOf(loginPageRes.headers['set-cookie'], 'cinderella_login_csrf') ?? '';
+  const loginCookie = cookieOf(loginPageRes.headers['set-cookie'], '__Host-cinderella_login_csrf') ?? '';
   const loginRes = await app.inject({
     method: 'POST',
     url: '/login',
     payload: { username: 'operator', password: PASSWORD, _csrf: loginToken },
     headers: { cookie: loginCookie },
   });
-  const session = cookieOf(loginRes.headers['set-cookie'], 'cinderella_session') ?? '';
+  const session = cookieOf(loginRes.headers['set-cookie'], '__Host-cinderella_session') ?? '';
   check('login for views harness', loginRes.statusCode === 302 && session !== '');
   const authed = { cookie: session };
 

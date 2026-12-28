@@ -50,6 +50,7 @@ import { memberMessagesSince } from '../channel-bridge/store.js';
 import { noteMusicError, noteMusicSend, noteMusicSkip, noteMusicTick } from './music-log.js';
 import { MEMBER_UPLOAD_EXTENSIONS, type MusicSettings } from './settings.js';
 import { encodeMusicVideo } from '../../media/encode.js';
+import { openPicture } from '../../media/picture.js';
 import { ENCODE_VERSION } from '../../media/encode.js';
 import { enqueueFileWatch, FILE_WATCH_DELAY_MS } from '../../queue/jobs/file-watch.js';
 import { noteFileWatch } from '../../bot/file-log.js';
@@ -396,10 +397,9 @@ export async function playMemberUpload(
     if (tags.cover !== null) {
       // A cover in the tag gets the video shape, encoded to the same recipe.
       const coverPath = join(tmpDir, 'cover.jpg');
-      const sharp = (await import('sharp')).default;
       await writeFile(
         coverPath,
-        await sharp(tags.cover).rotate().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer(),
+        await openPicture(tags.cover).rotate().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer(),
       );
       const mp4Path = join(tmpDir, `video-v${String(ENCODE_VERSION)}.mp4`);
       try {

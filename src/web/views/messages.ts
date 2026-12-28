@@ -118,7 +118,8 @@ export function mediaCell(m: {
   // path, no error, a media type. Marking a deliberate erasure amber as though the receipt
   // had failed is the defect the dashboard count had, one surface further on.
   if (m.contentSweptAt) return tag('removed', 'off');
-  if (m.mediaPath && m.mediaMime?.startsWith('image/')) {
+  // An SVG is a document and not a picture here: it is not shown, only kept.
+  if (m.mediaPath && m.mediaMime?.startsWith('image/') && m.mediaMime !== 'image/svg+xml') {
     const src = `/media/msg/${String(m.id)}`;
     return html`<a href="${src}" target="_blank" rel="noopener" class="pb-thumb"
       ><img src="${src}" alt="The picture as it was sent" loading="lazy" width="48" height="48"

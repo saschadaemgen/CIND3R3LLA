@@ -69,5 +69,14 @@ SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native
 
+# --- Limits (CCB-S6-040): this is a shared host, and a fault here must stay here ---
+# At rest it uses about 0.3 GB, the largest upload about 1.2 GB. Under MemoryHigh it is
+# slowed, at MemoryMax it is ended and started again.
+MemoryHigh=3G
+MemoryMax=4G
+# Two of the eight cores always stay with the neighbours.
+CPUQuota=600%
+TasksMax=512
+
 [Install]
 WantedBy=multi-user.target

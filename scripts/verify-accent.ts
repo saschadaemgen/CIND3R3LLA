@@ -21,6 +21,7 @@ import { DEFAULT_CSP } from '../src/security/settings.js';
 import { buildPreviewApp } from './lib/preview-app.js';
 import { previewCookie } from './lib/panel-crawl.js';
 import { all, first, hasClass, parse, text, type El } from './lib/mini-dom.js';
+import { answerOf } from './lib/admin-form.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -50,7 +51,7 @@ async function main(): Promise<void> {
 
   console.log('\n2. The setting');
   check('a panel nobody has touched is magenta', (await linked('/home')) === '/assets/accent-eb4c8c.css');
-  const saved = async (fields: Record<string, string>): Promise<string> => decodeURIComponent(String((await post('/settings', fields)).headers['location'] ?? ''));
+  const saved = async (fields: Record<string, string>): Promise<string> => answerOf(cookie, (await post('/settings', fields)).headers['location'] ?? '');
   check('a preset is kept', (await saved({ panelAccent: '#45BDD1' })).includes('saved=1') && (await linked('/home')) === '/assets/accent-45bdd1.css');
   check('one of my own is kept, however it is written', (await saved({ panelAccent: 'own', panelAccentOwn: ' #7fe0a0 ' })).includes('saved=1') && (await linked('/home')) === '/assets/accent-7fe0a0.css');
   check('a preset ignores what stands in the field of my own', (await saved({ panelAccent: '#A78BFA', panelAccentOwn: '#123456' })).includes('saved=1') && (await linked('/home')) === '/assets/accent-a78bfa.css');
@@ -112,7 +113,7 @@ async function main(): Promise<void> {
   const rows = async (): Promise<number> => Number((await db.query<{ n: string }>('SELECT count(*) AS n FROM cinderella_bridge_mappings')).rows[0]?.n);
   const before = await rows();
   const pair = (dest: string) => post('/bridge/mappings/create', { botProfileId: String(bot), sourceGroupId: '902', destGroupId: dest, intervalMinutes: '60' });
-  const refused = decodeURIComponent(String((await pair('1')).headers['location']));
+  const refused = answerOf(cookie, (await pair('1')).headers['location']);
   check('one she left is refused when it is sent anyway, and nothing is written', /not in that group any more/.test(refused) && (await rows()) === before, refused.slice(0, 120));
   check('one she is in is accepted', String((await pair('6')).headers['location']).includes('saved=1') && (await rows()) === before + 1);
   const log = parse((await get('/abilities/channel-bridge/log')).body).root;
@@ -122,7 +123,7 @@ async function main(): Promise<void> {
   const room = first(music, (e) => e.tag === 'select' && e.attrs['name'] === 'destGroupId') as El;
   check('the room she plays into: the same list', all(room, (e) => e.tag === 'option' && 'disabled' in e.attrs).length === 2);
   const assignment = /music\/assignments\/(\d+)\/cadence/.exec((await get('/abilities/music/assignments')).body)?.[1] ?? '0';
-  const played = decodeURIComponent(String((await post(`/music/assignments/${assignment}/cadence`, { destGroupId: '1', intervalMinutes: '60' })).headers['location']));
+  const played = answerOf(cookie, (await post(`/music/assignments/${assignment}/cadence`, { destGroupId: '1', intervalMinutes: '60' })).headers['location']);
   check('  and the same refusal', /not in that group any more/.test(played), played.slice(0, 100));
   const approvals = parse((await get('/publishing/approvals')).body).root;
   const approvalRows = all(approvals, (e) => /^group-\d+$/.test(e.attrs['id'] ?? ''));

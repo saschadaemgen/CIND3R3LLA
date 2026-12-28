@@ -40,6 +40,7 @@ import { SecurityService } from '../src/security/settings.js';
 import { InteractionService } from '../src/interaction/settings.js';
 import type { AdminConfig, Config } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
+import { answerOf } from './lib/admin-form.js';
 
 let failures = 0;
 const PASSWORD = 'correct-horse-battery-staple';
@@ -356,13 +357,13 @@ async function main(): Promise<void> {
   const badId = await app.inject(post(body({ id: 'voice.swearing' })));
   check(
     'an id no chapter claims is refused by the route, not only by the helper',
-    decodeURIComponent(String(badId.headers['location'] ?? '')).includes('No chapter claims'),
+    answerOf(cookie, badId.headers['location'] ?? '').includes('No chapter claims'),
   );
 
   const constitutional = await app.inject(post(body({ tier: 'constitutional' })));
   check(
     'a constitutional law without the typed confirmation is refused',
-    decodeURIComponent(String(constitutional.headers['location'] ?? '')).includes('Type its id exactly'),
+    answerOf(cookie, constitutional.headers['location'] ?? '').includes('Type its id exactly'),
   );
   const confirmed = await app.inject(post(body({ tier: 'constitutional', confirm: 'identity.swearing' })));
   check(

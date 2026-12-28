@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 308 decisions</strong> — newest first. Highest allocated: <strong>D-309</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 309 decisions</strong> — newest first. Highest allocated: <strong>D-310</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-310 | What reaches a header, a page, the network and a reader of files is decided in one place each | IMPLEMENTED |
 | D-309 | A channel's post looks like the channel, and visitors choose where posts come from | IMPLEMENTED |
 | D-308 | A post cannot take a page down, and a page that breaks says so | IMPLEMENTED |
 | D-307 | A refusal belongs to one request, nothing is said a hundred times, and she knows the time | IMPLEMENTED |
@@ -337,6 +338,44 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-310 - What reaches a header, a page, the network and a reader of files is decided in one place each
+
+**Status: IMPLEMENTED** (CCB-S6-040). The repairs of a security review of the panel. Each rule has one
+place in the code and one case in `verify:hardening` that is red without it.
+
+- **A header.** `isHeaderText` says what may stand in one. A setting that does not fit is refused on
+  saving, in words; one already stored gives way to the shipped value and is reported; the last hook of
+  every answer (`guardHeaders`) encodes an address and leaves out anything else that cannot be sent.
+- **Who is visiting.** One proxy is believed, the web server on this machine, and the last entry it
+  passes on. nginx SETS that entry. When every visitor looks like this machine, Home says so.
+- **A page.** Only the page's own script runs on a public page, by its nonce. The free address of a
+  counting script is gone, D-017 with it: these pages share their origin with the panel. No stream used
+  it. Rejected: a list of known counting services, because each of them could then act in the panel.
+- **The network.** `security/outbound.ts` calls addresses of the open internet only, looks at every
+  address a name stands for and connects to what it looked at. An answer that points elsewhere is not
+  followed.
+- **What is said when something fails.** A sentence of our own is shown as it is, told by who made the
+  error (`isOurSentence`, an allow-list). Everything else is a number, and the detail stands in the log
+  under it. **The words a form is answered with are not in the address** (`said.ts`): it holds a mark that
+  is good for that session, and words that arrive without one are not shown. The routes still write
+  `?error=` as before, so a new one is covered without knowing this.
+- **A reader of files.** `media/ffmpeg.ts` and `media/picture.ts` are the only doors. The kind is read
+  off the first bytes out of a short list and the reader is named; it opens that file and nothing else;
+  time, memory, points and the size of the result have a bound.
+- **A member's file in the panel** opens in place only when it is a listed kind of picture, sound or
+  video; an SVG is a file to keep. A link leads to the web or is not a link.
+- **Signing in.** Passwords and passkeys are counted apart. A browser that has signed in before is counted
+  for itself and has its own line, so nothing a stranger does locks the operator out. Whoever is signed in
+  is never held up by the request limit, which is now on as shipped (300 a minute). The cookies are
+  `__Host-`. Rejected: one limit for all sign-ins together, which anybody could use up.
+- **Limits** for the service (unit), a request (Fastify), a question to the database (the pool, not the
+  migrations) and a body (nginx, by route).
+- **A cleared picture** of a bot or a chapter is removed with its last use, at the next clean-up. This
+  replaces "the row is cleared, the file stays".
+- **ffmpeg stays at 6.1.1.** It is the newest build `ffmpeg-static` has. Debian's own 7.1 is kept up to
+  date by the system and would be the way forward, but it is a package on a shared host and it would have
+  to be proven against the pinned recipe and the cleaners first.
 
 ### D-309 - A channel's post looks like the channel, and visitors choose where posts come from
 
@@ -14463,6 +14502,8 @@ incl. media 404, add-on-publish, consent-only ids, rate limit).
 ---
 
 ### D-017 — Analytics is per-instance, off by default, and never weakens the CSP globally
+
+> **Superseded by D-310.** The free script address no longer exists.
 
 **Status: IMPLEMENTED.**
 **Decision.** An operator may attach a privacy-respecting analytics script per embed

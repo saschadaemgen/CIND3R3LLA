@@ -20,10 +20,11 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, normalize, resolve, sep } from 'node:path';
-import sharp from 'sharp';
+import type { Queryable } from '../db/pool.js';
 import { log } from '../log.js';
+import { openPicture } from './picture.js';
 
 /** Beyond this an upload is refused rather than resized: it is not a chapter illustration. */
 export const ASSET_MAX_BYTES = 8 * 1024 * 1024;
@@ -93,7 +94,7 @@ export async function storeChapterImage(
   let width = 0;
   let height = 0;
   try {
-    const pipeline = sharp(upload, { failOn: 'error' })
+    const pipeline = openPicture(upload, { failOn: 'error' })
       .rotate()
       .resize(ASSET_MAX_EDGE, ASSET_MAX_EDGE, { fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: ASSET_QUALITY });
@@ -104,9 +105,8 @@ export async function storeChapterImage(
   } catch (err) {
     // Not swallowed into a generic failure: an operator needs to know their file was not an
     // image this process could read, rather than that "something went wrong".
-    throw new AssetError(
-      `That file could not be read as an image: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    log.warn(`An uploaded ${prefix} image could not be read: ${err instanceof Error ? err.message : String(err)}`);
+    throw new AssetError('That file could not be read as an image. A JPEG, PNG, WebP, GIF, TIFF or AVIF picture is needed.');
   }
 
   const name = `${prefix}-${createHash('sha256').update(encoded).digest('hex').slice(0, 16)}.jpg`;
@@ -115,6 +115,42 @@ export async function storeChapterImage(
   await writeFile(join(root, name), encoded);
   log.info(`Stored ${prefix} image ${name} (${String(encoded.length)} bytes, ${String(width)}x${String(height)}).`);
   return { relativePath: name, bytes: encoded.length, width, height };
+}
+
+/** The names {@link storeChapterImage} gives. Nothing else in the folder is ever removed. */
+const OUR_NAME = /^(?:chapter|bot-avatar)-[0-9a-f]{16}\.jpg$/;
+/** A picture just stored has no row for a moment, and one just sent is still being read. */
+const UNUSED_FOR_MS = 60 * 60_000;
+
+/**
+ * Removes the pictures no bot and no chapter uses any more (CCB-S6-040).
+ *
+ * "Clear" used to empty the row and leave the file. Two rows can name one file, because the name
+ * is made from the picture, so a file goes with its LAST use and not with the first.
+ */
+export async function removeUnusedAssets(db: Queryable, assetRoot: string, olderThanMs = UNUSED_FOR_MS): Promise<number> {
+  const root = resolve(assetRoot);
+  const names = (await readdir(root).catch(() => [] as string[])).filter((n) => OUR_NAME.test(n));
+  if (names.length === 0) return 0;
+  const old: string[] = [];
+  for (const name of names) {
+    const info = await stat(join(root, name)).catch(() => null);
+    if (info?.isFile() && Date.now() - info.mtimeMs >= olderThanMs) old.push(name);
+  }
+  // Read after the files, so a picture that was taken into use meanwhile is seen as used.
+  const { rows } = await db.query<{ path: string }>(
+    `SELECT avatar_path AS path FROM cinderella_bot_profiles WHERE avatar_path IS NOT NULL
+     UNION SELECT image_path FROM cinderella_recital_chapters WHERE image_path IS NOT NULL`,
+  );
+  const used = new Set(rows.map((r) => r.path));
+  let removed = 0;
+  for (const name of old) {
+    if (used.has(name)) continue;
+    await rm(join(root, name), { force: true });
+    removed++;
+  }
+  if (removed > 0) log.info(`Removed ${String(removed)} picture(s) that no bot and no chapter uses.`);
+  return removed;
 }
 
 /**
@@ -132,7 +168,7 @@ export async function chapterImagePreview(
   try {
     const source = await readFile(resolveAssetPath(assetRoot, relativePath));
     for (const quality of [70, 60, 50, 40, 30]) {
-      const buf = await sharp(source)
+      const buf = await openPicture(source)
         .resize(PREVIEW_EDGE, PREVIEW_EDGE, { fit: 'inside', withoutEnlargement: true })
         .jpeg({ quality })
         .toBuffer();

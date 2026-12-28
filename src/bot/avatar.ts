@@ -22,10 +22,10 @@
 
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import sharp from 'sharp';
 import { util } from 'simplex-chat';
 import type { T } from '@simplex-chat/types';
 import { log } from '../log.js';
+import { openPicture } from '../media/picture.js';
 import { getSetting, setSetting } from '../db/settings.js';
 import type { Queryable } from '../db/pool.js';
 import { SchedulerReentryError } from './runtime/scheduler.js';
@@ -105,7 +105,7 @@ const QUALITIES = [72, 64, 56, 48, 40];
 export async function buildCoverPreview(source: Buffer): Promise<string | null> {
   for (const px of SIZES) {
     for (const quality of QUALITIES) {
-      const buf = await sharp(source)
+      const buf = await openPicture(source)
         .rotate()
         .resize(px, px, { fit: 'inside', withoutEnlargement: true })
         .jpeg({ quality })
@@ -125,7 +125,7 @@ export async function buildAvatarDataUri(source: Buffer): Promise<string> {
   let best = '';
   for (const px of SIZES) {
     for (const quality of QUALITIES) {
-      const buf = await sharp(source)
+      const buf = await openPicture(source)
         .rotate() // honour EXIF orientation
         .resize(px, px, { fit: 'cover', position: 'centre' })
         .jpeg({ quality })

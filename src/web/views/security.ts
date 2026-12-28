@@ -45,6 +45,7 @@ import {
   DEFAULT_CSP,
   DEFAULT_SECURITY,
   normalizeSecurity,
+  securityProblem,
   type SecuritySettings,
 } from '../../security/settings.js';
 import { newTotpSecret, totpKeyUri, verifyTotp } from '../auth.js';
@@ -53,6 +54,7 @@ import type { ViewContext } from '../server.js';
 import { STEP_UP_WINDOW_MS } from '../security/routes.js';
 import { needsStepUp } from '../security/stepup.js';
 import { factList, field, flash, fmtDate, pageHead, row, section, table, tag, symbolFor } from './ui.js';
+import { failureText } from '../failure.js';
 
 const PAGE = '/system/security';
 
@@ -613,10 +615,10 @@ export function registerSecurity(app: FastifyInstance, ctx: ViewContext): void {
           row({
             label: 'The rule right now',
             id: 'lockout-rule',
-            hint: `${plural(r.loginMaxAttempts, 'wrong sign-in', 'wrong sign-ins')} from one address within ${plural(r.loginWindowMinutes, 'minute', 'minutes')} shut that address out for ${plural(r.lockoutMinutes, 'minute', 'minutes')}. A wrong password and a refused passkey count alike, and it holds for you too. The count is kept in memory, so restarting the service clears it. ${
+            hint: `${plural(r.loginMaxAttempts, 'wrong sign-in', 'wrong sign-ins')} from one address within ${plural(r.loginWindowMinutes, 'minute', 'minutes')} shut that address out for ${plural(r.lockoutMinutes, 'minute', 'minutes')}. Passwords and passkeys are counted apart, so a mistyped password never closes the passkey. A browser you have signed in with before is counted for itself: what a stranger does, at your address or any other, does not shut you out of it. The count is kept in memory, so restarting the service clears it. ${
               r.globalPerMinute > 0
-                ? `One address may send ${plural(r.globalPerMinute, 'request', 'requests')} a minute.`
-                : 'There is no limit on how fast one address may ask.'
+                ? `Whoever is not signed in may send ${plural(r.globalPerMinute, 'request', 'requests')} a minute.`
+                : 'There is no limit on how fast somebody who is not signed in may ask.'
             }`,
             wideText: true,
           }),
@@ -650,14 +652,12 @@ export function registerSecurity(app: FastifyInstance, ctx: ViewContext): void {
             }),
           }),
           row({
-            label: 'Requests one address may send',
-            hint: '0 means no limit, and 100000 is the most. Every request to this panel counts; its own files and the public stream do not.',
-            warn: 'Your own requests count too. A small number stops the panel from working for you.',
+            label: 'Requests an address may send without signing in',
+            hint: '0 means no limit, and 100000 is the most. It is never applied to you while you are signed in, and not to the public stream.',
             control: field.number('globalPerMinute', r.globalPerMinute, {
               min: 0, max: 100000,
               unit: 'a minute',
               def: d.rateLimit.globalPerMinute,
-              defText: '0, no limit',
             }),
           }),
         ],
@@ -674,7 +674,7 @@ export function registerSecurity(app: FastifyInstance, ctx: ViewContext): void {
         rows: [
           row({
             label: 'Address to notify',
-            hint: 'Called when an address is shut out after wrong passwords, and when a passkey is locked because it looks copied. Has to begin with https://, anything else is refused. Empty: nobody is told.',
+            hint: 'Called when an address is shut out after wrong passwords, and when a passkey is locked because it looks copied. Has to begin with https:// and lead to the open internet; an address of this server or its own network is refused, and an answer that points somewhere else is not followed. Empty: nobody is told.',
             control: field.text('webhookUrl', s.alerting.webhookUrl, {
               placeholder: 'https://',
               def: d.alerting.webhookUrl,
@@ -906,29 +906,20 @@ export function registerSecurity(app: FastifyInstance, ctx: ViewContext): void {
           };
           break;
         case 'alerting': {
-          // The settings module stores an address it does not accept as EMPTY, which used to
-          // read as "saved" while it switched the alerts off. What would not be stored as it
-          // was typed is refused here instead, by that module's own rule and no second one.
           const typed = str('webhookUrl').trim();
-          const kept = normalizeSecurity({ ...next, alerting: { webhookUrl: typed } }).alerting.webhookUrl;
-          if (kept !== typed) {
-            return reply.redirect(
-              `${PAGE}?error=` +
-                encodeURIComponent(
-                  'The address to notify has to begin with https://, hold no space and be at most 500 characters. Nothing was changed.',
-                ),
-            );
-          }
           next.alerting = { webhookUrl: typed };
           break;
         }
         default:
           return reply.redirect(`${PAGE}?error=` + encodeURIComponent('Unknown section.'));
       }
+      // What could not be stored as it was typed is refused in words, and nothing is written.
+      const problem = securityProblem(next);
+      if (problem !== null) return reply.redirect(`${PAGE}?error=` + encodeURIComponent(problem));
       await security.save(next, actor);
       return reply.redirect(`${PAGE}?saved=1`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Invalid input.';
+      const msg = failureText('saving the security settings', err);
       return reply.redirect(`${PAGE}?error=` + encodeURIComponent(msg));
     }
   });

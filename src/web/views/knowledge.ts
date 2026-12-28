@@ -85,6 +85,7 @@ import { switchOnStep, switchReturnTo } from './plugins.js';
 import { listPluginOverridesForBot } from '../../db/plugin-overrides.js';
 import { loadLocalAiConfig } from '../../config.js';
 import { EMBEDDING_MODEL, EMBEDDING_LICENCE } from '../../knowledge/embed.js';
+import { failureText } from '../failure.js';
 
 const PAGE = '/abilities/knowledge';
 const FINDS = '/abilities/knowledge/finds';
@@ -664,7 +665,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
         // An honest failure, not an empty table. The usual cause is the model server being
         // unreachable, and an operator staring at zero rows would read that as "nothing
         // matched" (CCB-S3-023).
-        failure = error instanceof Error ? error.message : String(error);
+        failure = failureText('asking the knowledge base', error);
       }
     }
 
@@ -924,7 +925,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
           ),
         );
       } catch (error) {
-        return reply.redirect(fail(error instanceof Error ? error.message : String(error)));
+        return reply.redirect(fail(failureText('changing the knowledge base', error)));
       }
     },
   );
@@ -943,7 +944,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
       try {
         await setGrant(db, id, botProfileId, enabled);
       } catch (error) {
-        return reply.redirect(fail(error instanceof Error ? error.message : String(error)));
+        return reply.redirect(fail(failureText('changing the knowledge base', error)));
       }
       return reply.redirect(back(`?saved=1&bot=${String(botProfileId)}`));
     },
@@ -1062,7 +1063,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
           ),
         );
       } catch (error) {
-        return reply.redirect(fail(error instanceof Error ? error.message : String(error)));
+        return reply.redirect(fail(failureText('changing the knowledge base', error)));
       }
     },
   );

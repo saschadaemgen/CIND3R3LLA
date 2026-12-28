@@ -120,11 +120,17 @@ export class Embedder {
           keep_alive: KEEP_ALIVE,
         }),
         signal: controller.signal,
+      }).catch((error: unknown) => {
+        // The library's words name an address, and these reach a page (CCB-S6-040).
+        log.warn(`Knowledge: the model server did not answer (${error instanceof Error ? `${error.message}${error.cause instanceof Error ? `, ${error.cause.message}` : ''}` : String(error)}).`);
+        throw new Error(controller.signal.aborted ? 'the model server took too long' : 'the model server could not be reached');
       });
       if (!response.ok) {
         throw new Error(`the embedding model answered ${String(response.status)}`);
       }
-      const decoded = (await response.json()) as { embeddings?: unknown };
+      const decoded = (await response.json().catch(() => {
+        throw new Error('the answer of the model server could not be read');
+      })) as { embeddings?: unknown };
       const vectors = decoded.embeddings;
       if (!Array.isArray(vectors) || vectors.length !== inputs.length) {
         throw new Error(

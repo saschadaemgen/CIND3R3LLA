@@ -21,7 +21,7 @@ function ipv4ToInt(ip: string): number | null {
 }
 
 /** Expand an IPv6 address to 32 hex chars (no colons). Null if invalid. */
-function ipv6ToHex(ip: string): string | null {
+export function ipv6ToHex(ip: string): string | null {
   let addr = ip;
   // Strip zone id.
   const pct = addr.indexOf('%');

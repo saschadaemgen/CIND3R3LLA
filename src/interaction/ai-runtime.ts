@@ -617,7 +617,9 @@ export class AiRuntimeService implements OllamaResolverObserver {
         detail: safeErrorCategory(message),
       });
 
-      throw new Error(message);
+      log.warn(`AI runtime: the list of models could not be read: ${message}`);
+      // The error itself, so that whoever shows it can tell our sentence from a library's.
+      throw controller.signal.aborted ? new Error(message) : error;
     } finally {
       clearTimeout(timeout);
     }
@@ -680,7 +682,7 @@ export class AiRuntimeService implements OllamaResolverObserver {
         detail: safeErrorCategory(message),
       });
 
-      throw new Error(message);
+      throw error;
     }
   }
 

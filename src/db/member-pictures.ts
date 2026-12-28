@@ -7,7 +7,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import sharp from 'sharp';
+import { openPicture } from '../media/picture.js';
 import type { Queryable } from './pool.js';
 
 const SIZE = 96;
@@ -87,7 +87,7 @@ export function readPicture(dataUri: string | undefined): { bytes: Buffer; sha: 
 
 /** Drawn anew and small, so that nothing but the picture itself is left. */
 export async function cleanPicture(bytes: Buffer): Promise<Buffer> {
-  return sharp(bytes, { limitInputPixels: 16_000_000 })
+  return openPicture(bytes, { pixels: 16_000_000 })
     .rotate()
     .resize(SIZE, SIZE, { fit: 'cover' })
     .jpeg({ quality: 82 })

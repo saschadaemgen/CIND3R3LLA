@@ -387,7 +387,7 @@ in one database and broken in the one beside it is not a promise.
   (+ optional TOTP). Signed HttpOnly/Secure/SameSite=Strict session; CSRF on all
   mutations; every A4.5 hardening control (session/step-up/rate-limit/IP/CSP/
   headers/attestation/alerting) is configured on the **Security** page, persisted
-  in `settings`, audited. `trustProxy` pinned to `loopback`. Responsive (A5).
+  in `settings`, audited. One proxy is believed, the local nginx (D-310). Responsive (A5).
 
 ## Layout
 
@@ -1092,6 +1092,13 @@ command is never named without the plain wording beside it. Each fix was removed
 source and its case went red; that pass is recorded in the briefing's register row.
 `npm run verify:visitor-live` puts the four questions the report quotes to the real model. Read
 its output rather than its exit code),
+`verify:hardening` (CCB-S6-040, D-310: headers, the visitor's address, scripts on public pages, the
+alert address, what is said when something fails, files that are something else, sign-in, limits, on a real
+socket where it matters; about ten seconds. Every guard was removed once and turned it red. **A route shows
+an error it caught with `failureText`**, never with `err.message`; **sound and video go through
+`media/ffmpeg.ts` and pictures through `media/picture.ts`**, never through `ffmpeg-static` or `sharp`
+directly; **a new route with a `bodyLimit` gets a location in `deploy/nginx-admin.conf`**, and a parameter
+that carries words to a page goes into `WORDS` in `web/said.ts`),
 `verify:documents-clean` (D-298: one real file per format with a planted author, device, place
 and time, one with a script, one with a macro, locked and damaged ones; the originals go red
 under the same test the copies pass),

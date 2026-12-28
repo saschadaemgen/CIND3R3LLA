@@ -13,7 +13,7 @@ import { animationOf, tooLargeToPlay } from '../../media/animation.js';
 import { hasGifVideo } from '../../media/gif-video.js';
 import { memberPictureIds } from '../../db/member-pictures.js';
 import { resolve, sep } from 'node:path';
-import sharp from 'sharp';
+import { openPicture, pictureKind } from '../../media/picture.js';
 import {
   getPublishedItemsById,
   type PublicItem,
@@ -37,7 +37,7 @@ async function pictureSize(mediaRoot: string, mediaPath: string): Promise<Size |
   if (file.startsWith(root + sep)) {
     try {
       const bytes = await readMediaFile(file);
-      const meta = await sharp(bytes).metadata();
+      const meta = await openPicture(bytes).metadata();
       if (meta.width && meta.height) {
         // Orientations 5 to 8 turn the picture a quarter, and the browser honours them.
         const turned = (meta.orientation ?? 1) >= 5;
@@ -143,7 +143,7 @@ export async function publishedPreview(
   if (!bytes) return null;
   try {
     // Re-encoded, which leaves every bit of metadata behind.
-    return await sharp(bytes, { limitInputPixels: 4_000_000 }).rotate().jpeg({ quality: 80 }).toBuffer();
+    return await openPicture(bytes, { pixels: 4_000_000 }).rotate().jpeg({ quality: 80 }).toBuffer();
   } catch {
     return null;
   }
@@ -237,7 +237,7 @@ async function frameMedia(
       }
     }
     const bytes = previewBytes(row.preview);
-    const meta = bytes ? await sharp(bytes).metadata().catch(() => null) : null;
+    const meta = bytes && pictureKind(bytes) !== null ? await openPicture(bytes).metadata().catch(() => null) : null;
     const size = shape(
       meta?.width && meta.height ? { width: meta.width, height: meta.height } : null,
       row.media_width && row.media_height

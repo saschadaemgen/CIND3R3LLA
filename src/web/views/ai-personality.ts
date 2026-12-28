@@ -48,6 +48,7 @@ import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
 import { field, flash, linkButton, notice, pageHead, row, section, textLink, type Control, symbolFor } from './ui.js';
 import { resolveSelectedBot } from '../selected-bot.js';
+import { failureText } from '../failure.js';
 
 /** The id the two sections share, so the dials belong to the form of the first one. */
 const FORM_ID = 'personality';
@@ -57,10 +58,6 @@ interface PersonalityQuery {
   bot?: string;
   saved?: string;
   error?: string;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function text(value: unknown): string {
@@ -351,7 +348,7 @@ export function registerAiPersonality(app: FastifyInstance, ctx: ViewContext): v
     } catch (error) {
       return reply.redirect(
         `/character/personality${back}${back ? '&' : '?'}error=` +
-          encodeURIComponent(errorMessage(error)),
+          encodeURIComponent(failureText('saving her character', error)),
       );
     }
   });

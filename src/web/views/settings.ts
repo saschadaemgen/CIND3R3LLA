@@ -14,6 +14,7 @@ import { ACCENT_PRESETS, DEFAULT_ACCENT, accentRefusal, parseAccent } from '../p
 import type { ViewContext } from '../server.js';
 import { renderSlots } from '../panel/slots.js';
 import { factList, field, flash, pageHead, row, section, type Control } from './ui.js';
+import { failureText } from '../failure.js';
 
 const LOG_LEVELS = [
   ['error', 'Errors only'],
@@ -203,7 +204,7 @@ export function registerSettings(app: FastifyInstance, ctx: ViewContext): void {
       }
       return reply.redirect('/system/settings?saved=1');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Invalid value.';
+      const message = failureText('saving a setting', err);
       return reply.redirect(`/system/settings?error=${encodeURIComponent(message)}`);
     }
   });

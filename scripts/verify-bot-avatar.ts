@@ -58,6 +58,7 @@ import { InteractionService } from '../src/interaction/settings.js';
 import { setLogLevel } from '../src/log.js';
 import type { AdminConfig, Config } from '../src/config.js';
 import { ownTemp } from './lib/temp.js';
+import { answerOf } from './lib/admin-form.js';
 
 let failures = 0;
 const PASSWORD = 'correct-horse-battery-staple';
@@ -563,10 +564,10 @@ async function main(): Promise<void> {
   });
   check(
     'a file that is not an image is REFUSED, and the operator is told why',
-    decodeURIComponent(String(notAnImage.headers['location'] ?? '')).includes(
+    answerOf(cookie, notAnImage.headers['location'] ?? '').includes(
       'could not be read as an image',
     ),
-    decodeURIComponent(String(notAnImage.headers['location'] ?? '')).slice(0, 100),
+    answerOf(cookie, notAnImage.headers['location'] ?? '').slice(0, 100),
   );
   check(
     '  and the refusal left the previous face in place rather than clearing it',
@@ -577,8 +578,8 @@ async function main(): Promise<void> {
   const empty = await app.inject({ ...form(''), url: `/ai/onboarding/${String(second)}/avatar` });
   check(
     'an empty upload is refused rather than recorded as a face',
-    decodeURIComponent(String(empty.headers['location'] ?? '')).includes('No file arrived'),
-    decodeURIComponent(String(empty.headers['location'] ?? '')).slice(0, 80),
+    answerOf(cookie, empty.headers['location'] ?? '').includes('No file arrived'),
+    answerOf(cookie, empty.headers['location'] ?? '').slice(0, 80),
   );
 
   await app.inject({ ...form(''), url: `/ai/onboarding/${String(second)}/avatar/clear` });
@@ -670,7 +671,7 @@ async function main(): Promise<void> {
       ...form(`imageData=${encodeURIComponent(png.toString('base64'))}`),
       url: `/ai/onboarding/${String(second)}/avatar`,
     });
-    const where = decodeURIComponent(String(uploaded.headers['location'] ?? ''));
+    const where = answerOf(cookie, uploaded.headers['location'] ?? '');
     check(
       'an upload with no runtime still SAVES rather than erroring, because the row is correct',
       where.includes('saved=avatar'),
@@ -687,7 +688,7 @@ async function main(): Promise<void> {
       ...form(`action=apply-face&profileId=${String(second)}`),
       url: '/ai/onboarding',
     });
-    const pushedTo = decodeURIComponent(String(pressed.headers['location'] ?? ''));
+    const pushedTo = answerOf(cookie, pressed.headers['location'] ?? '');
     check(
       'pressing Apply with no runtime is an ERROR rather than a success banner',
       pushedTo.includes('error='),
@@ -706,7 +707,7 @@ async function main(): Promise<void> {
           ...form(`action=apply-face&profileId=${String(second)}`),
           url: '/ai/onboarding',
         });
-        return decodeURIComponent(String(r.headers['location'] ?? '')).includes('could not be read');
+        return answerOf(cookie, r.headers['location'] ?? '').includes('could not be read');
       })(),
     );
   }

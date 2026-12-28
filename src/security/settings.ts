@@ -13,6 +13,9 @@
 import { getSetting, setSetting } from '../db/settings.js';
 import type { Queryable } from '../db/pool.js';
 import { writeAudit } from '../db/audit.js';
+import { log } from '../log.js';
+import { status } from '../web/status.js';
+import { webhookProblem } from './outbound.js';
 
 export type UserVerification = 'required' | 'preferred';
 export type ResidentKey = 'required' | 'preferred';
@@ -46,7 +49,7 @@ export interface SecuritySettings {
     loginMaxAttempts: number;
     loginWindowMinutes: number;
     lockoutMinutes: number;
-    /** Global requests/minute/client; 0 = disabled. */
+    /** Requests a minute from one address that is not signed in; 0 = no limit. */
     globalPerMinute: number;
   };
   ipAccess: {
@@ -99,7 +102,7 @@ export const DEFAULT_SECURITY: SecuritySettings = {
     loginMaxAttempts: 5,
     loginWindowMinutes: 15,
     lockoutMinutes: 15,
-    globalPerMinute: 0,
+    globalPerMinute: 300,
   },
   ipAccess: { mode: 'off', list: [] },
   headers: {
@@ -131,8 +134,35 @@ function int(v: unknown, min: number, max: number, d: number): number {
 function pick<T extends string>(v: unknown, allowed: readonly T[], d: T): T {
   return typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : d;
 }
-function str(v: unknown, d: string, maxLen = 4000): string {
-  return typeof v === 'string' ? v.slice(0, maxLen) : d;
+
+/** What a header may hold: the printable signs of ASCII. No line break, nothing beyond. */
+export function isHeaderText(value: string): boolean {
+  return /^[\x20-\x7e]*$/.test(value);
+}
+/** A value that becomes a header: as it is, or the shipped one when it could not be sent. */
+function headerText(v: unknown, d: string, maxLen: number): string {
+  if (typeof v !== 'string') return d;
+  const value = v.trim();
+  return value.length <= maxLen && isHeaderText(value) ? value : d;
+}
+
+/** The settings that become a header, by the name the page gives them. */
+const HEADER_FIELDS = [
+  ['csp', 'page policy', 4000],
+  ['referrerPolicy', 'line about what other sites are told', 100],
+  ['permissionsPolicy', 'line about camera, microphone and location', 500],
+] as const;
+
+/** Why these settings may not be stored, in words, or null when they may (CCB-S6-040). */
+export function securityProblem(s: SecuritySettings): string | null {
+  for (const [key, label, max] of HEADER_FIELDS) {
+    const value = s.headers[key].trim();
+    if (!isHeaderText(value)) {
+      return `The ${label} has to be one line of plain letters, digits and signs, without a line break. Nothing was changed.`;
+    }
+    if (value.length > max) return `The ${label} may be at most ${String(max)} characters long. Nothing was changed.`;
+  }
+  return webhookProblem(s.alerting.webhookUrl);
 }
 
 const AAGUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -162,8 +192,8 @@ export function normalizeSecurity(input: unknown): SecuritySettings {
   const a2 = rec(o['argon2']);
   const alert = rec(o['alerting']);
 
-  const webhook = str(alert['webhookUrl'], d.alerting.webhookUrl, 500).trim();
-  const safeWebhook = /^https:\/\/\S+$/.test(webhook) ? webhook : '';
+  const webhook = typeof alert['webhookUrl'] === 'string' ? alert['webhookUrl'].trim() : d.alerting.webhookUrl;
+  const safeWebhook = webhookProblem(webhook) === null ? webhook : '';
 
   return {
     passkey: {
@@ -206,12 +236,12 @@ export function normalizeSecurity(input: unknown): SecuritySettings {
       list: strList(ip['list'], IP_CIDR_RE, 200),
     },
     headers: {
-      csp: str(h['csp'], d.headers.csp, 4000).trim() || d.headers.csp,
+      csp: headerText(h['csp'], d.headers.csp, 4000) || d.headers.csp,
       hstsMaxAge: int(h['hstsMaxAge'], 0, 63072000, d.headers.hstsMaxAge),
       hstsIncludeSubdomains: bool(h['hstsIncludeSubdomains'], d.headers.hstsIncludeSubdomains),
       hstsPreload: bool(h['hstsPreload'], d.headers.hstsPreload),
-      referrerPolicy: str(h['referrerPolicy'], d.headers.referrerPolicy, 100),
-      permissionsPolicy: str(h['permissionsPolicy'], d.headers.permissionsPolicy, 500),
+      referrerPolicy: headerText(h['referrerPolicy'], d.headers.referrerPolicy, 100),
+      permissionsPolicy: headerText(h['permissionsPolicy'], d.headers.permissionsPolicy, 500),
     },
     argon2: {
       memoryCostKiB: int(a2['memoryCostKiB'], 8192, 1048576, d.argon2.memoryCostKiB),
@@ -224,6 +254,21 @@ export function normalizeSecurity(input: unknown): SecuritySettings {
 
 const SECURITY_KEY = 'security';
 
+/** Says which stored values could not be used, so the shipped ones hold and nobody wonders why. */
+function reportReplaced(stored: unknown, used: SecuritySettings): void {
+  const headers = rec(rec(stored)['headers']);
+  const names: string[] = HEADER_FIELDS.filter(([key]) => {
+    const value = headers[key];
+    return typeof value === 'string' && value.trim() !== '' && value.trim() !== used.headers[key];
+  }).map(([, label]) => label);
+  const webhook = rec(rec(stored)['alerting'])['webhookUrl'];
+  if (typeof webhook === 'string' && webhook.trim() !== used.alerting.webhookUrl) names.push('address to notify');
+  if (names.length === 0) return;
+  const text = `Security settings: the stored ${names.join(' and the ')} cannot be used. The shipped value holds until it is saved again.`;
+  log.error(text);
+  status.error(text);
+}
+
 /** In-process cache of the security settings, refreshed on write. */
 export class SecurityService {
   private constructor(
@@ -233,7 +278,9 @@ export class SecurityService {
 
   static async load(db: Queryable): Promise<SecurityService> {
     const stored = await getSetting(db, SECURITY_KEY);
-    return new SecurityService(db, normalizeSecurity(stored ?? {}));
+    const settings = normalizeSecurity(stored ?? {});
+    reportReplaced(stored, settings);
+    return new SecurityService(db, settings);
   }
 
   get(): SecuritySettings {
@@ -246,6 +293,8 @@ export class SecurityService {
    * unsafe transitions (e.g. disabling break-glass with no passkeys).
    */
   async save(next: SecuritySettings, actor: string): Promise<void> {
+    const problem = securityProblem(next);
+    if (problem !== null) throw new Error(problem);
     const normalized = normalizeSecurity(next);
     await setSetting(this.db, SECURITY_KEY, normalized);
     await writeAudit(this.db, actor, 'security.update', 'security', normalized);

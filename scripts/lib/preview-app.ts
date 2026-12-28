@@ -843,13 +843,12 @@ export async function buildPreviewApp(PORT: number, quiet = false): Promise<Prev
     }));
     const created = await previewSessions.create('operator', 'password');
     // `signed` because `readSession` calls `unsignCookie` and rejects anything unsigned, and
-    // `secure: false` because the preview is plain http on 127.0.0.1 - the product's own
-    // `setSessionCookie` forces `secure: true`, which a browser drops over http. Everything
-    // else matches it.
-    reply.setCookie('cinderella_session', created.id, {
+    // `secure` as the product sets it: a browser takes it over plain http from 127.0.0.1, and a
+    // `__Host-` cookie without it nowhere.
+    reply.setCookie('__Host-cinderella_session', created.id, {
       path: '/',
       httpOnly: true,
-      secure: false,
+      secure: true,
       sameSite: 'strict',
       signed: true,
       maxAge: 8 * 3600,

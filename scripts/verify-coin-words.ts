@@ -607,10 +607,10 @@ async function main(): Promise<void> {
     ([] as string[]).concat((h as string | string[] | undefined) ?? []).find((c) => c.startsWith(`${name}=`))?.split(';')[0] ?? '';
   const loginPage = await app.inject({ method: 'GET', url: '/login' });
   const login = await app.inject({
-    method: 'POST', url: '/login', headers: { cookie: cookieOf(loginPage.headers['set-cookie'], 'cinderella_login_csrf') },
+    method: 'POST', url: '/login', headers: { cookie: cookieOf(loginPage.headers['set-cookie'], '__Host-cinderella_login_csrf') },
     payload: { username: 'operator', password: 'verify-coin-password', _csrf: /name="_csrf" value="([^"]+)"/.exec(loginPage.body)?.[1] ?? '' },
   });
-  const cookie = cookieOf(login.headers['set-cookie'], 'cinderella_session');
+  const cookie = cookieOf(login.headers['set-cookie'], '__Host-cinderella_session');
   // The page moved to /abilities/crypto-prices under CCB-S6-035; what it is sent to did not.
   const open = async (): Promise<string> => (await app.inject({ method: 'GET', url: '/abilities/crypto-prices', headers: { cookie } })).body;
   let page = await open();

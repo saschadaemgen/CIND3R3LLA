@@ -7,14 +7,10 @@
  * then changes its mind.
  */
 
-import { execFile } from 'node:child_process';
 import { rename, rm, stat } from 'node:fs/promises';
-import { promisify } from 'node:util';
-import ffmpegPath from 'ffmpeg-static';
 import { log } from '../log.js';
 import type { Animation } from './animation.js';
-
-const run = promisify(execFile);
+import { ffmpegWrite, openFile } from './ffmpeg.js';
 
 /** Above any of these no video is made: the first frame and a label, as before. */
 export const VIDEO_LIMITS = {
@@ -51,16 +47,9 @@ export async function makeGifVideo(absGif: string, messageId: number): Promise<b
   const tmp = `${out}.tmp`;
   const started = Date.now();
   try {
-    const binary: unknown = ffmpegPath;
-    if (typeof binary !== 'string' || binary.length === 0) {
-      throw new Error('ffmpeg-static resolved no binary');
-    }
-    await run(
-      binary,
+    await ffmpegWrite(
       [
-        '-y',
-        '-nostdin',
-        '-i', absGif,
+        ...(await openFile(absGif, ['gif'])),
         '-an',
         '-map_metadata', '-1',
         '-vf',
@@ -72,20 +61,19 @@ export async function makeGifVideo(absGif: string, messageId: number): Promise<b
         '-fflags', '+bitexact',
         '-movflags', '+faststart',
         '-f', 'mp4',
-        tmp,
       ],
-      { timeout: 120_000, windowsHide: true },
+      tmp,
+      VIDEO_LIMITS.bytes * 4,
+      120_000,
     );
     await rename(tmp, out);
     log.info(`Media: made the video for message ${messageId} in ${Date.now() - started} ms.`);
     return true;
   } catch (error) {
     await rm(tmp, { force: true });
-    // The command line carries the file path, which can hold the member's file name.
-    const code = (error as { code?: unknown }).code;
     log.warn(
       `Media: no video for message ${messageId}, its first frame is shown instead ` +
-        `(ffmpeg ${typeof code === 'number' ? `exit ${code}` : 'did not run'}).`,
+        `(${error instanceof Error ? error.message : 'unknown'}).`,
     );
     return false;
   }

@@ -35,6 +35,7 @@ import { resolveWelcomeSettings } from '../../plugins/welcome/settings.js';
 import { listGreetings } from '../../plugins/welcome/store.js';
 import type { Destination, Fallback, SuppressionReason } from '../../plugins/welcome/greeting.js';
 import { writeAudit } from '../../db/audit.js';
+import { failureText } from '../failure.js';
 
 const PATH = '/conversation/welcome';
 
@@ -312,7 +313,7 @@ export function registerWelcomePage(app: FastifyInstance, ctx: ViewContext): voi
       );
       return reply.redirect(`${PATH}?bot=${String(botProfileId)}&saved=1#greeting`);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = failureText('saving the greeting', err);
       return reply.redirect(`${PATH}?bot=${String(botProfileId)}&error=${encodeURIComponent(message)}#greeting`);
     }
   });

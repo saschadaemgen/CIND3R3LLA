@@ -254,9 +254,9 @@ async function server(): Promise<void> {
     method: 'POST',
     url: '/login',
     payload: { username: 'operator', password: 'verify-listen-password', _csrf: loginToken },
-    headers: { cookie: cookieOf(loginPage.headers['set-cookie'], 'cinderella_login_csrf') },
+    headers: { cookie: cookieOf(loginPage.headers['set-cookie'], '__Host-cinderella_login_csrf') },
   });
-  const cookie = cookieOf(login.headers['set-cookie'], 'cinderella_session');
+  const cookie = cookieOf(login.headers['set-cookie'], '__Host-cinderella_session');
   const editor = async (): Promise<string> => (await app.inject({ method: 'GET', url: `/publishing/streams/${off.id}`, headers: { cookie } })).body;
   const before = await editor();
   check('the box is offered and unticked', /name="listenAlong"/.test(before) && !/name="listenAlong"[^>]*checked/.test(before));

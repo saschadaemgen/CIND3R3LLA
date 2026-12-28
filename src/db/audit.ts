@@ -28,6 +28,21 @@ export async function writeAudit(
   );
 }
 
+/** How long, and how many, failed sign-ins are kept. Anybody can cause one, so they are bounded. */
+const FAILED_FOR_DAYS = 90;
+const FAILED_AT_MOST = 5000;
+
+/** Removes old failed sign-ins and nothing else: what the operator did stays on record. */
+export async function pruneFailedSignIns(db: Queryable): Promise<number> {
+  const { rowCount } = await db.query(
+    `DELETE FROM audit_log WHERE action = 'auth.login_failed' AND (
+       at < now() - make_interval(days => $1)
+       OR id <= (SELECT id FROM audit_log WHERE action = 'auth.login_failed' ORDER BY id DESC OFFSET $2 LIMIT 1))`,
+    [FAILED_FOR_DAYS, FAILED_AT_MOST],
+  );
+  return rowCount ?? 0;
+}
+
 export async function recentAudit(db: Queryable, limit = 50): Promise<AuditEntry[]> {
   const { rows } = await db.query<{
     id: string;
