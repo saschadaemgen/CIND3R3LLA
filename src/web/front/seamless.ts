@@ -245,7 +245,7 @@ export const SEAMLESS_STREAM_SCRIPT: string = [
 export const SEAMLESS_HEIGHT_SCRIPT = `(function(){var de=document.documentElement;function size(){return Math.ceil(document.body.getBoundingClientRect().height);}var last=-1;function h(){var v=size();if(v!==last){last=v;try{parent.postMessage({cinderellaEmbedHeight:v},'*')}catch(e){}}if(de.style.overflowY==='auto'&&window.innerHeight+4>=v)de.style.overflowY='';}addEventListener('load',h);addEventListener('resize',h);document.addEventListener('load',h,true);document.addEventListener('loadedmetadata',h,true);document.addEventListener('toggle',h,true);document.addEventListener('fullscreenchange',h);if(document.fonts){if(document.fonts.ready)document.fonts.ready.then(h);if(document.fonts.addEventListener)document.fonts.addEventListener('loadingdone',h);}if(window.ResizeObserver){new ResizeObserver(h).observe(document.body)}h();if(de.classList.contains('embedded')){setTimeout(function(){if(size()>window.innerHeight+4)de.style.overflowY='auto';},2500);}})();`;
 
 /** A report from the teaser comes back to the teaser, not to the whole stream. */
-const TEASER_REPORT_SCRIPT = `document.addEventListener('submit',function(e){var i=document.createElement('input');i.type='hidden';i.name='view';i.value='teaser';e.target.appendChild(i);},true);`;
+export const TEASER_REPORT_SCRIPT = `document.addEventListener('submit',function(e){var i=document.createElement('input');i.type='hidden';i.name='view';i.value='teaser';e.target.appendChild(i);},true);`;
 
 export function renderSeamlessPage(ctx: RenderContext, view: SeamlessView): string {
   const theme = ctx.presentation.theme;

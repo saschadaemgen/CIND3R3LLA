@@ -5002,3 +5002,25 @@ gives null where it is not certain; none overrides a consent intent or an outrig
 - **Any plain form in the page is sent from where it stands** ("Any other step" in `assets/panel.js`), with the
   header the asking steps already use. `data-plain` leaves one to the browser: a preview that is a page.
 - **Checks.** `verify:channel-switch` (offline), `verify:channel-manage-browser` and `verify:adds-browser` in a real Chrome.
+
+## The stream as a conversation (CCB-S6-048, D-314)
+
+A stream's `look` decides which renderer a public page gets. `talks(s, query)` in `web/front/embed.ts` is the only place that
+asks: the setting, or `?look=new`. The full view, the slideshow, sharing, reporting and the player are the shared ones.
+
+- **`web/front/talk.ts`** draws it on the server: `bubble` (one message), `announcement` (a channel), `renderTalkCards` (one `<li
+  class="item">` per post with the attributes the stream client pages by), `nightTemplates` (the end of a day, as a `<template>`
+  that travels with a page of posts), `rightNow`, the bars, the boxes and the page. Without scripts all of it is a plain list
+  with the old form, and the bars are links.
+- **`web/front/talk-css.ts`** is the drawing. The bubble's block says every measure in the operator's unit. **`palette.ts`** makes
+  all colours from the stream's three and keeps every text at 4.5 to 1 or more.
+- **`web/front/talk-client.ts`** is what moves. `settle()` runs after every change of the list and decides where each post stands:
+  the question above its answer and not a second time, pictures as a fan, midnight between two days. `before`, `keep` and
+  `glide` are a choice: a post that stays keeps its element, so its picture does not flicker. `next` lets a new exchange in at
+  the top. `still` takes away what the live check no longer names. The teaser runs through clones of a hidden list, so whatever
+  leaves the list leaves the teaser.
+- **`db/stream-days.ts`** holds the reads of its own: `postsPerDay`, `bestOfDays` (one query for all days of a page), `herNewest`,
+  `stillThere`. `buildPublishedWhere` is shared with every other read and takes the zone.
+- **Routes.** `GET /embed/:id/days` (numbers per day under what is chosen), `/state?also=`, `/avatar?size=large`. A report takes
+  up to twelve posts. The page asks in three lanes beside each other, and works the first hash out of the rows it has.
+- **Checks.** `verify:talk` (offline), `verify:talk-browser` in a real Chrome, both on `scripts/lib/talk-stage.ts`.

@@ -2136,3 +2136,15 @@ person would have been written to.
   No name and no link. The hash cannot be turned back into the link, which would let anybody in.
 - A plain form of the panel is sent by its script now. The session, the token and the passkey are asked for on the
   server as before; without a script the same forms go the plain way.
+
+## The conversation look (CCB-S6-048, D-314): what it shows and what it asks
+
+- **Nothing new is public.** Every read of it goes through the published views with the stream's own groups and channels.
+- **The question above an answer is shown only when it is public in this very stream.** Where it is not, there is no bubble,
+  no arrow and no word that there was one. The archive itself already withholds an answer to something that is not public.
+- **Copies follow their post.** A page sends the ids of what it shows a second time with every live check, and what is missing in
+  the answer leaves. The answer says of an id only whether this stream shows it, which `/m/<id>` says as well.
+- **`/days`** gives numbers of public posts per day and nothing else, and only where the visitor may filter by time.
+- **`cinderellaEmbedView`** is taken from the framing window only and holds two numbers. The most a hostile page could do with it
+  is to put the listening bar in another place of its own frame.
+- **No style attribute in the markup**, because the page's policy refuses them; heights of bars are rules under the nonce.

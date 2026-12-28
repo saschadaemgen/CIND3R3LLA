@@ -82,6 +82,8 @@ export interface PublicFilters {
   from?: { src: readonly string[]; groups: readonly number[]; channels: readonly string[] } | undefined;
   /** Best rated first, over the posts of this period (CCB-S6-031). Absent: newest first. */
   rated?: RatedPeriod;
+  /** Whose midnight `since` and `until` mean (CCB-S6-048). Absent: UTC. */
+  zone?: string;
   page: number;
   pageSize: number;
 }
@@ -238,6 +240,8 @@ export interface PublicItem {
   animation?: PublicAnimation;
   /** The published message this one answers, for the quiet line of the seamless look. */
   replyTo?: { name: string; text: string } | null;
+  /** The same message in full, for the conversation look (CCB-S6-048). Only while it is public. */
+  asked?: PublicItem | undefined;
 }
 
 export interface PublicSong {
@@ -509,7 +513,7 @@ function toLinks(v: unknown): PublicLink[] {
  * filters. Returned `params` are positional ($1…); a caller that appends its own
  * (LIMIT/OFFSET) starts numbering at `params.length + 1`.
  */
-function buildPublishedWhere(
+export function buildPublishedWhere(
   enabledTypes: readonly ArchiveType[],
   f: ViewFilters,
   scope: PublicScope = 'stream',
@@ -563,14 +567,18 @@ function buildPublishedWhere(
   else if (f.type) add('m.type = ?::message_type', f.type);
   // A song is shown as a card, not as text, so "Text" does not list it.
   if (f.type === 'text') where.push(`m.id NOT IN (${songs})`);
-  // Time window — interpret the naive datetime-local input as UTC explicitly.
-  if (f.since) add("m.sent_at >= (?::timestamp AT TIME ZONE 'UTC')", f.since);
+  // Time window: the naive input is read in the stream's own zone, and in UTC without one.
+  const zoned = (clause: string, value: string): void => {
+    params.push(value, f.zone ?? 'UTC');
+    where.push(clause.replace('?', `$${params.length - 1}`).replace('ZONE', `TIME ZONE $${params.length}::text`));
+  };
+  if (f.since) zoned('m.sent_at >= (?::timestamp AT ZONE)', f.since);
   // A day named as the end includes that whole day (CCB-S6-010: it used to stop at its start).
   if (f.until) {
-    add(
+    zoned(
       f.until.length === 10
-        ? "m.sent_at < ((?::date + 1)::timestamp AT TIME ZONE 'UTC')"
-        : "m.sent_at <= (?::timestamp AT TIME ZONE 'UTC')",
+        ? 'm.sent_at < ((?::date + 1)::timestamp AT ZONE)'
+        : 'm.sent_at <= (?::timestamp AT ZONE)',
       f.until,
     );
   }
@@ -859,7 +867,7 @@ interface StateRow {
  * (listPublishedSpanState) agree for identical rows — the client's first poll is a
  * true no-op instead of a spurious reconcile (#S2-007 review).
  */
-function streamHash(rows: StateRow[]): string {
+export function streamHash(rows: readonly { id: string | number; marker: string }[]): string {
   const h = createHash('sha256');
   for (const r of rows) {
     // Driver-dependent: PGlite returns `id` as a number, pg as a string — coerce.

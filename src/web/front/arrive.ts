@@ -77,6 +77,8 @@ function swap(box,next){
 }
 /* For the live update: true when the card on screen already is, or has just become, what came. */
 window.cinderellaMedia=function(old,fresh){
+  // A card may show another post beside its own: the question above an answer.
+  old=old.querySelector('.own')||old;fresh=fresh.querySelector('.own')||fresh;
   var box=old.querySelector('.mbox'),next=fresh.querySelector('.mbox');
   if(!box||!next)return false;
   var a=old.querySelector('.body'),b=fresh.querySelector('.body');
@@ -92,7 +94,7 @@ function poll(){
     var id=box.getAttribute('data-id');if(busy[id])return;busy[id]=1;
     fetch(base+'/card/'+id+qs,{credentials:'omit'}).then(function(r){return r.ok?r.json():null;}).then(function(d){
       busy[id]=0;if(!d||!d.html||state(box)!=='arriving')return;
-      var t=document.createElement('template');t.innerHTML=d.html;var next=t.content.querySelector('.mbox');
+      var t=document.createElement('template');t.innerHTML=d.html;var next=t.content.querySelector('.mbox[data-id="'+id+'"]');
       if(!next)return;if(state(next)==='ready')swap(box,next);else if(state(next)==='failed')fail(box);
     }).catch(function(){busy[id]=0;});
   });

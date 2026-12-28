@@ -2312,3 +2312,11 @@ has the same problem in the other direction (it suggests video channels).
 - **Two older posts of one minute.** "Start with the next post" leaves out everything up to the newest post that was
   counted. One written before that and delivered after it is left out as well.
 - **The way back on a phone** leaves the page and does not close the full screen.
+
+## The stream as a conversation (CCB-S6-048, D-314): what it leaves
+
+- [ ] **The website's own frame** has to send `cinderellaEmbedView` and may give the stream room (`room=1`). Its repository, its order.
+- [ ] **The announcements block and the page of a single post** still have the rows' look.
+- **A fan is pictures that follow each other.** Somebody else's post between two of them, or the end of a loaded page, makes two.
+- **"Skip" is gone from listening** in this look: the design has one button. The rows still have it.
+- **Not seen:** a real phone, Firefox and Safari, a screen reader.

@@ -149,6 +149,8 @@ export interface RenderContext {
   cursorPageSize: number;
   /** True after a report was filed (renders the confirmation banner; CCB-S2-009). */
   reported?: boolean;
+  /** Hidden fields the plain form carries on, so that a look asked for by its address stays. */
+  carry?: Readonly<Record<string, string>> | undefined;
   /**
    * Channels a visitor may narrow this surface to (CCB-S5-043, D-215).
    *
@@ -711,7 +713,7 @@ export function filterBar(ctx: RenderContext, view?: 'frame'): SafeHtml {
       ? html`<label class="date">${label}<input type="date" name="${name}" value="${value}" /></label>`
       : html`<input type="date" name="${name}" value="${value}" aria-label="${label} date" />`;
   const reset = view ? `${ctx.basePath}?view=${view}` : ctx.basePath;
-  return html`<form class="filters" method="get" action="${ctx.basePath}">${view ? html`<input type="hidden" name="view" value="${view}" />` : null}
+  return html`<form class="filters" method="get" action="${ctx.basePath}">${view ? html`<input type="hidden" name="view" value="${view}" />` : null}${Object.entries(ctx.carry ?? {}).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}" />`)}
     ${
       ef.search
         ? html`<input
@@ -1044,6 +1046,7 @@ export function documentHead(
   css: string,
   themeColor: string,
   autoMode: boolean,
+  mediaCss: string = MEDIA_CSS,
 ): SafeHtml {
   return html`<head>
         <meta charset="utf-8" />
@@ -1091,7 +1094,7 @@ export function documentHead(
         <style nonce="${nonce}">
           ${raw(css)}
         </style>
-        <style nonce="${nonce}">${raw(MEDIA_CSS)}</style>
+        ${mediaCss ? html`<style nonce="${nonce}">${raw(mediaCss)}</style>` : null}
       </head>`;
 }
 

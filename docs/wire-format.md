@@ -1068,3 +1068,22 @@ Measured on 7.2.0 on the host, with throwaway profiles and a channel of our own.
   channel, `g` a group, `a` an address, `i` an invitation, `r` a relay (from the source of simplexmq). The key alone
   names the channel; server name and `h` may differ. A long link (`/contact#/?...`) does not say what it is for.
 - `/_connect plan` answers with `groupSLinkData_.groupProfile`: `displayName` and `image`, a data address. No record is made.
+
+## What a website may tell a framed stream (CCB-S6-048, D-314)
+
+A frame that is as tall as its content does not know what the visitor sees. The stream finds out by itself, four times a second
+while it matters. A website that says it makes the listening bar follow without a delay:
+
+```js
+frame.contentWindow.postMessage({ cinderellaEmbedView: { top, height } }, STREAM_ORIGIN);
+```
+
+- `top`: how many CSS pixels of the frame lie above what is seen, at least 0. A header of the website that covers the top of the
+  window is counted as not seen. `height`: how many pixels of the frame are seen, 0 when none are.
+- When: once after `cinderellaEmbedReady`, then on scrolling and resizing, at most once per drawn frame, and after the website
+  changed the frame's height.
+- Only the framing window is listened to. Anything that is not two finite numbers is ignored.
+
+Two words in the address: `look=new` shows the conversation where the stream still has rows. `room=1` says that the frame is wider
+than the column by 60 pixels on each side (18 where the frame is 820 pixels wide or less); the stream then keeps that room empty
+beside its content, and the glow of the portrait and of the clock is not cut off at the frame's edge.

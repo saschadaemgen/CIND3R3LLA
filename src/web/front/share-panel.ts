@@ -20,6 +20,8 @@ export function sharePanel(
   title: string,
   share: { enabled: boolean; alwaysVisible: boolean; networks: readonly string[] },
   lang: string | undefined,
+  /** Drawn in the place of the word, which then stays as the button's name. */
+  icon?: SafeHtml,
 ): { action: SafeHtml; inline: SafeHtml } {
   const none = html``;
   if (!share.enabled) return { action: none, inline: none };
@@ -36,7 +38,7 @@ export function sharePanel(
   }
   return {
     action: html`<details class="share">
-      <summary>${t.share}</summary>
+      ${icon ? html`<summary aria-label="${t.share}" title="${t.share}">${icon}</summary>` : html`<summary>${t.share}</summary>`}
       <div class="share-panel" role="dialog" aria-label="${t.title}">
         <div class="share-head"><strong>${t.title}</strong><button type="button" class="share-close" aria-label="${t.close}">×</button></div>
         <div class="share-nets">${networks}</div>

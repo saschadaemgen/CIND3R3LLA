@@ -21,6 +21,14 @@ export interface EmbedSettings {
   };
   layout: 'list' | 'grid';
   /**
+   * How the posts look (CCB-S6-048): 'rows', one under the other as they always stood, or
+   * 'conversation', bubbles with the days between them. `?look=new` shows the second one
+   * whatever is stored here, so that it can be looked at first.
+   */
+  look: 'rows' | 'conversation';
+  /** Where this stream's days begin and end, as an IANA name (CCB-S6-048). */
+  timeZone: string;
+  /**
    * The seamless appearance (CCB-S6-004): inside a frame the stream has no chrome of its own
    * and reads as part of the host page. Off by default.
    */
@@ -187,6 +195,8 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
     colorText: '#0f172a',
   },
   layout: 'list',
+  look: 'rows',
+  timeZone: 'UTC',
   seamless: false,
   listenAlong: false,
   slideshow: { enabled: true, seconds: SLIDESHOW_SECONDS.default, trackId: null },
@@ -476,6 +486,17 @@ function normalizeSlideshow(
   };
 }
 
+/** A zone this server knows. Kept as it was written: the database knows some names by one spelling only. */
+export function isZone(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^[A-Za-z][A-Za-z0-9_+/-]{1,63}$/.test(v)) return false;
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: v });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeEmbedSettings(input: unknown): EmbedSettings {
   const d = DEFAULT_EMBED_SETTINGS;
   const o = asRecord(input);
@@ -497,6 +518,8 @@ export function normalizeEmbedSettings(input: unknown): EmbedSettings {
       colorText: color(theme['colorText'], d.theme.colorText),
     },
     layout,
+    look: o['look'] === 'conversation' ? 'conversation' : 'rows',
+    timeZone: isZone(o['timeZone']) ? o['timeZone'] : d.timeZone,
     seamless: bool(o['seamless'], d.seamless),
     listenAlong: bool(o['listenAlong'], d.listenAlong),
     slideshow: normalizeSlideshow(o['slideshow'], d.slideshow),

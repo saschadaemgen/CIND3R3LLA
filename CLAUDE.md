@@ -1092,6 +1092,13 @@ place that adds something in a REAL Chrome and fails where the new thing is out 
 middle; `ADDS_ONLY=desktop:adds` runs a part; it needs Chrome and Node 22 and is not in the offline set. **What adds one
 more of something is an `Adder` (`web/panel/add.ts`) and never a form in the page. A row, a table's row or a section of a
 list has an `id` that stays the same, or `panel-did.js` cannot tell what is new**),
+`verify:talk` (CCB-S6-048, D-314: the stream as a conversation without a browser: the question above an answer only while it is
+public, days and midnight in the stream's zone, what is withdrawn, colours that can be read, a report of a fan, the panel; about
+fifteen seconds). `npm run verify:talk-browser` measures the bubble against the operator's table and operates the page in a frame
+of another origin, in a REAL Chrome; `PART=measure AT=phone` runs a part; it needs Chrome and Node 22 and is not in the offline
+set. **The measures of the bubble are the operator's and binding: only `--u` changes. A post that is drawn a second time on a page
+carries `data-of`, or it stays when its post is withdrawn. A change of the list goes through `settle()`.** How it feels is seen by
+using it,
 `verify:asks` (CCB-S6-047, D-312): every step that asks, collected from the pages, with and without a
 script; no window of the browser's own anywhere in the panel; the pictures of channels and groups behind the
 sign-in. **A step that needs a question gets a `Question` (`web/panel/ask.ts`), never a script of its own,

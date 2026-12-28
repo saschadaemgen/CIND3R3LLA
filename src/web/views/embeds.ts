@@ -107,6 +107,8 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
       colorText: s('colorText'),
     },
     layout: s('layout'),
+    look: s('look'),
+    timeZone: s('timeZone'),
     seamless: s('seamless') === 'on',
     listenAlong: s('listenAlong') === 'on',
     slideshow: {
@@ -299,8 +301,20 @@ const CONTENTS: readonly (readonly [string, string])[] = [
   ['remove', 'Remove'],
 ];
 
-function lookSection(instance: EmbedInstance): SafeHtml {
+/** The time zones this server and its database both know. */
+async function zones(ctx: ViewContext): Promise<string[]> {
+  const { rows } = await ctx.db.query<{ name: string }>('SELECT name FROM pg_timezone_names');
+  const known = new Set(rows.map((r) => r.name));
+  return ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC' && known.has(z))];
+}
+
+function lookSection(instance: EmbedInstance, timeZones: readonly string[]): SafeHtml {
   const s = instance.settings;
+  const talk = s.look === 'conversation';
+  const arrangements = [
+    ['list', 'A list, one post under the other'],
+    ['grid', 'A grid of tiles'],
+  ] as [string, string][];
   return section({
     title: 'How it looks',
     id: 'look',
@@ -328,17 +342,41 @@ function lookSection(instance: EmbedInstance): SafeHtml {
         ),
       }),
       row({
-        label: 'Arrangement',
-        hint: "How the posts are laid out on the stream's own page.",
+        label: 'How the posts look',
+        hint: html`Rows, or a conversation: bubbles, a member's on the left and hers on the right, with the days
+          between them and her latest exchange large at the top. It holds for the stream's own page, inside a website
+          and in the short form.${talk
+            ? ''
+            : html` <a href="/embed/${instance.id}?look=new" target="_blank" rel="noopener">Look at the conversation</a>
+                first: visitors keep the rows until you choose it here.`}`,
         control: field.select(
-          'layout',
-          s.layout,
+          'look',
+          s.look,
           [
-            ['list', 'A list, one post under the other'],
-            ['grid', 'A grid of tiles'],
+            ['rows', 'Rows'],
+            ['conversation', 'A conversation'],
           ],
-          { def: SHIPPED.layout },
+          { def: SHIPPED.look },
         ),
+      }),
+      row({
+        label: 'Arrangement',
+        id: 's-layout',
+        hint: "How the rows are laid out on the stream's own page.",
+        ...(talk
+          ? {
+              blocked: 'A conversation has one arrangement. Choose "Rows" above first.',
+              // What is stored goes along, so that saving the page does not forget it.
+              control: html`<input type="hidden" name="layout" value="${s.layout}" /><span class="rh"
+                  >${arrangements.find(([v]) => v === s.layout)?.[1] ?? ''}</span
+                >`,
+            }
+          : { control: field.select('layout', s.layout, arrangements, { def: SHIPPED.layout }) }),
+      }),
+      row({
+        label: 'Time zone',
+        hint: 'Where the days of this stream begin and end, and what time stands beside a post. The conversation uses it: its midnight, its bars of days and its times. The rows give the time in UTC.',
+        control: field.select('timeZone', s.timeZone, [...new Set([...timeZones, s.timeZone])].map((z) => [z, z.replaceAll('_', ' ')] as [string, string]), { def: SHIPPED.timeZone }),
       }),
       row({
         label: 'Accent colour',
@@ -357,19 +395,19 @@ function lookSection(instance: EmbedInstance): SafeHtml {
       }),
       row({
         label: 'Part of the website',
-        hint: 'Inside a frame on a website the stream then blends into the page around it: it has no title, intro or light and dark switch of its own, shows flat posts on the background colour, and grows with its content. Opened at its own address it is still the complete page. "Light or dark", the arrangement and the share bar do not apply inside the frame.',
+        hint: 'Inside a frame on a website the stream then blends into the page around it: it has no title, intro or light and dark switch of its own, shows the posts on the background colour, and grows with its content. Opened at its own address it is still the complete page. "Light or dark" and the arrangement do not apply inside the frame.',
         control: field.toggle('seamless', s.seamless, { def: SHIPPED.seamless }),
       }),
       row({
         label: "Members' profile pictures",
-        hint: `Shows the picture of a member who agreed to it beside their posts, where the stream is part of a website.${
-          s.seamless ? '' : ' It shows nowhere right now, because "Part of the website" is off.'
+        hint: `Shows the picture of a member who agreed to it beside their posts: in the conversation everywhere, in the rows where the stream is part of a website.${
+          s.seamless || talk ? '' : ' It shows nowhere right now, because "Part of the website" is off.'
         }`,
         control: field.toggle('memberPictures', s.memberPictures, { def: SHIPPED.memberPictures }),
       }),
       row({
         label: 'Say what she is on her own messages',
-        hint: 'Puts a label after her name on her own messages in this stream. The label and where it leads are under Advanced.',
+        hint: `Puts a label after her name on her own messages, on the stream's own page. The label and where it leads are under Advanced.`,
         control: field.toggle('attr_enabled', s.attribution.enabled, { def: SHIPPED.attribution.enabled }),
       }),
     ],
@@ -426,7 +464,7 @@ function visitorsSection(s: EmbedSettings): SafeHtml {
       }),
       row({
         label: 'Filter by time',
-        hint: 'Visitors can narrow the stream to a span of days.',
+        hint: 'Visitors can narrow the stream to a span of days. In the conversation this is also the bar for each day, with its number of posts.',
         control: field.toggle('f_byTime', s.filters.byTime, { def: SHIPPED.filters.byTime }),
       }),
       row({
@@ -448,7 +486,7 @@ function visitorsSection(s: EmbedSettings): SafeHtml {
       }),
       row({
         label: 'Share bar',
-        hint: 'Under every post: links to share it, and one to copy its address. Every target is a plain link that is opened on a press, with no outside script and no tracking. Which targets are offered is under Advanced.',
+        hint: 'At every post: links to share it, and one to copy its address. In the conversation a round button beside the bubble opens them. Every target is a plain link that is opened on a press, with no outside script and no tracking. Which targets are offered is under Advanced.',
         control: field.toggle('sh_enabled', s.share.enabled, { def: SHIPPED.share.enabled }),
       }),
       row({
@@ -458,7 +496,7 @@ function visitorsSection(s: EmbedSettings): SafeHtml {
       }),
       row({
         label: 'Listen along',
-        hint: `Offers visitors a "Listen along" switch. It is off when a page loads; once a visitor presses it, songs she plays from then on start by themselves in the stream. It is not offered in the short form for a home page.${
+        hint: `In the rows visitors get a "Listen along" switch above the stream. In the conversation "Listen too" stands beside the song while she plays one, and a visitor joins it there. It is off when a page loads; once pressed, the songs she plays after that start by themselves. It is not offered in the short form for a home page.${
           s.media.voice ? '' : ' Right now her songs have no sound in this stream, because "Voice messages" is left out under Kinds of posts.'
         }`,
         control: field.toggle('listenAlong', s.listenAlong, { def: SHIPPED.listenAlong }),
@@ -467,7 +505,7 @@ function visitorsSection(s: EmbedSettings): SafeHtml {
     advanced: [
       row({
         label: 'Share bar always visible',
-        hint: 'Otherwise it appears when the pointer is over a post. On a touch screen it is always visible.',
+        hint: 'Otherwise it appears when the pointer is over a post. On a touch screen it is always visible in the rows, and comes with a tap on a bubble in the conversation, where this holds for the report button too.',
         control: field.toggle('sh_always', s.share.alwaysVisible, { def: SHIPPED.share.alwaysVisible }),
       }),
       ...SHARE_NETWORKS.map((n) =>
@@ -751,8 +789,8 @@ ${embedSnippet(origin, instance.id)}</textarea
       row({
         label: 'Short form for a home page',
         id: 'website-teaser',
-        hint: html`Add <code>?view=teaser</code> to the address in the snippet: the five newest posts, without the
-          filters. ${s.seamless
+        hint: html`Add <code>?view=teaser</code> to the address in the snippet: the newest posts, without the
+          filters. In the conversation they come in by themselves, one after another. ${s.seamless
             ? ''
             : 'It needs "Part of the website" under How it looks, which is off; until then that address shows the ordinary page.'}`,
       }),
@@ -1022,7 +1060,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       // ONE settings form around every section that holds a setting (see the head of this file).
       const settings = html`<form class="bleed" method="post" action="/embeds/${instance.id}" data-save>
         <input type="hidden" name="_csrf" value="${csrf}" />
-        ${lookSection(instance)}${saveHere}
+        ${lookSection(instance, await zones(ctx))}${saveHere}
         ${groupsSection(instance.id, choices, s.groupIds, rooms.length > 0, faces)}${saveHere}
         ${channelsSection({
           faces,

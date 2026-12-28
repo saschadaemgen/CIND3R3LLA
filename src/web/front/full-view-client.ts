@@ -757,8 +757,10 @@ function say(m){if(!UP)return;try{UP.postMessage(m,'*');}catch(e){}}
 function opener(t){return t&&t.closest?t.closest('[data-view]'):null;}
 /* A post of words opens nothing by itself, but the slideshow comes past it: its words are what
    stands for it in the row. */
-function byToken(t){if(!isTok(t))return null;var el=D.querySelector('[data-view="'+t+'"]');if(el)return el;var m=/^m([0-9]+)$/.exec(t);return m?D.querySelector('#msg-'+m[1]+' .body'):null;}
-function pic(el){var b=el.closest('.mbox');if(b)return b;return el.tagName==='A'?(el.querySelector('img')||el):el;}
+function byToken(t){if(!isTok(t))return null;var all=D.querySelectorAll('[data-view="'+t+'"]'),el=null;/* A post can stand on the page twice: the one that is seen counts. */
+  for(var i=0;i<all.length&&!el;i++)if(all[i].getClientRects().length)el=all[i];el=el||all[0];if(el)return el;
+  var m=/^m([0-9]+)$/.exec(t);return m?D.querySelector('#msg-'+m[1]+' .own .body')||D.querySelector('#msg-'+m[1]+' .body'):null;}
+function pic(el){var b=el.closest('.fan .p')||el.closest('.love')||el.closest('.mbox');if(b)return b;return el.tagName==='A'?(el.querySelector('img')||el):el;}
 function rectOf(el){var r=pic(el).getBoundingClientRect();return {x:r.left,y:r.top,w:r.width,h:r.height};}
 function rowVideo(el){var b=el.closest('.mbox');return b?b.querySelector('video[data-view]:not(.gif-video)'):null;}
 

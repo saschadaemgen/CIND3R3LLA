@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 312 decisions</strong> — newest first. Highest allocated: <strong>D-313</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 313 decisions</strong> — newest first. Highest allocated: <strong>D-314</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-314 | The stream can be a conversation: a look, not another stream | IMPLEMENTED |
 | D-313 | A channel goes into a group by a switch, and adding something is a screen of its own | IMPLEMENTED |
 | D-312 | The panel changes pages calmly, asks in the button's place, and shows whose channel it is | IMPLEMENTED |
 | D-311 | A channel says its state, is connected again with one press, and is removed without a trace | IMPLEMENTED |
@@ -340,6 +341,38 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-314 - The stream can be a conversation: a look, not another stream
+
+**Status: IMPLEMENTED** (CCB-S6-048, no migration). The operator accepted a design in which the public stream reads like the
+chat it comes from, and gave the measures of its bubble, which he had worked on for a long time.
+
+- **It is a look, switched on per stream** (`look`: `rows` or `conversation`, rows by default), for the framed view, the
+  teaser and the stream's own page. `?look=new` shows it before a stream has it. The rows stay, unchanged.
+- **The data path is the old one.** The same reads, the same selection, the same gate, and the shared stream client with
+  ten seams (`TALK_STREAM_SCRIPT`), each of which refuses to apply quietly when the client changes. **Rejected:** a client of
+  its own, because withdrawing a post is the one thing that may not exist twice.
+- **The bubble is one number.** Every measure is a multiple of `--u`, so a size is changed in one place, and
+  `verify:talk-browser` holds each of them against the operator's table at three widths and in the teaser. The space around the
+  picture is measured from pixels. The soft edge of the cut is centred on the measure; in the reference it lay outside it,
+  which made the space 2.05 instead of 1.8.
+- **What stands on a page twice is asked about.** The question above an answer, "right now" and the best of a day are copies.
+  The live check takes their ids (`also=`) and answers with those still public, so a withdrawn question leaves an open page
+  even where its own row was never loaded. **Rejected:** putting the parent into the row's marker, which decides publication
+  anew for every row.
+- **One post is one row, also where pictures lie as a fan.** SimpleX sends pictures chosen together as messages of their own.
+  The page puts neighbours of one sender within two minutes together, and each stays a post of its own that can be
+  withdrawn. A report of a fan names all of them.
+- **A stream has a time zone** (`timeZone`, UTC by default). Midnight, the bars of the days and "since" and "until" go by it in
+  this look. The rows go on saying UTC.
+- **The dots are honest.** They stand only while an answer that has really just arrived is being put in. The teaser goes round
+  with old posts and has none.
+- **Nothing depends on the website.** What is on the screen comes from an observer without a root, which also sees through a
+  frame of another origin. A website may say it exactly (`cinderellaEmbedView`), and then the bar at the bottom follows
+  without a delay.
+- **"Arrangement" is the one setting without a meaning in this look.** The panel says so and keeps what was stored.
+
 ---
 
 ### D-313 - A channel goes into a group by a switch, and adding something is a screen of its own

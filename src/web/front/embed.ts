@@ -29,7 +29,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { songLevels } from '../../plugins/music/levels.js';
 import { getPlayableTrack, getTrack } from '../../plugins/music/store.js';
 import type { Track } from '../../plugins/music/store.js';
-import { getEmbedInstance, listEmbedInstances, noteStreamVisit, type EmbedSettings } from '../../db/embeds.js';
+import { DEFAULT_EMBED_SETTINGS, getEmbedInstance, listEmbedInstances, noteStreamVisit, type EmbedSettings } from '../../db/embeds.js';
+import { bestOfDays, dayIn, herNewest, postsPerDay, stillThere } from '../../db/stream-days.js';
 import { VIDEO_FRAME_ORIGIN } from '../../media/video.js';
 import { ensureDerivative } from '../../media/pipeline.js';
 import { recordMediaFailure } from '../../media/failures.js';
@@ -52,6 +53,8 @@ import {
   listRatedState,
   publishedLastmod,
   selectionFilters,
+  streamHash as hashOfItems,
+  type PublicItem,
   type StreamSelection,
   type ArchiveType,
   type CursorDir,
@@ -90,6 +93,7 @@ import {
   renderSeamlessPage,
   type SeamlessView,
 } from './seamless.js';
+import { nightTemplates, renderTalkCards, renderTalkPage, speaks, TALK_TEASER_SIZE, type BubbleOpts } from './talk.js';
 import {
   buildFeedXml,
   buildOgSvg,
@@ -134,6 +138,10 @@ const PAGE_RATE_PER_MIN = 240;
 /** Per-IP ceiling for the public report endpoint (CCB-S2-009) — far stricter than the
  * poll, since a report is a rare deliberate action and the surface is abuse-prone. */
 const REPORT_RATE_PER_MIN = 10;
+/** As many posts as one report may name: the pictures of one fan. */
+const REPORT_POSTS = 12;
+/** As many posts as a live check may ask about beside its list. */
+const ALSO_CAP = 120;
 
 /** True for any path the public front owns (skip admin headers/auth/IP/rate-limit). */
 export function isPublicFront(path: string): boolean {
@@ -178,6 +186,12 @@ interface EmbedQuery {
   show?: string;
   /** With `view=lightbox`: the item the view opens by itself. */
   item?: string;
+  /** 'new': the conversation look, before the stream itself has it (CCB-S6-048). */
+  look?: string;
+  /** '1': the website left room beside the frame, so that what glows is not cut off. */
+  room?: string;
+  /** `/state`: posts the page shows a second time, by id (CCB-S6-048). */
+  also?: string;
   /** 'top-today', 'top-week' or 'top-all': best rated first, over that period (CCB-S6-031). */
   sort?: string;
   /** `/state` of such a list: the posts the page holds, in the order it shows them. */
@@ -295,6 +309,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     // Seamless only where the setting is on AND the page is framed or asks for it: the
     // instance's own address opened directly stays a complete page (CCB-S6-004).
     const view = seamlessView(s, req.query, req.headers['sec-fetch-dest']);
+    if (talks(s, req.query)) return await sendTalkPage(req, reply, instance, view, basePath);
     const resolved = resolveView(s, req.query);
     const enabledTypes = resolved.enabledTypes;
     // The teaser is the newest five and nothing else: a visitor's filters do not apply.
@@ -539,14 +554,23 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       attribution: instance.settings.attribution,
       lang: (req.query as { lang?: string }).lang === 'de' ? 'de' : 'en',
     };
+    const talk = talks(instance.settings, req.query as EmbedQuery);
     const seamless =
-      seamlessView(instance.settings, req.query as EmbedQuery, undefined) !== null;
+      talk || seamlessView(instance.settings, req.query as EmbedQuery, undefined) !== null;
     await decorateItems(ctx.db, ctx.cfg.mediaRoot, [item], instance.settings, seamless, {
+      asked: talk,
       lang: (req.query as { lang?: string }).lang,
       stripOn: ctx.archive.get().stripMediaMetadata,
       live: true,
     });
     const render = seamless ? renderSeamlessCards : renderCards;
+    if (talk) {
+      const o = bubbleOpts(instance.settings, req.query as EmbedQuery, `${origin}/embed/${instance.id}`);
+      reply.header('cache-control', 'no-store');
+      reply.header('x-content-type-options', 'nosniff');
+      reply.type('application/json; charset=utf-8');
+      return { html: renderTalkCards([item], o).toString() };
+    }
     reply.header('cache-control', 'no-store');
     reply.header('x-content-type-options', 'nosniff');
     reply.type('application/json; charset=utf-8');
@@ -626,8 +650,11 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       reply.header('x-content-type-options', 'nosniff');
       reply.type('application/json; charset=utf-8');
 
+      // What the page shows a second time is asked about under the same rules (CCB-S6-048).
+      const asked = typeof req.query.also === 'string' ? shownIds(req.query.also).slice(0, ALSO_CAP) : [];
+      const also = asked.length > 0 ? { also: await stillThere(ctx.db, enabledTypes, asked, instance.settings) } : {};
       if (filters.rated && typeof req.query.ids === 'string') {
-        return listRatedState(ctx.db, enabledTypes, filters, shownIds(req.query.ids), req.query.more === '1');
+        return { ...(await listRatedState(ctx.db, enabledTypes, filters, shownIds(req.query.ids), req.query.more === '1')), ...also };
       }
       const bottom = typeof req.query.cursor === 'string' ? decodeCursor(req.query.cursor) : null;
       if (bottom) {
@@ -640,10 +667,10 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
           top,
           SPAN_CAP,
         );
-        return { hash: span.hash, ids: span.ids, markers: span.markers, hasNewer: span.hasNewer };
+        return { hash: span.hash, ids: span.ids, markers: span.markers, hasNewer: span.hasNewer, ...also };
       }
       const state = await listPublishedIds(ctx.db, enabledTypes, filters);
-      return { hash: state.hash, ids: state.ids, markers: state.markers, hasNewer: false };
+      return { hash: state.hash, ids: state.ids, markers: state.markers, hasNewer: false, ...also };
     },
   );
 
@@ -673,7 +700,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         filters,
         cursor,
         dir,
-        seamlessView(instance.settings, req.query, undefined) === null
+        !talks(instance.settings, req.query) && seamlessView(instance.settings, req.query, undefined) === null
           ? CURSOR_PAGE_SIZE
           : SEAMLESS_PAGE_SIZE,
       );
@@ -691,6 +718,19 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         attribution: instance.settings.attribution,
         lang: (req.query as { lang?: string }).lang === 'de' ? 'de' : 'en',
       };
+      if (talks(instance.settings, req.query)) {
+        const s = instance.settings;
+        const o = bubbleOpts(s, req.query, `${origin}/embed/${instance.id}`);
+        const at = chunk.items.map((it) => it.sentAt);
+        await decorateItems(ctx.db, ctx.cfg.mediaRoot, chunk.items, s, true, { asked: true, lang: o.lang, stripOn: ctx.archive.get().stripMediaMetadata });
+        const nights = isChosen(filters) ? new Map<string, PublicItem[]>() : await nightsOf(s, enabledTypes, filters, at, o.lang);
+        return {
+          ...(cursor === null ? { total: await countPublished(ctx.db, enabledTypes, filters) } : {}),
+          html: `${renderTalkCards(chunk.items, o).toString()}${nightTemplates(nights, o).toString()}`,
+          nextCursor: chunk.nextCursor,
+          hasMore: chunk.hasMore,
+        };
+      }
       const seamless = seamlessView(instance.settings, req.query, undefined) !== null;
       await decorateItems(ctx.db, ctx.cfg.mediaRoot, chunk.items, instance.settings, seamless, {
         lang: (req.query as { lang?: string }).lang,
@@ -706,6 +746,147 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       };
     },
   );
+
+  // --- The conversation look (CCB-S6-048, D-314) ---
+
+  /** The best rated posts of the days these moments lie in, without today's, which is not over. */
+  const nightsOf = async (
+    s: EmbedSettings,
+    enabledTypes: readonly ArchiveType[],
+    f: PublicFilters,
+    moments: readonly string[],
+    lang: string | undefined,
+  ): Promise<Map<string, PublicItem[]>> => {
+    const today = dayIn(new Date(), s.timeZone);
+    const days = [...new Set(moments.map((m) => dayIn(new Date(m), s.timeZone)))].filter((d) => d !== today);
+    const nights = s.showReactions
+      ? await bestOfDays(ctx.db, enabledTypes, f, s, s.timeZone, days)
+      : new Map<string, PublicItem[]>(days.map((d) => [d, []]));
+    const all = [...nights.values()].flat();
+    const kept = await decorateItems(ctx.db, ctx.cfg.mediaRoot, [...all], s, true, { lang, stripOn: ctx.archive.get().stripMediaMetadata });
+    for (const [day, best] of nights) nights.set(day, best.filter((it) => kept.includes(it)));
+    return nights;
+  };
+
+  async function sendTalkPage(
+    req: FastifyRequest<{ Querystring: EmbedQuery }>,
+    reply: FastifyReply,
+    instance: NonNullable<Awaited<ReturnType<typeof getEmbedInstance>>>,
+    seamless: SeamlessView | null,
+    basePath: string,
+  ): Promise<unknown> {
+    const s = instance.settings;
+    const view = seamless ?? 'page';
+    const teaser = view === 'teaser';
+    const { enabledTypes, filters: asked } = resolveView(s, req.query);
+    const filters: PublicFilters = teaser ? { page: 1, pageSize: TALK_TEASER_SIZE, ...selectionFilters(s), zone: s.timeZone } : asked;
+    const o = { ...bubbleOpts(s, req.query, basePath), labelled: view === 'page' };
+    const stripOn = ctx.archive.get().stripMediaMetadata;
+    const chosen = isChosen(filters);
+
+    // Three lanes beside each other and not eight questions one after the other: a page waits for
+    // the longest and leaves most of the database's connections to everybody else.
+    const posts = (async () => {
+      const { items, total } = await listPublishedItems(ctx.db, enabledTypes, filters);
+      // The same value the live check gives for these rows, without asking for them again.
+      const hash = hashOfItems(items);
+      const at = items.map((it) => it.sentAt);
+      const last = items[items.length - 1]?.cursor ?? '';
+      const listed = items.length;
+      await decorateItems(ctx.db, ctx.cfg.mediaRoot, items, s, true, { asked: true, lang: o.lang, stripOn });
+      const plain = !teaser && !chosen;
+      const nights = plain ? await nightsOf(s, enabledTypes, filters, at, o.lang) : new Map<string, PublicItem[]>();
+      let now: PublicItem | null = null;
+      if (!teaser && filters.page === 1) {
+        now = (plain ? items.find(speaks) : undefined) ?? null;
+        if (now === null) {
+          const older = await herNewest(ctx.db, enabledTypes, selectionFilters(s), s);
+          await decorateItems(ctx.db, ctx.cfg.mediaRoot, older, s, true, { asked: true, lang: o.lang, stripOn });
+          now = older.find(speaks) ?? null;
+        }
+      }
+      return { items, total, hash, last, listed, nights, now };
+    })();
+    const chooser = (async () => ({
+      sources: teaser ? [] : await offeredSources(ctx.db, s, enabledTypes),
+      days: teaser || !s.filters.byTime ? [] : await postsPerDay(ctx.db, enabledTypes, filters, s.timeZone),
+    }))();
+    const rest = (async () => ({
+      ogImageId: await latestPublishedImageId(ctx.db, enabledTypes, s),
+      show: s.slideshow.enabled && !teaser ? { slideshow: (await buildShowStart(viewRequest(s, basePath, req.query))) !== null } : {},
+      size: s.groupSize.show && !teaser ? { size: await sizeNow(s) } : {},
+    }))();
+    const [p, c, r] = await Promise.all([posts, chooser, rest]);
+
+    const pageCount = Math.max(1, Math.ceil(p.total / PAGE_SIZE));
+    const nonce = randomBytes(16).toString('base64');
+    const video = { embed: s.video.embed, providers: s.video.providers, showNotice: s.video.showNotice };
+    const preview = s.look !== 'conversation';
+    applyEmbedHeaders(reply, nonce, video.embed && video.providers.includes('youtube') && s.media.link, true);
+    reply.type('text/html; charset=utf-8');
+    if (s.seamless) reply.header('vary', 'sec-fetch-dest');
+    return renderTalkPage(
+      {
+        presentation: { template: 'default', theme: s.theme, layout: s.layout },
+        enabledFilters: s.filters,
+        filters,
+        items: p.items,
+        total: p.total,
+        page: filters.page,
+        pageCount,
+        basePath,
+        origin,
+        seo: resolveSeoHead({
+          instance, seo: s.seo, filters, items: p.items, total: p.total, origin, basePath,
+          canonicalUrl: `${basePath}${canonicalQuery(filters)}`, ogImageId: r.ogImageId, page: filters.page, pageCount,
+        }),
+        nonce,
+        showDownload: s.player.showDownload,
+        video,
+        share: s.share,
+        attribution: s.attribution,
+        streamHash: p.hash,
+        nextCursor: p.last,
+        hasMore: (filters.page - 1) * filters.pageSize + p.listed < p.total,
+        windowCap: WINDOW_CAP,
+        cursorPageSize: SEAMLESS_PAGE_SIZE,
+        reported: req.query.reported === '1',
+        sources: c.sources,
+        scope: 'stream',
+        lang: o.lang,
+        kinds: filterKinds(s.media),
+        sort: sortOffered(s),
+        listenAlong: s.listenAlong && !teaser,
+        ...(preview ? { carry: { look: 'new' } } : {}),
+        ...r.show,
+        ...r.size,
+      },
+      {
+        view,
+        zone: s.timeZone,
+        days: c.days,
+        nights: p.nights,
+        now: p.now,
+        chosen,
+        preview,
+        room: req.query.room === '1' && view === 'frame',
+        alwaysActs: s.share.alwaysVisible,
+      },
+      DEFAULT_EMBED_SETTINGS.theme,
+    );
+  }
+
+  // How many posts each day has under what is chosen, for the bars. Numbers of what is public.
+  app.get<{ Params: { id: string }; Querystring: EmbedQuery }>('/embed/:id/days', async (req, reply) => {
+    if (!pageAllowed(reply, req.ip)) return { error: 'rate_limited' };
+    reply.header('cache-control', 'no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.type('application/json; charset=utf-8');
+    const s = (await getEmbedInstance(ctx.db, req.params.id))?.settings;
+    if (!s?.filters.byTime || !talks(s, req.query)) return reply.code(404).send({ error: 'not_found' });
+    const { enabledTypes, filters } = resolveView(s, req.query);
+    return { days: await postsPerDay(ctx.db, enabledTypes, filters, s.timeZone) };
+  });
 
   // --- The full view (CCB-S6-025, D-286) ---
   //
@@ -851,7 +1032,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
   // enum/length validation. Same-origin plain <form> POST (CSP form-action 'self').
   app.post<{
     Params: { id: string };
-    Body: { msg?: string; reason?: string; note?: string; view?: string };
+    Body: { msg?: string | string[]; reason?: string; note?: string; view?: string };
   }>(
     '/embed/:id/report',
     async (req, reply) => {
@@ -878,23 +1059,38 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       if (!(REPORT_REASONS as readonly string[]).includes(reason)) {
         return reply.code(400).type('text/plain').send('Invalid reason');
       }
-      const msgId = Number.parseInt(typeof body.msg === 'string' ? body.msg : '', 10);
+      // Pictures sent together stand as one, so a report of them names each (CCB-S6-048).
+      const [first, ...others] = [body.msg].flat().filter((v): v is string => typeof v === 'string').slice(0, REPORT_POSTS);
+      for (const other of others) await fileReport(instance.settings, req.ip, other, reason as ReportReason, body.note);
+      await fileReport(instance.settings, req.ip, first ?? '', reason as ReportReason, body.note);
+      return confirm();
+    },
+  );
+
+  async function fileReport(
+    s: EmbedSettings,
+    ip: string,
+    msg: string,
+    reason: ReportReason,
+    said: unknown,
+  ): Promise<void> {
+      const msgId = Number.parseInt(msg, 10);
       // Upper bound too (CCB-S3-021 follow-up): an out-of-BIGINT-range id would raise
       // in isPublished's query; the neutral confirm keeps it from being a 500 oracle.
-      if (!Number.isInteger(msgId) || msgId < 1 || msgId > Number.MAX_SAFE_INTEGER) return confirm();
+      if (!Number.isInteger(msgId) || msgId < 1 || msgId > Number.MAX_SAFE_INTEGER) return;
       // Consent gate: only currently-published items are reportable (D-016), and only
       // those this instance shows (CCB-S6-001).
-      if (!(await isPublished(ctx.db, msgId, instance.settings))) return confirm();
+      if (!(await isPublished(ctx.db, msgId, s))) return;
 
-      const noteRaw = typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : '';
+      const noteRaw = typeof said === 'string' ? said.trim().slice(0, 1000) : '';
       const note = noteRaw.length > 0 ? noteRaw : null;
       const nowIso = new Date().toISOString();
       const utcDate = nowIso.slice(0, 10);
-      const hash = reporterHash(ctx.adminCfg.sessionSecret, req.ip, msgId, utcDate);
-      const source = reporterSourceToken(ctx.adminCfg.sessionSecret, req.ip, nowIso.slice(0, 7));
+      const hash = reporterHash(ctx.adminCfg.sessionSecret, ip, msgId, utcDate);
+      const source = reporterSourceToken(ctx.adminCfg.sessionSecret, ip, nowIso.slice(0, 7));
       const created = await createReport(ctx.db, {
         messageId: msgId,
-        reason: reason as ReportReason,
+        reason,
         note,
         reporterHash: hash,
         reporterSource: source,
@@ -915,11 +1111,9 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       if (created && reason === 'illegal') {
         await placeEvidenceHold(ctx, msgId, source);
       }
-      // Unconditional and identical either way. Anything that varied with whether a
-      // hold was placed would turn this form into a probe for which items are held.
-      return confirm();
-    },
-  );
+      // Nothing is returned: anything that varied with whether a report was stored or a hold
+      // was placed would turn this form into a probe for which items are held.
+  }
 
   /**
    * Places an evidence hold for an illegal-content report (CCB-S3-013 Part B).
@@ -1150,7 +1344,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     async (req, reply) => {
       const instance = await getEmbedInstance(ctx.db, req.params.id);
       const picture =
-        instance?.settings.seamless && instance.settings.memberPictures
+        instance && (instance.settings.seamless || talks(instance.settings, req.query as EmbedQuery)) && instance.settings.memberPictures
           ? await getMemberPicture(ctx.db, req.params.publicId, instance.settings.groupIds)
           : null;
       reply.header('cache-control', 'no-store');
@@ -1176,15 +1370,17 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
   app.get<{ Params: { id: string } }>('/embed/:id/avatar', async (req, reply) => {
     const instance = await getEmbedInstance(ctx.db, req.params.id);
     const gone = (): unknown => reply.code(404).type('text/plain').send('Not found');
-    if (!instance?.settings.seamless) return gone();
+    if (!instance || !(instance.settings.seamless || talks(instance.settings, req.query as EmbedQuery))) return gone();
+    // 'large': her portrait beside "right now".
+    const px = (req.query as { size?: string }).size === 'large' ? 760 : 96;
     const { rows } = await ctx.db.query<{ avatar_path: string | null }>(
       'SELECT avatar_path FROM cinderella_bot_profiles WHERE enabled ORDER BY id LIMIT 1',
     );
     const own = rows[0]?.avatar_path;
     const file = own ? resolve(ctx.cfg.assetRoot, own) : ctx.cfg.avatarPath;
     try {
-      const png = await openPicture(await readFile(file)).rotate().resize(96, 96, { fit: 'cover' }).png().toBuffer();
-      reply.header('content-type', 'image/png');
+      const png = await openPicture(await readFile(file)).rotate().resize(px, px, { fit: 'cover' })[px === 96 ? 'png' : 'webp']().toBuffer();
+      reply.header('content-type', px === 96 ? 'image/png' : 'image/webp');
       reply.header('x-content-type-options', 'nosniff');
       reply.header('cache-control', 'public, max-age=300');
       return reply.send(png);
@@ -1311,6 +1507,30 @@ function seamlessView(
   return fetchDest === 'iframe' || fetchDest === 'frame' ? 'frame' : null;
 }
 
+/** Whether a request gets the conversation look: the stream has it, or its address asks to see it. */
+function talks(s: EmbedSettings, qs: EmbedQuery): boolean {
+  return s.look === 'conversation' || qs.look === 'new';
+}
+
+/** Whether a visitor narrowed or reordered the stream. */
+function isChosen(f: PublicFilters): boolean {
+  return !!(f.type ?? f.since ?? f.until ?? f.q ?? f.rated ?? f.from) || (f.channels?.length ?? 0) > 0;
+}
+
+function bubbleOpts(s: EmbedSettings, qs: EmbedQuery, basePath: string): BubbleOpts {
+  return {
+    basePath,
+    zone: s.timeZone,
+    showDownload: s.player.showDownload,
+    video: { embed: s.video.embed, providers: s.video.providers, showNotice: s.video.showNotice },
+    share: s.share,
+    attribution: s.attribution,
+    lang: (qs as { lang?: string }).lang === 'de' ? 'de' : 'en',
+    preview: s.look !== 'conversation',
+    labelled: qs.view === 'page',
+  };
+}
+
 /** Sends one file, honouring a byte range (WebKit needs it to play and seek). */
 async function sendFileRange(
   req: FastifyRequest,
@@ -1410,7 +1630,8 @@ function resolveView(
 ): { enabledTypes: ArchiveType[]; filters: PublicFilters } {
   const enabledTypes = ARCHIVE_TYPES.filter((t) => s.media[t]);
   // The teaser is the newest posts and nothing else, in every request it makes (CCB-S6-014).
-  if (qs.view === 'teaser') qs = { view: 'teaser' };
+  if (qs.view === 'teaser') qs = { view: 'teaser', ...(qs.look === undefined ? {} : { look: qs.look }) };
+  const zone = talks(s, qs) ? s.timeZone : undefined;
   const rawType = typeof qs.type === 'string' ? qs.type : '';
   // 'music' is a kind of its own (CCB-S6-006): song posts, which are text rows.
   const type: ArchiveType | 'music' | undefined = !s.filters.byType
@@ -1438,6 +1659,7 @@ function resolveView(
     // The instance's own limit (CCB-S6-001), from settings and never from the query.
     ...selectionFilters(s),
     ...(type ? { type } : {}),
+    ...(zone === undefined ? {} : { zone }),
     ...(since ? { since } : {}),
     ...(until ? { until } : {}),
     ...(q ? { q } : {}),

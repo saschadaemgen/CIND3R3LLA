@@ -69,7 +69,7 @@ export async function decorateItems(
   items: PublicItem[],
   s: EmbedSettings,
   seamless: boolean,
-  opts: { stripOn: boolean; lang?: unknown; live?: boolean; now?: number },
+  opts: { stripOn: boolean; lang?: unknown; live?: boolean; now?: number; asked?: boolean },
 ): Promise<PublicItem[]> {
   const parentIds = seamless ? items.flatMap((i) => (i.replyToId === null ? [] : [i.replyToId])) : [];
   // Through the same gate as everything else: an unpublished parent is not quoted.
@@ -95,6 +95,14 @@ export async function decorateItems(
           }
         : null;
     }
+  }
+  if (opts.asked === true) {
+    // The question above an answer is a whole message of its own, drawn like any other. One step
+    // and no further: what the question itself answered is not asked for.
+    const shown = [...parents.values()].filter((p) => s.media[p.type]);
+    for (const p of shown) p.replyToId = null;
+    const kept = await decorateItems(db, mediaRoot, shown, s, seamless, { ...opts, asked: false });
+    for (const it of items) it.asked = it.replyToId === null ? undefined : kept.find((p) => p.id === it.replyToId);
   }
   await placeSources(db, items, s);
   const cards = items.flatMap((it) =>

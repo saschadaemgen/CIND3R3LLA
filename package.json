@@ -203,6 +203,8 @@
     "verify:one-book": "tsx scripts/verify-one-book.ts",
     "verify:smooth": "tsx scripts/verify-smooth.ts",
     "verify:seamless": "tsx scripts/verify-seamless.ts",
+    "verify:talk": "tsx scripts/verify-talk.ts",
+    "verify:talk-browser": "tsx scripts/verify-talk-browser.ts",
     "verify:full-view": "tsx scripts/verify-full-view.ts",
     "verify:full-view-browser": "tsx scripts/verify-full-view-browser.ts",
     "verify:small-print": "tsx scripts/verify-small-print.ts",
