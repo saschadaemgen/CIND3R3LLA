@@ -148,6 +148,7 @@ const CHANNEL = `.st-ch{position:relative;display:grid;grid-template-columns:aut
 .st-ch.much .st-txt{font-size:21px;line-height:1.45;font-weight:400;letter-spacing:0}
 .st-ch .st-seg{--u:1.5px;padding:0;margin-top:20px;background:none}
 .ch-foot{display:flex;align-items:center;gap:16px;min-height:42px;margin-top:22px}
+.ch-foot:not(:has(.reactions)){position:absolute;right:0;bottom:-32px;min-height:0;margin:0}.st-ch:has(.st-seg){align-items:start}
 .st-ch .reactions{gap:6px}.st-ch .reactions span{display:flex;align-items:center;gap:6px;height:34px;padding:0 13px;border-radius:17px;background:var(--raised);font-size:16px}
 .st-ch .acts{position:relative;left:auto;bottom:auto;margin-left:auto}`;
 
@@ -169,7 +170,7 @@ const NOW = `#stage{position:relative}
 .talk .st-m{--u:1.7px;max-width:none}.talk .st-m+.st-m{margin-top:0}
 .talk .st-m.her{--u:2px;max-width:680px;margin:0 -150px 0 auto}.talk .st-m.her.much{--u:1.6px}
 .talk .her .st-txt{font-weight:600;letter-spacing:-.01em}.talk .her.much .st-txt{font-weight:500;letter-spacing:0}
-.talk .her .st-med{display:none}.talk .her .st-in{-webkit-mask:none;mask:none;box-shadow:0 14px 40px rgba(0,0,0,.45)}.talk .her .st-foot{padding-right:calc(11*var(--u))}
+.talk .body .foot{font-size:16px;line-height:22px;font-weight:400;letter-spacing:0}.talk .her .st-med{display:none}.talk .her .st-in{-webkit-mask:none;mask:none;box-shadow:0 14px 40px rgba(0,0,0,.45)}.talk .her .st-foot{padding-right:calc(11*var(--u))}
 .ring{position:relative;width:380px;max-width:100%;aspect-ratio:1;align-self:center}
 .ring-in{position:relative;width:100%;height:100%;overflow:hidden;border-radius:50%;box-shadow:0 0 0 3px var(--mark),0 0 60px -8px var(--accent)}
 .ring-in img{display:block;width:100%;height:100%;object-fit:cover}

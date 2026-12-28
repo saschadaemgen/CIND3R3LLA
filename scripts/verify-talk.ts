@@ -126,6 +126,10 @@ async function main(): Promise<void> {
   await stage.say(`${'A long story. '.repeat(60)}THE-END`, long);
   const cut = talk(await page());
   check('a long answer shows its beginning there, and stays whole in the stream', cut.includes('data-whole="0"') && !cut.includes('THE-END') && (await page()).includes('THE-END'));
+  const noted = await stage.say('A short answer.\nFrom search previews, which can be out of date. Check the page: site.example', posts.older);
+  await db.query('UPDATE messages SET foot_lines = $2::int[], text_body = $3 WHERE id = $1', [noted, [1], `${'Eleven words that she really said about the question of yesterday. '.repeat(5)}\n${'Small print. '.repeat(20)}`]);
+  const small = talk(await page());
+  check('the small print does not count as her words, and stands small under them', small.includes(`data-id="${String(noted)}"`) && small.includes('data-whole="1"') && /<span class="foot">/.test(small));
   check('with something chosen it is not on the page to be seen', /<div id="stage" hidden>/.test(await page('?view=frame&type=image')));
   check('the teaser has neither this nor a bar', !(await page('?view=teaser')).includes('id="stage"') && !(await page('?view=teaser')).includes('class="st-bar"'));
 
@@ -134,7 +138,7 @@ async function main(): Promise<void> {
   const after = await page();
   check("Bob's questions are gone, with her answers to them", !after.includes('Are you awake?') && !after.includes('Always. The ball') && !after.includes('>Bob<'));
   check('the question of somebody else still stands above its answer', li(after, posts.olderAnswer).includes('When will summer start?'));
-  check('right now shows an exchange that is still public', talk(after).includes('A fine light it is.') && !talk(after).includes('Bob'));
+  check('right now shows an exchange that is still public', talk(after).includes('Eleven words') && !talk(after).includes('Bob'));
   check('and midnight does not name him', !night(after, yesterday).includes(`data-of="${String(posts.loved)}"`) && night(after, yesterday).includes(`data-of="${String(posts.loner)}"`));
   const gone = await json<State>(of(`/state?view=frame&also=${both}`));
   check('and an open page is told', !(String(posts.question) in (gone.also ?? {})));

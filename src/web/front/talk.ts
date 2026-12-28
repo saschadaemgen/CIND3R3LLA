@@ -304,9 +304,13 @@ export function nightTemplates(nights: ReadonlyMap<string, readonly PublicItem[]
 
 /* ── right now ────────────────────────────────────────────────────────────── */
 
+/** What somebody said, without the small print the application put under it. */
+const ownWords = (it: PublicItem): string =>
+  (it.textBody ?? '').split('\n').filter((_, i) => !(it.isBot && it.footLines.includes(i))).join('\n').trim();
+
 /** The same post with only its beginning, for a place that is large and not long. */
 function beginning(it: PublicItem): PublicItem {
-  const text = it.textBody ?? '';
+  const text = ownWords(it);
   return text.length <= STAGE_MAX ? it : { ...it, textBody: `${cut(text, STAGE_MAX - 1).trimEnd()}…`, formatted: null, footLines: [] };
 }
 
@@ -321,10 +325,10 @@ function rightNow(ctx: TalkContext, o: BubbleOpts, listen: boolean): SafeHtml {
   const t = talkWords(o.lang);
   const it = ctx.now;
   if (!it) return html``;
-  const whole = (it.textBody ?? '').length <= STAGE_MAX && (it.asked?.textBody ?? '').length <= STAGE_MAX;
+  const whole = ownWords(it).length <= STAGE_MAX && (it.asked ? ownWords(it.asked).length : 0) <= STAGE_MAX;
   return html`<div id="stage"${ctx.chosen ? raw(' hidden') : null}><section class="st-now" aria-label="${t.now}">
       <div class="talk item in" data-id="${it.id}" data-whole="${whole ? '1' : '0'}">${it.asked ? bubble(beginning(it.asked), o, 'asked') : null}${raw(
-        bubble(beginning(it), o, 'own').toString().replace('<div class="st-m her', `<div${marked(it).toString()} class="st-m her${(it.textBody ?? '').length > 160 ? ' much' : ''}`),
+        bubble(beginning(it), o, 'own').toString().replace('<div class="st-m her', `<div${marked(it).toString()} class="st-m her${ownWords(it).length > 160 ? ' much' : ''}`),
       )}</div>
       <div class="ring"><div class="ring-in"><img src="${o.basePath}/avatar?size=large${look(o, '&')}" alt="${it.senderDisplayName}" width="380" height="380" /><span class="raster"></span><span class="scan"><i></i></span></div>${raw(RING)}</div>
       ${listen

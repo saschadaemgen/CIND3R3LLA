@@ -260,11 +260,13 @@ function newestExchange(){
 }
 function big(m,cls){
   var c=m.cloneNode(true);c.classList.remove('wide');c.querySelectorAll('details[open]').forEach(function(d){d.open=false;});
-  if(cls==='own'){var t=($('.body',c)||{}).textContent||'';c.classList.toggle('much',t.length>160);}
+  if(cls==='own')c.classList.toggle('much',wordsOf(c).length>160);
   return c;
 }
-function fits(li){return $('.own .body',li).textContent.length<=420&&$('.asked .body',li).textContent.length<=420;}
-function shorten(m){var b=$('.body',m),t=b.textContent;if(t.length>420)b.textContent=Array.from(t).slice(0,419).join('').trimEnd()+'\u2026';}
+/* The small print the application puts under her words is not what she said. */
+function wordsOf(m){var b=$('.body',m);if(!b)return '';b=b.cloneNode(true);$$('.foot',b).forEach(function(f){f.remove();});return b.textContent.trim();}
+function fits(li){return wordsOf($('.own',li)).length<=420&&wordsOf($('.asked',li)).length<=420;}
+function shorten(m){var b=$('.body',m),t=wordsOf(m);if(t.length>420)b.textContent=Array.from(t).slice(0,419).join('').trimEnd()+'\u2026';}
 /* A new exchange: the old one glides down into the stream, the question comes, and the dots stand
    only until this answer, which has really just come in, is there. */
 async function next(li){
