@@ -183,6 +183,8 @@ async function choose(stage: TalkStage): Promise<void> {
   const look = (e: string): Promise<unknown> => b.run(f, e);
   check('the frame is as tall as its content', await until(b, b.page, "document.getElementById('s').offsetHeight>5000"));
   await shot(b, 'choose-0');
+  await look('window.cinderellaPager.load()');
+  await until(b, f, `document.getElementById('msg-${String(stage.posts.older)}')`);
   check('the question is shown once, above its answer', (await look(`document.getElementById('msg-${String(stage.posts.older)}').hidden&&!document.getElementById('msg-${String(stage.posts.olderAnswer)}').hidden`)) === true);
   check('the exchange at the top is not in the list as well', (await look(`document.getElementById('msg-${String(stage.posts.answer)}').hidden`)) === true);
   check('three pictures sent together are one fan', (await look("document.querySelector('.fan.n3')&&document.querySelectorAll('.fan .p').length===3&&document.querySelectorAll('li.album').length===2")) === true);

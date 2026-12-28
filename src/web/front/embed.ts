@@ -721,9 +721,12 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       if (talks(instance.settings, req.query)) {
         const s = instance.settings;
         const o = bubbleOpts(s, req.query, `${origin}/embed/${instance.id}`);
-        const at = chunk.items.map((it) => it.sentAt);
-        await decorateItems(ctx.db, ctx.cfg.mediaRoot, chunk.items, s, true, { asked: true, lang: o.lang, stripOn: ctx.archive.get().stripMediaMetadata });
-        const nights = isChosen(filters) ? new Map<string, PublicItem[]>() : await nightsOf(s, enabledTypes, filters, at, o.lang);
+        const posts = [...chunk.items];
+        const [, nights] = await Promise.all([
+          decorateItems(ctx.db, ctx.cfg.mediaRoot, chunk.items, s, true, { asked: true, lang: o.lang, stripOn: ctx.archive.get().stripMediaMetadata }),
+          isChosen(filters) ? new Map<string, PublicItem[]>() : nightsOf(s, enabledTypes, filters, posts, o.lang),
+        ]);
+        withoutDropped(nights, posts, chunk.items);
         return {
           ...(cursor === null ? { total: await countPublished(ctx.db, enabledTypes, filters) } : {}),
           html: `${renderTalkCards(chunk.items, o).toString()}${nightTemplates(nights, o).toString()}`,
@@ -754,17 +757,18 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     s: EmbedSettings,
     enabledTypes: readonly ArchiveType[],
     f: PublicFilters,
-    moments: readonly string[],
+    posts: readonly PublicItem[],
     lang: string | undefined,
   ): Promise<Map<string, PublicItem[]>> => {
     const today = dayIn(new Date(), s.timeZone);
-    const days = [...new Set(moments.map((m) => dayIn(new Date(m), s.timeZone)))].filter((d) => d !== today);
+    const days = [...new Set(posts.map((it) => dayIn(new Date(it.sentAt), s.timeZone)))].filter((d) => d !== today);
     const nights = s.showReactions
-      ? await bestOfDays(ctx.db, enabledTypes, f, s, s.timeZone, days)
+      ? await bestOfDays(ctx.db, enabledTypes, f, s, s.timeZone, days, posts)
       : new Map<string, PublicItem[]>(days.map((d) => [d, []]));
-    const all = [...nights.values()].flat();
-    const kept = await decorateItems(ctx.db, ctx.cfg.mediaRoot, [...all], s, true, { lang, stripOn: ctx.archive.get().stripMediaMetadata });
-    for (const [day, best] of nights) nights.set(day, best.filter((it) => kept.includes(it)));
+    // What the page holds is decorated with the page; only the others are done here.
+    const others = [...nights.values()].flat().filter((it) => !posts.includes(it));
+    const kept = await decorateItems(ctx.db, ctx.cfg.mediaRoot, [...others], s, true, { lang, stripOn: ctx.archive.get().stripMediaMetadata });
+    for (const [day, best] of nights) nights.set(day, best.filter((it) => posts.includes(it) || kept.includes(it)));
     return nights;
   };
 
@@ -779,7 +783,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const view = seamless ?? 'page';
     const teaser = view === 'teaser';
     const { enabledTypes, filters: asked } = resolveView(s, req.query);
-    const filters: PublicFilters = teaser ? { page: 1, pageSize: TALK_TEASER_SIZE, ...selectionFilters(s), zone: s.timeZone } : asked;
+    const filters: PublicFilters = teaser ? { page: 1, pageSize: TALK_TEASER_SIZE, ...selectionFilters(s), zone: s.timeZone } : { ...asked, pageSize: view === 'frame' ? SEAMLESS_PAGE_SIZE : asked.pageSize };
     const o = { ...bubbleOpts(s, req.query, basePath), labelled: view === 'page' };
     const stripOn = ctx.archive.get().stripMediaMetadata;
     const chosen = isChosen(filters);
@@ -790,12 +794,15 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       const { items, total } = await listPublishedItems(ctx.db, enabledTypes, filters);
       // The same value the live check gives for these rows, without asking for them again.
       const hash = hashOfItems(items);
-      const at = items.map((it) => it.sentAt);
+      const all = [...items];
       const last = items[items.length - 1]?.cursor ?? '';
       const listed = items.length;
-      await decorateItems(ctx.db, ctx.cfg.mediaRoot, items, s, true, { asked: true, lang: o.lang, stripOn });
       const plain = !teaser && !chosen;
-      const nights = plain ? await nightsOf(s, enabledTypes, filters, at, o.lang) : new Map<string, PublicItem[]>();
+      const [, nights] = await Promise.all([
+        decorateItems(ctx.db, ctx.cfg.mediaRoot, items, s, true, { asked: true, lang: o.lang, stripOn }),
+        plain ? nightsOf(s, enabledTypes, filters, all, o.lang) : new Map<string, PublicItem[]>(),
+      ]);
+      withoutDropped(nights, all, items);
       let now: PublicItem | null = null;
       if (!teaser && filters.page === 1) {
         now = (plain ? items.find(speaks) : undefined) ?? null;
@@ -818,7 +825,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     }))();
     const [p, c, r] = await Promise.all([posts, chooser, rest]);
 
-    const pageCount = Math.max(1, Math.ceil(p.total / PAGE_SIZE));
+    const pageCount = Math.max(1, Math.ceil(p.total / filters.pageSize));
     const nonce = randomBytes(16).toString('base64');
     const video = { embed: s.video.embed, providers: s.video.providers, showNotice: s.video.showNotice };
     const preview = s.look !== 'conversation';
@@ -1515,6 +1522,11 @@ function talks(s: EmbedSettings, qs: EmbedQuery): boolean {
 /** Whether a visitor narrowed or reordered the stream. */
 function isChosen(f: PublicFilters): boolean {
   return !!(f.type ?? f.since ?? f.until ?? f.q ?? f.rated ?? f.from) || (f.channels?.length ?? 0) > 0;
+}
+
+/** A post the page let go, because its file never came, is not named at midnight either. */
+function withoutDropped(nights: Map<string, PublicItem[]>, before: readonly PublicItem[], after: readonly PublicItem[]): void {
+  for (const [day, best] of nights) nights.set(day, best.filter((it) => !before.includes(it) || after.includes(it)));
 }
 
 function bubbleOpts(s: EmbedSettings, qs: EmbedQuery, basePath: string): BubbleOpts {

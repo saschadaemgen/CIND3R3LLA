@@ -10,6 +10,7 @@
  *   npx tsx scripts/verify-talk.ts
  */
 
+import { Script } from 'node:vm';
 import { ADA, BOB, DEMO } from './lib/full-view-stage.js';
 import { buildTalkStage } from './lib/talk-stage.js';
 import { signIn } from './lib/admin-form.js';
@@ -109,7 +110,8 @@ async function main(): Promise<void> {
   const order = [...last.matchAll(/<figure class="(first)?"[^>]* data-of="(\d+)"/g)].map((m) => `${m[1] ?? ''}${m[2] ?? ''}`);
   check('the three best rated of yesterday, the first in the middle', order.join() === `${String(posts.loner)},first${String(posts.loved)},${String(posts.olderAnswer)}`, order.join());
   check('today is not over', night(frame, today) === '');
-  check('a day nobody rated has the clock alone', night(frame, daysBefore(today, 2)).includes('is over.</p>') && !night(frame, daysBefore(today, 2)).includes('<figure'));
+  const whole = night(await page(''), daysBefore(today, 2));
+  check('a day nobody rated has the clock alone', whole.includes('is over.</p>') && !whole.includes('<figure'));
   await stage.react(posts.olderAnswer, '👎', 5);
   check('rated down is not loved', !night(await page(), yesterday).includes(`data-of="${String(posts.olderAnswer)}"`) && night(await page(), yesterday).includes('These two were loved the most'));
   check('something chosen: no midnight in what comes', !(await get(of('/page?dir=older&view=frame&type=text'))).body.includes('class=\\"night'));
@@ -181,6 +183,12 @@ async function main(): Promise<void> {
   check('the arrangement says why it cannot be chosen now', !/<select[^>]*name="layout"/.test(form) && form.includes('A conversation has one arrangement'));
   await admin.save(`/embeds/${stage.rows}`, form, {});
   check('and saving the page does not forget it', (await getEmbedInstance(db, stage.rows))?.settings.layout === 'grid');
+
+  console.log('\n10b. What is sent');
+  const scripts = [...(await page()).matchAll(/<script nonce="[^"]*">([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? '');
+  const broken = scripts.filter((code) => { try { new Script(code); return false; } catch { return true; } });
+  check('every script is whole without its comments', scripts.length > 8 && broken.length === 0, broken[0]?.slice(0, 200) ?? '');
+  check('and has none', scripts.every((code) => !/^\s*\/\/|\/\* /m.test(code)), scripts.map((code) => /.{0,30}(^\s*\/\/|\/\* ).{40}/m.exec(code)?.[0] ?? '').join(''));
 
   console.log('\n11. Words');
   const said = JSON.stringify([TALK_WORDS, talkWords('en').over('27 December', 3), talkWords('de').over('27. Dezember', 1)]);

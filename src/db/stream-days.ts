@@ -84,6 +84,8 @@ export async function bestOfDays(
   of: StreamSelection,
   zone: string,
   days: readonly string[],
+  /** Posts the page holds already: they are not read a second time. */
+  held: readonly PublicItem[] = [],
 ): Promise<Map<string, PublicItem[]>> {
   const out = new Map<string, PublicItem[]>(days.map((d) => [d, []]));
   const sorted = [...days].sort();
@@ -104,9 +106,10 @@ export async function bestOfDays(
       WHERE place <= 3 ORDER BY day, place`,
     params,
   );
-  const items = await getPublishedItemsById(db, rows.map((r) => Number(r.id)), of);
+  const here = new Map(held.map((it) => [it.id, it]));
+  const items = await getPublishedItemsById(db, rows.map((r) => Number(r.id)).filter((id) => !here.has(id)), of);
   for (const r of rows) {
-    const it = items.get(Number(r.id));
+    const it = here.get(Number(r.id)) ?? items.get(Number(r.id));
     if (it) out.get(r.day)?.push(it);
   }
   return out;

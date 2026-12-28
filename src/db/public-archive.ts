@@ -632,7 +632,8 @@ export async function listPublishedItems(
   if (enabledTypes.length === 0) return { items: [], total: 0 };
 
   const { whereSql, params } = buildPublishedWhere(enabledTypes, f, scope);
-  const countRes = await db.query<{ n: string }>(
+  // The number and the posts are asked for beside each other: a page waited for one, then the other.
+  const counted = db.query<{ n: string }>(
     /*
        * READS THE INDEX, NOT THE CONTENT VIEW (CCB-S5-051, D-236). This wants a number, and
        * `published_messages` computes a `formatted` column from `raw_json`, which on the
@@ -648,10 +649,10 @@ export async function listPublishedItems(
   const limitParam = `$${params.length + 1}`;
   const offsetParam = `$${params.length + 2}`;
   if (f.rated) {
-    const ranked = await ratedItems(db, whereSql, params, { limit: f.pageSize, offset });
-    return { total: Number(countRes.rows[0]?.n ?? 0), items: ranked };
+    const [ranked, n] = await Promise.all([ratedItems(db, whereSql, params, { limit: f.pageSize, offset }), counted]);
+    return { total: Number(n.rows[0]?.n ?? 0), items: ranked };
   }
-  const rows = await db.query<ItemRow>(
+  const listed = db.query<ItemRow>(
     `SELECT ${ITEM_COLUMNS}
      FROM published_messages m
      ${whereSql}
@@ -659,6 +660,7 @@ export async function listPublishedItems(
      LIMIT ${limitParam} OFFSET ${offsetParam}`,
     [...params, f.pageSize, offset],
   );
+  const [countRes, rows] = await Promise.all([counted, listed]);
 
   return {
     total: Number(countRes.rows[0]?.n ?? 0),

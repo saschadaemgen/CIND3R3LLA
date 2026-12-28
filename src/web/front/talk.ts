@@ -48,6 +48,24 @@ import { TALK_SCRIPT, TALK_STREAM_SCRIPT, TALK_WORDS, talkWords } from './talk-c
 import { THEME_TOGGLE, THEME_TOGGLE_SCRIPT } from '../theme.js';
 import type { EmbedSettings } from '../../db/embeds.js';
 
+/**
+ * A script as it is sent: without its comments and its indentation, which are for whoever reads
+ * this repository and not for every visitor's connection. Done once for each.
+ */
+const slimmed = new Map<string, string>();
+export function slim(code: string): string {
+  let out = slimmed.get(code);
+  if (out === undefined) {
+    out = code
+      .replace(/^[ \t]*\/\/.*$/gm, '')
+      .replace(/(^|[\s;{}(,])\/\*[\s\S]*?\*\//g, '$1')
+      .replace(/^[ \t]+/gm, '')
+      .replace(/\n{2,}/g, '\n');
+    slimmed.set(code, out);
+  }
+  return out;
+}
+
 /** How many posts the teaser goes round with. */
 export const TALK_TEASER_SIZE = 8;
 /** Longer than this, "right now" shows the beginning and the whole post stays in the stream. */
@@ -429,7 +447,7 @@ export function renderTalkPage(ctx: RenderContext, talk: TalkContext, shipped: E
     !teaser && ctx.pageCount > 1
       ? html`<nav class="pager" aria-label="Pagination">${ctx.page > 1 ? html`<a rel="prev" href="${link(ctx.page - 1)}">${t.newer}</a>` : null}${ctx.page < ctx.pageCount ? html`<a rel="next" href="${link(ctx.page + 1)}">${t.older}</a>` : null}</nav>`
       : null;
-  const script = (code: string): SafeHtml => html`<script nonce="${ctx.nonce}">${raw(code)};</script>`;
+  const script = (code: string): SafeHtml => html`<script nonce="${ctx.nonce}">${raw(slim(code))};</script>`;
   const cfg = { view: talk.view, lang: ctx.lang === 'de' ? 'de' : 'en', zone: talk.zone, words: TALK_WORDS[ctx.lang === 'de' ? 'de' : 'en'] };
 
   return html`<!doctype html>
