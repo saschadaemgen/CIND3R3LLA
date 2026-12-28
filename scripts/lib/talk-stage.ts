@@ -217,6 +217,8 @@ export async function buildTalkStage(opts: { origin?: string } = {}): Promise<Ta
   };
   await react(loved, '😂', 6);
   await react(loved, '❤', 3);
+  await react(loved, '🚀', 1);
+  await react(loved, '✅', 1);
   await react(loner, '❤', 7);
   await react(olderAnswer, '👍', 4);
   await react(answer, '❤', 2);

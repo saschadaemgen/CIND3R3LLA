@@ -23,6 +23,17 @@ import { FOOT_CSS } from './message-text.js';
 import { PLAYER_CSS } from './player.js';
 import { SIZE_CSS } from './group-size.js';
 
+/**
+ * The picture is cut out by the same kind of mask as the space around it, in a box that lies whole
+ * pixels away from the bubble. Drawn as a round box of its own it was moved to the next device
+ * pixel by itself, and the space was up to a pixel wider here and narrower there, depending on
+ * where on the page a bubble came to lie. The picture is a pixel larger than what is shown of it.
+ */
+const ROUND = 'radial-gradient(circle at var(--px) calc(100% - 40px - 7.3*var(--u)),#000 calc(18.75*var(--u) - .3px),transparent calc(18.75*var(--u) + .3px))';
+const PICTURE = `.st-med{--px:calc(40px + 4.6*var(--u));position:absolute;left:-40px;bottom:-40px;width:130px;height:130px;pointer-events:none;-webkit-mask:${ROUND};mask:${ROUND};transform-origin:var(--px) calc(100% - 40px - 7.3*var(--u))}
+.st-med .ava{position:absolute;left:calc(39px - 14.15*var(--u));bottom:calc(39px - 11.45*var(--u));width:calc(37.5*var(--u) + 2px);height:calc(37.5*var(--u) + 2px);border-radius:0}
+.her .st-med{--px:calc(100% - 40px - 4.6*var(--u));left:auto;right:-40px}.her .st-med .ava{left:auto;right:calc(39px - 14.15*var(--u))}`;
+
 const BUBBLE = `.st-m{--u:1.5px;--x:calc(4.6*var(--u));--bb:var(--bubble);position:relative;width:fit-content;max-width:min(780px,calc(100% - 14.2*var(--u)));margin-left:calc(14.2*var(--u))}
 .st-m.wide{max-width:calc(100% - 14.2*var(--u))}
 .st-m.her{--x:calc(100% - 4.6*var(--u));--bb:var(--hers);margin-left:auto;margin-right:calc(14.2*var(--u))}
@@ -38,15 +49,14 @@ const BUBBLE = `.st-m{--u:1.5px;--x:calc(4.6*var(--u));--bb:var(--bubble);positi
 .st-foot::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:calc(1.4*var(--u));background:var(--mark);transform-origin:0 50%}
 .her .st-foot::before{display:none}
 .st-foot>*{flex:0 0 auto}
-.st-foot .who{flex:0 10 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:1.3;color:var(--mark);font-weight:700}
-.st-foot .from-group{flex:0 100 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.st-foot .who{max-width:58%;overflow:hidden;text-overflow:ellipsis;line-height:1.3;color:var(--mark);font-weight:700}
+.st-foot .from-group{flex:0 9999 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
 .st-foot .reactions{flex:0 1 auto;min-width:0;overflow:hidden}
 .st-foot time{margin-left:auto}
 .her .st-foot{flex-direction:row-reverse;padding:0 calc(30*var(--u)) 0 calc(9*var(--u));color:var(--hers-quiet)}
 .her .st-foot .who{color:#fff}.her .st-foot time{margin:0 auto 0 0}
 .st-foot a{color:inherit;text-decoration:none}.st-foot a:hover,.st-foot a:focus-visible,.st-foot .to-channel{text-decoration:underline;text-underline-offset:3px}.botlabel{font-weight:400;color:var(--hers-quiet)}
-.st-med{position:absolute;left:calc(-14.15*var(--u));bottom:calc(-11.45*var(--u));width:calc(37.5*var(--u));height:calc(37.5*var(--u))}
-.her .st-med{left:auto;right:calc(-14.15*var(--u))}
+${PICTURE}
 .ava{display:block;max-width:none;width:100%;height:100%;border-radius:50%;object-fit:cover}
 .ini{display:grid;place-items:center;border-radius:50%;background:var(--raised);color:var(--fg);font-weight:700;font-size:calc(17*var(--u,1.5px));line-height:1}`;
 
@@ -158,7 +168,7 @@ const NIGHT = `.st-mid{display:grid;grid-template-columns:300px minmax(0,1fr) au
 .hd{transform-origin:150px 150px}.hh{stroke:var(--fg);stroke-width:7}.hm{stroke:var(--mark);stroke-width:4}.clock circle{fill:var(--fg)}
 .st-mid h2{margin:0;font-size:clamp(44px,5vw,72px);line-height:1;letter-spacing:-.03em}.st-mid p{margin:16px 0 0;max-width:20em;font-size:20px;line-height:1.5}
 .top{display:flex;align-items:flex-end;gap:20px}.top figure{margin:0;text-align:center;font-size:17px;color:var(--quiet)}
-.top figcaption{max-width:150px;margin-top:14px;line-height:1.35}.top figcaption b{display:block;overflow:hidden;text-overflow:ellipsis;color:var(--fg)}.top .reactions{justify-content:center;gap:8px;font-weight:400;color:inherit}.top .reactions b{display:inline;font-weight:400;color:inherit}
+.top figcaption{max-width:150px;margin-top:14px;line-height:1.35}.top figcaption b{display:block;overflow:hidden;text-overflow:ellipsis;color:var(--fg)}.top .reactions{flex-wrap:wrap;justify-content:center;gap:0 8px;font-weight:400;color:inherit}.top .reactions b{display:inline;font-weight:400;color:inherit}
 .love{display:block;width:112px;height:112px;margin:0 auto;overflow:hidden;border-radius:50%;box-shadow:0 0 0 1px var(--line);text-decoration:none}.love img{display:block;width:100%;height:100%;object-fit:cover;transition:transform 1100ms var(--e)}.love .ini{width:100%;height:100%;font-size:46px}
 .first .love{width:168px;height:168px;box-shadow:0 0 0 3px var(--mark),0 0 50px -6px var(--accent)}
 @media (hover:hover){.love:hover img{transform:scale(1.06)}}
@@ -279,7 +289,7 @@ const NARROW = `@media (max-width:1130px){.st-mid{grid-template-columns:240px mi
 .air{gap:14px;margin-top:36px}.air .eq,.dock .eq{display:none}.air p,.dock p{flex:1;font-size:15px}.air p b,.dock p b{font-size:18px;white-space:nowrap}.air img{width:54px;height:74px}.play-too{padding:0 14px 0 11px;font-size:17px}
 .dock,.embedded .dock{left:0;right:0;gap:12px}.dock{left:12px;right:12px;bottom:12px}
 .fan,.v-teaser .fan{width:auto;min-width:min(296px,100vw - 62px);padding:20px 0 18px}.fan .p,.fan.n4 .p,.fan.n5 .p,.v-teaser .fan .p{width:114px;height:148px;margin:0 -14px}.fan.n4 .p{margin:0 -28px}.fan.n5 .p{margin:0 -38px}
-.item .song,.v-teaser .song{width:auto;min-width:min(284px,100vw - 62px);gap:18px;padding:16px;box-sizing:border-box}.botlabel{display:none}.item .song-cover{width:104px;height:142px}.item .song-title,.v-teaser .song-title{font-size:21px}.eq{min-height:26px;margin-bottom:8px}.item .plr>.plr-btn:first-child{min-width:0;padding:0 11px 0 8px;gap:6px}.item .plr-time{padding:0 0 0 7px;font-size:14px}.item .plr-btn.plain{width:28px}.item .song button.plr-btn.plain{display:none}
+.item .song,.v-teaser .song{width:auto;min-width:min(284px,100vw - 62px);gap:18px;padding:16px;box-sizing:border-box}.botlabel{display:none}.item .song-cover{width:104px;height:142px}.item .song-title,.v-teaser .song-title{font-size:21px}.eq{min-height:26px;margin-bottom:8px}.item .plr>.plr-btn:first-child{min-width:0;padding:0 11px 0 8px;gap:6px}.item .plr-time{padding:0 0 0 7px;font-size:14px}.item .plr-btn.plain{width:28px}.item .song button.plr-btn.plain{display:none}.item .song .plr-time{order:-2;flex:1 0 100%;padding:0;line-height:18px}.item .song .plr{justify-content:space-between}
 .item .video-play-icon{width:72px;height:72px;margin:-36px}.item .video-play-icon::after{left:27px;top:22px;border-width:14px 0 14px 23px}
 .st-ch,.v-teaser .st-ch{grid-template-columns:minmax(0,1fr);gap:22px;padding:28px 24px}.st-ch .pic{width:84px;height:84px}.st-ch .pic .ini{font-size:38px}
 .st-mid{grid-template-columns:minmax(0,1fr);justify-items:center;gap:34px;padding:24px 0 72px;text-align:center}.st-mid p{margin-inline:auto}.top{gap:12px;max-width:100%}.love{width:88px;height:88px}.first .love{width:128px;height:128px}.top figcaption{max-width:104px}.first figcaption{max-width:128px}

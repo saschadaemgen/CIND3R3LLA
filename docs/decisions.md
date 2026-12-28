@@ -356,7 +356,8 @@ chat it comes from, and gave the measures of its bubble, which he had worked on 
 - **The bubble is one number.** Every measure is a multiple of `--u`, so a size is changed in one place, and
   `verify:talk-browser` holds each of them against the operator's table at three widths and in the teaser. The space around the
   picture is measured from pixels. The soft edge of the cut is centred on the measure; in the reference it lay outside it,
-  which made the space 2.05 instead of 1.8.
+  which made the space 2.05 instead of 1.8. The picture is cut out by a mask in the same coordinates as the space around it:
+  as a round box of its own the browser moved it to the next device pixel by itself, up to a pixel away.
 - **What stands on a page twice is asked about.** The question above an answer, "right now" and the best of a day are copies.
   The live check takes their ids (`also=`) and answers with those still public, so a withdrawn question leaves an open page
   even where its own row was never loaded. **Rejected:** putting the parent into the row's marker, which decides publication

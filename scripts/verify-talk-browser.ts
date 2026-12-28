@@ -81,9 +81,11 @@ const MEASURE = String.raw`(()=>{
   const u=parseFloat(getComputedStyle(a).getPropertyValue('--u')),R=(m,s)=>(s?m.querySelector(s):m).getBoundingClientRect(),S=(m,s,p)=>parseFloat(getComputedStyle(m.querySelector(s),p));
   const st=(m,s,k,p)=>parseFloat(getComputedStyle(m.querySelector(s),p)[k]);
   const text=(m,s)=>{const r=document.createRange();r.selectNodeContents(m.querySelector(s));return r.getBoundingClientRect();};
+  // The picture is a pixel larger on every side than what its mask shows.
+  const round=(m)=>{const r=R(m,'.st-med .ava');return {left:r.left+1,top:r.top+1,width:r.width-2,height:r.height-2};};
   const out=[];
   [[a,'member',1],[h,'hers',-1]].forEach(([m,n,side])=>{
-    const box=R(m,'.st-in'),w=R(m,'.st-txt'),f=R(m,'.st-foot'),p=R(m,'.st-med'),who=text(m,'.who'),time=text(m,'.st-foot time');
+    const box=R(m,'.st-in'),w=R(m,'.st-txt'),f=R(m,'.st-foot'),p=round(m),who=text(m,'.who'),time=text(m,'.st-foot time');
     const near=(r)=>side>0?r.left-box.left:box.right-r.right,far=(r)=>side>0?box.right-r.right:r.left-box.left;
     out.push([n+': words',14,st(m,'.st-txt','fontSize')],[n+': their line',18.4,st(m,'.st-txt','lineHeight')],[n+': above the words',7,st(m,'.st-txt','paddingTop')],[n+': below the words',7,st(m,'.st-txt','paddingBottom')],
       [n+': beside the words',11,text(m,'.body').left-w.left],[n+': between words and foot',1.4,f.top-w.bottom],[n+': foot',21,f.height],[n+': words of the foot',11,st(m,'.st-foot','fontSize')],
@@ -94,7 +96,7 @@ const MEASURE = String.raw`(()=>{
   out.push(['member: the line',1.4,parseFloat(line.height)],['to the next bubble',33,R(h,'.st-in').top-R(a,'.st-in').bottom]);
   const seg=[...document.querySelectorAll('.st-m .st-seg')].find(s=>s.getClientRects().length&&s.querySelector('.fan,.song'));
   if(seg){const c=getComputedStyle(seg);out.push(['attachment: above and below',8,(parseFloat(c.paddingTop)+parseFloat(c.paddingBottom))/2],['attachment: beside',10,parseFloat(c.paddingLeft)],['attachment: its corner',6.5,parseFloat(getComputedStyle(seg.querySelector('.fan,.song')).borderTopLeftRadius)]);}
-  const p=R(a,'.st-med'),hb=R(h,'.st-in'),hf=R(h,'.st-foot');
+  const p=round(a),hb=R(h,'.st-in'),hf=R(h,'.st-foot');
   return {u,rows:out.map(([n,w,v])=>[n,w,v/u]),cut:{x:p.left+p.width/2,y:p.top+p.height/2,ink:getComputedStyle(a.querySelector('.st-txt')).backgroundColor},slit:{x:hb.left+hb.width/2,y:(R(h,'.st-txt').bottom+hf.top)/2}};
 })()`;
 
@@ -102,7 +104,7 @@ async function measure(stage: TalkStage): Promise<void> {
   console.log("\nThe bubble against the operator's table");
   const table = new Map<string, string[]>();
   const heads: string[] = [];
-  for (const [name, view, width, mobile, u] of [['desktop 1232', 'frame', 1232, false, 1.5], ['tablet 900', 'frame', 900, false, 1.5], ['phone 390', 'frame', 390, true, 1.3], ['teaser 612', 'teaser', 612, false, 1.36]] as const) {
+  for (const [name, view, width, mobile, u] of [['desktop 1232', 'frame', 1232, false, 1.5], ['tablet 900', 'frame', 900, false, 1.5], ['phone 390', 'frame', 390, true, 1.3], ['phone 354', 'frame', 354, true, 1.3], ['teaser 612', 'teaser', 612, false, 1.36]] as const) {
     if (process.env['AT'] && !name.startsWith(process.env['AT'])) continue;
     // Drawn three times as fine, as a phone does it. By the browser's own switch and not by its
     // emulation, which moves every box to whole CSS pixels and makes the cut half a pixel narrow.
@@ -112,8 +114,13 @@ async function measure(stage: TalkStage): Promise<void> {
     await until(b, b.page, view === 'teaser' ? "[...document.querySelectorAll('.mini-in .her')].some(h=>!h.classList.contains('wide'))" : "document.querySelector('li.item.in')", 22000);
     // Everything stands where it belongs, without waiting for each arrival to end.
     await b.run(b.page, "document.getAnimations().forEach(a=>{try{a.finish()}catch(e){}});document.querySelectorAll('li').forEach(l=>l.classList.add('in'))");
+    // Where the page went to brings new arrivals, and nothing is measured on its way.
+    const settle = "document.getAnimations().forEach(a=>{try{if(a.effect.getTiming().iterations!==Infinity)a.finish()}catch(e){}})";
     let m = await b.run<Measured>(b.page, MEASURE.replace('TEASER', String(view === 'teaser')));
-    await sleep(900);
+    for (let i = 0; i < 6; i++) {
+      await sleep(250);
+      await b.run(b.page, settle);
+    }
     m = await b.run<Measured>(b.page, MEASURE.replace('TEASER', String(view === 'teaser')));
     const worst = Math.max(...m.rows.map(([, want, is]) => Math.abs(want - is) * m.u));
     check(`${name}: u is ${String(u)} px, and all ${String(m.rows.length)} measures hold to a third of a pixel`, m.u === u && worst <= 0.34, JSON.stringify(m.rows.filter(([, want, is]) => Math.abs(want - is) * m.u > 0.34)));
@@ -123,27 +130,32 @@ async function measure(stage: TalkStage): Promise<void> {
       at.push(is.toFixed(2));
       table.set(n, at);
     }
-    // The cut, from the picture: on every ray from the centre into the bubble there is the ground
-    // between the picture and the bubble, 1.8 wide.
-    const { data, info } = await sharp(await shot(b, `measure-${name.replace(' ', '-')}`)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    const pixel = (x: number, y: number): number[] => { const i = (Math.round(y * 3) * info.width + Math.round(x * 3)) * info.channels; return [data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0]; };
-    // The ground is #04050d, and a pixel counts from half covered on.
-    const ground = (c: number[]): boolean => (c[0] ?? 0) + (c[1] ?? 0) + (c[2] ?? 0) <= 55;
+    // The cut, from the pixels: on every ray from the centre into the bubble the ground shows
+    // between the picture and the bubble, 1.8 wide. For this the page is drawn in black, white and
+    // red, so that a pixel says how much of it is covered.
+    await shot(b, `measure-${name.replace(' ', '-')}`);
+    await b.run(b.page, "for(const [k,v] of [['bg','#000000'],['bubble','#ffffff'],['hers','#ffffff'],['mark','#ffffff'],['raised','#ff0000']])document.documentElement.style.setProperty('--'+k,v)");
+    await sleep(700);
+    const { data, info } = await sharp(await shot(b)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const dark = (x: number, y: number): number => { const i = (Math.floor(y * 3) * info.width + Math.floor(x * 3)) * info.channels; return 1 - Math.max(data[i] ?? 0, data[i + 1] ?? 0) / 255; };
+    const ground = (x: number, y: number): boolean => dark(x, y) > 0.5;
     const widths: number[] = [];
     for (const degrees of [-80, -65, -50, -35, -20]) {
       const [dx, dy] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
-      let n = 0;
-      for (let r = 17 * m.u; r < 23 * m.u; r += 1 / 12) if (ground(pixel(m.cut.x + dx * r, m.cut.y + dy * r))) n++;
-      widths.push(n / 12 / m.u);
+      let sum = 0;
+      for (let r = 17 * m.u; r < 23 * m.u; r += 0.02) sum += dark(m.cut.x + dx * r, m.cut.y + dy * r) * 0.02;
+      widths.push(sum / m.u);
     }
     const seen = widths.reduce((x, y) => x + y, 0) / widths.length;
-    check(`${name}: the space around the picture is cut out of the bubble, 1.8 wide on every side`, widths.every((w) => Math.abs(w - 1.8) * m.u <= 0.34), widths.map((w) => w.toFixed(2)).join());
+    check(`${name}: the space around the picture is cut out of the bubble, 1.8 wide on every side`, widths.every((w) => Math.abs(w - 1.8) * m.u <= 0.2), widths.map((w) => w.toFixed(2)).join());
     const row = table.get('see-through space around the picture') ?? ['1.8'];
     row.push(seen.toFixed(2));
     table.set('see-through space around the picture', row);
-    check(`${name}: the slit in hers shows what is behind it`, ground(pixel(m.slit.x, m.slit.y)) && !ground(pixel(m.slit.x, m.slit.y - 4 * m.u)), pixel(m.slit.x, m.slit.y).join());
+    check(`${name}: the slit in hers shows what is behind it`, ground(m.slit.x, m.slit.y) && !ground(m.slit.x, m.slit.y - 3 * m.u));
     const foot = await b.run<number>(b.page, "[...document.querySelectorAll('.st-foot')].filter(f=>f.getClientRects().length&&[...f.children].some(c=>c.getBoundingClientRect().height>f.getBoundingClientRect().height+1||c.getBoundingClientRect().right>f.getBoundingClientRect().right+1)).length");
     check(`${name}: no foot has a second line or runs out of its bubble`, foot === 0, String(foot));
+    const stray = await b.run<string>(b.page, "(()=>{const w=document.documentElement.clientWidth,out=[];document.querySelectorAll('.top figure').forEach(f=>{const r=f.getBoundingClientRect();f.querySelectorAll('.reactions span').forEach(s=>{const q=s.getBoundingClientRect();if(q.width&&(q.left<r.left-1||q.right>r.right+1||q.right>w))out.push('midnight')})});document.querySelectorAll('.song .plr').forEach(p=>{const a=p.querySelector('.plr-btn').getBoundingClientRect();p.querySelectorAll('.plr-btn').forEach(x=>{const q=x.getBoundingClientRect();if(q.width&&q.top>a.bottom-4)out.push('player')})});return out.join()})()");
+    check(`${name}: the reactions at midnight and the buttons of a song stay in their row`, stray === '', stray);
     check(`${name}: nothing is wider than the page`, (await b.run<number>(b.page, 'document.documentElement.scrollWidth-document.documentElement.clientWidth')) <= 0);
     check(`${name}: no errors`, b.errors.length === 0, b.errors.join(' | '));
     b.close();
