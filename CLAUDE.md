@@ -1100,7 +1100,8 @@ list has an `id` that stays the same, or `panel-did.js` cannot tell what is new*
 public, days and midnight in the stream's zone, what is withdrawn, colours that can be read, a report of a fan, the panel; about
 fifteen seconds). `npm run verify:talk-browser` measures the bubble against the operator's table and operates the page in a frame
 of another origin, in a REAL Chrome; `PART=measure AT=phone` runs a part; it needs Chrome and Node 22 and is not in the offline
-set. **The measures of the bubble are the operator's and binding: only `--u` changes. A post that is drawn a second time on a page
+set. Its `order` part (CCB-S6-053, D-316) holds the
+middle axis, the one distance and where lines stand and what they name. **The measures of the bubble are the operator's and binding: only `--u` changes. A post that is drawn a second time on a page
 carries `data-of`, or it stays when its post is withdrawn. A change of the list goes through `settle()`.** How it feels is seen by
 using it,
 `verify:replies` (CCB-S6-050, D-315): she is heard by her name or a reply to her and by nothing else, an answer

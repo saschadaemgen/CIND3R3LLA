@@ -49,7 +49,7 @@ async function main(): Promise<void> {
   const asked = await page('?view=frame&look=new', stage.rows);
   check('a stream with rows keeps its rows', !rows.includes('st-m') && rows.includes('class="main"'));
   check('"look=new" shows the conversation', asked.includes('class="st-m') && !asked.includes('class="main"'));
-  check('and carries on in every request the page makes', /name="look" value="new"/.test(asked) && /avatar\?look=new/.test(asked) && (await get(of(`/page?dir=older&view=frame&look=new`, stage.rows))).body.includes('st-m'));
+  check('and carries on in every request the page makes', /name="look" value="new"/.test(asked) && /avatar\?size=mid&amp;look=new/.test(asked) && (await get(of(`/page?dir=older&view=frame&look=new`, stage.rows))).body.includes('st-m'));
   check('what was stored before has rows and UTC', (() => { const s = normalizeEmbedSettings({}); return s.look === 'rows' && s.timeZone === 'UTC'; })());
   check('a made-up look or zone is not kept', (() => { const s = normalizeEmbedSettings({ look: 'x', timeZone: 'Mars/Base' }); return s.look === 'rows' && s.timeZone === 'UTC'; })());
   const markup = asked.replace(/<(script|style)[\s\S]*?<\/\1>/g, '');
@@ -193,6 +193,55 @@ async function main(): Promise<void> {
   const broken = scripts.filter((code) => { try { new Script(code); return false; } catch { return true; } });
   check('every script is whole without its comments', scripts.length > 8 && broken.length === 0, broken[0]?.slice(0, 200) ?? '');
   check('and has none', scripts.every((code) => !/^\s*\/\/|\/\* /m.test(code)), scripts.map((code) => /.{0,30}(^\s*\/\/|\/\* ).{40}/m.exec(code)?.[0] ?? '').join(''));
+
+  console.log('\n10c. Lines, signs and a channel in the middle (CCB-S6-053)');
+  const look = await page('?view=frame');
+  const firsts = [...look.matchAll(/<li class="item([^"]*)"[^>]*data-src="([^"]*)"/g)].map((m) => ({ cut: / cut\b/.test(m[1] ?? ''), src: m[2] ?? '' }));
+  check('the server marks a line where the source changes, and before the first', firsts.length > 5 && firsts.every((x, i) => x.cut === (i === 0 || x.src !== firsts[i - 1]?.src)), JSON.stringify(firsts.slice(0, 6)));
+  const crierCard = li(look, posts.crier);
+  check("a channel's name stands on its line and once more only for those who hear the page", (crierCard.match(/>Town Crier</g) ?? []).length === 1 && /<h3 class="vh">Town Crier, Channel<\/h3>/.test(crierCard));
+  check('its sign, two sounds that are the same, and its colour from the picture', crierCard.includes('class="sign"') && (crierCard.match(/<svg width="100%" height="44"/g) ?? []).length === 2 && /data-tc="#[0-9a-f]{6}\|#[0-9a-f]{6}"/.test(crierCard) && /li\.tc-[0-9a-f]{6}-[0-9a-f]{6}\{--td:/.test(look));
+  check('the same words give the same wave', crierCard.match(/<rect[^>]*>/g)?.join() === li(await page(), posts.crier).match(/<rect[^>]*>/g)?.join());
+  const songCard = li(look, posts.song);
+  check('reactions are plain drawn signs, no emoji of the system, and a counter from two', /class="reactions rx"[^>]*><i data-r="❤" data-n="8" aria-hidden="true"><svg class="gl"/.test(songCard) && songCard.includes('<b>8</b></i>') && !/>❤️ </.test(look));
+  const answerMarks = [...(/<span class="reactions rx"[\s\S]*?<\/span>/.exec(li(look, posts.olderAnswer))?.[0] ?? '').matchAll(/data-n="(\d+)"/g)].map((m) => Number(m[1]));
+  check('the most frequent first', answerMarks.length > 1 && answerMarks.every((n, i) => i === 0 || (answerMarks[i - 1] ?? 0) >= n), answerMarks.join());
+  check('the rows keep their own reactions', rows.includes('❤️') && !rows.includes('class="gl"'));
+  const teaserPage = await page('?view=teaser');
+  check('the teaser neither runs nor repeats: one list, no second window', !teaserPage.includes('class="mini"') && !teaserPage.includes('id="mini"'));
+  check('"sky=1" draws no background in a frame, and never on the stream\'s own page', (await page('?view=frame&sky=1')).includes(' sky"') && !/class="v-page[^"]* sky/.test(await page('?sky=1')));
+
+  console.log('\n10d. Other pictures of her (CCB-S6-053)');
+  const picture = await (await import('sharp')).default({ create: { width: 300, height: 300, channels: 3, background: '#7733aa' } }).png().toBuffer();
+  const portraitsAt = `/embeds/${stage.talk}`;
+  const settingsPage = await admin.get(`/publishing/streams/${stage.talk}`);
+  const token = /name="_csrf" value="([^"]+)"/.exec(settingsPage)?.[1] ?? '';
+  const upload = (body: string): Promise<number> => admin.send(`${portraitsAt}/portraits`, { _csrf: token, imageData: body });
+  check('the settings page offers it', settingsPage.includes('Other pictures of her') && settingsPage.includes('data-add="add-portrait"'));
+  await upload(picture.toString('base64'));
+  const stored = (await getEmbedInstance(db, stage.talk))?.settings.portraits ?? [];
+  check('a picture is stored re-encoded, by a name of our own', stored.length === 1 && /^portrait-[0-9a-f]{16}\.jpg$/.test(stored[0] ?? ''), JSON.stringify(stored));
+  await upload(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>x</script></svg>').toString('base64'));
+  await upload(Buffer.from('nothing at all').toString('base64'));
+  check('what is no picture is refused', ((await getEmbedInstance(db, stage.talk))?.settings.portraits.length ?? 0) === 1);
+  check('the page shows it in her portrait', (await page()).includes(`${of('/portrait/1')}`) || /\/portrait\/1/.test(await page()));
+  const served = await app.inject({ url: of('/portrait/1') });
+  check('and serves it by its number', served.statusCode === 200 && served.headers['content-type'] === 'image/webp');
+  check('no other number, and not on a stream with rows', (await get(of('/portrait/2'))).status === 404 && (await get(of('/portrait/1', stage.rows))).status === 404);
+  await admin.save(`${portraitsAt}`, await admin.get(`/publishing/streams/${stage.talk}`), {});
+  check('saving the stream keeps it', ((await getEmbedInstance(db, stage.talk))?.settings.portraits.length ?? 0) === 1);
+  const { removeUnusedAssets } = await import('../src/media/assets.js');
+  const { statSync } = await import('node:fs');
+  const file = `${stage.musicRoot}/${stored[0] ?? ''}`;
+  await removeUnusedAssets(db, stage.musicRoot, 0);
+  check('the clean-up leaves it while a stream uses it', statSync(file).size > 0);
+  await admin.send(`${portraitsAt}/portraits/remove`, { _csrf: token, name: stored[0] ?? '' });
+  check('removing asks first', ((await getEmbedInstance(db, stage.talk))?.settings.portraits.length ?? 0) === 1);
+  const removed = await admin.send(`${portraitsAt}/portraits/remove`, { _csrf: token, name: stored[0] ?? '', confirmed: 'yes' });
+  await removeUnusedAssets(db, stage.musicRoot, 0);
+  let fileGone = false;
+  try { statSync(file); } catch { fileGone = true; }
+  check('removed, its file goes with it', removed === 302 && ((await getEmbedInstance(db, stage.talk))?.settings.portraits.length ?? 1) === 0 && fileGone);
 
   console.log('\n11. Words');
   const said = JSON.stringify([TALK_WORDS, talkWords('en').over('27 December', 3), talkWords('de').over('27. Dezember', 1)]);

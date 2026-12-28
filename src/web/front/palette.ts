@@ -77,6 +77,19 @@ export function palette(t: { colorAccent: string; colorBackground: string; color
       well: dark ? 'rgba(4,5,13,.42)' : 'rgba(255,255,255,.62)',
       line: print(mix(fg, bg, 0.22)),
       off: print(mix(fg, bg, dark ? 0.32 : 0.3)),
+      // The bubbles let what is behind them through (CCB-S6-053): a member's quiet, hers tinted
+      // from the accent, a little stronger on a light ground where a tint fades.
+      bub: dark ? 'rgba(50,52,68,.56)' : 'color-mix(in srgb,var(--fg) 7%,transparent)',
+      'bub-hers': dark
+        ? 'color-mix(in srgb,color-mix(in srgb,var(--accent) 32%,#10060c) 54%,transparent)'
+        : 'color-mix(in srgb,var(--accent) 14%,transparent)',
+      'hers-fg': dark ? '#fff' : 'var(--fg)',
+      'hers-time': dark ? 'color-mix(in srgb,var(--accent) 34%,#a9a6b4)' : 'var(--quiet)',
+      // A reaction's disc and the small counter at its corner.
+      disc: dark ? '#33333c' : '#e3e3ea',
+      'disc-ink': dark ? '#f2f2f6' : '#2a2a33',
+      count: dark ? '#e9e9ee' : '#2a2a33',
+      'count-ink': dark ? '#15151a' : '#fff',
     },
   };
 }

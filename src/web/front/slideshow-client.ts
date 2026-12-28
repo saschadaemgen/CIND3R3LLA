@@ -225,9 +225,12 @@ export const SHOW_CSS = `.lb{--mv:560ms;--ez:cubic-bezier(.32,.72,0,1)}
 .cap.in::before{opacity:1}
 .cap-who{display:block;margin-bottom:.7em;font:600 13px/1 'JetBrains Mono',ui-monospace,monospace;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.8);opacity:0;transform:translateY(.6em);transition:opacity .5s ease,transform var(--mv) var(--ez)}
 .cap-who.bot{color:color-mix(in srgb,var(--accent) 62%,#fff)}
-.cap-who.of-channel{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;line-height:1.3}
-.cap-who img{width:40px;height:40px;border-radius:10px;object-fit:cover}
+/* Whom a channel's post is from, readable over any picture (CCB-S6-053): the sign round and large,
+   the name in white and in its own letters. */
+.cap-who.of-channel{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px 16px;margin-bottom:.45em;font:700 28px/1.2 'Source Sans 3','Segoe UI',system-ui,sans-serif;letter-spacing:0;text-transform:none;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.85)}
+.cap-who img{box-sizing:border-box;width:72px;height:72px;border:2px solid #e8e8ec;border-radius:50%;background:#e8e8ec;object-fit:cover}
 .cap-who .chan{margin:0;letter-spacing:0;text-transform:none}
+@media (max-width:639px){.cap-who.of-channel{gap:8px 12px;font-size:21px}.cap-who img{width:52px;height:52px}}
 .cap.in .cap-who{opacity:1;transform:none}
 .cap-text{display:block;font:600 max(19px,min(32px,2.7cqi))/1.26 'Source Sans 3','Segoe UI',system-ui,sans-serif;text-shadow:0 2px 18px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.8)}
 .cap.big .cap-text{font-size:max(26px,min(60px,4.7cqi));line-height:1.16}

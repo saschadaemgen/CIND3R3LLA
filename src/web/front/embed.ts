@@ -18,6 +18,7 @@
 
 import { filterKinds } from './filters.js';
 import { publicFileName } from './file-name.js';
+import { resolveAssetPath } from '../../media/assets.js';
 import { groupSize, shownSize, type ShownSize } from '../../capture/group-size.js';
 import { buildShowStart, buildViewItem, renderViewPage, VIEW_TOKEN } from './full-view.js';
 import { getMemberPicture } from '../../db/member-pictures.js';
@@ -190,6 +191,8 @@ interface EmbedQuery {
   look?: string;
   /** '1': the website left room beside the frame, so that what glows is not cut off. */
   room?: string;
+  /** '1': the page around the frame shows its own sky, so the stream draws no background (S6-053). */
+  sky?: string;
   /** `/state`: posts the page shows a second time, by id (CCB-S6-048). */
   also?: string;
   /** 'top-today', 'top-week' or 'top-all': best rated first, over that period (CCB-S6-031). */
@@ -877,9 +880,12 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         chosen,
         preview,
         room: req.query.room === '1' && view === 'frame',
+        sky: req.query.sky === '1',
         alwaysActs: s.share.alwaysVisible,
+        portraits: s.portraits.length,
       },
       DEFAULT_EMBED_SETTINGS.theme,
+      o.chat === true,
     );
   }
 
@@ -989,7 +995,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const s = (await getEmbedInstance(ctx.db, req.params.id))?.settings;
     if (!s?.groupSize.show) return reply.code(404).send({ error: 'not_found' });
     try {
-      return { size: shownSize(await groupSize(s.groupIds), s.groupSize.roles) };
+      return { size: shownSize(await groupSize(s.groupIds), s.groupSize.roles, s.groupSize.bots) };
     } catch {
       return reply.code(503).send({ error: 'not_known_now' });
     }
@@ -1378,8 +1384,10 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const instance = await getEmbedInstance(ctx.db, req.params.id);
     const gone = (): unknown => reply.code(404).type('text/plain').send('Not found');
     if (!instance || !(instance.settings.seamless || talks(instance.settings, req.query as EmbedQuery))) return gone();
-    // 'large': her portrait beside "right now".
-    const px = (req.query as { size?: string }).size === 'large' ? 760 : 96;
+    // 'large': her portrait beside "right now". 'mid': her face at a bubble, which is drawn
+    // up to 57 px and so needs 114 of them on a fine screen (CCB-S6-053).
+    const size = (req.query as { size?: string }).size;
+    const px = size === 'large' ? 760 : size === 'mid' ? 192 : 96;
     const { rows } = await ctx.db.query<{ avatar_path: string | null }>(
       'SELECT avatar_path FROM cinderella_bot_profiles WHERE enabled ORDER BY id LIMIT 1',
     );
@@ -1397,6 +1405,27 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
           error instanceof Error ? error.message : String(error)
         }).`,
       );
+      return gone();
+    }
+  });
+
+  // The other pictures of her (CCB-S6-053), by their number in the stream's settings and never
+  // by a file name. They are the operator's own and stand only in the conversation look.
+  app.get<{ Params: { id: string; n: string } }>('/embed/:id/portrait/:n', async (req, reply) => {
+    const instance = await getEmbedInstance(ctx.db, req.params.id);
+    const name = instance && talks(instance.settings, req.query as EmbedQuery) ? instance.settings.portraits[Number(req.params.n) - 1] : undefined;
+    const gone = (): unknown => reply.code(404).type('text/plain').send('Not found');
+    if (name === undefined) return gone();
+    try {
+      const picture = await openPicture(await readFile(resolveAssetPath(ctx.cfg.assetRoot, name)))
+        .resize(760, 760, { fit: 'inside', withoutEnlargement: true })
+        .webp()
+        .toBuffer();
+      reply.header('x-content-type-options', 'nosniff');
+      reply.header('cache-control', 'public, max-age=300');
+      return reply.type('image/webp').send(picture);
+    } catch (error) {
+      log.warn(`Media: a picture of her for the public stream is unreadable (${error instanceof Error ? error.message : String(error)}).`);
       return gone();
     }
   });
@@ -1540,6 +1569,8 @@ function bubbleOpts(s: EmbedSettings, qs: EmbedQuery, basePath: string): BubbleO
     lang: (qs as { lang?: string }).lang === 'de' ? 'de' : 'en',
     preview: s.look !== 'conversation',
     labelled: qs.view === 'page',
+    // One group is "the chat" of this stream; among several, each is a group (CCB-S6-053).
+    chat: s.groupIds.length === 1,
   };
 }
 
@@ -1620,7 +1651,7 @@ async function sizeNow(s: EmbedSettings): Promise<ShownSize | null> {
   // A failure was reported where it happened.
   const size = await Promise.race([groupSize(s.groupIds).catch(() => null), late]);
   clearTimeout(timer);
-  return shownSize(size, s.groupSize.roles);
+  return shownSize(size, s.groupSize.roles, s.groupSize.bots);
 }
 
 /** The values of `sort=`. Anything else is the ordinary order. */

@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 314 decisions</strong> — newest first. Highest allocated: <strong>D-315</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 315 decisions</strong> — newest first. Highest allocated: <strong>D-316</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-316 | The conversation is drawn on one axis: one distance, a line that names what comes, and the clock of the ball | IMPLEMENTED |
 | D-315 | A conversation with her goes by replies, and an answer belongs to the question it replies to | IMPLEMENTED |
 | D-314 | The stream can be a conversation: a look, not another stream | IMPLEMENTED |
 | D-313 | A channel goes into a group by a switch, and adding something is a screen of its own | IMPLEMENTED |
@@ -343,6 +344,40 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-316 - The conversation is drawn on one axis: one distance, a line that names what comes, and the clock of the ball
+
+**Status: IMPLEMENTED** (CCB-S6-053, no migration). The look of D-314 was rejected once it was live. The operator worked through a new
+preview point by point; this is that preview, built on the same data path. Visitors keep the rows until he switches.
+
+- **One order.** Everything stands on one middle axis, and one distance separates posts and lines: 84 px on a desktop, 60 on a phone,
+  56 in the teaser, measured to the lowest thing that stands there (the round picture below a bubble counts). Question and answer are
+  equally wide (560) and step apart mirrored; a single post is as wide as both together (680), so every picture on the left stands on
+  one edge. Nothing lies behind a post: the sky of the website shows where the page asks for it (`sky=1`).
+- **A line wherever the source changes, and never a closed one.** It says what comes: the group with "Chat" or "Group", a channel
+  with its megaphone in its colour, the finished day with "Best posts". What it says is not repeated below, and is still said to a
+  screen reader. **A stream of one group calls it a chat**, a stream of several calls each a group. **Rejected:** a setting for the
+  word, which nobody has asked for yet.
+- **A source is named only as far as the stream names it today.** A group without a saved name is not told apart from another: no
+  line between them, so the page does not reveal which post came from which.
+- **Reactions are drawn signs**, the eight the core accepts (`mrEmojiChar`), most frequent first, a counter from two, as many as fit
+  and the rest as "+n". The rows keep the emoji.
+- **A channel's colour comes from its picture**, one for a dark ground and one for a light one; without a usable one it is the accent.
+  A picture that is itself a circle on an empty or black ground is shown round (measured: nearly everything outside the circle dark,
+  something inside). Both are read on the server and cached.
+- **The clock of the ball reads the server's time in the stream's zone.** Midnight is the next local midnight as a moment, so a day of
+  23 or 25 hours counts right; a page that was away sets itself right without playing anything. At twelve it asks for the posts, and
+  the finished day stands on top of the list.
+- **Her other pictures are the operator's, not the code's:** up to four per stream, re-encoded like every upload, served by their
+  number and never by a name from outside, swept with their last use (`removeUnusedAssets`). Added by an `Adder`, removed behind a
+  question. Saving the stream keeps them.
+- **The teaser stands still:** the six newest posts, whole; a really new one slides in once. It no longer runs by itself.
+- **The see-through space around the round pictures is 3 u**, replacing the 1.8 of D-314 (the operator's word of 2026-12-28).
+- **The line of numbers moved under the bars and ends with the bots:** she, the operator's other bots in the room (by the id each
+  has there) and every current member whose profile SimpleX marks as a bot (`peerType`), each once; they stay members too. Shown
+  from one on, a switch of its own, on by default; only the conversation says it, the rows stay as they are.
+- **Kept although the preview did not show them:** "7 days" (now inside "Pick dates"), the share and report buttons beside each
+  bubble, the player's own controls. The `?look=new` preview and the rows are unchanged.
 
 ### D-315 - A conversation with her goes by replies, and an answer belongs to the question it replies to
 

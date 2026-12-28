@@ -536,7 +536,7 @@ function frameMediaCard(
   return html`${box}${ready ? downloadButton(it, mediaUrl) : html`<span class="dl-btn reserve" aria-hidden="true">${raw(DL_ICON)} Download</span>`}`;
 }
 
-const REACTION_WORDS: Record<string, [en: string, de: string]> = {
+export const REACTION_WORDS: Record<string, [en: string, de: string]> = {
   '👍': ['thumbs up', 'Daumen hoch'],
   '👎': ['thumbs down', 'Daumen runter'],
   '😀': ['smile', 'Lächeln'],

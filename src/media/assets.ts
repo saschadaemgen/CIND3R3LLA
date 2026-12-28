@@ -118,12 +118,12 @@ export async function storeChapterImage(
 }
 
 /** The names {@link storeChapterImage} gives. Nothing else in the folder is ever removed. */
-const OUR_NAME = /^(?:chapter|bot-avatar)-[0-9a-f]{16}\.jpg$/;
+const OUR_NAME = /^(?:chapter|bot-avatar|portrait)-[0-9a-f]{16}\.jpg$/;
 /** A picture just stored has no row for a moment, and one just sent is still being read. */
 const UNUSED_FOR_MS = 60 * 60_000;
 
 /**
- * Removes the pictures no bot and no chapter uses any more (CCB-S6-040).
+ * Removes the pictures no bot, no chapter and no stream uses any more (CCB-S6-040).
  *
  * "Clear" used to empty the row and leave the file. Two rows can name one file, because the name
  * is made from the picture, so a file goes with its LAST use and not with the first.
@@ -140,7 +140,9 @@ export async function removeUnusedAssets(db: Queryable, assetRoot: string, older
   // Read after the files, so a picture that was taken into use meanwhile is seen as used.
   const { rows } = await db.query<{ path: string }>(
     `SELECT avatar_path AS path FROM cinderella_bot_profiles WHERE avatar_path IS NOT NULL
-     UNION SELECT image_path FROM cinderella_recital_chapters WHERE image_path IS NOT NULL`,
+     UNION SELECT image_path FROM cinderella_recital_chapters WHERE image_path IS NOT NULL
+     UNION SELECT jsonb_array_elements_text(settings -> 'portraits') FROM embed_instances
+       WHERE jsonb_typeof(settings -> 'portraits') = 'array'`,
   );
   const used = new Set(rows.map((r) => r.path));
   let removed = 0;
@@ -149,7 +151,7 @@ export async function removeUnusedAssets(db: Queryable, assetRoot: string, older
     await rm(join(root, name), { force: true });
     removed++;
   }
-  if (removed > 0) log.info(`Removed ${String(removed)} picture(s) that no bot and no chapter uses.`);
+  if (removed > 0) log.info(`Removed ${String(removed)} picture(s) that nothing uses.`);
   return removed;
 }
 

@@ -21,8 +21,11 @@ export const FEWEST_IN_ROLE = 2;
 const KEEP_MS = 10_000;
 
 interface Member {
+  memberId?: string | undefined;
   memberStatus?: string | undefined;
   memberRole?: string | undefined;
+  /** The profile's own mark of what it is (`peerType`), where the core knows it. */
+  memberProfile?: { peerType?: string | undefined } | undefined;
 }
 
 /** What this needs from the core, in Cinderella's own terms (see `RoomSource`). */
@@ -39,6 +42,8 @@ export interface GroupSize {
   /** Owners count as administrators. */
   administrators: number;
   moderators: number;
+  /** She, the operator's other bots in the group, and every member SimpleX marks as a bot. */
+  bots: number;
 }
 
 /**
@@ -48,17 +53,19 @@ export interface GroupSize {
  * `currentMembers` leaves those out and would differ. This is a rule to be equal to, which is
  * why it is a deny-list; whether SHE is in the group is asked with the allow-list.
  */
-export function countAsTheAppDoes(members: readonly Member[], self: Member): GroupSize {
-  const listed = [
-    self,
-    ...members.filter((m) => m.memberStatus !== 'left' && m.memberStatus !== 'removed'),
-  ];
+export function countAsTheAppDoes(members: readonly Member[], self: Member, ownBots: ReadonlySet<string> = new Set()): GroupSize {
+  const others = members.filter((m) => m.memberStatus !== 'left' && m.memberStatus !== 'removed');
+  const listed = [self, ...others];
+  // Each once: she herself, then whoever of the others is a bot, the operator's own by its id in
+  // this room and anybody else's by the mark on its profile (CCB-S6-053). They stay members too.
+  const bots = others.filter((m) => m.memberProfile?.peerType === 'bot' || (m.memberId !== undefined && ownBots.has(m.memberId))).length + 1;
   const holding = (...roles: string[]): number =>
     listed.filter((m) => roles.includes(m.memberRole ?? '')).length;
   return {
     members: listed.length,
     administrators: holding('owner', 'admin'),
     moderators: holding('moderator'),
+    bots,
   };
 }
 
@@ -67,14 +74,17 @@ export interface ShownSize {
   members: number;
   administrators?: number;
   moderators?: number;
+  bots?: number;
 }
 
-export function shownSize(size: GroupSize | null, roles: boolean): ShownSize | null {
+export function shownSize(size: GroupSize | null, roles: boolean, bots = false): ShownSize | null {
   if (size === null || size.members < SMALLEST_SHOWN) return null;
   return {
     members: size.members,
     ...(roles && size.administrators >= FEWEST_IN_ROLE ? { administrators: size.administrators } : {}),
     ...(roles && size.moderators >= FEWEST_IN_ROLE ? { moderators: size.moderators } : {}),
+    // From one on: the rule of at least two holds for people, and a bot is none.
+    ...(bots && size.bots >= 1 ? { bots: size.bots } : {}),
   };
 }
 
@@ -102,6 +112,17 @@ export function setGroupSizeSource(s: GroupSizeSource | null): void {
   failing = false;
 }
 
+/** The operator's other bots in the room, by the id each of them has in it. */
+async function ownBots(from: GroupSizeSource, room: Room, apart: number): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (const rec of room.records) {
+    if (rec.simplexUserId === apart) continue;
+    const mine = (await from.listGroups(rec.simplexUserId)).find((g) => g.groupId === rec.groupId)?.membership;
+    if (mine?.memberId !== undefined && membershipIsCurrent(mine.memberStatus)) ids.add(mine.memberId);
+  }
+  return ids;
+}
+
 async function read(from: GroupSizeSource, room: Room): Promise<GroupSize | null> {
   // Asked of the core now and not of the index, which remembers memberships that have ended.
   for (const rec of [...room.records].sort((a, b) => a.simplexUserId - b.simplexUserId)) {
@@ -109,7 +130,8 @@ async function read(from: GroupSizeSource, room: Room): Promise<GroupSize | null
     if (!group?.membership || !membershipIsCurrent(group.membership.memberStatus)) continue;
     // A channel has subscribers, and the core knows only a few of them.
     if (isChannelRecord(group)) continue;
-    return countAsTheAppDoes(await from.listMembers(rec.simplexUserId, rec.groupId), group.membership);
+    const members = await from.listMembers(rec.simplexUserId, rec.groupId);
+    return countAsTheAppDoes(members, group.membership, await ownBots(from, room, rec.simplexUserId));
   }
   return null;
 }

@@ -1091,6 +1091,11 @@ Two words in the address: `look=new` shows the conversation where the stream sti
 than the column by 60 pixels on each side (18 where the frame is 820 pixels wide or less); the stream then keeps that room empty
 beside its content, and the glow of the portrait and of the clock is not cut off at the frame's edge.
 
+`sky=1` (CCB-S6-053, D-316) says that the page around the frame shows its own sky: a framed stream then draws no background at all,
+so the website's starfield shows between and through the bubbles. The website has to give its frame element no background either,
+and the same `color-scheme` as the stream. Without the word the stream draws its own background, as before; on the stream's own page
+it always does.
+
 ## A reply on the wire, and what is late (CCB-S6-050, D-315)
 
 Read in the core's source (v7.1.5, the same on 7.2.0) and tried on the real one.

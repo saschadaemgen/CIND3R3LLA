@@ -29,6 +29,12 @@ export interface EmbedSettings {
   /** Where this stream's days begin and end, as an IANA name (CCB-S6-048). */
   timeZone: string;
   /**
+   * Up to `PORTRAITS_MAX` other pictures of her (CCB-S6-053): names of files under the asset
+   * root, which now and then stand in her portrait for a moment. Only the conversation look
+   * shows them. Added and removed by their own steps, never by saving the stream's settings.
+   */
+  portraits: string[];
+  /**
    * The seamless appearance (CCB-S6-004): inside a frame the stream has no chrome of its own
    * and reads as part of the host page. Off by default.
    */
@@ -50,9 +56,10 @@ export interface EmbedSettings {
   memberPictures: boolean;
   /**
    * The size of the stream's group above it (CCB-S6-032). Off by default: a new public figure
-   * is switched on and never arrives with an update. `roles` only together with `show`.
+   * is switched on and never arrives with an update. `roles` only together with `show`; `bots`
+   * (CCB-S6-053) is on unless switched off, and is said only by the conversation look.
    */
-  groupSize: { show: boolean; roles: boolean };
+  groupSize: { show: boolean; roles: boolean; bots: boolean };
   /** Show reaction totals under published posts (CCB-S6-011). */
   showReactions: boolean;
   /**
@@ -197,12 +204,13 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
   layout: 'list',
   look: 'rows',
   timeZone: 'UTC',
+  portraits: [],
   seamless: false,
   listenAlong: false,
   slideshow: { enabled: true, seconds: SLIDESHOW_SECONDS.default, trackId: null },
   memberPictures: true,
   showReactions: true,
-  groupSize: { show: false, roles: false },
+  groupSize: { show: false, roles: false, bots: true },
   groupIds: [],
   channelIds: [],
   sources: { choose: false, groups: [], channels: {} },
@@ -425,7 +433,7 @@ function normalizeVideo(
 function normalizeGroupSize(v: unknown): EmbedSettings['groupSize'] {
   const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
   const show = bool(o['show'], false);
-  return { show, roles: show && bool(o['roles'], false) };
+  return { show, roles: show && bool(o['roles'], false), bots: bool(o['bots'], true) };
 }
 
 function normalizeGroupIds(input: unknown): number[] {
@@ -443,6 +451,16 @@ function normalizeChannelIds(input: unknown): string[] {
     (v): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(v),
   );
   return [...new Set(ids)].sort();
+}
+
+/** How many other pictures of her a stream may hold. */
+export const PORTRAITS_MAX = 4;
+
+/** The names `storeChapterImage` gives a portrait, and nothing else. */
+function normalizePortraits(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const names = (input as unknown[]).filter((v): v is string => typeof v === 'string' && /^portrait-[0-9a-f]{16}\.jpg$/.test(v));
+  return [...new Set(names)].slice(0, PORTRAITS_MAX);
 }
 
 /** The longest name of a source. */
@@ -520,6 +538,7 @@ export function normalizeEmbedSettings(input: unknown): EmbedSettings {
     layout,
     look: o['look'] === 'conversation' ? 'conversation' : 'rows',
     timeZone: isZone(o['timeZone']) ? o['timeZone'] : d.timeZone,
+    portraits: normalizePortraits(o['portraits']),
     seamless: bool(o['seamless'], d.seamless),
     listenAlong: bool(o['listenAlong'], d.listenAlong),
     slideshow: normalizeSlideshow(o['slideshow'], d.slideshow),

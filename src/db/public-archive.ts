@@ -230,6 +230,16 @@ export interface PublicItem {
   /** The name of the group a post is from, where a stream has several and visitors may choose. */
   fromGroup?: string | undefined;
   /**
+   * Where the post is from, for the conversation look's lines (CCB-S6-053), set by
+   * `decorateItems`. `key` tells one source from the next and is what a page carries; `name` is
+   * null where the stream does not name it; `picture` is the id `/source/<id>` answers to.
+   */
+  source?: { key: string; channel: boolean; name: string | null; picture: string | null } | undefined;
+  /** A channel's colour, from its picture (CCB-S6-053). */
+  tint?: { dark: string; light: string } | null | undefined;
+  /** A channel's picture that is itself a circle on an empty or black ground (CCB-S6-053). */
+  round?: boolean | undefined;
+  /**
    * The library track this post is (CCB-S6-004), or null. Cover and audio are served only
    * through the post, so they are public exactly when it is.
    */

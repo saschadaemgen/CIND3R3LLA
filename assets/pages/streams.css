@@ -119,3 +119,12 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* A picture of her, as it stands in the stream's settings (CCB-S6-053). */
+.st-portrait {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #05060d;
+}

@@ -1,6 +1,8 @@
 /**
- * The stream as a conversation (CCB-S6-048, D-314): bubbles, a member's on the left and hers on
- * the right, the days between them, and her latest exchange large at the top.
+ * The stream as a conversation (CCB-S6-048, D-314; redrawn in CCB-S6-053): everything stands on
+ * one middle axis with one distance, a line wherever the source changes says what comes, question
+ * and answer step apart mirrored, a channel announces from the middle, and her latest exchange
+ * stands large at the top beside the clock of the ball.
  *
  * It is a LOOK. What is shown is what the rows show: the same reads, the same selection, the same
  * publication gate. One post is one `<li class="item">` with the attributes the shared stream
@@ -27,8 +29,9 @@ import { PLAYER_SCRIPT } from './player.js';
 import { FILTER_HEAD } from './filters.js';
 import { MOTION_HEAD } from './motion.js';
 import { SHARE_SCRIPT, sharePanel } from './share-panel.js';
-import { channelMark, groupMark, MEGAPHONE, senderName, sourceUrl } from './sources.js';
+import { MEGAPHONE, sourceUrl } from './sources.js';
 import { SEAMLESS_HEIGHT_SCRIPT, TEASER_REPORT_SCRIPT, type SeamlessView } from './seamless.js';
+import { CHANNEL_LABEL } from './message-text.js';
 import {
   COPY_SCRIPT,
   VIDEO_SCRIPT,
@@ -36,15 +39,17 @@ import {
   filterBar,
   itemLinks,
   itemMedia,
-  itemReactions,
   listeningStream,
   renderBody,
   shareTitle,
+  REACTION_WORDS,
   type CardOpts,
   type RenderContext,
 } from './render.js';
 import { talkCss } from './talk-css.js';
 import { TALK_SCRIPT, TALK_STREAM_SCRIPT, TALK_WORDS, talkWords } from './talk-client.js';
+import { SCENE_SCRIPT } from './talk-scene.js';
+import { COUNTDOWN_MARKS, SIGNS, wave } from './talk-art.js';
 import { THEME_TOGGLE, THEME_TOGGLE_SCRIPT } from '../theme.js';
 import type { EmbedSettings } from '../../db/embeds.js';
 
@@ -66,10 +71,15 @@ export function slim(code: string): string {
   return out;
 }
 
-/** How many posts the teaser goes round with. */
-export const TALK_TEASER_SIZE = 8;
+/**
+ * How many posts the teaser reads. It shows six, each whole and standing still; a question that
+ * stands above its answer and pictures sent together take more than one of these.
+ */
+export const TALK_TEASER_SIZE = 14;
 /** Longer than this, "right now" shows the beginning and the whole post stays in the stream. */
 const STAGE_MAX = 420;
+/** A channel's words longer than this are cut after four lines, with "Read all of it". */
+const LONG_WORDS = 220;
 
 export type TalkView = SeamlessView | 'page';
 
@@ -88,8 +98,12 @@ export interface TalkContext {
   preview: boolean;
   /** The website left room beside the frame for what glows (`&room=1`). */
   room: boolean;
+  /** `&sky=1`: the page around the frame shows its own sky, so the stream draws no background. */
+  sky: boolean;
   /** The label after her name stands on the stream's own pages only, as in the rows. */
   alwaysActs: boolean;
+  /** How many other pictures of her the stream holds (CCB-S6-053). */
+  portraits: number;
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0');
@@ -128,6 +142,8 @@ export interface BubbleOpts extends CardOpts {
   preview?: boolean;
   /** The stream's own page, where her name carries its label. */
   labelled?: boolean;
+  /** The stream shows one group: the line calls it a chat and not one group among several. */
+  chat?: boolean;
 }
 
 function initial(name: string): string {
@@ -137,8 +153,8 @@ function initial(name: string): string {
 const look = (o: BubbleOpts, first = '?'): string => (o.preview ? `${first}look=new` : '');
 
 /** The address of a face, or null where only the first letter can stand there. */
-function faceOf(it: PublicItem, o: BubbleOpts): string | null {
-  if (it.isBot) return `${o.basePath}/avatar${look(o)}`;
+function faceOf(it: PublicItem, o: BubbleOpts, size: 'mid' | 'large' = 'mid'): string | null {
+  if (it.isBot && !it.channelPost) return `${o.basePath}/avatar?size=${size}${look(o, '&')}`;
   if (it.picture) return `${o.basePath}/picture/${it.picture}${look(o)}`;
   if (it.look?.picture && it.channel) return sourceUrl(o.basePath, it.channel.publicId);
   return null;
@@ -157,7 +173,7 @@ const ICONS = {
   down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>',
   find: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.500 16.500L21 21"/></svg>',
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>',
-  crown: '<svg viewBox="0 0 62 48" aria-hidden="true"><path d="M8 40h46M9 34L4 12l15 10L31 6l12 16 15-10-5 22z"/></svg>',
+  crown: '<svg class="crown" viewBox="0 0 62 48" aria-hidden="true"><path d="M8 40h46M9 34L4 12l15 10L31 6l12 16 15-10-5 22z"/></svg>',
 } as const;
 
 /** Share and report, beside every bubble. Two `<details>`, so they work without scripts. */
@@ -176,13 +192,43 @@ function acts(it: PublicItem, o: BubbleOpts): SafeHtml {
     </details></div>`;
 }
 
+/* ── reactions ────────────────────────────────────────────────────────────── */
+
+/** Where reactions stand: on a bubble, below a channel's post, or at midnight. */
+export type SignForm = 'rx' | 're' | 'mid';
+const FORM_CLASS: Record<SignForm, string> = { rx: 'rx', re: 'st-re', mid: 'mid-re' };
+
+/**
+ * The reactions of a post as plain signs, the most frequent first. On a bubble a single one has no
+ * number; from two on a small counter stands at its corner. The script rebuilds these with the
+ * same words and signs when a count changes.
+ */
+export function signs(it: PublicItem, lang: string | undefined, form: SignForm): SafeHtml {
+  if (it.reactions.length === 0) return html``;
+  const sorted = [...it.reactions].sort((a, b) => b.total - a.total);
+  const de = lang === 'de';
+  const said = `${talkWords(lang).reactions}: ${sorted.map((r) => `${String(r.total)} ${REACTION_WORDS[r.reaction]?.[de ? 1 : 0] ?? r.reaction}`).join(', ')}`;
+  const tag = form === 'rx' ? 'i' : 'span';
+  const items = sorted
+    .map((r) => {
+      const art = SIGNS[r.reaction] === undefined ? html`${r.reaction}`.toString() : `<svg class="gl" viewBox="0 0 24 24">${SIGNS[r.reaction]}</svg>`;
+      const count = form === 'rx' ? (r.total > 1 ? `<b>${String(r.total)}</b>` : '') : String(r.total);
+      return `<${tag} data-r="${html`${r.reaction}`.toString()}" data-n="${String(r.total)}" aria-hidden="true">${art}${count}</${tag}>`;
+    })
+    .join('');
+  const box = form === 'rx' ? 'span' : 'div';
+  return html`${raw(`<${box} class="reactions ${FORM_CLASS[form]}" role="img" aria-label="${html`${said}`.toString()}">${items}</${box}>`)}`;
+}
+
+/* ── one message ──────────────────────────────────────────────────────────── */
+
 /** Her song: the cover, the name, and the stream's own player with its bars above it. */
 function song(it: PublicItem, o: BubbleOpts): SafeHtml {
   const s = it.song;
   if (!s) return html``;
   const url = `${o.basePath}/media/${String(it.id)}`;
   const by = s.artist ? ` by ${s.artist}` : '';
-  return html`<div class="song well">${s.hasCover
+  return html`<div class="song">${s.hasCover
       ? html`<img class="song-cover" src="${url}?part=cover" alt="Cover of ${s.title}${by}" width="176" height="240" loading="lazy"${raw(viewAttr(it))} />`
       : null}<div class="song-in"><p class="song-title">${s.title}${s.artist ? html`<span class="song-artist"><i> by </i>${s.artist}</span>` : null}</p>${s.hasAudio
       ? html`${equaliser(18)}<audio src="${url}?part=audio" controls preload="none" data-duration="${s.durationSeconds ?? ''}" aria-label="Play ${s.title}${by}"${raw(o.showDownload ? '' : ' controlslist="nodownload"')}></audio>`
@@ -205,20 +251,22 @@ function attachment(it: PublicItem, o: BubbleOpts): SafeHtml | null {
 const onlyAnAddress = (it: PublicItem): boolean =>
   it.links.length === 1 && it.textBody?.trim() === it.links[0]?.url;
 
-function words(it: PublicItem): SafeHtml | null {
+function words(it: PublicItem, extra = ''): SafeHtml | null {
   if (onlyAnAddress(it)) return null;
   const body = renderBody(it).toString();
-  return body === '' ? null : html`<div class="st-txt">${raw(body)}</div>`;
+  return body === '' ? null : html`<div class="st-txt${raw(extra)}">${raw(body)}</div>`;
 }
 
-/** Name, quietly the group, the reactions, the time: one line, never a second. */
+/** The name at the picture and the time at the other end: one line, never a second. */
 function foot(it: PublicItem, o: BubbleOpts): SafeHtml {
   const a = o.attribution;
   const label = it.isBot && o.labelled && a.enabled && a.label ? html` <span class="botlabel">${a.label}</span>` : null;
-  const name = html`${senderName(it, o.lang)}${label}`;
+  const name = html`${it.senderDisplayName}${label}`;
+  // What the line above says is not repeated here, and is still heard.
+  const group = it.fromGroup === undefined ? null : html`<span class="from-group vh">${o.lang === 'de' ? 'aus' : 'in'} ${it.fromGroup}</span>`;
   return html`<div class="st-foot"><b class="who">${label && a.url
       ? html`<a href="${a.url}" target="_blank" rel="noopener noreferrer">${name}</a>`
-      : name}</b>${groupMark(it, o.lang)}${itemReactions(it, o.lang)}${when(it, o)}</div>`;
+      : name}</b>${group}${when(it, o)}</div>`;
 }
 
 const marked = (it: PublicItem): SafeHtml => raw(` data-of="${String(it.id)}" data-c="${it.contentMarker}"`);
@@ -227,26 +275,82 @@ const marked = (it: PublicItem): SafeHtml => raw(` data-of="${String(it.id)}" da
 export function bubble(it: PublicItem, o: BubbleOpts, part: 'own' | 'asked'): SafeHtml {
   const seg = attachment(it, o);
   return html`<div class="st-m ${it.isBot ? 'her ' : ''}${seg ? 'wide ' : ''}${part}"${part === 'asked' ? marked(it) : null}>
-      <div class="st-bub"><div class="st-in">${words(it)}${seg}${foot(it, o)}</div><span class="st-med">${face(it, o)}</span></div>
+      <div class="st-bub"><div class="st-in">${words(it)}${seg}${foot(it, o)}</div>${signs(it, o.lang, 'rx')}<span class="st-med">${face(it, o)}</span></div>
       ${acts(it, o)}</div>`;
 }
 
-/** A channel does not chat, it announces: the wide form. */
-function announcement(it: PublicItem, o: BubbleOpts): SafeHtml {
-  const seg = attachment(it, o);
-  return html`<div class="st-ch own${(it.textBody ?? '').length > 280 ? ' much' : ''}"><div class="pic"><i></i><i></i><i></i>${face(it, o)}</div>
-      <div class="ch-in"><div class="ch-head">${raw(MEGAPHONE)}<b class="who">${senderName(it, o.lang)}</b><span>${channelWord(o.lang)}, ${when(it, o)}</span></div>
-      ${words(it)}${seg}<div class="ch-foot">${itemReactions(it, o.lang)}${acts(it, o)}</div></div></div>`;
+/* ── a channel does not chat, it announces ────────────────────────────────── */
+
+/** The colour of a channel's post and line, as a class of the page's own style sheet. */
+export const tintClass = (it: PublicItem): string =>
+  it.tint ? `tc-${it.tint.dark.slice(1)}-${it.tint.light.slice(1)}` : '';
+
+/**
+ * A channel's picture in the middle of its post: never larger than its pixels allow on a fine
+ * screen, at most 420, and round where the picture is itself a circle on an empty ground.
+ */
+function announced(it: PublicItem, o: BubbleOpts): SafeHtml | null {
+  const frame = it.frame;
+  if (frame?.kind === 'image' && frame.state === 'ready' && it.mediaSize) {
+    const widest = Math.min(420, Math.max(1, Math.round(it.mediaSize.width / 2)));
+    const scale = Math.min(1, widest / frame.width);
+    return attachment({ ...it, frame: { ...frame, width: Math.round(frame.width * scale), height: Math.round(frame.height * scale) } }, o);
+  }
+  return attachment(it, o);
 }
-const channelWord = (lang: string | undefined): SafeHtml =>
-  raw(channelMark(lang).toString().replace(/<svg.*?<\/svg>/s, ''));
+
+function announcement(it: PublicItem, o: BubbleOpts): SafeHtml {
+  const seg = announced(it, o);
+  const t = talkWords(o.lang);
+  const text = it.textBody ?? '';
+  const long = text.length > LONG_WORDS || text.split('\n').length > 4;
+  const picture = faceOf(it, o);
+  const seed = `${String(it.id)}|${text}`;
+  const sound = wave(seed);
+  return html`<div class="st-ch own${long ? ' long' : ''}${it.round ? ' round' : ''}">
+      <h3 class="vh">${it.senderDisplayName}, ${CHANNEL_LABEL[o.lang === 'de' ? 'de' : 'en']}</h3>
+      <div class="ch-top"><span class="wv l" aria-hidden="true">${raw(sound)}</span><span class="sign">${picture
+        ? html`<img src="${picture}" alt="" width="96" height="96" />`
+        : html`<span class="ini" aria-hidden="true">${initial(it.senderDisplayName)}</span>`}</span><span class="wv" aria-hidden="true">${raw(sound)}</span></div>
+      <p class="by">${when(it, o)}</p>
+      ${words(it, ' tx')}${long ? html`<button type="button" class="more" hidden aria-expanded="false"><span>${t.readAll}</span></button>` : null}${seg}
+      <div class="ch-foot">${signs(it, o.lang, 're')}</div>${acts(it, o)}</div>`;
+}
+
+/* ── the line that says what comes ────────────────────────────────────────── */
+
+function line(it: PublicItem, o: BubbleOpts): SafeHtml {
+  const t = talkWords(o.lang);
+  const src = it.source;
+  if (src?.channel) {
+    const link = it.look?.link;
+    const name = link
+      ? html`<a href="${link}" target="_blank" rel="noopener noreferrer nofollow" title="${o.lang === 'de' ? 'Diesen Kanal in SimpleX öffnen' : 'Open this channel in SimpleX'}">${src.name}</a>`
+      : html`${src.name}`;
+    return html`<div class="ln"><i aria-hidden="true"></i><span${link ? null : raw(' aria-hidden="true"')}><em class="horn">${raw(MEGAPHONE)}</em><b>${name}</b></span><i aria-hidden="true"></i></div>`;
+  }
+  const kind = o.chat ? t.chat : t.group;
+  const mark = src?.picture
+    ? html`<img src="${sourceUrl(o.basePath, src.picture)}" alt="" width="68" height="68" loading="lazy" />`
+    : src?.name
+      ? html`<span class="ini">${initial(src.name)}</span>`
+      : null;
+  return html`<div class="ln"><i aria-hidden="true"></i><span aria-hidden="true">${mark}${src?.name
+    ? html`<b>${src.name}</b><small>${kind}</small>`
+    : html`<b>${kind}</b>`}</span><i aria-hidden="true"></i></div>`;
+}
 
 export function renderTalkCards(items: readonly PublicItem[], o: BubbleOpts): SafeHtml {
+  let previous: string | null = null;
   return html`${items.map((it) => {
     const asked = it.asked;
     const picture = it.type === 'image' && it.frame?.state === 'ready' && !asked && !it.isBot && !it.channelPost;
-    return html`<li class="item${it.isBot ? ' from-bot' : it.channelPost ? ' from-channel' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}" data-content="${it.contentMarker}" data-day="${dayIn(new Date(it.sentAt), o.zone)}" data-at="${String(Date.parse(it.sentAt))}"${asked ? raw(` data-q="${String(asked.id)}"`) : null}${picture ? raw(` data-pic="${it.textBody ? '1' : '0'}"`) : null}>
-        ${it.channelPost ? announcement(it, o) : html`${asked ? bubble(asked, o, 'asked') : null}${bubble(it, o, 'own')}`}
+    const key = it.source?.key ?? 'g:';
+    const starts = key !== previous;
+    previous = key;
+    const tint = tintClass(it);
+    return html`<li class="item${it.channelPost ? ' from-channel' : it.isBot ? ' from-bot tk' : ' tk'}${starts ? ' cut' : ''}${tint ? ` ${tint}` : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}" data-content="${it.contentMarker}" data-day="${dayIn(new Date(it.sentAt), o.zone)}" data-at="${String(Date.parse(it.sentAt))}" data-src="${key}"${it.tint ? raw(` data-tc="${it.tint.dark}|${it.tint.light}"`) : null}${asked ? raw(` data-q="${String(asked.id)}"`) : null}${picture ? raw(` data-pic="${it.textBody ? '1' : '0'}"`) : null}>
+        ${line(it, o)}${it.channelPost ? announcement(it, o) : html`<div class="turn ${asked ? 'pair' : 'solo'}">${asked ? bubble(asked, o, 'asked') : null}${bubble(it, o, 'own')}</div>`}
       </li>`;
   })}`;
 }
@@ -258,25 +362,23 @@ const TICKS = Array.from({ length: 60 }, (_, i) => {
   return `<path class="${hour ? 'h' : 'n'}" d="M150 ${hour ? '20v15' : '22v5'}" transform="rotate(${String(i * 6)} 150 150)"/>`;
 }).join('');
 
-/** What stands in the round frame of a loved post: its picture, or its writer. */
+/** The picture of who wrote a loved post. It leads to the post itself. */
 function loved(it: PublicItem, o: BubbleOpts): SafeHtml {
-  const url = `${o.basePath}/media/${String(it.id)}`;
-  const src =
-    it.song?.hasCover === true
-      ? `${url}?part=cover`
-      : it.frame?.state === 'ready' && it.frame.kind === 'image'
-        ? it.animation
-          ? `${url}?part=still`
-          : url
-        : it.frame?.kind === 'video' && it.frame.preview
-          ? `${url}?part=preview`
-          : faceOf(it, o);
+  const src = faceOf(it, o, 'large');
   const inner = src
-    ? html`<img src="${src}" alt="" width="168" height="168" loading="lazy" />`
+    ? html`<img src="${src}" alt="" width="176" height="176" loading="lazy" />`
     : html`<span class="ava ini" aria-hidden="true">${initial(it.senderDisplayName)}</span>`;
   const t = talkWords(o.lang);
-  // It leads to the post itself, in the full view where there is something to open.
   return html`<a class="love" href="${o.basePath}/m/${String(it.id)}" target="_blank" rel="noopener"${raw(viewAttr(it))} aria-label="${t.loved(it.senderDisplayName)}">${inner}</a>`;
+}
+
+/** What it was loved for: its words, or what it is. */
+function lovedFor(it: PublicItem, o: BubbleOpts): string {
+  const t = talkWords(o.lang);
+  const text = ownWords(it).replace(/\s+/g, ' ');
+  if (text && !onlyAnAddress(it)) return text.length > 90 ? `${cut(text, 89).trimEnd()}…` : text;
+  if (it.song) return it.song.title;
+  return it.type === 'image' ? t.aPicture : it.type === 'video' ? t.aVideo : it.type === 'voice' ? t.aVoice : it.type === 'file' ? t.aFile : t.aLink;
 }
 
 /**
@@ -290,12 +392,13 @@ export function nightTemplates(nights: ReadonlyMap<string, readonly PublicItem[]
     const [first, second, third] = best;
     const order = [second, first, third].filter((x): x is PublicItem => x !== undefined);
     const name = dayName(day, o.lang, today);
-    return html`<template class="night" data-day="${day}"><li class="st-mid" data-day="${day}">
+    return html`<template class="night" data-day="${day}"><li class="st-mid cut" data-day="${day}" data-n="${best.length}">
+      <div class="ln"><i aria-hidden="true"></i><span><b>${name}</b>${best.length > 0 ? html`<small>${t.best}</small>` : null}</span><i aria-hidden="true"></i></div>
       <div class="clock"><svg viewBox="0 0 300 300" aria-hidden="true">${raw(TICKS)}<path class="hd hh" d="M150 166V82"/><path class="hd hm" d="M150 172V48"/><circle cx="150" cy="150" r="8"/></svg></div>
       <div class="mid-say"><h2>${t.midnight}</h2><p data-over="${t.over(name, 0)}">${t.over(name, best.length)}</p></div>
       ${order.length > 0
-        ? html`<div class="top">${order.map(
-            (it) => html`<figure class="${it === first ? 'first' : ''}"${marked(it)}>${it === first ? raw(ICONS.crown) : null}${loved(it, o)}<figcaption><b>${it.senderDisplayName}</b>${itemReactions(it, o.lang)}</figcaption></figure>`,
+        ? html`<div class="top n${order.length}">${order.map(
+            (it) => html`<figure class="${it === first ? 'first' : ''}"${marked(it)}>${it === first ? raw(ICONS.crown) : null}${loved(it, o)}<figcaption><b>${it.senderDisplayName}</b><q>${lovedFor(it, o)}</q>${signs(it, o.lang, 'mid')}</figcaption></figure>`,
           )}</div>`
         : null}
     </li></template>`;
@@ -319,7 +422,31 @@ export function speaks(it: PublicItem): boolean {
   return it.isBot && it.type === 'text' && !it.song && it.channel === null && !!it.textBody && it.asked != null;
 }
 
-const RING = `<svg viewBox="0 0 440 440" aria-hidden="true"><circle class="dots" cx="220" cy="220" r="214"/><path class="arc" d="M34 128A206 206 0 0 1 96 58M406 312A206 206 0 0 1 344 382"/><path class="arc back" d="M14 220A206 206 0 0 0 24 284"/></svg>`;
+/** Seconds from a moment to the next midnight of a zone, also across a change of the clocks. */
+export function secondsToMidnight(now: Date, zone: string): number {
+  const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  const parts = (at: number): Record<string, number> =>
+    Object.fromEntries(fmt.formatToParts(new Date(at)).filter((p) => p.type !== 'literal').map((p) => [p.type, Number(p.value)]));
+  const offset = (at: number): number => {
+    const p = parts(at);
+    return Date.UTC(p['year'] ?? 0, (p['month'] ?? 1) - 1, p['day'] ?? 1, p['hour'] ?? 0, p['minute'] ?? 0, p['second'] ?? 0) - Math.floor(at / 1000) * 1000;
+  };
+  const p = parts(now.getTime());
+  const wall = Date.UTC(p['year'] ?? 0, (p['month'] ?? 1) - 1, (p['day'] ?? 1) + 1);
+  const guess = wall - offset(wall - offset(now.getTime()));
+  return Math.max(0, Math.ceil((guess - now.getTime()) / 1000));
+}
+
+/** The time left, as the figures show it before the script runs them. */
+function countdown(o: BubbleOpts): SafeHtml {
+  const t = talkWords(o.lang);
+  const now = new Date();
+  const left = secondsToMidnight(now, o.zone);
+  const figures = [Math.floor(left / 3600), Math.floor((left % 3600) / 60), left % 60].map(pad);
+  return html`<div class="cdt" role="timer" tabindex="0" title="${t.untilTitle}" aria-label="${t.untilTitle}" data-now="${now.toISOString()}"><div class="n" aria-hidden="true">${figures.map(
+    (two, i) => html`${i > 0 ? raw('<s>:</s>') : null}${[...two].map((d) => html`<span><b>${d}</b></span>`)}`,
+  )}</div><p>${t.until}</p></div>`;
+}
 
 function rightNow(ctx: TalkContext, o: BubbleOpts, listen: boolean): SafeHtml {
   const t = talkWords(o.lang);
@@ -330,7 +457,11 @@ function rightNow(ctx: TalkContext, o: BubbleOpts, listen: boolean): SafeHtml {
       <div class="talk item in" data-id="${it.id}" data-whole="${whole ? '1' : '0'}">${it.asked ? bubble(beginning(it.asked), o, 'asked') : null}${raw(
         bubble(beginning(it), o, 'own').toString().replace('<div class="st-m her', `<div${marked(it).toString()} class="st-m her${ownWords(it).length > 160 ? ' much' : ''}`),
       )}</div>
-      <div class="ring"><div class="ring-in"><img src="${o.basePath}/avatar?size=large${look(o, '&')}" alt="${it.senderDisplayName}" width="380" height="380" /><span class="raster"></span><span class="scan"><i></i></span></div>${raw(RING)}</div>
+      <div class="ring"><div class="media"><img class="lead-pic" src="${o.basePath}/avatar?size=large${look(o, '&')}" alt="${it.senderDisplayName}" width="340" height="340" />${Array.from(
+        { length: ctx.portraits },
+        (_, i) => html`<img class="alt" src="${o.basePath}/portrait/${i + 1}${look(o)}" alt="" aria-hidden="true" width="340" height="340" fetchpriority="low" />`,
+      )}</div>${raw(COUNTDOWN_MARKS)}</div>
+      ${countdown(o)}
       ${listen
         ? html`<div class="air" id="air" data-now="${new Date().toISOString()}" data-silence="${o.basePath}/silence.wav" hidden><img alt="" width="66" height="90" /><p><span class="say"></span><b></b></p>${equaliser(14)}<button type="button" class="play-too"></button></div>`
         : null}
@@ -339,7 +470,8 @@ function rightNow(ctx: TalkContext, o: BubbleOpts, listen: boolean): SafeHtml {
 
 /* ── the days and the bar ─────────────────────────────────────────────────── */
 
-function dayBars(ctx: RenderContext, talk: TalkContext): SafeHtml {
+/** The bars of the days, and under them the hint or the day chosen and who is in the group. */
+function dayBars(ctx: RenderContext, talk: TalkContext, size: SafeHtml | null): SafeHtml {
   const t = talkWords(ctx.lang);
   const max = Math.max(1, ...talk.days.map((d) => d.posts));
   const today = talk.days[talk.days.length - 1]?.day ?? '';
@@ -353,8 +485,8 @@ function dayBars(ctx: RenderContext, talk: TalkContext): SafeHtml {
     <div id="bars" class="${any ? 'pick' : ''}" role="group" aria-label="${t.perDay}" data-today="${today}">${talk.days.map(
       (d) => html`<a href="${ctx.basePath}?since=${d.day}&until=${d.day}${extra}" rel="nofollow" data-day="${d.day}" data-n="${d.posts}"${chosen(d.day) ? raw(' aria-current="date"') : null} aria-label="${d.day === today ? t.today : dayName(d.day, ctx.lang, today)}, ${t.posts(d.posts)}"><i></i></a>`,
     )}<div class="tip" aria-hidden="true"></div></div>
-    <div class="under"><span class="sl" id="hint" role="status"><b>${t.hint}</b></span><span class="times"><button type="button" data-time="week">${t.week}</button><button type="button" data-time="pick" aria-expanded="false">${t.pick}</button></span><button type="button" id="alld">${t.allDays}</button></div>
-    <form class="dates" hidden novalidate><label>${t.from}<input type="text" name="from" inputmode="numeric" placeholder="${t.format}" autocomplete="off" maxlength="10" /></label><label>${t.to}<input type="text" name="to" inputmode="numeric" placeholder="${t.format}" autocomplete="off" maxlength="10" /></label><button type="submit">${t.apply}</button><p role="alert"></p></form>
+    <div class="under"><span class="sl" id="hint" role="status"><b>${t.hint}</b></span><span class="times"><button type="button" data-time="pick" aria-expanded="false">${t.pick}</button></span><button type="button" id="alld">${t.allDays}</button>${size}</div>
+    <form class="dates" hidden novalidate><button type="button" data-time="week">${t.week}</button><label>${t.from}<input type="text" name="from" inputmode="numeric" placeholder="${t.format}" autocomplete="off" maxlength="10" /></label><label>${t.to}<input type="text" name="to" inputmode="numeric" placeholder="${t.format}" autocomplete="off" maxlength="10" /></label><button type="submit">${t.apply}</button><p role="alert"></p></form>
   </div>`;
 }
 
@@ -415,7 +547,20 @@ function colours(theme: EmbedSettings['theme'], view: TalkView, shipped: EmbedSe
   };
 }
 
-export function renderTalkPage(ctx: RenderContext, talk: TalkContext, shipped: EmbedSettings['theme']): string {
+/** One rule for each colour of a channel on this page. */
+function tintRules(items: readonly PublicItem[]): string {
+  const seen = new Set<string>();
+  const rules: string[] = [];
+  for (const it of items) {
+    const c = tintClass(it);
+    if (!c || !it.tint || seen.has(c)) continue;
+    seen.add(c);
+    rules.push(`li.${c}{--td:${it.tint.dark};--tl:${it.tint.light}}`);
+  }
+  return rules.join('');
+}
+
+export function renderTalkPage(ctx: RenderContext, talk: TalkContext, shipped: EmbedSettings['theme'], chat: boolean): string {
   const t = talkWords(ctx.lang);
   const theme = ctx.presentation.theme;
   const teaser = talk.view === 'teaser';
@@ -430,11 +575,12 @@ export function renderTalkPage(ctx: RenderContext, talk: TalkContext, shipped: E
     lang: ctx.lang,
     preview: talk.preview,
     labelled: page,
+    chat,
   };
   const { css, switchable } = colours(theme, talk.view, shipped);
   const listen = !teaser && ctx.listenAlong === true;
   const days = !teaser && ctx.enabledFilters.byTime;
-  const size = ctx.size === undefined ? null : sizeLine(ctx.basePath, ctx.lang, ctx.size);
+  const size = ctx.size === undefined ? null : sizeLine(ctx.basePath, ctx.lang, ctx.size, true);
   const mode = theme.mode === 'light' ? 'light' : 'dark';
   const link = (n: number): string => {
     const q = new URLSearchParams();
@@ -452,21 +598,31 @@ export function renderTalkPage(ctx: RenderContext, talk: TalkContext, shipped: E
       ? html`<nav class="pager" aria-label="Pagination">${ctx.page > 1 ? html`<a rel="prev" href="${link(ctx.page - 1)}">${t.newer}</a>` : null}${ctx.page < ctx.pageCount ? html`<a rel="next" href="${link(ctx.page + 1)}">${t.older}</a>` : null}</nav>`
       : null;
   const script = (code: string): SafeHtml => html`<script nonce="${ctx.nonce}">${raw(slim(code))};</script>`;
-  const cfg = { view: talk.view, lang: ctx.lang === 'de' ? 'de' : 'en', zone: talk.zone, words: TALK_WORDS[ctx.lang === 'de' ? 'de' : 'en'] };
+  const lang = ctx.lang === 'de' ? 'de' : 'en';
+  const cfg = {
+    view: talk.view,
+    lang,
+    zone: talk.zone,
+    words: TALK_WORDS[lang],
+    signs: SIGNS,
+    signWords: Object.fromEntries(Object.entries(REACTION_WORDS).map(([k, v]) => [k, v[lang === 'de' ? 1 : 0]])),
+  };
+  const stage = !teaser && talk.now !== null;
+  const rules = tintRules(ctx.items);
 
   return html`<!doctype html>
-<html lang="${ctx.lang === 'de' ? 'de' : 'en'}" data-theme="${mode}" class="v-${talk.view}${talk.room ? ' room' : ''}${talk.alwaysActs ? ' acts-on' : ''}">
-${documentHead(ctx.seo, ctx.nonce, `${FONT_FACE_CSS}\n${css}\n${talkCss(teaser)}`, theme.colorBackground, page && theme.mode === 'auto', '')}
+<html lang="${lang}" data-theme="${mode}" class="v-${talk.view}${talk.room ? ' room' : ''}${talk.sky && !page ? ' sky' : ''}${talk.alwaysActs ? ' acts-on' : ''}">
+${documentHead(ctx.seo, ctx.nonce, `${FONT_FACE_CSS}\n${css}\n${talkCss(teaser)}\n${rules}`, theme.colorBackground, page && theme.mode === 'auto', '')}
 <body>${script(`${MOTION_HEAD}${FILTER_HEAD}`)}
 <div class="st" data-seamless><div id="stream-top-mark" aria-hidden="true"></div>
 ${page
-    ? html`<header class="own-head">${switchable ? raw(THEME_TOGGLE) : null}<div class="head"><div class="in"><span class="live"><i aria-hidden="true"></i>${t.live}</span><h1>${ctx.seo.title}</h1><p>${ctx.seo.description}</p>${size}</div>${days ? dayBars(ctx, talk) : null}</div></header>`
+    ? html`<header class="own-head">${switchable ? raw(THEME_TOGGLE) : null}<div class="head${days ? '' : ' single'}"><div class="in"><span class="live"><i aria-hidden="true"></i>${t.live}</span><h1>${ctx.seo.title}</h1><p>${ctx.seo.description}</p>${days ? null : size}</div>${days ? dayBars(ctx, talk, size) : null}</div></header>`
     : days || size
-      ? html`<div class="head${size && days ? '' : ' single'}">${size ? html`<div class="in">${size}</div>` : null}${days ? dayBars(ctx, talk) : null}</div>`
+      ? html`<div class="head single">${days ? dayBars(ctx, talk, size) : html`<div class="in">${size}</div>`}</div>`
       : null}
 ${teaser ? null : bar(ctx)}${teaser ? null : filterBar(ctx, page ? undefined : 'frame')}
 ${ctx.reported ? html`<p class="report-ok" role="status">${t.reported}</p>` : null}
-${teaser ? null : rightNow(talk, o, listen)}
+${stage ? rightNow(talk, o, listen) : null}
 <div id="stream-list" data-limit="${teaser ? TALK_TEASER_SIZE : ''}" data-hash="${ctx.streamHash ?? ''}" data-poll="18000" data-next-cursor="${ctx.nextCursor}" data-has-more="${ctx.hasMore ? '1' : '0'}" data-at-top="${ctx.page === 1 ? '1' : '0'}" data-page-size="${ctx.cursorPageSize}" data-window-cap="${ctx.windowCap}" data-as="${talk.view}">
 <div id="stream-top-spacer"></div><div id="stream-top-sentinel" aria-hidden="true"></div>
 ${ctx.items.length === 0 ? html`<p class="empty">${ctx.total === 0 && talk.chosen ? t.nothing : t.empty}</p>` : null}
@@ -474,13 +630,12 @@ ${ctx.items.length === 0 ? html`<p class="empty">${ctx.total === 0 && talk.chose
 ${pager}<div id="stream-bottom-sentinel" aria-hidden="true"></div>
 <p class="stream-status" role="status" hidden></p><button type="button" class="fresh" hidden></button>
 </div>
-${teaser ? html`<div class="mini" id="mini" role="group" aria-label="${t.mini}" hidden><div class="mini-in item in"></div></div>` : null}
 ${listen ? html`<div class="dock" id="dock" hidden><img alt="" width="58" height="78" /><p><span class="say"></span><b></b></p>${equaliser(8)}<button type="button" class="play-too"></button><span class="hush" aria-live="polite"></span></div>` : null}
 ${page ? html`<footer class="own-foot">${t.consent} <a href="https://github.com/saschadaemgen/CIND3R3LLA" target="_blank" rel="noopener">CIND3R3LLA</a></footer>` : null}
 </div>
 <script type="application/json" id="talk-cfg" nonce="${ctx.nonce}">${raw(JSON.stringify(cfg).replace(/</g, '\\u003c'))}</script>
 ${script(SEAMLESS_HEIGHT_SCRIPT)}${page && switchable ? script(THEME_TOGGLE_SCRIPT) : null}${size ? script(SIZE_SCRIPT) : null}
-${script(PLAYER_SCRIPT)}${script(TALK_SCRIPT)}
+${script(PLAYER_SCRIPT)}${script(TALK_SCRIPT)}${stage ? script(SCENE_SCRIPT) : null}
 ${script(listen ? listeningStream(TALK_STREAM_SCRIPT) : TALK_STREAM_SCRIPT)}${teaser ? script(TEASER_REPORT_SCRIPT) : null}
 ${script('window.cinderellaTalk.start()')}
 ${script(`${VIDEO_SCRIPT}${ARRIVE_SCRIPT}`)}${script(`${COPY_SCRIPT}${SHARE_SCRIPT}`)}

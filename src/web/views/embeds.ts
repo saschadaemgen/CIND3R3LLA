@@ -19,7 +19,11 @@
  * leaves the stream's settings as they are stored.
  */
 
+import { readFile } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
+import { AssetError, ASSET_MAX_BYTES, resolveAssetPath, storeChapterImage } from '../../media/assets.js';
+import { failureText } from '../failure.js';
+import { log } from '../../log.js';
 import { writeAudit } from '../../db/audit.js';
 import {
   createEmbedInstance,
@@ -28,6 +32,7 @@ import {
   getEmbedInstance,
   listEmbedInstances,
   normalizeEmbedSettings,
+  PORTRAITS_MAX,
   SLIDESHOW_SECONDS,
   updateEmbedInstance,
   type EmbedInstance,
@@ -118,7 +123,12 @@ function settingsFromForm(body: Record<string, unknown>): EmbedSettings {
     },
     memberPictures: s('memberPictures') === 'on',
     showReactions: s('showReactions') === 'on',
-    groupSize: { show: s('size_show') === 'on', roles: s('size_roles') === 'on' },
+    groupSize: {
+      show: s('size_show') === 'on',
+      roles: s('size_roles') === 'on',
+      // Its switch cannot be pressed while the number itself is off; what is on by default stays on.
+      bots: s('size_show') === 'on' ? s('size_bots') === 'on' : undefined,
+    },
     // One checkbox per group, each carrying every record id of that group. Several ticked
     // arrive as an array, one as a string, none at all as nothing, which means every group.
     groupIds: [s('groups')]
@@ -298,6 +308,7 @@ const CONTENTS: readonly (readonly [string, string])[] = [
   ['search-engines', 'Search engines'],
   ['link-preview', 'When a link is shared'],
   ['website', 'Put it on a website'],
+  ['portraits', 'Other pictures of her'],
   ['remove', 'Remove'],
 ];
 
@@ -523,7 +534,7 @@ function visitorsSection(s: EmbedSettings): SafeHtml {
   });
 }
 
-/** The two switches, and what they would show at this moment. */
+/** The three switches, and what they would show at this moment. */
 async function membersSection(s: EmbedSettings): Promise<SafeHtml> {
   const room = onlyRoom(s.groupIds, captureRoomState().rooms);
   const size = room ? await groupSize(s.groupIds).catch(() => 'unknown' as const) : null;
@@ -535,7 +546,7 @@ async function membersSection(s: EmbedSettings): Promise<SafeHtml> {
       ? `The size of "${room.displayName}" cannot be read right now. Reload this page in a moment.`
       : size === null
         ? `No bot is a member of "${room.displayName}" at the moment, or it is a channel, so nothing is shown.`
-        : `"${room.displayName}" has ${plural(size.members, 'member', 'members')} now, with ${plural(size.administrators, 'administrator', 'administrators')} and ${plural(size.moderators, 'moderator', 'moderators')}.`;
+        : `"${room.displayName}" has ${plural(size.members, 'member', 'members')} now, with ${plural(size.administrators, 'administrator', 'administrators')}, ${plural(size.moderators, 'moderator', 'moderators')} and ${plural(size.bots, 'bot', 'bots')}.`;
   return section({
     title: 'Number of members',
     id: 'members',
@@ -555,6 +566,15 @@ async function membersSection(s: EmbedSettings): Promise<SafeHtml> {
         ...(s.groupSize.show ? {} : { blocked: 'Can be switched on only while "Show the number of members" is on.' }),
         control: field.toggle('size_roles', s.groupSize.roles, {
           def: SHIPPED.groupSize.roles,
+          needs: { name: 'size_show', met: s.groupSize.show },
+        }),
+      }),
+      row({
+        label: 'Show the number of bots',
+        hint: 'Last in the line: she, your other bots in the group, and every member SimpleX marks as a bot, each once. Shown from one on. The conversation says it; the rows do not.',
+        ...(s.groupSize.show ? {} : { blocked: 'Can be switched on only while "Show the number of members" is on.' }),
+        control: field.toggle('size_bots', s.groupSize.bots, {
+          def: SHIPPED.groupSize.bots,
           needs: { name: 'size_show', met: s.groupSize.show },
         }),
       }),
@@ -790,7 +810,7 @@ ${embedSnippet(origin, instance.id)}</textarea
         label: 'Short form for a home page',
         id: 'website-teaser',
         hint: html`Add <code>?view=teaser</code> to the address in the snippet: the newest posts, without the
-          filters. In the conversation they come in by themselves, one after another. ${s.seamless
+          filters. In the conversation it is the six newest, whole and standing still; a new one slides in at the top. ${s.seamless
             ? ''
             : 'It needs "Part of the website" under How it looks, which is off; until then that address shows the ordinary page.'}`,
       }),
@@ -828,6 +848,76 @@ function removeSection(instance: EmbedInstance, csrf: string): SafeHtml {
           },
         }),
       }),
+    ],
+  });
+}
+
+/* ── other pictures of her (CCB-S6-053) ────────────────────────────────── */
+
+const portraitsAdder = (instance: EmbedInstance, csrf: string): Adder => ({
+  id: 'add-portrait',
+  label: 'Add a picture of her',
+  page: 'publishing:streams',
+  at: pageOf(instance.id),
+  lead: 'A picture that now and then stands in her portrait for a moment. It is stored as a JPEG of up to 1280 pixels, without the data the file carried.',
+  action: `/embeds/${instance.id}/portraits`,
+  csrf,
+  save: 'Add this picture',
+  form: html`<form method="post" action="/embeds/${instance.id}/portraits" data-add-form data-done="Added" data-image-upload data-max-bytes="${String(ASSET_MAX_BYTES)}" data-upload-ready=" is ready. It is stored as a JPEG.">
+    <input type="hidden" name="_csrf" value="${csrf}" />
+    <input type="hidden" name="imageData" value="" />
+    ${row({
+      label: 'Picture',
+      id: 'add-portrait-file',
+      hint: `A square one sits best in the round frame. Up to ${String(ASSET_MAX_BYTES / 1024 / 1024)} MB.`,
+      control: html`<span class="fw"><input class="fd" type="file" accept="image/*" aria-label="A picture of her" /></span>
+        <span class="rh" style="flex-basis:100%" data-image-upload-status aria-live="polite">Choose a picture first.</span>
+        <span class="rh ab-nojs" style="flex-basis:100%">Adding a picture needs JavaScript in this browser.</span>`,
+      free: true,
+    })}
+    <div class="errw"><p class="err" role="alert" data-add-error></p></div>
+    <div class="do"><button type="submit" class="bt b1 solid">Add this picture</button><button type="button" class="bt b2" data-add-close>Cancel</button></div>
+  </form>`,
+});
+
+function portraitsSection(instance: EmbedInstance, csrf: string): SafeHtml {
+  const names = instance.settings.portraits;
+  const talk = instance.settings.look === 'conversation';
+  return section({
+    title: 'Other pictures of her',
+    id: 'portraits',
+    scope: SCOPE,
+    purpose: `Now and then her portrait at the top of the conversation tears, and one of these stands there for a moment. Up to ${String(PORTRAITS_MAX)}; without any she only tears.${talk ? '' : ' Only the conversation shows them, and visitors have the rows: look at it with "Look at the conversation" above.'}`,
+    rows: [
+      ...names.map((name, i) =>
+        row({
+          label: `Picture ${String(i + 1)}`,
+          id: `portrait-${name.slice(9, 25)}`,
+          hint: 'It stands in her portrait for about a third of a second.',
+          control: html`<img class="st-portrait" src="/embeds/${instance.id}/portraits/${name}" alt="Picture ${String(i + 1)} of her" width="72" height="72" loading="lazy" />${actionForm({
+            action: `/embeds/${instance.id}/portraits/remove`,
+            csrf,
+            label: 'Remove',
+            fields: { name },
+            tone: 'danger',
+            small: true,
+            confirm: { ask: 'Remove this picture from the stream? Its file goes with its last use.', yes: 'Yes, remove it', done: 'Removed' },
+          })}`,
+        }),
+      ),
+      names.length < PORTRAITS_MAX
+        ? row({
+            label: names.length === 0 ? 'None yet' : 'One more',
+            id: 'portrait-more',
+            hint: `${String(names.length)} of ${String(PORTRAITS_MAX)} are there.`,
+            control: addButton(portraitsAdder(instance, csrf)),
+          })
+        : row({
+            label: 'All four are there',
+            id: 'portrait-more',
+            hint: 'Remove one to add another.',
+            control: html`<span class="rh">${String(PORTRAITS_MAX)} of ${String(PORTRAITS_MAX)}</span>`,
+          }),
     ],
   });
 }
@@ -991,7 +1081,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
 
   /* ── one stream ──────────────────────────────────────────────────────── */
 
-  app.get<{ Params: { id: string }; Querystring: { saved?: string; problem?: string; done?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { saved?: string; problem?: string; done?: string; add?: string } }>(
     `${LIST}/:id`,
     async (req, reply) => {
       const instance = await getEmbedInstance(ctx.db, req.params.id);
@@ -999,6 +1089,12 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       const csrf = req.session?.csrfToken ?? '';
       const s = instance.settings;
       const origin = ctx.adminCfg.publicOrigin;
+      // Adding without a script is a page of its own (`?add=1`).
+      if (req.query.add !== undefined) {
+        const adder = portraitsAdder(instance, csrf);
+        reply.type('text/html');
+        return page({ title: adder.label, active: 'publishing:streams', csrfToken: csrf, body: addPage(adder, req.query.problem) });
+      }
       const { rooms } = captureRoomState();
       const days = await lastMessageDays(ctx.db);
       const faces = await readFaces(ctx.db);
@@ -1095,14 +1191,14 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
           snippet for a website.
           <a href="/embed/${instance.id}" target="_blank" rel="noopener">See it</a> as a visitor gets it, in a new tab:
           a change shows there once it is saved.`,
-      })}${said}${channelsAtTop(s, channelList, rooms, postsOf)}${tiles}${contents}${settings}${websiteSection(instance, origin)}${steps}${removeSection(instance, csrf)}`;
+      })}${said}${channelsAtTop(s, channelList, rooms, postsOf)}${tiles}${contents}${settings}${websiteSection(instance, origin)}${steps}${portraitsSection(instance, csrf)}${removeSection(instance, csrf)}${addScreen(portraitsAdder(instance, csrf))}`;
 
       reply.type('text/html');
       return page({
         title: instance.name,
         active: 'publishing:streams',
         csrfToken: csrf,
-        head: html`<script src="/assets/admin-streams.js" defer></script>`,
+        head: html`<script src="/assets/admin-streams.js" defer></script><script src="/assets/admin-image-upload.js" defer></script>`,
         body,
       });
     },
@@ -1126,6 +1222,8 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
     if (!stepOnly) {
       settings = normalizeEmbedSettings({
         ...settingsFromForm(body),
+        // Added and removed by their own steps: saving the stream leaves them as they are.
+        portraits: instance.settings.portraits,
         channelIds: await channelTicks(ctx.db, rooms, [body['channels']].flat()),
       });
       // The names as the page showed them, which was the stream as it is stored.
@@ -1176,6 +1274,59 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
     // Back to the channel the step was pressed on, which then says what is true now.
     const at = step.startsWith('move:') ? 'channels' : channelRowId(step.slice(step.indexOf(':') + 1));
     return reply.redirect(`${pageOf(instance.id)}?saved=1&done=${encodeURIComponent(step)}${fromTop ? '' : `#${at}`}`);
+  });
+
+  app.post<{ Params: { id: string } }>(
+    '/embeds/:id/portraits',
+    // Base64 takes a third more room than the file. Set on this route only.
+    { bodyLimit: Math.ceil(ASSET_MAX_BYTES * 1.4) + 4096 },
+    async (req, reply) => {
+      const instance = await getEmbedInstance(ctx.db, req.params.id);
+      if (!instance) return reply.code(404).send({ error: 'embed instance not found' });
+      const back = (why: string) => reply.redirect(`${pageOf(instance.id)}?problem=${encodeURIComponent(why)}#portraits`);
+      const encoded = ((req.body ?? {}) as Record<string, unknown>)['imageData'];
+      if (typeof encoded !== 'string' || encoded === '') return back('No file arrived. Choose one and try again.');
+      if (instance.settings.portraits.length >= PORTRAITS_MAX) return back(`There are ${String(PORTRAITS_MAX)} already. Remove one first.`);
+      try {
+        const stored = await storeChapterImage(ctx.cfg.assetRoot, Buffer.from(encoded, 'base64'), 'portrait');
+        const settings = normalizeEmbedSettings({ ...instance.settings, portraits: [...instance.settings.portraits, stored.relativePath] });
+        await updateEmbedInstance(ctx.db, instance.id, instance.name, settings);
+        await writeAudit(ctx.db, req.session?.username ?? 'unknown', 'embed.portrait.add', `embed:${instance.id}`, { file: stored.relativePath });
+        return reply.redirect(`${pageOf(instance.id)}?saved=1#portraits`);
+      } catch (err) {
+        if (!(err instanceof AssetError)) log.error(`A picture of her could not be stored: ${err instanceof Error ? err.message : String(err)}`);
+        return back(failureText('adding a picture of her', err));
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>('/embeds/:id/portraits/remove', async (req, reply) => {
+    const instance = await getEmbedInstance(ctx.db, req.params.id);
+    if (!instance) return reply.code(404).send({ error: 'embed instance not found' });
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const name = typeof body['name'] === 'string' ? body['name'] : '';
+    if (!wasAsked(body)) {
+      return reply.redirect(`${pageOf(instance.id)}?problem=${encodeURIComponent('Nothing was removed: the question before it was not answered.')}#portraits`);
+    }
+    if (instance.settings.portraits.includes(name)) {
+      const settings = normalizeEmbedSettings({ ...instance.settings, portraits: instance.settings.portraits.filter((p) => p !== name) });
+      await updateEmbedInstance(ctx.db, instance.id, instance.name, settings);
+      // The file goes with its last use, at the next clean-up (`removeUnusedAssets`).
+      await writeAudit(ctx.db, req.session?.username ?? 'unknown', 'embed.portrait.remove', `embed:${instance.id}`, { file: name });
+    }
+    return reply.redirect(`${pageOf(instance.id)}?saved=1#portraits`);
+  });
+
+  /** A picture of her for the panel: only one this stream names, never a path from outside. */
+  app.get<{ Params: { id: string; name: string } }>('/embeds/:id/portraits/:name', async (req, reply) => {
+    const instance = await getEmbedInstance(ctx.db, req.params.id);
+    if (!instance?.settings.portraits.includes(req.params.name)) return reply.code(404).send('No such picture.');
+    try {
+      return await reply.type('image/jpeg').send(await readFile(resolveAssetPath(ctx.cfg.assetRoot, req.params.name)));
+    } catch (err) {
+      log.warn(`A picture of her could not be read: ${err instanceof Error ? err.message : String(err)}`);
+      return reply.code(404).send('That picture could not be read.');
+    }
   });
 
   app.post<{ Params: { id: string } }>('/embeds/:id/delete', async (req, reply) => {

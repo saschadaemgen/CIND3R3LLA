@@ -5019,13 +5019,22 @@ asks: the setting, or `?look=new`. The full view, the slideshow, sharing, report
 - **`web/front/talk-client.ts`** is what moves. `settle()` runs after every change of the list and decides where each post stands:
   the question above its answer and not a second time, pictures as a fan, midnight between two days. `before`, `keep` and
   `glide` are a choice: a post that stays keeps its element, so its picture does not flicker. `next` lets a new exchange in at
-  the top. `still` takes away what the live check no longer names. The teaser runs through clones of a hidden list, so whatever
-  leaves the list leaves the teaser.
+  the top. `still` takes away what the live check no longer names. The teaser is the list itself, held to six posts, so
+  whatever leaves the list leaves the teaser.
 - **`db/stream-days.ts`** holds the reads of its own: `postsPerDay`, `bestOfDays` (one query for all days of a page), `herNewest`,
   `stillThere`. `buildPublishedWhere` is shared with every other read and takes the zone.
 - **Routes.** `GET /embed/:id/days` (numbers per day under what is chosen), `/state?also=`, `/avatar?size=large`. A report takes
   up to twelve posts. The page asks in three lanes beside each other, and works the first hash out of the rows it has.
 - **Checks.** `verify:talk` (offline), `verify:talk-browser` in a real Chrome, both on `scripts/lib/talk-stage.ts`.
+
+**Redrawn (CCB-S6-053, D-316).** `talk-css.ts` holds one order for all posts (`--gap`, `--over`); every post is an `<li>` with a
+`data-src`, and a `.ln` that shows where the source changes (`cuts()` in the client, `cut` in the server markup). `talk-art.ts`
+draws the signs, the waves and the clock marks and reads a channel's colour and a round picture; `talk-scene.ts` runs the clock of
+the ball and the tear; both only where there is a portrait. `decorateItems` puts `source`, `tint` and `round` on the posts. Routes
+`GET /embed/:id/portrait/:n` and `/avatar?size=mid`; the panel's `POST /embeds/:id/portraits` (nginx lets the body through).
+The teaser reads fourteen posts and shows six; it no longer runs by itself.
+`capture/group-size.ts` also counts the bots (own ones by their member id from every record of the room, others by
+`memberProfile.peerType`).
 
 ## A conversation goes by replies (CCB-S6-050, D-315)
 

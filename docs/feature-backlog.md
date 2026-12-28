@@ -2321,6 +2321,14 @@ has the same problem in the other direction (it suggests video channels).
 - **"Skip" is gone from listening** in this look: the design has one button. The rows still have it.
 - **Not seen:** a real phone, Firefox and Safari, a screen reader.
 
+## The stream drawn anew (CCB-S6-053, D-316): what it leaves
+
+- [ ] **The website** has to make its activity column as wide as the preview (1232 px of content, a 1352 px frame), give its frame
+  no background and add `sky=1` to both frames, drop the fade over the teaser, and reserve a new height for it. Its repository.
+- [ ] **The word "Chat" or "Group"** follows the number of groups in the stream. A setting only if the operator wants one.
+- **A new day's bar** appears when the clock strikes; the day list is not reloaded otherwise.
+- **Not seen:** a real phone, Firefox and Safari, a screen reader, a real midnight and a real change of the clocks.
+
 ## A conversation goes by replies (CCB-S6-050, D-315): what it leaves
 
 - [ ] **Two bots in one room** (CCB-S6-051) build on this: neither hears the other's answers any more, because they are replies to members.

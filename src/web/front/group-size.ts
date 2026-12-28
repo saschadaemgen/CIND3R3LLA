@@ -7,17 +7,22 @@ import { html, type SafeHtml } from '../html.js';
 import type { ShownSize } from '../../capture/group-size.js';
 
 const WORDS = {
-  en: { members: 'members', administrators: 'administrators', moderators: 'moderators' },
-  de: { members: 'Mitglieder', administrators: 'Administratoren', moderators: 'Moderatoren' },
+  en: { members: 'members', administrators: 'administrators', moderators: 'moderators', bot: 'bot', bots: 'bots' },
+  de: { members: 'Mitglieder', administrators: 'Administratoren', moderators: 'Moderatoren', bot: 'Bot', bots: 'Bots' },
 } as const;
 
-/** Always there when the instance shows it, and empty while there is nothing to say. */
-export function sizeLine(basePath: string, lang: string | undefined, size: ShownSize | null): SafeHtml {
+/**
+ * Always there when the instance shows it, and empty while there is nothing to say. The number of
+ * bots stands last and only in the conversation look (`bots`), which leaves the rows as they are.
+ */
+export function sizeLine(basePath: string, lang: string | undefined, size: ShownSize | null, bots = false): SafeHtml {
   const t = WORDS[lang === 'de' ? 'de' : 'en'];
   return html`<p class="size" data-src="${basePath}/members">${(['members', 'administrators', 'moderators'] as const).map((k) => {
     const n = size?.[k];
     return html`<span class="fact" data-k="${k}"${n === undefined ? html` hidden` : null}><b>${n === undefined ? '' : String(n)}</b> ${t[k]}</span>`;
-  })}</p>`;
+  })}${bots
+    ? html`<span class="fact" data-k="bots" data-one="${t.bot}" data-many="${t.bots}"${size?.bots === undefined ? html` hidden` : null}><b>${size?.bots === undefined ? '' : String(size.bots)}</b> <span class="w">${size?.bots === 1 ? t.bot : t.bots}</span></span>`
+    : null}</p>`;
 }
 
 export const SIZE_CSS = `.size{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0;padding:0;color:var(--muted);font-size:15px;line-height:24px}
@@ -42,7 +47,8 @@ function roll(b,to){
   b.animate([{width:w0+'px'},{width:w1+'px'}],EASE).onfinish=function(){if(z.parentNode===b)b.textContent=to;};
 }
 function fact(f,n){
-  var b=f.querySelector('b');
+  var b=f.querySelector('b'),w=f.querySelector('.w');
+  if(w&&n!==undefined)w.textContent=f.getAttribute(n===1?'data-one':'data-many');
   if(n===undefined){if(f.hidden)return;if(still()){f.hidden=true;b.textContent='';return;}
     f.animate([{opacity:1},{opacity:0}],EASE).onfinish=function(){f.hidden=true;b.textContent='';};return;}
   if(f.hidden){b.textContent=n;f.hidden=false;if(!still())f.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],EASE);return;}

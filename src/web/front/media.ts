@@ -6,7 +6,8 @@
 
 import { playability, playableOf } from '../../media/video-playable.js';
 import { cut } from './cut.js';
-import { placeSources } from './sources.js';
+import { placeSources, tintSources } from './sources.js';
+import { roundPicture } from './talk-art.js';
 import { ARRIVAL_LIMIT_MINUTES, ARRIVAL_WORDS } from './arrive.js';
 import { GIF_WORDS } from './gifs.js';
 import { animationOf, tooLargeToPlay } from '../../media/animation.js';
@@ -104,6 +105,8 @@ export async function decorateItems(
     for (const it of items) it.asked = it.replyToId === null ? undefined : kept.find((p) => p.id === it.replyToId);
   }
   await placeSources(db, items, s);
+  // Only the conversation look colours a channel.
+  if (opts.asked === true) await tintSources(db, items);
   const cards = items.flatMap((it) =>
     it.video && it.type === 'link' && s.video.embed && s.video.providers.includes(it.video.provider) ? [it.video] : [],
   );
@@ -234,6 +237,7 @@ async function frameMedia(
     if (kind === 'image' && state === 'ready' && served !== null) {
       const picture = await pictureSize(mediaRoot, served);
       item.mediaSize = picture && { width: picture.width, height: picture.height };
+      if (item.channelPost) item.round = await roundPicture(mediaRoot, served);
       if (picture?.anim) {
         const video =
           picture.anim === 'large' && (await hasGifVideo(resolve(mediaRoot, served)));

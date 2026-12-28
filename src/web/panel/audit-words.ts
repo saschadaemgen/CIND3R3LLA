@@ -49,6 +49,8 @@ const WORDS: Record<string, string> = {
   'cinderella.profile.enabled': 'An access list was switched',
   'embed.create': 'A stream was created',
   'embed.delete': 'A stream was deleted',
+  'embed.portrait.add': 'A picture of her was added to a stream',
+  'embed.portrait.remove': 'A picture of her was removed from a stream',
   'embed.update': 'A stream was changed',
   'hold.destroy': 'A held item was destroyed',
   'interaction.per-bot.update': 'How one bot talks was changed',

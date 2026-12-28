@@ -18,7 +18,7 @@ function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? `: ${detail}` : ''}`);
 }
 
-interface M { memberId: string; memberStatus: string; memberRole: string }
+interface M { memberId: string; memberStatus: string; memberRole: string; memberProfile?: { peerType?: string } }
 const some = (n: number, memberStatus: string, memberRole = 'member', name = memberStatus): M[] =>
   Array.from({ length: n }, (_, i) => ({ memberId: `${name}-${memberRole}-${String(i)}`, memberStatus, memberRole }));
 const HER = { memberStatus: 'connected', memberRole: 'admin' };
@@ -45,6 +45,15 @@ async function main(): Promise<void> {
   check('two of each are shown', JSON.stringify(shownSize(size(30, 2, 2), true)) === '{"members":30,"administrators":2,"moderators":2}');
   check('without the second switch only the number', JSON.stringify(shownSize(size(30, 2, 2), false)) === '{"members":30}');
 
+  console.log('\n2b. The number of bots (CCB-S6-053)');
+  const marked = (m: M): M => ({ ...m, memberProfile: { peerType: 'bot' } });
+  const room = [...some(6, 'connected'), ...some(2, 'connected', 'member', 'machine').map(marked), ...some(1, 'left', 'member', 'gone-machine').map(marked), ...some(1, 'connected', 'member', 'ours')];
+  const counted = countAsTheAppDoes(room, HER, new Set(['ours-member-0', 'machine-member-0']));
+  check('she, the marked ones and her other selves, each once, and not the one who left', counted.bots === 1 + 2 + 1, String(counted.bots));
+  check('they stay members, as in the app', counted.members === 1 + 6 + 2 + 1);
+  check('shown from one on, only with its switch', shownSize({ members: 9, administrators: 0, moderators: 0, bots: 1 }, false, true)?.bots === 1 && shownSize({ members: 9, administrators: 0, moderators: 0, bots: 1 }, false)?.bots === undefined);
+  check('and nothing at all for a small group', shownSize({ members: 4, administrators: 0, moderators: 0, bots: 3 }, true, true) === null);
+
   console.log('\n3. On the page');
   const stage = await buildStage();
   const { app, db } = stage;
@@ -66,7 +75,7 @@ async function main(): Promise<void> {
   again();
   const base = { ...DEFAULT_EMBED_SETTINGS, seamless: true };
   const make = async (groupIds: number[], show = true, roles = true): Promise<string> =>
-    (await createEmbedInstance(db, 'x', { ...base, groupIds, groupSize: { show, roles } })).id;
+    (await createEmbedInstance(db, 'x', { ...base, groupIds, groupSize: { show, roles, bots: true } })).id;
   const get = async (path: string) => app.inject({ url: path });
   const facts = (body: string): string =>
     [...body.matchAll(/<span class="fact" data-k="\w+"( hidden)?><b>(\d*)<\/b> ([^<]+)<\/span>/g)].filter((m) => !m[1]).map((m) => `${m[2] ?? ''} ${m[3] ?? ''}`).join(', ');
@@ -79,10 +88,14 @@ async function main(): Promise<void> {
   check('both on', (await line(both)) === '21 members, 3 administrators, 3 moderators', await line(both));
   check('  in the ordinary look too', (await line(both, '')) === '21 members, 3 administrators, 3 moderators');
   check('  in German', (await line(both, '?view=frame&lang=de')) === '21 Mitglieder, 3 Administratoren, 3 Moderatoren');
-  check('  the same from the address the page asks', (await api(both)).body === '{"size":{"members":21,"administrators":3,"moderators":3}}', (await api(both)).body);
+  check('  the same from the address the page asks', (await api(both)).body === '{"size":{"members":21,"administrators":3,"moderators":3,"bots":1}}', (await api(both)).body);
+  const said = (await get(`/embed/${both}?view=frame&look=new`)).body;
+  check('the conversation says the bot last, and in the singular', /data-k="moderators"><b>3<\/b> moderators<\/span><span class="fact" data-k="bots" data-one="bot" data-many="bots"><b>1<\/b> <span class="w">bot<\/span><\/span><\/p>/.test(said), /<p class="size"[\s\S]*?<\/p>/.exec(said)?.[0] ?? '');
+  check('  in German too', /data-one="Bot" data-many="Bots"><b>1<\/b> <span class="w">Bot</.test((await get(`/embed/${both}?view=frame&look=new&lang=de`)).body));
+  check('  the rows stay as they are', !/data-k="bots"/.test((await get(`/embed/${both}?view=frame`)).body));
   check('  above the stream and its controls', /class="size"[\s\S]*class="filterui"[\s\S]*id="stream-list"/.test((await get(`/embed/${both}?view=frame`)).body));
   const one = await make([DEMO], true, false);
-  check('only the first', (await line(one)) === '21 members' && (await api(one)).body === '{"size":{"members":21}}');
+  check('only the first', (await line(one)) === '21 members' && (await api(one)).body === '{"size":{"members":21,"bots":1}}', (await api(one)).body);
   const second = await make([DEMO], false, true);
   check('only the second, by hand: nothing', !/class="size"/.test((await get(`/embed/${second}?view=frame`)).body) && (await api(second)).statusCode === 404);
   check('the teaser never', !/class="size"/.test((await get(`/embed/${both}?view=teaser`)).body));
@@ -129,16 +142,20 @@ async function main(): Promise<void> {
   const at = `/publishing/streams/${inst.id}`;
   let form = await admin.get(at);
   check('both switches there and off, the second not to be had yet', /name="size_show"\s+class|name="size_show"(?![^>]*checked)/.test(form) && /name="size_roles"[^>]*data-needs="size_show"[^>]*disabled/.test(form));
-  check('it says what would be shown now', form.includes('has 21 members now, with 3 administrators and 3 moderators.'));
+  check('it says what would be shown now', form.includes('has 21 members now, with 3 administrators, 3 moderators and 1 bot.'));
   await admin.save(url, form, { size_roles: 'on' });
-  check('the second alone stores nothing', JSON.stringify((await getEmbedInstance(db, inst.id))?.settings.groupSize) === '{"show":false,"roles":false}');
+  check('the second alone stores nothing, and the bots stay on by default', JSON.stringify((await getEmbedInstance(db, inst.id))?.settings.groupSize) === '{"show":false,"roles":false,"bots":true}', JSON.stringify((await getEmbedInstance(db, inst.id))?.settings.groupSize));
   await admin.save(url, await admin.get(at), { size_show: 'on' });
   form = await admin.get(at);
   check('the first on: shown, and the second can be had', (await line(inst.id)) === '21 members' && !/name="size_roles"[^>]*disabled/.test(form));
   await admin.save(url, form, { size_roles: 'on' });
   check('both on', (await line(inst.id)) === '21 members, 3 administrators, 3 moderators');
+  form = await admin.get(at);
+  check('the third switch is there, on by default', /name="size_bots"[^>]*checked/.test(form), /<input[^>]*name="size_bots"[^>]*>/.exec(form)?.[0] ?? '');
+  await admin.save(url, form, { size_bots: null });
+  check('and can be switched off', (await getEmbedInstance(db, inst.id))?.settings.groupSize.bots === false);
   await admin.save(url, await admin.get(at), { size_show: null });
-  check('the first off takes the second along', JSON.stringify((await getEmbedInstance(db, inst.id))?.settings.groupSize) === '{"show":false,"roles":false}' && (await api(inst.id)).statusCode === 404);
+  check('the first off takes the second along', (await getEmbedInstance(db, inst.id))?.settings.groupSize.roles === false && (await api(inst.id)).statusCode === 404);
   check('a stream of every group is told what to choose', (await admin.get(`/publishing/streams/${every}`)).includes('This stream shows every group'));
   await db.query("UPDATE embed_instances SET settings = settings - 'groupSize' WHERE id = $1", [inst.id]);
   check('an instance saved before this existed shows nothing', (await getEmbedInstance(db, inst.id))?.settings.groupSize.show === false);

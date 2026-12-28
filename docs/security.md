@@ -2149,6 +2149,13 @@ person would have been written to.
   is to put the listening bar in another place of its own frame.
 - **No style attribute in the markup**, because the page's policy refuses them; heights of bars are rules under the nonce.
 
+**Redrawn (CCB-S6-053, D-316).** A group is named on a line only where the stream already names it; without a name no line tells two
+groups apart. Her other pictures are uploaded by the operator through the same re-encoding as every picture (`storeChapterImage`,
+the same size limit, the same nginx location list), served by their number in the stream's settings and never by a name from the
+request, and only while the conversation look is shown. `color` read from a channel's picture and `round` are computed from bytes the
+stream already serves. `sky=1` changes a background and nothing else. The number of bots is one more number about the group,
+under the same rules as the others: nothing for a group of fewer than five, no id and no name of anybody.
+
 ## Whose yes, to what, and the copy a reply carries (CCB-S6-050, D-315)
 
 - **A yes, a no, hide, delete** act on a member's words only as a reply to the question itself, by the member who was asked, while it

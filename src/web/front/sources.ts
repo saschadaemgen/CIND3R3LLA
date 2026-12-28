@@ -14,6 +14,7 @@ import type { EmbedSettings } from '../../db/embeds.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { html, raw, type SafeHtml } from '../html.js';
 import { CHANNEL_LABEL } from './message-text.js';
+import { tintOf } from './talk-art.js';
 
 /** One tag of the row. */
 export interface StreamSource {
@@ -120,9 +121,37 @@ export async function placeSources(db: Queryable, items: readonly PublicItem[], 
     if (name !== undefined) it.senderDisplayName = name;
   }
   const groups = namedGroups(s);
-  if (groups.length < 2) return;
+  const pictured = groups.length > 0 ? await withPicture(db, groups.flatMap((g) => g.ids.map(groupSource))) : new Set<string>();
   for (const it of items) {
-    if (it.channel === null) it.fromGroup = groups.find((g) => g.ids.includes(it.groupId))?.name;
+    // A channel's own post is from the channel. Everything else, her announcement of one too,
+    // was said in a group; a group that is not named is not told apart from another one.
+    if (it.channelPost) {
+      const id = it.channel?.publicId ?? '';
+      it.source = { key: `c:${id}`, channel: true, name: it.senderDisplayName, picture: it.look?.picture ? id : null };
+      continue;
+    }
+    const g = groups.find((x) => x.ids.includes(it.groupId));
+    it.source = {
+      key: `g:${g?.id ?? ''}`,
+      channel: false,
+      name: g?.name ?? null,
+      picture: g && g.ids.some((id) => pictured.has(groupSource(id))) ? g.id : null,
+    };
+    if (groups.length >= 2 && it.channel === null) it.fromGroup = g?.name;
+  }
+}
+
+/** The colour of each channel's picture, for the conversation look. */
+export async function tintSources(db: Queryable, items: readonly PublicItem[]): Promise<void> {
+  const channels = items.filter((it) => it.channelPost && it.look?.picture === true && it.channel !== null);
+  if (channels.length === 0) return;
+  const ids = [...new Set(channels.map((it) => it.channel?.publicId ?? ''))];
+  const looks = await channelLooks(db, ids);
+  for (const id of ids) {
+    const look = looks.get(id);
+    const bytes = look ? await sourcePicture(db, [look.key]) : null;
+    const tint = bytes ? await tintOf(id, bytes) : null;
+    for (const it of channels) if (it.channel?.publicId === id) it.tint = tint;
   }
 }
 

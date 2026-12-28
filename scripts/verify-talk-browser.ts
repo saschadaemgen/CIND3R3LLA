@@ -2,12 +2,14 @@
  * The conversation look in a REAL Chrome (CCB-S6-048, D-314).
  *
  *   npx tsx scripts/verify-talk-browser.ts                all parts, about two minutes
- *   PART=measure|choose|arrive|listen|quiet  npx tsx ...   one of them, half a minute at most
+ *   PART=measure|order|choose|arrive|listen|quiet  npx tsx ...   one of them, half a minute at most
  *   SHOTS=<folder>                                        keeps pictures of what it saw
  *
  * `measure` holds the bubble against the operator's own table at three widths and in the teaser:
  * from the boxes, and for the see-through space from the PIXELS of a picture, because a mask is
- * nothing a box could tell. The other parts operate the page inside a frame of ANOTHER origin, as
+ * nothing a box could tell. `order` (CCB-S6-053) holds the page's order at 1400, 1024 and 390 px
+ * and in the teaser: the same room left and right of every post, one distance everywhere, and a
+ * line exactly where the source changes, naming it. The other parts operate the page inside a frame of ANOTHER origin, as
  * a website has it: a choice, an answer that comes in, listening, and a page without motion and
  * without scripts.
  *
@@ -31,7 +33,7 @@ function check(label: string, ok: boolean, detail = ''): void {
 const PORT = 8896;
 const HOST = 8897;
 const origin = `http://127.0.0.1:${String(PORT)}`;
-const PART = process.env['PART'] ?? 'measure,choose,arrive,listen,quiet';
+const PART = process.env['PART'] ?? 'measure,order,choose,arrive,listen,quiet';
 const SHOTS = process.env['SHOTS'];
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 let debug = 9510;
@@ -70,14 +72,13 @@ ${u.searchParams.get('word') === '1' ? "var t=0;function soon(){if(!t)t=requestA
 interface Measured {
   u: number;
   rows: [name: string, inU: number, isU: number][];
-  /** Where to look in the picture: the circle's centre, and the slit at hers. */
+  /** Where to look in the picture: the circle's centre. */
   cut: { x: number; y: number; ink: string };
-  slit: { x: number; y: number };
 }
 
 /** Runs in the page. `asked` a member's bubble, `mine` hers, right after it. */
 const MEASURE = String.raw`(()=>{
-  const [a,h]=[...document.querySelectorAll(TEASER?'.mini-in .st-m':'li.item:not([hidden]) .st-m')].filter(m=>!m.classList.contains('wide')).map(m=>[m,m.nextElementSibling]).find(([m,n])=>!m.classList.contains('her')&&n&&n.classList.contains('her')&&!n.classList.contains('wide'));h.scrollIntoView({block:'center',behavior:'instant'});
+  const [a,h]=[...document.querySelectorAll('li.item:not([hidden]) .st-m')].filter(m=>!m.classList.contains('wide')).map(m=>[m,m.nextElementSibling]).find(([m,n])=>!m.classList.contains('her')&&n&&n.classList.contains('her')&&!n.classList.contains('wide'));h.scrollIntoView({block:'center',behavior:'instant'});
   const u=parseFloat(getComputedStyle(a).getPropertyValue('--u')),R=(m,s)=>(s?m.querySelector(s):m).getBoundingClientRect(),S=(m,s,p)=>parseFloat(getComputedStyle(m.querySelector(s),p));
   const st=(m,s,k,p)=>parseFloat(getComputedStyle(m.querySelector(s),p)[k]);
   const text=(m,s)=>{const r=document.createRange();r.selectNodeContents(m.querySelector(s));return r.getBoundingClientRect();};
@@ -93,25 +94,26 @@ const MEASURE = String.raw`(()=>{
       [n+': name from the edge at the picture',30,near(who)],[n+': time from the other edge',9,far(time)]);
   });
   const line=getComputedStyle(a.querySelector('.st-foot'),'::before');
-  out.push(['member: the line',1.4,parseFloat(line.height)],['to the next bubble',33,R(h,'.st-in').top-R(a,'.st-in').bottom]);
+  const hers=getComputedStyle(h.querySelector('.st-foot'),'::before');
+  out.push(['member: the line',1.4,parseFloat(line.height)],['hers: the line',1.4,hers.display==='none'?0:parseFloat(hers.height)],['to the next bubble, 42 px',42/u,R(h,'.st-in').top-R(a,'.st-in').bottom]);
   const seg=[...document.querySelectorAll('.st-m .st-seg')].find(s=>s.getClientRects().length&&s.querySelector('.fan,.song'));
   if(seg){const c=getComputedStyle(seg);out.push(['attachment: above and below',8,(parseFloat(c.paddingTop)+parseFloat(c.paddingBottom))/2],['attachment: beside',10,parseFloat(c.paddingLeft)],['attachment: its corner',6.5,parseFloat(getComputedStyle(seg.querySelector('.fan,.song')).borderTopLeftRadius)]);}
-  const p=round(a),hb=R(h,'.st-in'),hf=R(h,'.st-foot');
-  return {u,rows:out.map(([n,w,v])=>[n,w,v/u]),cut:{x:p.left+p.width/2,y:p.top+p.height/2,ink:getComputedStyle(a.querySelector('.st-txt')).backgroundColor},slit:{x:hb.left+hb.width/2,y:(R(h,'.st-txt').bottom+hf.top)/2}};
+  const p=round(a);
+  return {u,rows:out.map(([n,w,v])=>[n,w,v/u]),cut:{x:p.left+p.width/2,y:p.top+p.height/2,ink:getComputedStyle(a.querySelector('.st-txt')).backgroundColor}};
 })()`;
 
 async function measure(stage: TalkStage): Promise<void> {
   console.log("\nThe bubble against the operator's table");
   const table = new Map<string, string[]>();
   const heads: string[] = [];
-  for (const [name, view, width, mobile, u] of [['desktop 1232', 'frame', 1232, false, 1.5], ['tablet 900', 'frame', 900, false, 1.5], ['phone 390', 'frame', 390, true, 1.3], ['phone 354', 'frame', 354, true, 1.3], ['teaser 612', 'teaser', 612, false, 1.36]] as const) {
+  for (const [name, view, width, mobile, u] of [['desktop 1232', 'frame', 1232, false, 1.5], ['tablet 900', 'frame', 900, false, 1.5], ['phone 390', 'frame', 390, true, 1.3], ['phone 354', 'frame', 354, true, 1.3], ['teaser 612', 'teaser', 612, false, 1.18]] as const) {
     if (process.env['AT'] && !name.startsWith(process.env['AT'])) continue;
     // Drawn three times as fine, as a phone does it. By the browser's own switch and not by its
     // emulation, which moves every box to whole CSS pixels and makes the cut half a pixel narrow.
     const b = await launch({ port: debug++, width, height: 900, mobile, extra: ['--force-device-scale-factor=3'] });
     await b.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 0, mobile }, b.page);
     await b.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=${view}` }, b.page);
-    await until(b, b.page, view === 'teaser' ? "[...document.querySelectorAll('.mini-in .her')].some(h=>!h.classList.contains('wide'))" : "document.querySelector('li.item.in')", 22000);
+    await until(b, b.page, "document.querySelector('li.item.in')", 22000);
     // Everything stands where it belongs, without waiting for each arrival to end.
     await b.run(b.page, "document.getAnimations().forEach(a=>{try{a.finish()}catch(e){}});document.querySelectorAll('li').forEach(l=>l.classList.add('in'))");
     // Where the page went to brings new arrivals, and nothing is measured on its way.
@@ -134,27 +136,25 @@ async function measure(stage: TalkStage): Promise<void> {
     // between the picture and the bubble, 1.8 wide. For this the page is drawn in black, white and
     // red, so that a pixel says how much of it is covered.
     await shot(b, `measure-${name.replace(' ', '-')}`);
-    await b.run(b.page, "for(const [k,v] of [['bg','#000000'],['bubble','#ffffff'],['hers','#ffffff'],['mark','#ffffff'],['raised','#ff0000']])document.documentElement.style.setProperty('--'+k,v)");
+    await b.run(b.page, "for(const [k,v] of [['bg','#000000'],['bub','#ffffff'],['bub-hers','#ffffff'],['mark','#ffffff'],['raised','#ff0000']])document.documentElement.style.setProperty('--'+k,v)");
     await sleep(700);
     const { data, info } = await sharp(await shot(b)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const dark = (x: number, y: number): number => { const i = (Math.floor(y * 3) * info.width + Math.floor(x * 3)) * info.channels; return 1 - Math.max(data[i] ?? 0, data[i + 1] ?? 0) / 255; };
-    const ground = (x: number, y: number): boolean => dark(x, y) > 0.5;
     const widths: number[] = [];
     for (const degrees of [-80, -65, -50, -35, -20]) {
       const [dx, dy] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
       let sum = 0;
-      for (let r = 17 * m.u; r < 23 * m.u; r += 0.02) sum += dark(m.cut.x + dx * r, m.cut.y + dy * r) * 0.02;
+      for (let r = 17 * m.u; r < 24.5 * m.u; r += 0.02) sum += dark(m.cut.x + dx * r, m.cut.y + dy * r) * 0.02;
       widths.push(sum / m.u);
     }
     const seen = widths.reduce((x, y) => x + y, 0) / widths.length;
-    check(`${name}: the space around the picture is cut out of the bubble, 1.8 wide on every side`, widths.every((w) => Math.abs(w - 1.8) * m.u <= 0.2), widths.map((w) => w.toFixed(2)).join());
-    const row = table.get('see-through space around the picture') ?? ['1.8'];
+    check(`${name}: the space around the picture is cut out of the bubble, 3 wide on every side`, widths.every((w) => Math.abs(w - 3) * m.u <= 0.2), widths.map((w) => w.toFixed(2)).join());
+    const row = table.get('see-through space around the picture') ?? ['3'];
     row.push(seen.toFixed(2));
     table.set('see-through space around the picture', row);
-    check(`${name}: the slit in hers shows what is behind it`, ground(m.slit.x, m.slit.y) && !ground(m.slit.x, m.slit.y - 3 * m.u));
     const foot = await b.run<number>(b.page, "[...document.querySelectorAll('.st-foot')].filter(f=>f.getClientRects().length&&[...f.children].some(c=>c.getBoundingClientRect().height>f.getBoundingClientRect().height+1||c.getBoundingClientRect().right>f.getBoundingClientRect().right+1)).length");
     check(`${name}: no foot has a second line or runs out of its bubble`, foot === 0, String(foot));
-    const stray = await b.run<string>(b.page, "(()=>{const w=document.documentElement.clientWidth,out=[];document.querySelectorAll('.top figure').forEach(f=>{const r=f.getBoundingClientRect();f.querySelectorAll('.reactions span').forEach(s=>{const q=s.getBoundingClientRect();if(q.width&&(q.left<r.left-1||q.right>r.right+1||q.right>w))out.push('midnight')})});document.querySelectorAll('.song .plr').forEach(p=>{const a=p.querySelector('.plr-btn').getBoundingClientRect();p.querySelectorAll('.plr-btn').forEach(x=>{const q=x.getBoundingClientRect();if(q.width&&q.top>a.bottom-4)out.push('player')})});return out.join()})()");
+    const stray = await b.run<string>(b.page, "(()=>{const w=document.documentElement.clientWidth,out=[];document.querySelectorAll('.top figure').forEach(f=>{const r=f.getBoundingClientRect();f.querySelectorAll('.reactions span[data-r]').forEach(s=>{const q=s.getBoundingClientRect();if(q.width&&(q.left<r.left-1||q.right>r.right+1||q.right>w))out.push('midnight')})});document.querySelectorAll('.song .plr').forEach(p=>{const a=p.querySelector('.plr-btn').getBoundingClientRect();p.querySelectorAll('.plr-btn').forEach(x=>{const q=x.getBoundingClientRect();if(q.width&&q.top>a.bottom-4)out.push('player')})});return out.join()})()");
     check(`${name}: the reactions at midnight and the buttons of a song stay in their row`, stray === '', stray);
     check(`${name}: nothing is wider than the page`, (await b.run<number>(b.page, 'document.documentElement.scrollWidth-document.documentElement.clientWidth')) <= 0);
     check(`${name}: no errors`, b.errors.length === 0, b.errors.join(' | '));
@@ -162,6 +162,88 @@ async function measure(stage: TalkStage): Promise<void> {
   }
   console.log(`\n  ${'measure, in u'.padEnd(44)}${'wanted'.padStart(8)}${heads.map((h) => h.padStart(14)).join('')}`);
   for (const [n, [want, ...is]] of table) console.log(`  ${n.padEnd(44)}${(want ?? '').padStart(8)}${is.map((v) => v.padStart(14)).join('')}`);
+}
+
+/* ── one order for all posts (CCB-S6-053) ─────────────────────────────────── */
+
+/** Runs in the page: what stands where, in the page's own pixels. */
+const ORDER = String.raw`(()=>{
+  const list=document.querySelector('#stream-list'),box=list.getBoundingClientRect(),mid=box.left+box.width/2;
+  const rect=(e)=>e.getBoundingClientRect(),seen=(e)=>e.getClientRects().length>0&&rect(e).height>0;
+  // The lowest and highest edge of what stands there; a picture is a pixel larger than what is shown of it.
+  const parts=(x)=>[...x.querySelectorAll('.st-in,.st-med .ava,.ch-top,.by,.tx,.more,.st-ch>.st-seg,.ch-foot,.clock,.mid-say,.top')].filter(seen).map((e)=>{const r=rect(e);return e.classList.contains('ava')?{top:r.top+1,bottom:r.bottom-1}:r;});
+  const items=[...document.querySelectorAll('ul.items>li')].filter((x)=>!x.hidden&&seen(x));
+  return items.map((x)=>{
+    const p=parts(x),ln=x.querySelector(':scope>.ln'),shown=ln&&seen(ln);
+    const stands=[...x.querySelectorAll(':scope>.turn,.st-ch>.ch-top,.st-ch>.by,.st-ch>.tx,.clock,.top')].filter(seen);
+    const lr=shown?ln.querySelector('span').getBoundingClientRect():null;
+    return {key:x.classList.contains('st-mid')?'mid':x.dataset.src,cut:x.classList.contains('cut'),line:shown?ln.textContent.replace(/\s+/g,' ').trim():null,
+      lineAt:shown?rect(ln).top+rect(ln).height/2:null,lineWide:shown?Math.round(rect(ln).width):null,lineMid:lr?lr.left+lr.width/2-mid:null,
+      top:Math.min(...p.map((r)=>r.top)),bottom:Math.max(...p.map((r)=>r.bottom)),
+      off:stands.map((e)=>{const r=rect(e);return (r.left+r.width/2)-mid;}),
+      widths:[...x.querySelectorAll('.turn>.st-m')].map((m)=>({her:m.classList.contains('her'),left:Math.round(rect(m).left-mid),right:Math.round(rect(m).right-mid),w:Math.round(rect(m).width)})),
+      day:x.dataset.day,n:x.dataset.n,wide:Math.round(box.width)};
+  });
+})()`;
+
+interface Stood {
+  key: string;
+  cut: boolean;
+  line: string | null;
+  lineAt: number | null;
+  lineWide: number | null;
+  lineMid: number | null;
+  top: number;
+  bottom: number;
+  off: number[];
+  widths: { her: boolean; left: number; right: number; w: number }[];
+  day: string;
+  n: string;
+  wide: number;
+}
+
+async function order(stage: TalkStage): Promise<void> {
+  console.log('\nOne order for all posts');
+  for (const [name, view, width, mobile, gap, pair, solo, step] of [
+    ['1400', '', 1400, false, 84, 560, 680, 120], ['1024', 'view=frame', 1024, false, 84, 560, 680, 120], ['390', 'view=frame', 390, true, 60, 346, 354, 8], ['teaser 697', 'view=teaser', 697, false, 56, 350, 394, 44],
+  ] as const) {
+    const b = await launch({ port: debug++, width, height: 900, mobile, extra: ['--force-prefers-reduced-motion'] });
+    await b.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?${view}` }, b.page);
+    await until(b, b.page, "document.querySelector('li.item.in')", 20000);
+    await sleep(900);
+    const all = await b.run<Stood[]>(b.page, ORDER);
+    const worst = (list: number[]): number => list.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+    const off = all.flatMap((x) => x.off);
+    check(`${name}: every post stands on the middle axis (${String(off.length)} parts)`, off.length > 8 && worst(off) <= 1, worst(off).toFixed(2));
+    const lines = all.filter((x) => x.line !== null);
+    check(`${name}: each line is open in the middle there, as wide as the column`, lines.every((x) => Math.abs(x.lineMid ?? 99) <= 1 && x.lineWide === x.wide), JSON.stringify(lines.map((x) => [x.lineMid, x.lineWide, x.wide]).slice(0, 4)));
+    const gaps: number[] = [];
+    for (let i = 1; i < all.length; i++) {
+      const [a, z] = [all[i - 1] as Stood, all[i] as Stood];
+      if (z.lineAt === null) gaps.push(z.top - a.bottom);
+      else gaps.push(z.lineAt - a.bottom, z.top - z.lineAt);
+    }
+    const bad = gaps.filter((g) => Math.abs(g - gap) > 1.5);
+    check(`${name}: one distance everywhere, ${String(gap)} (${String(gaps.length)} measured)`, gaps.length > 8 && bad.length === 0, bad.map((g) => g.toFixed(1)).slice(0, 8).join());
+    const stageGap = view === 'view=teaser' ? null : await b.run<number>(b.page, "(()=>{const l=document.querySelector('ul.items>li:not([hidden])>.ln').getBoundingClientRect(),low=Math.max(...[...document.querySelectorAll('.st-now .cdt,.st-now .air')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect().bottom),...[...document.querySelectorAll('.st-now .talk .st-med .ava')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect().bottom-1));return l.top+l.height/2-low})()");
+    if (stageGap !== null) check(`${name}: from the top scene to the first line it is the same`, Math.abs(stageGap - gap) <= 1.5, stageGap.toFixed(1));
+    const wrong = all.filter((x, i) => x.cut !== (i === 0 || x.key !== all[i - 1]?.key) || x.cut !== (x.line !== null));
+    check(`${name}: a line stands exactly where the source changes, and before the first post`, wrong.length === 0 && lines.length > 3, JSON.stringify(wrong.map((x) => [x.key, x.cut, x.line]).slice(0, 4)));
+    const names = (x: Stood): boolean => {
+      if (x.key === 'mid') return new RegExp(Number(x.n) > 0 ? '^\\d+ \\w+ Best posts$|^\\d+ \\w+Best posts$' : '^\\d+ \\w+$').test(x.line ?? '');
+      if (x.key.startsWith('c:')) return x.line === 'Town Crier' || x.line === 'Harbour News';
+      return /^(D ?Demo|W ?Workshop) ?Group$/.test(x.line ?? '') || /^(Demo|Workshop) ?Group$/.test(x.line ?? '');
+    };
+    check(`${name}: and it names what comes`, lines.every(names), JSON.stringify(lines.filter((x) => !names(x)).map((x) => [x.key, x.line]).slice(0, 4)));
+    const pairs = all.filter((x) => x.widths.length === 2);
+    const singles = all.filter((x) => x.widths.length === 1);
+    check(`${name}: question and answer are ${String(pair)} wide and step apart mirrored by ${String(step)}`, pairs.length > 1 && pairs.every((x) => { const [q, a] = x.widths; return !!q && !!a && !q.her && a.her && q.w === pair && a.w === pair && Math.abs(q.left + a.right) <= 1 && a.left - q.left === step; }), JSON.stringify(pairs.slice(0, 2).map((x) => x.widths)));
+    check(`${name}: a single post is ${String(solo)} wide, and every picture on the left stands on the same edge`, singles.length > 1 && singles.every((x) => x.widths[0]?.w === solo) && new Set([...singles, ...pairs].flatMap((x) => x.widths.filter((w) => !w.her).map((w) => w.left))).size <= (mobile ? 2 : 1), JSON.stringify([...singles.slice(0, 3), ...pairs.slice(0, 2)].map((x) => x.widths)));
+    check(`${name}: nothing is wider than the page`, (await b.run<number>(b.page, 'document.documentElement.scrollWidth-document.documentElement.clientWidth')) <= 0);
+    check(`${name}: no errors`, b.errors.length === 0, b.errors.join(' | '));
+    await shot(b, `order-${name.replace(' ', '-')}`);
+    b.close();
+  }
 }
 
 const framed = async (b: Browser, id: string, q = ''): Promise<string> => {
@@ -227,10 +309,17 @@ async function choose(stage: TalkStage): Promise<void> {
   check('and the way back brings everything, right now too', await until(b, f, "!document.querySelector('p.none')&&!document.getElementById('stage').hidden&&document.querySelectorAll('.st-mid').length>0&&!/src=/.test(location.search)"));
   await sleep(900);
 
+  // What a choice brings has arrived when the page says so, however long the server took.
+  const paged = (): Promise<unknown> => look("window.paged=false;document.addEventListener('cinderella:page',()=>{window.paged=true},{once:true})");
+  const came = async (): Promise<void> => {
+    await until(b, f, 'window.paged', 12000);
+    await sleep(900);
+  };
   const kind = async (k: string): Promise<void> => {
+    await paged();
     await look("document.querySelector('#kind .box').click()");
     await look(`document.querySelector('#kind [data-o="${k}"]').click()`);
-    await sleep(1300);
+    await came();
   };
   await kind('text');
   check('only text: her song leaves, and the question it answered is still there', (await look(`!document.getElementById('msg-${String(stage.posts.song)}')&&[...document.querySelectorAll('li.item:not([hidden]) .own .body')].some(x=>x.textContent==='Play something slow.')`)) === true);
@@ -241,11 +330,14 @@ async function choose(stage: TalkStage): Promise<void> {
 
   await b.run(b.page, 'scrollTo(0,0)');
   await sleep(200);
+  await paged();
   await press(b, f, '#bars a:nth-child(59)');
+  await came();
   check('a bar shows its day, and says it', (await until(b, f, "/since=/.test(location.search)&&/, \\d+ posts$/.test(document.getElementById('hint').textContent)")) && (await look("new Set([...document.querySelectorAll('li.item:not(.gone)')].map(l=>l.dataset.day)).size===1")) === true);
   check('the number it says is the number that came', (await look("document.getElementById('hint').textContent.endsWith(document.querySelector('#bars [aria-current]').dataset.n+' posts')")) === true, String(await look("document.getElementById('hint').textContent+' / '+document.querySelector('#bars [aria-current]').dataset.n")));
-  await sleep(700);
+  await paged();
   await press(b, f, '#alld');
+  await came();
   check('"Show all days" leads back', await until(b, f, "!/since=/.test(location.search)&&!document.getElementById('stage').hidden"));
   await sleep(700);
   await look("document.querySelector('#bars a[tabindex=\"0\"]').focus({preventScroll:true})");
@@ -255,9 +347,10 @@ async function choose(stage: TalkStage): Promise<void> {
   await b.key('Enter', 'Enter', 13);
   await b.send('Input.dispatchKeyEvent', { type: 'char', text: '\r' }, b.page);
   check('Enter picks it', await until(b, f, '/since=/.test(location.search)'));
+  await paged();
   await look("document.getElementById('alld').click()");
-  await sleep(900);
-
+  await came();
+  await until(b, f, "document.querySelector('li.item:not([hidden]) .st-seg .fan .p')", 9000);
   await press(b, f, 'li.item:not([hidden]) .st-seg .fan .p');
   check('a picture of the fan opens in the full view', await until(b, f, "document.querySelector('.lb-away')||document.querySelector('.lb-view.on')", 5000));
   check('no errors', b.errors.length === 0, b.errors.join(' | '));
@@ -351,22 +444,20 @@ async function listen(stage: TalkStage): Promise<void> {
 
 async function quiet(stage: TalkStage): Promise<void> {
   console.log('\nThe teaser, no motion, no scripts');
-  const t = await launch({ port: debug++, width: 612, height: 760 });
+  const t = await launch({ port: debug++, width: 697, height: 900 });
   await t.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=teaser` }, t.page);
-  await until(t, t.page, "document.querySelectorAll('.mini-in>*').length>1");
-  const newest = (): Promise<string> => t.run<string>(t.page, "document.querySelector('.mini-in').lastElementChild.textContent.trim().slice(0,60)");
-  const first = await newest();
-  await t.mouse('mouseMoved', 5, 755);
-  await t.mouse('mouseMoved', 300, 300);
-  await sleep(3600);
-  const under = await newest();
-  check('under the mouse it rests', under === first || (await (async () => { const x = await newest(); await sleep(3600); return x === (await newest()); })()));
-  await t.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: -5, y: -5 }, t.page);
-  await t.run(t.page, "document.getElementById('mini').dispatchEvent(new PointerEvent('pointerleave',{pointerType:'mouse'}))");
-  const held = await newest();
-  check('and goes on by itself without a press', await (async () => { for (let i = 0; i < 70; i++) { if ((await newest()) !== held) return true; await sleep(100); } return false; })());
-  check('each post says when it was', (await t.run(t.page, "[...document.querySelectorAll('.mini-in time')].every(x=>/[a-z]/i.test(x.innerText)&&/\\d\\d:\\d\\d/.test(x.innerText))")) === true);
+  await until(t, t.page, "document.querySelectorAll('li.item.in').length>3", 15000);
+  await sleep(600);
+  const posts = "[...document.querySelectorAll('ul.items>li')].filter(x=>!x.hidden&&x.getClientRects().length).map(x=>x.id)";
+  const first = await t.run<string[]>(t.page, posts);
+  await sleep(4000);
+  check('the teaser shows six whole posts and stands still', first.length === 6 && (await t.run<string[]>(t.page, posts)).join() === first.join(), first.join());
+  check('nothing is faded or cut over them', (await t.run(t.page, "[...document.querySelectorAll('#stream-list,#stream-list ul')].every(x=>{const s=getComputedStyle(x);return s.maskImage==='none'&&s.overflow!=='hidden'})")) === true);
+  check('each post says when it was', (await t.run(t.page, "[...document.querySelectorAll('li.item:not([hidden]) time')].every(x=>/\\d\\d:\\d\\d/.test(x.innerText))")) === true);
   check('no dots: nothing there is only just coming in', (await t.run(t.page, "document.querySelectorAll('.dotty').length")) === 0);
+  const fresh = await stage.ask(ADA, 'Ada', 'A really new post for the teaser.');
+  await wake(t, t.page);
+  check('a new post comes in at the top and the oldest leaves', await until(t, t.page, `(()=>{const l=${posts};return l[0]==='msg-${String(fresh)}'&&l.length===6})()`, 9000), (await t.run<string[]>(t.page, posts)).join());
   await shot(t, 'teaser');
   check('no errors', t.errors.length === 0, t.errors.join(' | '));
   t.close();
@@ -390,7 +481,7 @@ async function quiet(stage: TalkStage): Promise<void> {
 
 async function main(): Promise<void> {
   const server = await website();
-  for (const [name, part] of [['measure', measure], ['choose', choose], ['arrive', arrive], ['listen', listen], ['quiet', quiet]] as const) {
+  for (const [name, part] of [['measure', measure], ['order', order], ['choose', choose], ['arrive', arrive], ['listen', listen], ['quiet', quiet]] as const) {
     if (!PART.split(',').includes(name)) continue;
     // A stream of its own for each: one part withdraws what another one looks at.
     const stage = await buildTalkStage({ origin });
