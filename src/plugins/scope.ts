@@ -455,6 +455,14 @@ export const PLUGIN_SETTING_SCOPES: readonly PluginSettingPlacement[] = Object.f
     reason:
       'Fall back to the group, or do not greet. Both are defensible; silently doing neither is not, so this is a choice rather than a default buried in code.',
   },
+  {
+    pluginId: WELCOME_ID,
+    key: 'sayHowTo',
+    scope: 'per-bot',
+    label: 'Say how to talk with her',
+    reason:
+      'One sentence of the application under the greeting. Per bot because bots can differ in how a conversation with them goes on.',
+  },
   /* ── Music (CCB-S5-044) ─────────────────────────────────────────────────── */
   //
   // The PLAYLISTS a bot holds are per bot without appearing here, because an

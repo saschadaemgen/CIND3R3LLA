@@ -132,14 +132,18 @@ async function main(): Promise<void> {
         : /yes|ja\b/i.test(t)
           ? 'asked'
           : 'else';
+  let last = '';
+  /** Without her name it is a reply to her last message, as an answer is since CCB-S6-050. */
   const tell = async (who: string, name: string, text: string): Promise<string> => {
     said.length = 0;
+    const answers = !/^cinderella/i.test(text);
     clock += 1_000;
     item += 1;
     await engine.handle({
       groupId: 1, groupName: 'demo', itemId: item, sharedMsgId: undefined, senderMemberId: who, senderDisplayName: name,
-      sentAt: new Date(clock).toISOString(), type: 'text', text, linkPreview: undefined, file: undefined, forwarded: false, quotedFromBot: false, raw: {} as never,
+      sentAt: new Date(clock).toISOString(), type: 'text', text, linkPreview: undefined, file: undefined, forwarded: false, quotedFromBot: answers, ...(answers ? { quotedText: last } : {}), raw: {} as never,
     } as unknown as CapturedMessage);
+    last = said.at(-1) ?? last;
     return said.join('\n');
   };
   const consents = async (): Promise<number> => Number(((await db.query('SELECT count(*) AS n FROM consent')).rows[0] as { n: string }).n);

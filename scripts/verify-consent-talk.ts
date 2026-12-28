@@ -68,6 +68,7 @@ async function main(): Promise<void> {
   let nowMs = Date.parse('2026-12-23T12:00:00Z');
   let item = 0;
   const said: string[] = [];
+  let hers = 0;
   const leaks: string[] = [];
   const publicRows = async (): Promise<{ text: string }[]> =>
     (await db.query<{ text: string }>('SELECT coalesce(text_body, \'\') AS text FROM published_messages ORDER BY sent_at')).rows;
@@ -89,6 +90,8 @@ async function main(): Promise<void> {
         sentAt: new Date(nowMs).toISOString(), text, category: meta?.category ?? 'consent', lang: 'en',
         searchBody: text, mentions: [], rawJson: {},
       });
+      hers = item;
+      return { itemId: item, sharedId: null };
     },
     now: () => nowMs,
     random: () => 0,
@@ -114,7 +117,8 @@ async function main(): Promise<void> {
   const listeners = new Map<string, (ev: unknown) => Promise<void>>();
   const host = { chat: { on: (name: string, fn: (ev: unknown) => Promise<void>) => void listeners.set(name, fn) }, fileReceiver: {} } as unknown as CaptureHost;
   registerCapture(host, { groupName: 'demo' } as never, hooks);
-  const say = async (text: string, member: string): Promise<void> => {
+  /** `answers`: it replies to her last message, as an answer does since CCB-S6-050. */
+  const say = async (text: string, member: string, answers = false): Promise<void> => {
     nowMs += 20_000;
     item += 1;
     await listeners.get('newChatItems')?.({
@@ -124,6 +128,7 @@ async function main(): Promise<void> {
           chatDir: { type: 'groupRcv', groupMember: { groupMemberId: 7, memberId: member, localDisplayName: member, memberProfile: { displayName: member }, memberRole: 'member' } },
           meta: { itemId: item, itemTs: new Date(nowMs).toISOString(), itemText: text },
           content: { type: 'rcvMsgContent', msgContent: { type: 'text', text } },
+          ...(answers ? { quotedItem: { chatDir: { type: 'groupSnd' }, itemId: hers, sentAt: '', content: { type: 'text', text: said.at(-1) } } } : {}),
         },
       }],
     });
@@ -144,8 +149,13 @@ async function main(): Promise<void> {
   for (const [, member, steps] of walks) {
     for (const step of steps) {
       consentTexts.add(step);
-      await say(step, member);
+      await say(step, member, !step.startsWith('cinderella'));
     }
+  }
+  // The same answers said to nobody. They do nothing, and they are no posts either.
+  for (const [member, ask, yes] of [['walker-en-loose', 'cinderella publish me', 'yes'], ['walker-de-loose', 'cinderella veröffentliche mich', 'ja']] as const) {
+    await recordOptIn(db, member, '2026-07-01T00:00:00Z');
+    for (const step of [ask, yes]) await say(step, member);
   }
   await say('/publish', 'walker-slash');
   consentTexts.add('/publish');

@@ -419,7 +419,8 @@ Responsibilities are split so that the later AI swap changes one registration an
 | `intent.ts` | The **closed** intent catalog and the resolver contract |
 | `rules.ts` | The deterministic EN+DE rule engine (phrases outrank keywords; negation, hypothetical and quotation guards; third-party and search slots) |
 | `resolver.ts` | The **seam**: `resolveIntent` validates every result against the catalog and falls back to the rules if the active resolver fails |
-| `state.ts` | In-process, forgetful conversation state: follow-up windows, pending confirmations, retort rotation, reply rate limits |
+| `state.ts` | In-process, forgetful conversation state: the time a bot listens without a reply, retort rotation, reply rate limits |
+| `her-messages.ts` | What she said and what stands open in it (CCB-S6-050): questions, lists and offers by the message they stand in, how to answer, which one of a list |
 | `engine.ts` | Decides what to do: confirmations, refusals, read-only answers, undo, nickname retorts |
 | `reply.ts` | Pure presentation (CCB-S3-003): whether a reply quotes, and whether it opens with the member's name |
 | `near-misses.ts` | Diagnostics (CCB-S3-005): why a message that looked like an address was ignored |
@@ -427,8 +428,8 @@ Responsibilities are split so that the later AI swap changes one registration an
 
 **Addressing.** A message is addressed to her when it starts with the wake word (a greeting
 may precede it), when it replies directly to one of her messages (`quotedFromBot`, derived
-from the quoted item's `groupSnd` direction), or when it arrives inside that member's
-follow-up window. Anchoring is strict: a token that is the wake word **plus a suffix**
+from the quoted item's `groupSnd` direction). Only for a bot set to `goesOn: window` also when
+it arrives inside that member's follow-up window (D-315). Anchoring is strict: a token that is the wake word **plus a suffix**
 (`Cinderellas`, `Cinderella's`) is rejected before fuzzy matching runs, because edit distance
 would otherwise forgive exactly the case that must be ignored. Nicknames are matched
 **exactly** — `cin` and `ella` are too short to fuzz without firing on ordinary words.
@@ -462,9 +463,9 @@ is answered in German). The `langMatched` flag is set only when the winning lang
 beats every other's best score, so a keyword identical in both (`status`, `undo`) stays
 ambiguous. Where there is no match to learn from (UNKNOWN, or an ambiguous match), the reply
 falls back to the scored contest between hint sets (D-034), then the default. Precedence:
-`fixed` mode → an open confirmation offer (so a handshake cannot change language midway) → an
-authoritative matched keyword-set language → confident contest detection → the language
-remembered for this member's follow-up window → the configured default. The wake word is
+`fixed` mode → for an answer, the language the question was asked in → an
+authoritative matched keyword-set language → confident contest detection → the language of
+her message it replies to → the one remembered for this member's follow-up window → the configured default. The wake word is
 stripped before detection (the addressed path measures `address.instruction`). Only languages
 with real persona copy are offered.
 
@@ -476,7 +477,7 @@ someone asked for the action.
 act on an asset already pinned in `asset_mappings`, and may never ask a question of its own.
 See D-045.
 
-**Elliptical follow-ups (CCB-S3-006).** Inside the window, a short UNKNOWN fragment inherits
+**Elliptical follow-ups (CCB-S3-006).** In reply to a price, or inside the window, a short UNKNOWN fragment inherits
 the member's previous READ-ONLY intent, so `monero?` after a price answer is a price
 question. Bounded twice: only PRICE and SEARCH are inheritable, and only fragments of four
 tokens or fewer qualify.
@@ -2319,7 +2320,8 @@ builds an `AiReplyRequest`, the model writes original words, and `replyWithText(
 | `fillerPrefixes`, `maxPrefixWords`, `maxPrefixChars` | detection | detection only |
 | `logNearMisses` | records ignored candidates | silences only; conversational replies get their own content-free log (D-135) |
 | **Follow-up** | | |
-| `followUpSeconds` | opens the window | opens the window (shared `sendReply`) |
+| `goesOn`, `followUpSeconds` | who is heard without a reply, and for how long | the same (shared `sendReply`) |
+| `lateAfterMinutes` | from when a message is late | what she is shown of the thread, and `lateBy` |
 | `intentCarryover`, `carryOverStopWords` | resolver | never reaches the model |
 | **Language** | | |
 | `replyLanguageMode`, `defaultLanguage`, `rememberMemberLanguage` | yes | **yes**, `lang` is resolved once in `dispatch` and travels on the request |
@@ -5024,3 +5026,24 @@ asks: the setting, or `?look=new`. The full view, the slideshow, sharing, report
 - **Routes.** `GET /embed/:id/days` (numbers per day under what is chosen), `/state?also=`, `/avatar?size=large`. A report takes
   up to twelve posts. The page asks in three lanes beside each other, and works the first hash out of the rows it has.
 - **Checks.** `verify:talk` (offline), `verify:talk-browser` in a real Chrome, both on `scripts/lib/talk-stage.ts`.
+
+## A conversation goes by replies (CCB-S6-050, D-315)
+
+- **`interaction/her-messages.ts`** (pure). `HerMessages` keeps the last 300 messages of hers in each room for a day: whom each was to,
+  the core's number and shared id, the topic, and the `Question` in it. `repliedTo(msg)` finds the one a reply points at; by the words
+  only where one side has no number. `Asked` is the closed list of what she can ask. `openFor` is how long each stands.
+- **`takeAnswer`** in the engine runs before anything is resolved. A reply goes to its own question (`takeReply`); with her name it may take
+  the one that is open, and two of different kinds make her ask which; without either only a list or an offer, for a bot that listens
+  that way. `answers` says whether a text answers a question at all, `act` does it, `answerConsent` is the one door to a
+  member's own words. What is no answer goes on as an ordinary message.
+- **A question opens when its message has left.** `ReplyOptions.asks` and `how` travel with the reply, `sendReply` notes them with the number the
+  transport gave back. A reply that was dropped or refused asks nothing.
+- **`withOwnLines`** puts the application's lines under a reply: how late the message came, and how to answer. `withoutHowLines`
+  takes the second kind out of everything she is shown again (D-180).
+- **`leftAlone`** is every message with neither: nothing is done, a yes to a question about consent stays out of the stream, and `hint` may say
+  once how to go on (`reply_hints`).
+- **The approval conversation** (`consent/approval-chat.ts`) runs before the engine and keeps `question_item_id` with the request. `saidTo` tells
+  the open question from an older one, in the group and in the direct chat.
+- **Songs** go through `MusicOps.inReplyTo`; of the two messages of a song without a cover the first is the reply. The first message of
+  a recital is one too.
+- **Checks.** `verify:replies`, in both languages, through the parser, the engine and the approval conversation.

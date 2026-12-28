@@ -350,14 +350,19 @@ async function main(): Promise<void> {
     random: () => 0,
   } as unknown as InteractionDeps);
   let item = 1;
-  const say = async (text: string, after = 5_000, who = 'member-a'): Promise<string> => {
+  // Without her name it is a reply to her last message, which is how she is answered
+  // (CCB-S6-050). `loose`: neither.
+  let last = '';
+  const say = async (text: string, after = 5_000, who = 'member-a', loose = false): Promise<string> => {
     nowMs += after;
     replies.length = 0;
+    const answers = !loose && !/^cinderella/i.test(text);
     await engine.handle({
       groupId: 1, groupName: 'demo', itemId: item++, sharedMsgId: undefined, senderMemberId: who, senderDisplayName: 'Alice',
       sentAt: new Date(nowMs).toISOString(), type: 'text', text, linkPreview: undefined, file: undefined, forwarded: false,
-      quotedFromBot: false, raw: {} as T.AChatItem,
+      quotedFromBot: answers, ...(answers ? { quotedText: last } : {}), raw: {} as T.AChatItem,
     } satisfies CapturedMessage);
+    if (replies.length > 0) last = replies.at(-1)!;
     return replies.join('\n');
   };
   const fresh = async (): Promise<void> => {
@@ -365,7 +370,7 @@ async function main(): Promise<void> {
     world = asItWas;
     searches.length = questions.length = 0;
   };
-  const EN = '🪙 The only thing I find under WEATHER is a small token: Weather Finance on bnb. Is that the one you mean?';
+  const EN = '🪙 The only thing I find under WEATHER is a small token: Weather Finance on bnb. Is that the one you mean?\nReply to this message with *yes* or *no*.';
   const EN_NONE = '🪙 Then I cannot give you a price: I only know coin prices, and web search is switched off for me.';
   const DE_NONE = '🪙 Dann kann ich dir keinen Preis nennen: Ich kenne nur Coin-Preise, und die Websuche ist für mich ausgeschaltet.';
 
@@ -381,10 +386,10 @@ async function main(): Promise<void> {
 
   await fresh();
   r = await say('Cinderella, what is the price of EVERY?');
-  check('no chain, no empty place', r === '🪙 The only thing I find under EVERY is a small token: Everyworld. Is that the one you mean?', r);
+  check('no chain, no empty place', r === '🪙 The only thing I find under EVERY is a small token: Everyworld. Is that the one you mean?\nReply to this message with *yes* or *no*.', r);
   await fresh();
   r = await say('Cinderella, was kostet WEATHER?');
-  check('in German, word for word', r === '🪙 Unter WEATHER finde ich nur einen kleinen Token: Weather Finance auf bnb. Meinst du den?', r);
+  check('in German, word for word', r === '🪙 Unter WEATHER finde ich nur einen kleinen Token: Weather Finance auf bnb. Meinst du den?\nAntworte auf diese Nachricht mit *ja* oder *nein*.', r);
   r = await say('ja');
   check('ja: pinned, and the price in German', (await unpinned()).length === 1 && r.includes('sind etwa'), r);
 
@@ -451,14 +456,14 @@ async function main(): Promise<void> {
 
   await fresh();
   await say('Cinderella, what is the price of WEATHER?');
-  r = await say('yes', 61_000);
+  r = await say('yes', 61 * 60_000);
   check('silence pins nothing: a yes after the question has lapsed is no answer', (await unpinned()).length === 0 && !r.includes('*1 WEATHER*'), r);
   await fresh();
   await say('Cinderella, what is the price of WEATHER?');
   r = await say('Cinderella, what is the price of BTC?');
   check('a new question is answered', r.includes('*1 BTC*'), r);
-  await say('yes');
-  check('and a yes after it pins nothing', (await unpinned()).length === 0);
+  await say('yes', 5_000, 'member-a', true);
+  check('and a yes after it, to nobody, pins nothing', (await unpinned()).length === 0);
   await fresh();
   await say('Cinderella, what is the price of WEATHER?');
   await say('yes', 5_000, 'member-b');
@@ -527,7 +532,7 @@ async function main(): Promise<void> {
     check(`CONTROL: ${JSON.stringify(text)} stays conversation`, !/🪙|🕯️/u.test(r) && searches.length === 0, r);
   }
   await fresh();
-  r = await say('the price of a phone is silly');
+  r = await say('the price of a phone is silly', 5_000, 'member-a', true);
   check('CONTROL: neither is a remark that was not put to her', r === '', r);
   setIntentResolver(ruleResolver);
 

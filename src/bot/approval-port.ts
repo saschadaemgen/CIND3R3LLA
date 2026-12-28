@@ -19,9 +19,11 @@ export function makeApprovalTransport(deps: {
   const direct = 'direct' as T.ChatType;
   return {
     sendDirect: async (contactId, text) => {
-      await deps.runScheduled(`approval-direct:${deps.slug}`, () =>
+      const sent = await deps.runScheduled(`approval-direct:${deps.slug}`, () =>
         deps.chat.apiSendTextMessage([direct, contactId], text),
       );
+      const meta = sent[0]?.chatItem.meta;
+      return meta ? { itemId: meta.itemId, sharedId: meta.itemSharedMsgId ?? null } : null;
     },
     openDirect: async (groupId, groupMemberId, text) => {
       // Two scheduled steps rather than one: a command may not schedule another from inside

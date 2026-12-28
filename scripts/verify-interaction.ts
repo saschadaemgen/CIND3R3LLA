@@ -40,6 +40,7 @@ import {
   type InteractionSettings,
 } from '../src/interaction/settings.js';
 import { formatOutbound, sanitizeDisplayName } from '../src/interaction/reply.js';
+import { howLine } from '../src/interaction/her-messages.js';
 import { clearNearMisses, recentNearMisses } from '../src/interaction/near-misses.js';
 import { detectLanguage } from '../src/interaction/text.js';
 import { readingAllowanceMs } from '../src/interaction/state.js';
@@ -97,6 +98,7 @@ function makeMessage(
     member?: string;
     group?: number;
     quotedFromBot?: boolean;
+    quotedText?: string;
     forwarded?: boolean;
   } = {},
 ): CapturedMessage {
@@ -114,6 +116,7 @@ function makeMessage(
     file: undefined,
     forwarded: opts.forwarded ?? false,
     quotedFromBot: opts.quotedFromBot ?? false,
+    ...(opts.quotedText === undefined ? {} : { quotedText: opts.quotedText }),
     raw: {} as T.AChatItem,
   };
 }
@@ -159,7 +162,9 @@ async function main(): Promise<void> {
   const engine = new InteractionEngine({
     capabilities: () => catalog,
     db,
-    settings: () => settings,
+    // A bot set to listen for a while without a reply (CCB-S6-050). This harness is about what
+    // she hears inside that time; that a conversation goes by replies is `verify:replies`.
+    settings: () => ({ ...settings, goesOn: 'window' }),
     prices: () => ({
       price: async (base) => {
         priceAsked.push(base);
@@ -214,14 +219,20 @@ async function main(): Promise<void> {
       member?: string;
       group?: number;
       quotedFromBot?: boolean;
+      quotedText?: string;
       forwarded?: boolean;
     } = {},
   ): Promise<{ handled: boolean; replies: string[]; sent: { text: string; quote: boolean }[] }> {
     replies.length = 0;
     sent.length = 0;
     const handled = await engine.handle(makeMessage(text, opts));
+    last = replies.at(-1) ?? last;
     return { handled, replies: [...replies], sent: [...sent] };
   }
+  let last = '';
+  /** An answer about their own words: a reply to her last message, which is what counts. */
+  const answer = (text: string, opts: { member?: string } = {}): ReturnType<typeof say> =>
+    say(text, { ...opts, quotedFromBot: true, quotedText: last });
 
   /** Resets conversational state between scenarios by moving past every window. */
   function coolDown(): void {
@@ -512,11 +523,14 @@ async function main(): Promise<void> {
 
   const ask = await say('Cinderella publish me');
   check('"Cinderella publish me" is handled as a control message', ask.handled);
-  check('she asks for confirmation', ask.replies[0]?.includes('Say *yes*') === true);
+  check('she asks for confirmation', ask.replies[0]?.includes('with *yes* or *no*') === true);
   check('nothing is published yet', (await consentRow(ALICE)).optedIn === false);
 
-  const confirm = await say('yes');
-  check('"yes" (no wake word, inside the window) is understood', confirm.handled);
+  const loose = await say('yes');
+  check('"yes" said to nobody publishes nothing, also inside the window', (await consentRow(ALICE)).optedIn === false, loose.replies[0]?.slice(0, 40));
+  await say('Cinderella publish me');
+  const confirm = await answer('yes');
+  check('"yes" as a reply to the question is understood', confirm.handled);
   check(
     'she confirms it is done',
     confirm.replies[0]?.includes('shine in the public archive') === true,
@@ -530,9 +544,9 @@ async function main(): Promise<void> {
 
   coolDown();
   const askOut = await say('Cinderella, can you unpublish me?');
-  check('unpublish also asks first', askOut.replies[0]?.includes('Say *yes*') === true);
+  check('unpublish also asks first', askOut.replies[0]?.includes('with *yes* or *no*') === true);
   check('still opted in while unconfirmed', (await consentRow(ALICE)).revoked === false);
-  const confirmOut = await say('yes');
+  const confirmOut = await answer('yes');
   check(
     'she confirms the withdrawal',
     confirmOut.replies[0]?.includes('Back into the dark') === true,
@@ -542,7 +556,7 @@ async function main(): Promise<void> {
   coolDown();
   await clearConsent(ALICE);
   await say('Cinderella publish me');
-  const declined = await say('no');
+  const declined = await answer('no');
   check(
     'declining answers and does nothing',
     declined.replies[0]?.includes('nothing is done') === true,
@@ -554,9 +568,9 @@ async function main(): Promise<void> {
   const askTypo = await say('hi cinderella publsh me');
   check(
     'typos in the wake word AND the instruction still reach the confirmation',
-    askTypo.replies[0]?.includes('Say *yes*') === true,
+    askTypo.replies[0]?.includes('with *yes* or *no*') === true,
   );
-  await say('yep');
+  await answer('yep');
   check('a fuzzy affirmation ("yep") confirms', (await consentRow(ALICE)).optedIn === true);
 
   /* ── 6. Third-party refusal ────────────────────────────────────────────── */
@@ -572,7 +586,7 @@ async function main(): Promise<void> {
   const bobJournal = await memberConsentHistory(db, BOB);
   check('no consent action is journalled at all', bobJournal.length === 0);
 
-  const afterRefusal = await say('yes', { member: BOB });
+  const afterRefusal = await answer('yes', { member: BOB });
   check(
     'a following "yes" cannot complete a refused request',
     (await consentRow(BOB)).optedIn === false,
@@ -596,7 +610,7 @@ async function main(): Promise<void> {
   clock.advanceSeconds(30);
   const inWindow = await say('publish me');
   check('a follow-up without the wake word works inside the window', inWindow.handled);
-  check('it reaches the confirmation', inWindow.replies[0]?.includes('Say *yes*') === true);
+  check('it reaches the confirmation', inWindow.replies[0]?.includes('with *yes* or *no*') === true);
 
   coolDown();
   // ── THE WAIT IS DERIVED, NOT TYPED (CCB-S5-057, D-250) ────────────────────
@@ -634,7 +648,7 @@ async function main(): Promise<void> {
   coolDown();
   const replyToBot = await say('publish me', { quotedFromBot: true });
   check('a direct reply to one of her messages needs no wake word', replyToBot.handled);
-  check('and it reaches the confirmation', replyToBot.replies[0]?.includes('Say *yes*') === true);
+  check('and it reaches the confirmation', replyToBot.replies[0]?.includes('with *yes* or *no*') === true);
 
   coolDown();
   await say('Cinderella what can you do');
@@ -657,7 +671,7 @@ async function main(): Promise<void> {
   const realInstruction = await say('publish me');
   check(
     'but a real instruction inside the window still works',
-    realInstruction.replies[0]?.includes('Say *yes*') === true,
+    realInstruction.replies[0]?.includes('with *yes* or *no*') === true,
   );
 
   /* ── 8. Read-only intents ──────────────────────────────────────────────── */
@@ -747,7 +761,7 @@ async function main(): Promise<void> {
   coolDown();
   await clearConsent(ALICE);
   await say('Cinderella publish me');
-  await say('yes');
+  await answer('yes');
   check('opted in before the undo', (await consentRow(ALICE)).optedIn === true);
 
   // Inside the undo window (default 300s) — a coolDown here would be testing the
@@ -767,7 +781,7 @@ async function main(): Promise<void> {
   coolDown();
   await clearConsent(ALICE);
   await say('Cinderella publish me');
-  await say('yes');
+  await answer('yes');
   clock.advanceSeconds(settings.undoWindowSeconds + 60);
   const tooLate = await say('Cinderella undo that');
   check(
@@ -823,7 +837,7 @@ async function main(): Promise<void> {
   const properName = await say('Cinderella publish me');
   check(
     'using her proper name works normally again',
-    properName.replies[0]?.includes('Say *yes*') === true,
+    properName.replies[0]?.includes('with *yes* or *no*') === true,
   );
 
   settings = normalizeInteraction({
@@ -847,9 +861,9 @@ async function main(): Promise<void> {
   const germanAsk = await say('Cinderella veröffentliche mich');
   check(
     'a German instruction is answered in German',
-    germanAsk.replies[0]?.includes('Sag *ja*') === true,
+    germanAsk.replies[0]?.includes('mit *ja* oder *nein*') === true,
   );
-  const germanConfirm = await say('ja');
+  const germanConfirm = await answer('ja');
   check(
     '"ja" confirms and she answers in German',
     germanConfirm.replies[0]?.includes('im öffentlichen Archiv') === true,
@@ -873,7 +887,7 @@ async function main(): Promise<void> {
   coolDown();
   await clearConsent(ALICE);
   await say('Cinderella publish me');
-  const customReply = await say('yes');
+  const customReply = await answer('yes');
   check(
     'the edited string is what she actually says',
     customReply.replies[0] === 'CUSTOM PUBLISHED STRING',
@@ -888,7 +902,7 @@ async function main(): Promise<void> {
   coolDown();
   await clearConsent(ALICE);
   const renamed = await say('Aschenputtel publish me');
-  check('the renamed wake word is heard', renamed.replies[0]?.includes('Say *yes*') === true);
+  check('the renamed wake word is heard', renamed.replies[0]?.includes('with *yes* or *no*') === true);
   coolDown();
   const oldName = await say('Cinderella publish me');
   check('the old name no longer addresses her', !oldName.handled && oldName.replies.length === 0);
@@ -947,11 +961,8 @@ async function main(): Promise<void> {
   coolDown();
   await clearConsent(ALICE);
   await say('Cinderella publish me');
-  const noWindow = await say('yes');
-  check(
-    'a zero follow-up window means "yes" alone is not an answer',
-    (await consentRow(ALICE)).optedIn === false && !noWindow.handled,
-  );
+  const noWindow = await say('publish me');
+  check('a zero follow-up window means a message without her name is not for her', !noWindow.handled);
   settings = normalizeInteraction({});
 
   settings = normalizeInteraction({ ...settings, confidenceThreshold: 0.99 });
@@ -1049,9 +1060,9 @@ async function main(): Promise<void> {
     badMarkup.join(', '),
   );
   check(
-    'the confirmation prompts use single-asterisk bold, which SimpleX renders',
-    shipped.persona['en']?.publishConfirm.includes('*yes*') === true &&
-      shipped.persona['de']?.publishConfirm.includes('*ja*') === true,
+    'the line that says how to answer uses single-asterisk bold, which SimpleX renders',
+    howLine('yes-no', 'en').includes('*yes*') && howLine('yes-no', 'de').includes('*ja*') &&
+      !DOUBLED.test(howLine('yes-no', 'en') + howLine('hide-delete', 'de')),
   );
   check(
     'the first retort uses single-asterisk bold in both languages',
@@ -1060,24 +1071,24 @@ async function main(): Promise<void> {
   );
 
   // Presentation defaults.
-  check('the shipped reply mode is the non-quoting one', shipped.replyMode === 'plain');
+  check('her answers ship as replies (CCB-S6-050)', shipped.replyMode === 'quote');
   check(
     'an unknown reply mode falls back to plain',
-    normalizeInteraction({ replyMode: 'bogus' }).replyMode === 'plain',
+    normalizeInteraction({ replyMode: 'bogus' }).replyMode === DEFAULT_INTERACTION.replyMode,
   );
   check(
     'the name prefix ships enabled with a {name} template',
     shipped.namePrefix.enabled && shipped.namePrefix.templates['en']?.includes('{name}') === true,
   );
 
-  settings = normalizeInteraction({});
+  settings = normalizeInteraction({ replyMode: 'plain' });
   coolDown();
   await clearConsent(ALICE);
 
   const plainAsk = await say('Cinderella publish me');
   check('plain mode does not quote', plainAsk.sent[0]?.quote === false);
   check('plain mode adds no name prefix', plainAsk.sent[0]?.text.startsWith('🕯️') === true);
-  const plainOutcome = await say('yes');
+  const plainOutcome = await answer('yes');
   check('a consent outcome does not quote either', plainOutcome.sent[0]?.quote === false);
 
   settings = normalizeInteraction({ ...settings, replyMode: 'mention' });
@@ -1112,13 +1123,13 @@ async function main(): Promise<void> {
   await clearConsent(ALICE);
   const quotedAsk = await say('Cinderella publish me');
   check(
-    'a confirmation prompt NEVER quotes, even in quote mode',
-    quotedAsk.sent[0]?.quote === false,
+    'and a confirmation prompt is a reply to the request too (CCB-S6-050)',
+    quotedAsk.sent[0]?.quote === true,
   );
 
   coolDown();
   const quotedRetort = await say('Cindy publish me');
-  check('a nickname retort never quotes', quotedRetort.sent[0]?.quote === false);
+  check('and so is a nickname retort, so that everybody sees whom it is for', quotedRetort.sent[0]?.quote === true);
 
   // Asserted in MENTION mode with the prefix ENABLED — otherwise "no prefix"
   // would pass simply because prefixing was off, and the check would be vacuous.
@@ -1272,7 +1283,7 @@ async function main(): Promise<void> {
   const bareInstruction = await say('Cinderella publish me');
   check(
     'a bare-name message she DOES understand still works',
-    bareInstruction.replies[0]?.includes('Say *yes*') === true,
+    bareInstruction.replies[0]?.includes('with *yes* or *no*') === true,
   );
 
   // Length guard.
@@ -1325,7 +1336,7 @@ async function main(): Promise<void> {
   const longButClear = await say('Cinderella ' + 'please '.repeat(30) + 'publish me');
   check(
     'a long message WITH a high-confidence intent is still acted on',
-    longButClear.replies[0]?.includes('Say *yes*') === true,
+    longButClear.replies[0]?.includes('with *yes* or *no*') === true,
   );
 
   // Strict mode.
@@ -1349,13 +1360,13 @@ async function main(): Promise<void> {
   const strictGreeted = await say('Hey Cinderella publish me');
   check(
     'strict mode accepts a greeted instruction',
-    strictGreeted.replies[0]?.includes('Say *yes*') === true,
+    strictGreeted.replies[0]?.includes('with *yes* or *no*') === true,
   );
   coolDown();
   const strictReply = await say('publish me', { quotedFromBot: true });
   check(
     'strict mode still accepts a direct reply to her',
-    strictReply.replies[0]?.includes('Say *yes*') === true,
+    strictReply.replies[0]?.includes('with *yes* or *no*') === true,
   );
   clock.advanceSeconds(10);
   const strictWindow = await say('what can you do');
@@ -1371,7 +1382,7 @@ async function main(): Promise<void> {
   const forwardedAllowed = await say('Cinderella publish me', { forwarded: true });
   check(
     'switching ignoreForwarded OFF restores the old (unsafe) behaviour',
-    forwardedAllowed.replies[0]?.includes('Say *yes*') === true,
+    forwardedAllowed.replies[0]?.includes('with *yes* or *no*') === true,
   );
 
   settings = normalizeInteraction({
@@ -1438,9 +1449,9 @@ async function main(): Promise<void> {
   const dePrompt = await say('Cinderella veröffentliche bitte meine Nachrichten');
   check(
     'German instruction gets a German prompt',
-    dePrompt.replies[0]?.includes('Sag *ja*') === true,
+    dePrompt.replies[0]?.includes('mit *ja* oder *nein*') === true,
   );
-  const deConfirm = await say('yes');
+  const deConfirm = await answer('yes');
   check(
     'and an English-looking "yes" does NOT switch the answer to English mid-handshake',
     deConfirm.replies[0]?.includes('im öffentlichen Archiv') === true,
@@ -1450,7 +1461,7 @@ async function main(): Promise<void> {
   coolDown();
   await clearConsent(ALICE);
   await say('Cinderella please publish my messages for me');
-  const enConfirm = await say('ja');
+  const enConfirm = await answer('ja');
   check(
     'and the mirror case: an English exchange stays English',
     enConfirm.replies[0]?.includes('shine in the public archive') === true,
@@ -1468,7 +1479,7 @@ async function main(): Promise<void> {
   const fixedMode = await say('Cinderella please publish my messages for me');
   check(
     'fixed mode answers in the configured language regardless of the message',
-    fixedMode.replies[0]?.includes('Sag *ja*') === true,
+    fixedMode.replies[0]?.includes('mit *ja* oder *nein*') === true,
   );
   settings = normalizeInteraction({
     ...settings,
@@ -1479,7 +1490,7 @@ async function main(): Promise<void> {
   const autoAgain = await say('Cinderella please publish my messages for me');
   check(
     'auto mode overrides the default when the message is clearly English',
-    autoAgain.replies[0]?.includes('Say *yes*') === true,
+    autoAgain.replies[0]?.includes('with *yes* or *no*') === true,
   );
   settings = normalizeInteraction({});
 
@@ -1518,7 +1529,7 @@ async function main(): Promise<void> {
     statusQ.replies[0]?.slice(0, 45),
   );
   check('and no confirmation is pending afterwards', (await consentRow(ALICE)).optedIn === false);
-  const afterStatusQ = await say('yes');
+  const afterStatusQ = await answer('yes');
   check(
     'so a following "yes" cannot opt anyone in',
     (await consentRow(ALICE)).optedIn === false && !afterStatusQ.replies[0]?.includes('shine'),
@@ -1528,7 +1539,7 @@ async function main(): Promise<void> {
   const actionQ = await say('Cinderella can you publish me?');
   check(
     'but a genuine request still asks for confirmation',
-    actionQ.replies[0]?.includes('Say *yes*') === true,
+    actionQ.replies[0]?.includes('with *yes* or *no*') === true,
   );
 
   coolDown();
@@ -1633,11 +1644,11 @@ async function main(): Promise<void> {
     'a bare "me?" after a price answer performs no consent action',
     (await consentRow(ALICE)).optedIn === false,
   );
-  check('and does not produce a confirmation prompt', !bareMe.replies[0]?.includes('Say *yes*'));
+  check('and does not produce a confirmation prompt', !bareMe.replies[0]?.includes('with *yes* or *no*'));
 
   clock.advanceSeconds(5);
   engine.rememberIntentForTest(GROUP, ALICE, 'PRICE');
-  const yesPlease = await say('yes please');
+  const yesPlease = await answer('yes please');
   check(
     'nor does "yes please"',
     (await consentRow(ALICE)).optedIn === false &&

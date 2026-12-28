@@ -165,6 +165,7 @@
     "verify:lookup-announcement": "tsx scripts/verify-lookup-announcement.ts",
     "verify:lookup-announcement-live": "tsx scripts/verify-lookup-announcement-live.ts",
     "verify:named-thing": "tsx scripts/verify-named-thing.ts",
+    "verify:replies": "tsx scripts/verify-replies.ts",
     "verify:thread": "tsx scripts/verify-thread.ts",
     "verify:thread-live": "tsx scripts/verify-thread-live.ts",
     "verify:lookup-honesty": "tsx scripts/verify-lookup-honesty.ts",

@@ -129,6 +129,16 @@ export const MEMBER_DATA_SOURCES: readonly MemberDataSource[] = Object.freeze([
       'removed when you unpublish or leave.',
   },
 
+  {
+    table: 'reply_hints',
+    memberColumns: ['member_id'],
+    category: 'archive',
+    class: 'archive',
+    label:
+      'Whether you were told today how to go on talking with her, so that it is said only once. ' +
+      'Deleted when it is a day old.',
+  },
+
   /* ── consent provenance: the legal backbone, retained by design ─────────── */
   {
     table: 'consent',

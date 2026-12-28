@@ -35,9 +35,33 @@
  */
 
 import type { Features } from './self-facts.js';
+import type { GoesOn } from './settings.js';
 
 export type HelpLang = 'en' | 'de';
 export type HelpTopic = 'consent' | 'prices';
+
+/**
+ * How to talk with her, in one sentence (CCB-S6-050). The application's own, in the help message
+ * and under a greeting, so that an edited text cannot leave it out or say it wrong.
+ */
+const TALK: Record<HelpLang, Record<GoesOn, string>> = {
+  en: {
+    reply:
+      'To talk with me, say my name once; after that just reply to my messages, so I know that you mean me and what you are answering.',
+    window:
+      'To talk with me, say my name or reply to one of my messages; for a short while after my answer you can also go on without either.',
+  },
+  de: {
+    reply:
+      'Um mit mir zu reden, sag einmal meinen Namen; danach antworte einfach auf meine Nachrichten, dann weiß ich, dass du mich meinst und worum es geht.',
+    window:
+      'Um mit mir zu reden, sag meinen Namen oder antworte auf eine meiner Nachrichten; kurz nach meiner Antwort geht es auch ohne beides weiter.',
+  },
+};
+
+export function talkLine(goesOn: GoesOn, lang: string): string {
+  return TALK[lang.toLowerCase().startsWith('de') ? 'de' : 'en'][goesOn];
+}
 
 export interface HelpContext {
   /** The operator's first line, `{wake}` not yet filled. Blank falls back to the default. */
@@ -45,6 +69,8 @@ export interface HelpContext {
   /** Her name, as members type it. */
   wake: string;
   lang: HelpLang;
+  /** How a conversation with this bot goes on. */
+  goesOn: GoesOn;
   /** What is switched on for this bot. */
   features: Features;
   /** Whether a publish request in THIS group waits for the operator. */
@@ -56,8 +82,8 @@ export interface HelpContext {
 }
 
 export const DEFAULT_HELP_INTRO: Record<HelpLang, string> = {
-  en: '🕯️ I am {wake}, an AI character for SimpleX groups. Just talk to me: say my name and ask.',
-  de: '🕯️ {wake} hier, eine KI-Figur für SimpleX-Gruppen. Sprich einfach mit mir: sag meinen Namen und frag.',
+  en: '🕯️ I am {wake}, an AI character for SimpleX groups.',
+  de: '🕯️ {wake} hier, eine KI-Figur für SimpleX-Gruppen.',
 };
 
 /**
@@ -230,7 +256,7 @@ export function buildHelpReply(ctx: HelpContext): string {
   const f = ctx.features;
   const blocks: string[] = [];
 
-  blocks.push((ctx.intro.trim() || DEFAULT_HELP_INTRO[ctx.lang]).trim());
+  blocks.push(`${(ctx.intro.trim() || DEFAULT_HELP_INTRO[ctx.lang]).trim()} ${talkLine(ctx.goesOn, ctx.lang)}`);
 
   const say: string[] = [];
   if (f.conversation) {

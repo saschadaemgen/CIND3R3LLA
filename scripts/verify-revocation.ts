@@ -436,7 +436,10 @@ async function main(): Promise<void> {
   const g1 = await insert(GEORGE, { sentAt: '2026-07-09T10:00:00Z', text: 'george one' });
 
   let itemId = 900;
-  function say(text: string): CapturedMessage {
+  /** Without her name it is a reply to her last theQuestion (CCB-S6-050). */
+  function say(text: string, to = sent.at(-1)): CapturedMessage {
+    const answers = !/^cinderella/i.test(text);
+    if (answers) lastAsked = to ?? lastAsked;
     return {
       groupId: GROUP,
       itemId: itemId++,
@@ -449,16 +452,22 @@ async function main(): Promise<void> {
       linkPreview: undefined,
       file: undefined,
       forwarded: false,
-      quotedFromBot: false,
+      quotedFromBot: answers,
+      ...(answers ? { quotedText: lastAsked } : {}),
       raw: {},
     } as unknown as CapturedMessage;
   }
+  let lastAsked = '';
+  const sayBack = async (text: string): Promise<void> => {
+    const m = say(text);
+    sent.length = 0;
+    await engine.handle(m);
+  };
 
   await engine.handle(say('cinderella, unpublish me'));
-  check('she asks for confirmation of the revocation', sent.some((t) => /confirm|bestätig/i.test(t)));
+  check('she asks for confirmation of the revocation', sent.some((t) => /takes back everything[\s\S]*Reply to this message with \*yes\*/.test(t)), sent.join(' | '));
 
-  sent.length = 0;
-  await engine.handle(say('yes'));
+  await sayBack('yes');
   check('the revocation is applied', !(await isPublished(g1)));
   check(
     'and she immediately asks hide or delete',
@@ -471,16 +480,14 @@ async function main(): Promise<void> {
   );
 
   // THE CENTRAL ASSERTION. A bare affirmation at the choice must name nothing.
-  sent.length = 0;
-  await engine.handle(say('yes'));
+  await sayBack('yes');
   check('a bare "yes" at the choice destroys nothing', await rowExists(g1));
   check(
     'and does not silently pick a mode',
     (await getConsent(db, GEORGE))?.revocationMode === 'pending',
   );
 
-  sent.length = 0;
-  await engine.handle(say('delete'));
+  await sayBack('delete');
   check(
     'saying delete asks for the literal confirmation',
     sent.some((t) => /delete/i.test(t)),
@@ -489,8 +496,7 @@ async function main(): Promise<void> {
   check('nothing is destroyed yet', await rowExists(g1));
 
   // THE OTHER CENTRAL ASSERTION.
-  sent.length = 0;
-  await engine.handle(say('yes'));
+  await sayBack('yes');
   check('a bare "yes" at the destructive confirmation destroys nothing', await rowExists(g1));
   check(
     'and she says the word itself is required',
@@ -499,14 +505,15 @@ async function main(): Promise<void> {
   );
 
   // Fuzzy neighbours must not pass either: the literal check is exact.
+  const theQuestion = sent.at(-1)!;
   for (const near of ['delet', 'deleted', 'felete', 'yeah delete everything']) {
     sent.length = 0;
-    await engine.handle(say(near));
+    await engine.handle(say(near, theQuestion));
     check(`"${near}" does not destroy anything`, await rowExists(g1));
   }
 
   sent.length = 0;
-  await engine.handle(say('delete'));
+  await engine.handle(say('delete', theQuestion));
   check('the literal word destroys', !(await rowExists(g1)));
   check(
     'the mode is recorded as delete',

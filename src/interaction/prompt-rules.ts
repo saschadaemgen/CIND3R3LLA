@@ -105,6 +105,9 @@ export const PROMPT_RULE_CONDITIONS = [
   // CCB-S6-041: the message this one replies to is attached; the program worked the answer out.
   'has-replied-to',
   'has-counted',
+  // CCB-S6-050: this bot is heard by a reply or its name only; this message arrived late.
+  'goes-by-reply',
+  'arrived-late',
 ] as const;
 export type PromptRuleCondition = (typeof PROMPT_RULE_CONDITIONS)[number];
 
@@ -218,6 +221,8 @@ export interface PromptRuleContext {
   hasRepliedTo: boolean;
   /** The program worked out what was asked (CCB-S6-041). */
   hasCounted: boolean;
+  goesByReply: boolean;
+  arrivedLate: boolean;
 }
 
 /** Nothing configured and nothing supplied. The command lanes' context, plus web results. */
@@ -248,6 +253,8 @@ export const NOTHING_IN_SCOPE: Readonly<PromptRuleContext> = Object.freeze({
   hasAbilities: false,
   hasRepliedTo: false,
   hasCounted: false,
+  goesByReply: false,
+  arrivedLate: false,
 });
 
 export function conditionHolds(
@@ -338,6 +345,10 @@ export function conditionHolds(
       return context.hasRepliedTo;
     case 'has-counted':
       return context.hasCounted;
+    case 'goes-by-reply':
+      return context.goesByReply;
+    case 'arrived-late':
+      return context.arrivedLate;
     case 'has-law-page':
       // Stands ALONE, unlike every other disclosure condition. A page answer hands her no
       // rules to quote by design (see migration 048): the page is printed under her words, so

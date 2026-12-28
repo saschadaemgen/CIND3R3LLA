@@ -111,7 +111,9 @@ async function main(): Promise<void> {
   } as unknown as InteractionDeps);
 
   let itemId = 1;
-  async function say(text: string, member = 'member-a'): Promise<string[]> {
+  let last = '';
+  /** `answers`: it replies to her last message, as an answer does since CCB-S6-050. */
+  async function say(text: string, member = 'member-a', answers = false): Promise<string[]> {
     replies.length = 0;
     await engine.handle({
       groupId: 1,
@@ -126,9 +128,11 @@ async function main(): Promise<void> {
       linkPreview: undefined,
       file: undefined,
       forwarded: false,
-      quotedFromBot: false,
+      quotedFromBot: answers,
+      ...(answers ? { quotedText: last } : {}),
       raw: {} as T.AChatItem,
     } satisfies CapturedMessage);
+    last = replies.at(-1) ?? last;
     return [...replies];
   }
   const later = (): void => {
@@ -147,7 +151,8 @@ async function main(): Promise<void> {
     const said: string[] = [];
     for (const step of walk) {
       nowMs += 20_000;
-      said.push(...(await say(`cinderella ${step}`, member)));
+      const answers = /^(yes|ja|hide|delete|verbergen)$/.test(step);
+      said.push(...(await say(answers ? step : `cinderella ${step}`, member, answers)));
     }
     const raw = said.filter((r) => SLOT.test(r));
     check(`${lang} consent walk ${n}: ${said.length} replies, none with a slot`, said.length >= 4 && raw.length === 0, raw.join(' | ').slice(0, 120));
@@ -180,12 +185,13 @@ async function main(): Promise<void> {
   });
   later();
   await say('cinderella publish me', 'net');
-  const caught = (await say('cinderella no', 'net')).join('');
+  const caught = (await say('no', 'net', true)).join('');
   check('a forgotten value is removed before sending', caught.includes('for Cinderella') && !caught.includes('{total}'), caught);
   check('...and logged as a fault', faults.some((f) => f.includes('{total}')));
   settings = normalizeInteraction(DEFAULT_INTERACTION);
 
-  console.log('\n2. A follow-up that speaks to her needs no name');
+  console.log('\n2. A follow-up that speaks to her needs no name, for a bot set to listen that way');
+  settings = normalizeInteraction({ ...DEFAULT_INTERACTION, goesOn: 'window' });
   talk = 'I would start small.';
   later();
   await say('cinderella I am thinking about Rust');
@@ -207,6 +213,8 @@ async function main(): Promise<void> {
   talk = null;
   nowMs += 2_000;
   check('control: a follow-up the model cannot answer stays silent', (await say('are you sure?')).length === 0);
+
+  settings = normalizeInteraction(DEFAULT_INTERACTION);
 
   console.log('\n3. A play request that names no title plays something');
   for (const text of ['play one of your songs', 'play something', 'play a song']) {
@@ -275,7 +283,7 @@ async function main(): Promise<void> {
   check('  and that reactions are counted without the name', asked.includes('Your reactions to public posts are counted there too, without your name.'), asked);
   check('  and nothing is recorded yet', (await consentOf('member-new')) === undefined);
   nowMs += 3_000;
-  await say('yes', 'member-new');
+  await say('yes', 'member-new', true);
   const fresh = await consentOf('member-new');
   check('the yes records picture and reactions', Boolean(fresh?.picture) && Boolean(fresh?.reactions));
   await recordOptIn(db, 'member-old', '2026-01-01T00:00:00Z');
@@ -284,7 +292,7 @@ async function main(): Promise<void> {
   const again = plainly(await say('cinderella publish me', 'member-old'));
   check('a member who already publishes is asked for picture and reactions in one question', /already public/.test(again) && /profile picture/.test(again) && /reactions to public posts/.test(again), again);
   nowMs += 3_000;
-  await say('yes', 'member-old');
+  await say('yes', 'member-old', true);
   const after = await consentOf('member-old');
   check('  the yes adds both and keeps the start date', Boolean(after?.picture) && Boolean(after?.reactions) && after?.opted === startBefore?.opted, JSON.stringify([startBefore, after]));
   await db.query(`UPDATE consent SET reactions_consented_at = NULL WHERE member_id = 'member-old'`);
@@ -292,7 +300,7 @@ async function main(): Promise<void> {
   const only = plainly(await say('cinderella publish me', 'member-old'));
   check('a member who confirmed the picture earlier is asked for the reactions alone', /reactions to public posts/.test(only) && !/profile picture/.test(only), only);
   nowMs += 3_000;
-  await say('yes', 'member-old');
+  await say('yes', 'member-old', true);
   check('  the yes adds them', Boolean((await consentOf('member-old'))?.reactions));
   await recordOptOut(db, 'member-old', new Date(nowMs).toISOString());
   const gone = await consentOf('member-old');

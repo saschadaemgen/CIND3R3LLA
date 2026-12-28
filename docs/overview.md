@@ -76,7 +76,7 @@ Every route reads through the `published_messages` view - the consent gate - inc
 
 ### Talking to her
 
-Configurable wake words and natural addressing: a member can use a slash command or simply say her name and ask. What counts as addressing her is an operator setting with two modes - `relaxed` accepts a bare leading name, `strict` requires a greeting before it - plus individually switchable guards for direct replies and the follow-up window.
+Configurable wake words and natural addressing: a member can use a slash command or simply say her name and ask, and goes on by replying to her messages (D-315). What counts as addressing her is an operator setting with two modes - `relaxed` accepts a bare leading name, `strict` requires a greeting before it - plus individually switchable guards. A bot can also be set to listen for a while after its answer without a reply.
 
 Everything she can be asked to do is a **closed catalog of eleven intents**. A resolver reports what it believes was meant and never executes anything; the engine acts, and the existing consent code enforces the rules. An intent outside the catalog - including one a model invented - is treated as "not understood", not as authorisation.
 

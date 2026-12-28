@@ -75,7 +75,7 @@ Three wire-level facts are worth recording:
   wrong field would have silently stopped consent commands from working.
 - **Command-shaped text never enters the conversational path.** A message whose text begins
   with `/` is handled by the slash path or not at all (`src/interaction/engine.ts`). Without
-  this, a disabled `/publish` could still be triggered through the follow-up window.
+  this, a disabled `/publish` could still be triggered by talking to her.
 - **Persona strings are sent verbatim, and the RECEIVER formats them.** The bot hands the core
   a plain string; the core stores exactly that (`{"type":"text","text":"…"}`, no parsed
   formatting) and each receiving client parses the markup for display. An earlier version of
@@ -196,7 +196,11 @@ Boundary rules that matter when writing copy, all observed directly:
 `scripts/verify-interaction.ts` fails if any shipped persona string, retort or prefix template
 contains a doubled delimiter, so this cannot silently regress.
 
-## 3c. Outbound replies: plain by default, quoting is opt-in (CCB-S3-003)
+## 3c. Outbound replies: a SimpleX reply by default (CCB-S3-003, turned round by CCB-S6-050)
+
+Since D-315 `quote` is the default and nothing is exempt from it: questions about consent, the
+confirmations of slash commands and nickname retorts are replies too. What follows is how the
+choice is made; the history of the default is in D-033 and D-315.
 
 Two SDK calls produce visibly different messages in the group:
 
@@ -215,13 +219,11 @@ made by `formatOutbound` (`src/interaction/reply.ts`) from the admin `replyMode`
 
 | Mode | Transport | Text |
 | --- | --- | --- |
-| `plain` (default) | `apiSendTextMessage` | the reply body |
+| `plain` | `apiSendTextMessage` | the reply body |
 | `mention` | `apiSendTextMessage` | `<name>, ` + the reply body |
-| `quote` | `apiSendTextReply` | the reply body |
+| `quote` (default) | `apiSendTextReply` | the reply body |
 
-Two rules override the mode: **consent confirmation prompts and slash-command confirmations
-never quote** in any mode, and **nickname retorts never quote and never carry a name prefix**
-(a retort is a snub, not an address). If the chat reference is somehow missing, `sendToChat`
+**Nickname retorts never carry a name prefix** (a retort is a snub, not an address). If the chat reference is somehow missing, `sendToChat`
 falls back to the quoting form rather than dropping the message — cluttered is recoverable,
 an unsent consent confirmation is not.
 
@@ -263,7 +265,8 @@ core created for the send, not an acknowledgement. The fields capture relies on:
 | `chatItem.chatDir.type === 'groupSnd'` | sent by us in this group (received items are `groupRcv`) |
 | `chatItem.content.type` | `sndMsgContent` for a send; `rcvMsgContent` for a receipt |
 | `chatItem.meta.itemId` | the id in-group deletion events refer to — persisted as `group_msg_id` |
-| `chatItem.meta.itemTs` | the send timestamp |
+| `chatItem.meta.itemTs` | the send timestamp: when the sender's server took the message |
+| `chatItem.meta.createdAt` | when this core stored it, which is when it arrived |
 | `chatInfo.groupInfo.membership.memberId` | **the bot's own stable member id in that group** |
 
 That last one matters: her archived rows carry a real group member id, not a sentinel
@@ -1087,3 +1090,27 @@ frame.contentWindow.postMessage({ cinderellaEmbedView: { top, height } }, STREAM
 Two words in the address: `look=new` shows the conversation where the stream still has rows. `room=1` says that the frame is wider
 than the column by 60 pixels on each side (18 where the frame is 820 pixels wide or less); the stream then keeps that room empty
 beside its content, and the glow of the portrait and of the clock is not cut off at the frame's edge.
+
+## A reply on the wire, and what is late (CCB-S6-050, D-315)
+
+Read in the core's source (v7.1.5, the same on 7.2.0) and tried on the real one.
+
+- **Sending.** `quotedItemId` in a composed message, for text and for files alike. The core puts the words of the message replied to INTO the new
+  message (`QuotedMsg`), so every member's device holds that copy. Under a picture, a video or a link the copy is cut down to its
+  text; under text, a file or a voice message a replied-to picture keeps its small preview.
+- **It refuses** to reply to a message that is marked deleted or is no message: `errorStore invalidQuote`. That also catches a deletion this
+  program has not been told of yet.
+- **Receiving.** `quotedItem`: `chatDir` says whose it was (`groupSnd`, `directSnd`: ours), `itemId` is this core's number of it, absent when the core
+  no longer holds it, `sharedMsgId` is the same for everybody.
+- **Times.** `itemTs` is the broker's time, the moment the sender's server took the message; where an admin passes a message on, it is the time of
+  the original. `createdAt` is when this core stored it. The difference is how long it was on its way. A phone that was
+  offline hands its message over when it is back, and then nothing in the message says how old it is.
+- **After a restart** everything that waited on the servers comes in at once, each sender's messages in their order and the senders in
+  none. Each carries its own `itemTs`, so what is older than `lateAfterMinutes` is known for late.
+- **How it looks**, seen in the desktop app 7.1.10: the name and at most three lines of the message replied to in a darker field on top, the answer
+  under it. A picture stands small at the right, a voice message shows its length. A song sent as a reply has the question above its
+  cover. What stands between single asterisks is drawn slanted there, no longer bold.
+- **How a member replies.** Android and iOS: swipe the message to the left (`ChatView.kt`, `SwipeToDismissModifier`; `ChatView.swift`,
+  `DragGesture`). Desktop has no swipe (`if (appPlatform.isDesktop ...) Modifier`): right-click, and "Reply" is the first entry. A bot's
+  message is like any other.
+- **The first message of a direct chat** goes out with the invitation and has no number here; its question is known by its words.

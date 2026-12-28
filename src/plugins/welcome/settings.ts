@@ -28,6 +28,8 @@ export async function resolveWelcomeSettings(
   db: Queryable,
   shared: PluginStates,
   botProfileId: number,
+  /** How one talks with this bot, in one sentence (CCB-S6-050). */
+  howTo = '',
 ): Promise<WelcomeSettings> {
   const overrides = await listPluginOverridesForBot(db, botProfileId);
   const value = (key: string): unknown =>
@@ -50,5 +52,7 @@ export async function resolveWelcomeSettings(
       ? (destination as Destination)
       : 'group',
     fallback: FALLBACKS.includes(fallback as Fallback) ? (fallback as Fallback) : 'group',
+    // ON unless it was switched off: a member who does not know this talks and is not heard.
+    howTo: value('sayHowTo') === false ? '' : howTo,
   };
 }

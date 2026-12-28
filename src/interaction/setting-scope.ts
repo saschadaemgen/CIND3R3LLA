@@ -169,11 +169,26 @@ export const SETTING_SCOPES: readonly SettingPlacement[] = Object.freeze([
   },
 
   /* ── Follow-up ──────────────────────────────────────────────────────────── */
+  //
+  // PER BOT since CCB-S6-050: with two bots in one room, one of them listening without being
+  // replied to is what lets them answer each other. It was shared while it was only a number.
+  {
+    key: 'goesOn',
+    scope: 'per-bot',
+    section: 'going-on',
+    reason: 'Whether a member goes on by replying or also without. Two bots in a room may differ.',
+  },
   {
     key: 'followUpSeconds',
-    scope: 'shared',
-    section: 'followup',
-    reason: 'How long a conversation stays open. A property of conversations.',
+    scope: 'per-bot',
+    section: 'going-on',
+    reason: 'How long it goes on without a reply, for a bot that allows it. Travels with that choice.',
+  },
+  {
+    key: 'lateAfterMinutes',
+    scope: 'per-bot',
+    section: 'going-on',
+    reason: 'From when a message counts as late. Decides what this bot answers, so it stands beside it.',
   },
   {
     key: 'intentCarryover',

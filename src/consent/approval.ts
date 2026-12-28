@@ -8,6 +8,7 @@
 import { applyConsentChange } from './apply.js';
 import { approvalLine } from './approval-copy.js';
 import type { Queryable } from '../db/pool.js';
+import type { RequestStep } from '../db/publication.js';
 import {
   addExtrasToPending,
   createRequest,
@@ -26,6 +27,7 @@ import {
 import { grantPictureConsent, noteMemberPicture, releaseMemberPicture } from '../db/member-pictures.js';
 import { grantReactionConsent } from '../db/reactions.js';
 import { log } from '../log.js';
+import { isPlainMatter, placeNamed } from '../interaction/her-messages.js';
 
 export const MAX_PENDING_SINGLES = 5;
 const RECENT_POSTS = 5;
@@ -360,6 +362,15 @@ export async function beginSingle(
 const NO = /^\s*(no|nope|cancel|stop|nein|nee|abbrechen|lass es)\b/i;
 const YES = /^\s*(yes|yeah|yep|sure|ok|okay|ja|jo|klar|gern|gerne)\b/i;
 const WITHOUT_NAME = /without (my )?name|no name|anonym|ohne (meinen )?namen/i;
+/** A yes with a doubt in it is none (CCB-S6-050). */
+const saysYes = (text: string): boolean => YES.test(text) && isPlainMatter(text);
+
+/** Could these words be an answer to the question that is open, wherever they were written? */
+export function soundsLikeAnAnswer(step: RequestStep | null, text: string): boolean {
+  if (NO.test(text)) return true;
+  if (step === 'which') return placeNamed(text, 9) !== null;
+  return saysYes(text) || (step === 'agree' && WITHOUT_NAME.test(text));
+}
 
 /**
  * One answer in an open conversation. Undefined means the message is not an answer to it,
@@ -370,7 +381,6 @@ export async function answerSingle(
   request: PublicationRequest,
   text: string,
   at: string,
-  ref?: PostRef,
 ): Promise<string | undefined> {
   const lang = request.lang;
   if (NO.test(text) && request.step !== 'confirm') {
@@ -380,12 +390,11 @@ export async function answerSingle(
 
   if (request.step === 'which') {
     let found: PostLookup | undefined;
-    const number = /^\s*(\d)\s*[.!]?\s*$/.exec(text)?.[1];
-    if (number !== undefined) {
-      const picked = (await recentPosts(db, request.groupId, request.memberId))[Number(number) - 1];
+    const recent = await recentPosts(db, request.groupId, request.memberId);
+    const number = placeNamed(text, recent.length);
+    if (number !== null) {
+      const picked = recent[number - 1];
       if (picked) found = await postById(db, picked.messageId, request.memberId);
-    } else if (ref !== undefined) {
-      found = await lookupPost(db, request.groupId, request.memberId, ref);
     }
     if (found === undefined) return undefined;
     if (found.status !== 'ok') {
@@ -401,13 +410,13 @@ export async function answerSingle(
       await updateAsking(db, request.id, { step: 'which', messageId: null });
       return approvalLine('whichPost', lang, { list: listText(posts) });
     }
-    if (!YES.test(text)) return undefined;
+    if (!saysYes(text)) return undefined;
     await updateAsking(db, request.id, { step: 'agree' });
     return approvalLine('agree', lang);
   }
 
   const anonymous = WITHOUT_NAME.test(text);
-  if (!anonymous && !YES.test(text)) return undefined;
+  if (!anonymous && !saysYes(text)) return undefined;
   const post = await postById(db, request.messageId ?? 0, request.memberId);
   if (post.status !== 'ok') {
     await dropAsking(db, request.memberId);

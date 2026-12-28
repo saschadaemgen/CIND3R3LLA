@@ -417,7 +417,7 @@ reason and are verified in [`scripts/verify-interaction.ts`](../scripts/verify-i
 
 | Risk | Control | Anchor |
 | --- | --- | --- |
-| A misread sentence publishes someone | **PUBLISH/UNPUBLISH always require an explicit affirmative** inside the follow-up window. Understanding is generous; acting is not. | `src/interaction/engine.ts` (`dispatch`, `performConsentChange`) |
+| A misread sentence publishes someone | **PUBLISH/UNPUBLISH always require an explicit affirmative**: a reply to exactly that question, or her name and the matter in one sentence (D-315). Understanding is generous; acting is not. | `src/interaction/engine.ts` (`takeAnswer`, `answerConsent`) |
 | Publishing on someone else's behalf | Any instruction carrying a third-person pronoun, an `@mention`, a capitalised possessive, or an unknown capitalised name is **refused**, with no action taken — admin or not | `src/interaction/rules.ts` (`findTargetName`), `engine.ts` |
 | Privilege escalation through the bot | **There is no admin concept in this path.** The member id acted on is always `msg.senderMemberId`; no call shape reaches another member's consent | `src/consent/apply.ts`, `src/db/consent-actions.ts` (`undoLastConsentAction`) |
 | A future AI resolver inventing authority | The catalog is **closed and re-validated at the seam**: an out-of-catalog intent, an out-of-range confidence, or a throw becomes UNKNOWN / falls back to the rules | `src/interaction/resolver.ts` (`sanitize`) |
@@ -2148,3 +2148,18 @@ person would have been written to.
 - **`cinderellaEmbedView`** is taken from the framing window only and holds two numbers. The most a hostile page could do with it
   is to put the listening bar in another place of its own frame.
 - **No style attribute in the markup**, because the page's policy refuses them; heights of bars are rules under the nonce.
+
+## Whose yes, to what, and the copy a reply carries (CCB-S6-050, D-315)
+
+- **A yes, a no, hide, delete** act on a member's words only as a reply to the question itself, by the member who was asked, while it
+  is open; or with her name and the matter. No setting changes that, and a direct chat is no exception. A late yes is judged by when it was
+  sent, and a command given meanwhile (`/unpublish`) has ended the question it was for.
+- **A question she does not remember is over.** After a restart a yes to an old one does nothing and is told so.
+- **An older question of the same conversation does not count for the next.** One yes sent twice went from "is it this post?" to
+  "publish it?" by itself; now each names its own question.
+- **The words of a replied-to message are not stored.** `withoutQuotedWords` takes them out of `raw_json` before it is written, for her messages and for
+  members'; migration 103 took them out of what was there. Before, the text of a member who never agreed to anything outlived the retention
+  pass in the replies to it: 191 of them on the production host when this was found.
+- **What cannot be called back** is the copy inside her reply on the members' own devices. Deleting a message removes the message there and
+  leaves what replies to it, hers like anybody's.
+- **`reply_hints`** holds a member's id and a time, and is emptied of everything older than a day.

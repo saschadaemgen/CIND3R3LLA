@@ -24,8 +24,10 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { ViewContext } from '../server.js';
-import { html, page, raw, type SafeHtml } from '../html.js';
-import { field, flash, fmtDate, pageHead, row, section, table, tag, textLink, type Control } from './ui.js';
+import { html, page, type SafeHtml } from '../html.js';
+import { field, flash, fmtDate, pageHead, row, section, table, tag, textLink } from './ui.js';
+import { choice } from './choice.js';
+import { talkLine } from '../../interaction/help.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
 import { resolveSelectedBot } from '../selected-bot.js';
 import { switchOnStep, switchReturnTo } from './plugins.js';
@@ -84,34 +86,6 @@ const ROUTE_LABEL: Record<string, string> = {
   direct: 'Sent as a direct message',
 };
 
-/** One choice out of a few, as radio buttons, so it works with no script. */
-function choice(
-  name: string,
-  current: string,
-  options: readonly { value: string; label: string; note?: string }[],
-  label: string,
-): Control {
-  return {
-    name,
-    wide: true,
-    changed: false,
-    html: html`<div class="cv-opts" role="radiogroup" aria-label="${label}">
-      ${options.map(
-        (o) =>
-          html`<label class="cv-opt"
-            ><input type="radio" name="${name}" value="${o.value}" data-ctl="${name}" ${o.value === current
-              ? raw('checked')
-              : ''} /><span
-              ><span class="cv-opt-l">${o.label}</span>${o.note
-                ? html`<span class="cv-opt-n">${o.note}</span>`
-                : ''}</span
-            ></label
-          >`,
-      )}
-    </div>`,
-  };
-}
-
 export function registerWelcomePage(app: FastifyInstance, ctx: ViewContext): void {
   const { db } = ctx;
 
@@ -148,6 +122,8 @@ export function registerWelcomePage(app: FastifyInstance, ctx: ViewContext): voi
       const str = (key: string): string => (typeof val(key) === 'string' ? String(val(key)) : '');
       const resolved = await resolveWelcomeSettings(db, ctx.plugins.getStates(), selected);
       const greetings = await listGreetings(db, selected, 50);
+      const speaks = ctx.interaction.get(selected);
+      const howTo = talkLine(speaks.goesOn, speaks.defaultLanguage);
       const who = botName ?? 'this bot';
       const abilities = `/abilities?bot=${String(selected)}#ability-${WELCOME_ID}`;
 
@@ -213,6 +189,11 @@ export function registerWelcomePage(app: FastifyInstance, ctx: ViewContext): voi
             id: 's-fallback',
             hint: 'For the two private places above, when there is no connection to the member or the group does not allow one. A send that fails is never turned into a group greeting: that would hide a fault.',
             control: choice('fallback', resolved.fallback, FALLBACKS, 'If the private way is not open'),
+          }),
+          row({
+            label: 'Say how to talk with her',
+            hint: `One sentence under your greeting: "${howTo}"`,
+            control: field.toggle('sayHowTo', val('sayHowTo') !== false, { value: 'yes', def: true }),
           }),
         ],
         advanced: [
@@ -291,6 +272,7 @@ export function registerWelcomePage(app: FastifyInstance, ctx: ViewContext): voi
       await set('text', bodyStr(req.body, 'text'));
       await set('returningText', bodyStr(req.body, 'returningText'));
       await set('separateReturning', bodyStr(req.body, 'separateReturning') === 'yes');
+      await set('sayHowTo', bodyStr(req.body, 'sayHowTo') === 'yes');
       // Validated against the vocabulary rather than stored as typed: an unknown destination
       // would be a setting the runner cannot act on, which is how `trigger` came to be
       // normalised, persisted, audited and read by nobody (see verify:knowledge section 6b).

@@ -31,7 +31,7 @@ export type ConsentSender = (
   msg: CapturedMessage,
   text: string,
   opts: { quote: boolean } & BotReplyMeta,
-) => Promise<void>;
+) => Promise<unknown>;
 
 /** Recognizes an exact `/publish` or `/unpublish` command (ASCII, trimmed). */
 export function parseConsentCommand(text: string): ConsentCommand | null {
@@ -81,7 +81,7 @@ Forward only: I only ever publish what you say after you opt in, never anything 
 Public until you take it back: it stays on the web, and searchable, for as long as you leave it there.
 Taking it back is instant, and then you choose: it removes everything from public view at once. I then ask whether to hide your words, which keeps them safe and lets you bring them back whenever you like, or delete them, which destroys them for good. Until you answer, they stay hidden.
 
-Just talk to me: say my name and say what you want.
+To talk with me, say my name and say what you want. After that, just reply to my messages.
 To let me publish for you, say "{wake}, publish me". /publish is the quick way.
 To take it all back, say "{wake}, take it back". /unpublish is the quick way.
 To see what I can do, say "{wake}, help". /help is the quick way.
@@ -107,10 +107,9 @@ export function arrivalNotice(wakeWord: string): string {
 }
 
 /**
- * Sends a consent confirmation. These NEVER quote (CCB-S3-003): a `/publish` is
- * one word, so repeating it above the answer adds nothing but clutter — the same
- * clutter this briefing removes from the natural-language path. In `mention` mode
- * the member's name is prefixed instead, which is what ties the notice to them.
+ * Sends a consent confirmation, as a reply to the command (CCB-S6-050), so that everybody sees
+ * whose it is. From CCB-S3-003 until then it never was one, because the command is one word and
+ * repeating it only added clutter; now a conversation goes by replies and this is part of one.
  *
  * The chat rendering was never the consent record: `consent` and `consent_actions`
  * are. Do not reintroduce the quote to "prove" who opted in.
@@ -128,7 +127,7 @@ async function reply(
         ? (s.namePrefix.templates[s.defaultLanguage] ?? s.namePrefix.templates['en'] ?? null)
         : null,
       displayName: msg.senderDisplayName,
-      allowQuote: false,
+      allowQuote: true,
     });
     // A consent confirmation is archive content of the "consent" category
     // (CCB-S3-007 §3). It names the member only when the prefix put their name

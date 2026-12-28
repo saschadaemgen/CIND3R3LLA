@@ -48,11 +48,13 @@ export interface MusicSendPort {
     caption: string,
     coverPath: string,
     durationSeconds: number,
+    /** The message this song answers (CCB-S6-050). Absent when nobody asked. */
+    inReplyTo?: number,
   ): Promise<MusicSentMessage>;
   /** The coverless shape's second half: the bare player (empty caption). */
-  sendVoice(groupId: number, audioPath: string, durationSeconds: number): Promise<MusicSentMessage>;
+  sendVoice(groupId: number, audioPath: string, durationSeconds: number, inReplyTo?: number): Promise<MusicSentMessage>;
   /** The coverless shape's first half, and every refusal line. */
-  sendText(groupId: number, text: string): Promise<MusicSentMessage>;
+  sendText(groupId: number, text: string, inReplyTo?: number): Promise<MusicSentMessage>;
 }
 
 let port: MusicSendPort | null = null;
@@ -68,7 +70,7 @@ export function musicSendPort(): MusicSendPort | null {
 
 /** What the port needs from the runtime; the bridge-port subset. */
 export interface MusicRuntimePort {
-  sendGroupTextAsOwner(groupId: number, text: string): Promise<T.AChatItem[]>;
+  sendGroupTextAsOwner(groupId: number, text: string, inReplyTo?: number): Promise<T.AChatItem[]>;
   sendGroupComposedAsOwner(groupId: number, composed: T.ComposedMessage[]): Promise<T.AChatItem[]>;
 }
 
@@ -87,10 +89,11 @@ export function sdkMusicPort(runtime: MusicRuntimePort): MusicSendPort {
     groupId: number,
     filePath: string,
     msgContent: T.MsgContent,
+    inReplyTo: number | undefined,
   ): Promise<MusicSentMessage> =>
     firstSent(
       await runtime.sendGroupComposedAsOwner(groupId, [
-        { fileSource: { filePath }, msgContent, mentions: {} },
+        { fileSource: { filePath }, msgContent, mentions: {}, ...(inReplyTo === undefined ? {} : { quotedItemId: inReplyTo }) },
       ]),
     );
 
@@ -100,7 +103,10 @@ export function sdkMusicPort(runtime: MusicRuntimePort): MusicSendPort {
     caption: string,
     error: unknown,
     what: string,
+    inReplyTo: number | undefined,
   ): Promise<MusicSentMessage> => {
+    // The message it answers was deleted. There is nothing wrong with the file, and no more to try.
+    if (inReplyTo !== undefined && /invalidQuote/i.test(describeChatError(error))) throw error;
     log.error(
       `music: sending group ${String(groupId)} ${what} failed (${describeChatError(error)}); retrying as a plain attachment.`,
     );
@@ -108,7 +114,7 @@ export function sdkMusicPort(runtime: MusicRuntimePort): MusicSendPort {
       `Music: ${what} for group ${String(groupId)} degraded to a plain attachment: ${describeChatError(error)}`,
     );
     try {
-      return await composedSend(groupId, filePath, { type: 'file', text: caption });
+      return await composedSend(groupId, filePath, { type: 'file', text: caption }, inReplyTo);
     } catch (fileError) {
       // D-223: the caption-as-text last resort is deliberately GONE. It sent
       // a line that read as success over a play that never played - the worst
@@ -126,7 +132,7 @@ export function sdkMusicPort(runtime: MusicRuntimePort): MusicSendPort {
   };
 
   return {
-    async sendVideo(groupId, mp4Path, caption, coverPath, durationSeconds) {
+    async sendVideo(groupId, mp4Path, caption, coverPath, durationSeconds, inReplyTo) {
       // The preview keeps the cover's shape (buildCoverPreview, D-214) - a
       // sleeve is not round, and it is not square either.
       let preview: string | null = null;
@@ -144,24 +150,24 @@ export function sdkMusicPort(runtime: MusicRuntimePort): MusicSendPort {
         duration: durationSeconds,
       };
       try {
-        return await composedSend(groupId, mp4Path, msgContent);
+        return await composedSend(groupId, mp4Path, msgContent, inReplyTo);
       } catch (error) {
-        return await degradeToFile(groupId, mp4Path, caption, error, 'a music video');
+        return await degradeToFile(groupId, mp4Path, caption, error, 'a music video', inReplyTo);
       }
     },
-    async sendVoice(groupId, audioPath, durationSeconds) {
+    async sendVoice(groupId, audioPath, durationSeconds, inReplyTo) {
       // `text: ""` IS the bare player (Stage 0, measured). The title travelled
       // in its own message already, so a failure here degrades with an empty
       // caption too - the title must not arrive twice.
       const msgContent: T.MsgContent = { type: 'voice', text: '', duration: durationSeconds };
       try {
-        return await composedSend(groupId, audioPath, msgContent);
+        return await composedSend(groupId, audioPath, msgContent, inReplyTo);
       } catch (error) {
-        return await degradeToFile(groupId, audioPath, '', error, 'a voice player');
+        return await degradeToFile(groupId, audioPath, '', error, 'a voice player', inReplyTo);
       }
     },
-    async sendText(groupId, text) {
-      return firstSent(await runtime.sendGroupTextAsOwner(groupId, text));
+    async sendText(groupId, text, inReplyTo) {
+      return firstSent(await runtime.sendGroupTextAsOwner(groupId, text, inReplyTo));
     },
   };
 }

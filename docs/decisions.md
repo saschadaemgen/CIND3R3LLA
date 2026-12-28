@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 313 decisions</strong> — newest first. Highest allocated: <strong>D-314</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 314 decisions</strong> — newest first. Highest allocated: <strong>D-315</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-315 | A conversation with her goes by replies, and an answer belongs to the question it replies to | IMPLEMENTED |
 | D-314 | The stream can be a conversation: a look, not another stream | IMPLEMENTED |
 | D-313 | A channel goes into a group by a switch, and adding something is a screen of its own | IMPLEMENTED |
 | D-312 | The panel changes pages calmly, asks in the button's place, and shows whose channel it is | IMPLEMENTED |
@@ -341,6 +342,45 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-315 - A conversation with her goes by replies, and an answer belongs to the question it replies to
+
+**Status: IMPLEMENTED** (CCB-S6-050, migration 103). The operator's decision of 2026-12-28. After each answer everything a
+member wrote for sixty seconds counted as meant for her, and SimpleX messages arrive late and out of order.
+
+- **What was mixed up.** The sixty seconds were one clock of several: a list of songs stood open for ten minutes and for the
+  WHOLE ROOM, an offer to search for ten minutes, a question about consent for sixty seconds, a coin for sixty. Each kept its
+  own place, none knew which message an answer belonged to, and the last one asked won. Three members at once picked songs from
+  each other's lists.
+- **Spoken to in two ways:** her name, or a reply to one of her messages. Nothing else is ever answered. Per bot (`goesOn`); "also
+  without a reply for a while" is the old behaviour and stays as a choice.
+- **A question lives in the message it stands in** (`interaction/her-messages.ts`). She remembers what each message of hers asked, by
+  the core's number of it. A yes, a no, a number, "the second one", "the other one" count for that one, whatever came in
+  between. **Rejected:** keeping the pending answer per member and only checking the reply; one slot per member is what mixed two
+  questions up.
+- **Each question has an end**, counted to when the answer was SENT: an hour, fifteen minutes for the last word before a deletion, a
+  day for the approval of a post. After it she says so and does nothing. A new question about somebody's words ends the
+  one before, and so does any command about them.
+- **A yes about their own words** needs the reply to exactly that question, or her name and the matter ("Cinderella, yes, publish
+  me"), in both settings and in the direct chat of the approval. "Please" is no yes in front of a matter: "please publish me" said
+  twice had counted as one. Somebody else's yes does nothing for anybody.
+- **Kept in memory only.** After a restart no question is open. Every question ends with a line of the application's that says
+  how to answer it, and by that line she knows a question she has forgotten and says it is over. **Rejected:** a table of open
+  questions; it would be a record of who was asked what and when, for the sake of the minute a restart takes. The approval
+  conversation was in the database already and keeps the number of its question there.
+- **Her answers are replies**, songs and questions about consent too. This takes back the exception of D-033 and CCB-S3-003 §1.
+  What it protected: the group was not to read a member's words a second time, because every exchange doubled in length. That cost is now
+  paid on purpose. What had to be kept is what a second copy does to the promise of deleting: a message that was deleted is not
+  answered (asked at the last moment, and the core refuses such a reply by itself), and the words a reply carries are not stored. They
+  WERE stored, in `raw_json` of members' replies and of hers, out of reach of retention: 191 replies on the production host held the words of
+  messages that retention had emptied, and 10 those of deleted ones. The migration takes them out. What stays is
+  the copy inside her message on the members' own devices, which nobody can call back.
+- **She says it once.** The line under a question, one sentence in the help and under a greeting, and a hint to somebody who plainly goes on
+  without a reply: once per member and day, never when others have written since.
+- **Late is counted from sending to arriving** (ten minutes by default). Memory was already ordered by sending. A late message is answered
+  only with her name or as a reply, from what had been said by then, and says how late it came.
+
 ---
 
 ### D-314 - The stream can be a conversation: a look, not another stream
@@ -14231,7 +14271,7 @@ guard off that field would have silently broken consent commands.
 
 ### D-033 — She answers as a plain group message, and her markup follows SimpleX, not CommonMark
 
-**Status: IMPLEMENTED (CCB-S3-003).**
+**Status: IMPLEMENTED (CCB-S3-003). The default and the "never quote" of this entry are superseded by D-315; the markup half stands.**
 **Decision.** Bot replies default to a **plain group message**. An admin `replyMode` setting
 offers `plain` (default), `mention` (opens with the member's display name, from a localised
 and disableable prefix template) and `quote` (the previous quoting behaviour). Consent

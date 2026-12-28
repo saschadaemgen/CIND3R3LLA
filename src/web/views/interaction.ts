@@ -33,7 +33,6 @@ import {
   MAX_PREFIX_CHARS_BOUND,
   MAX_PREFIX_WORDS_BOUND,
   REPLY_LANGUAGE_MODES,
-  REPLY_MODES,
   PERSONA_KEYS,
   SHIPPED_LANGS,
   WAKE_WORD_MAX_CHARS,
@@ -41,7 +40,6 @@ import {
   type InteractionSettings,
   type PersonaKey,
   type ReplyLanguageMode,
-  type ReplyMode,
 } from '../../interaction/settings.js';
 import {
   DEFAULT_ARCHIVE,
@@ -94,6 +92,7 @@ import {
   type FormSpec,
   symbolFor,
 } from './ui.js';
+import { choice } from './choice.js';
 import {
   SETTING_SCOPES,
   applySettingOverrides,
@@ -256,6 +255,18 @@ const PERSONA_TEXT: Record<PersonaKey, { label: string; hint: string }> = {
     label: 'Asked about the weather with web search off',
     hint: 'She cannot look the weather up without web search, and says so.',
   },
+  replyHint: {
+    label: 'Somebody goes on without a reply',
+    hint: 'Said once to a member and at the most once a day, when they plainly go on talking with her and neither reply nor say her name.',
+  },
+  questionOver: { label: 'An answer to a question that is over', hint: 'Said when a member answers a question that takes no answer any more. She does nothing.' },
+  questionNotYours: { label: 'An answer to a question for somebody else', hint: 'Said when a member answers a question she asked another member. She does nothing.' },
+  consentHow: {
+    label: 'A bare yes about their own words',
+    hint: 'Said when a yes or no about publishing or deleting comes with her name and does not say what it is about. {say} is what they can say, {wake} is her name.',
+  },
+  whichQuestion: { label: 'An answer that could be to two questions', hint: 'Said when more than one of her questions is open to a member and the answer does not say which.' },
+  lateNote: { label: 'Under an answer to a late message', hint: '{late} is how long it was on its way, "14 minutes".' },
   slashUnknown: { label: 'A slash command she does not have', hint: 'Said to a slash command that does not exist. {wake} is her name.' },
   notUnderstood: {
     label: 'She did not understand',
@@ -512,6 +523,12 @@ const PERSONA_GROUPS: { id: string; title: string; purpose: string; keys: Person
     rare: ['noWeather', 'slashUnknown', 'conversationUnavailable'],
   },
   {
+    id: 'going-on',
+    title: 'Going on with a conversation',
+    purpose: 'What she says about replying, and to an answer that belongs to no open question. How to answer stands under every question by itself and is not written here.',
+    keys: ['replyHint', 'questionOver', 'questionNotYours', 'consentHow', 'whichQuestion', 'lateNote'],
+  },
+  {
     id: 'publishing',
     title: 'Publishing a member',
     purpose: 'Her side of a member agreeing to be published.',
@@ -621,12 +638,6 @@ const PERSONA_GROUPS: { id: string; title: string; purpose: string; keys: Person
     keys: ['bridgeAttribution', 'bridgeMore', 'bridgeAnonymousChannel'],
   },
 ];
-
-const REPLY_MODE_LABELS: Record<ReplyMode, string> = {
-  plain: 'A normal message (recommended)',
-  mention: "A normal message that opens with the member's name",
-  quote: "Repeats the member's message above the answer",
-};
 
 const ADDRESSING_MODE_LABELS: Record<AddressingMode, string> = {
   relaxed: 'Her name at the start is enough',
@@ -1028,8 +1039,9 @@ function landingOf(
   }
   if (sec === 'reset') return { path: '/system/settings', fragment: 'start-over' };
   if (sec === 'followup') return { path: '/conversation/replies', fragment: 'follow-up' };
+  if (sec === 'going-on') return { path: '/conversation/addressing', fragment: 'going-on' };
   if (sec === 'replies') {
-    const limits = carried !== null && carried.has('replyLimitPerMember') && !carried.has('replyMode');
+    const limits = carried !== null && carried.has('replyLimitPerMember') && !carried.has('answerAsReply');
     return { path: '/conversation/replies', fragment: limits ? 'limits' : 'look' };
   }
   if (sec === 'language') return { path: '/character/language', fragment: 'language' };
@@ -1125,7 +1137,7 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
             scope: 'bot',
             botName: v.botName,
             purpose:
-              'A message is spoken to her when it starts with her name (a greeting may come first), when it replies to one of her messages, or right after she answered. Talking about her is not speaking to her.',
+              'A message is spoken to her when it starts with her name (a greeting may come first), or when it replies to one of her messages. Talking about her is not speaking to her.',
             form: formSpec(v, 'addressing', 'bot', ['wakeWord']),
             rows: [
               row({
@@ -1159,6 +1171,66 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
             <input type="hidden" name="_view" value="${v.viewParam}" />
             <input type="hidden" name="wakeWord" value="${followName}" />
           </form>`;
+
+    const goingScope = ownScope(
+      v,
+      path,
+      'going-on',
+      'A conversation begins with her name. This decides how it goes on after she answered.',
+    );
+    const goingOn = section({
+      title: 'How a conversation goes on',
+      id: 'going-on',
+      ...goingScope,
+      form: formSpec(v, 'going-on', 'bot', ['goesOn', 'followUpSeconds', 'lateAfterMinutes']),
+      rows: [
+        row({
+          label: 'A member goes on',
+          id: 's-goes-on',
+          hint: `A yes or no to publishing, deleting or releasing a post always needs a reply to exactly that question, or her name and what it is about in the same sentence.${ownNote(v, 'goesOn')}`,
+          control: choice(
+            'goesOn',
+            s.goesOn,
+            [
+              {
+                value: 'reply',
+                label: 'By replying to her',
+                note: 'She hears a message that says her name or replies to one of hers, and nothing else, so she always knows who speaks to her and about what.',
+              },
+              {
+                value: 'window',
+                label: 'Also without a reply for a while',
+                note: 'For some seconds after her answer she also hears that member without either. Messages can arrive late and in another order, so she may take one for hers that was not.',
+              },
+            ],
+            'A member goes on',
+            D.goesOn,
+          ),
+        }),
+        row({
+          label: 'How long without a reply',
+          hint: `Only for the second choice. Reading time for a long answer comes on top. 0 means not at all.${ownNote(v, 'followUpSeconds')}`,
+          control: field.number('followUpSeconds', s.followUpSeconds, {
+            min: 0,
+            max: 3600,
+            unit: 'seconds',
+            def: D.followUpSeconds,
+          }),
+        }),
+      ],
+      advanced: [
+        row({
+          label: 'From when a message is late',
+          hint: `Counted from when it was sent to when it arrived. A late one is remembered at the time it was sent, and answered only with her name or as a reply, with a line that says how late it came.${ownNote(v, 'lateAfterMinutes')}`,
+          control: field.number('lateAfterMinutes', s.lateAfterMinutes, {
+            min: 1,
+            max: 1440,
+            unit: 'minutes',
+            def: D.lateAfterMinutes,
+          }),
+        }),
+      ],
+    });
 
     const speaking = section({
       title: 'Speaking to her',
@@ -1197,7 +1269,7 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       rows: [
         row({
           label: 'How she must be addressed',
-          hint: 'A direct reply to her, a message right after her answer and a slash command reach her either way.',
+          hint: 'A reply to one of her messages and a slash command reach her either way.',
           control: field.select(
             'addressingMode',
             sh.addressing.mode,
@@ -1285,8 +1357,8 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
         }),
         row({
           label: 'A message right after her answer is a clear sign',
-          hint: html`Inside the time set under
-            <a href="/conversation/replies#follow-up">Replies and limits, Follow-up</a
+          hint: html`Only while a conversation may go on without a reply, see
+            <a href="#going-on">How a conversation goes on</a
             >.${ownNote(v, 'addressing.strongSignalWindow')}`,
           control: field.toggle('strongSignalWindow', s.addressing.strongSignalWindow, {
             def: D.addressing.strongSignalWindow,
@@ -1333,7 +1405,7 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       'conversation:addressing',
       path,
       'mixed',
-      html`${pageHead('conversation:addressing')}${flash(req.query)}${herName}${followForm}${speaking}${telling}${unsure}${movedTo('start-over', '/system/settings#start-over')}`,
+      html`${pageHead('conversation:addressing')}${flash(req.query)}${herName}${followForm}${goingOn}${speaking}${telling}${unsure}${movedTo('start-over', '/system/settings#start-over')}`,
       'Addressing',
     );
   });
@@ -1376,22 +1448,17 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       title: 'How a reply looks',
       id: 'look',
       scope: 'all',
-      purpose: 'Whether her answer stands alone, opens with the member\'s name, or repeats their message.',
-      form: formSpec(v, 'replies', 'all', ['replyMode', 'namePrefixEnabled', ...prefixLangs.map((l) => `prefix:${l}`)]),
+      purpose: 'Whether everybody can see whom she means.',
+      form: formSpec(v, 'replies', 'all', ['answerAsReply', 'namePrefixEnabled', ...prefixLangs.map((l) => `prefix:${l}`)]),
       rows: [
         row({
-          label: 'How she answers',
-          hint: 'A question back to the member never repeats their message, whatever is chosen.',
-          control: field.select(
-            'replyMode',
-            sh.replyMode,
-            REPLY_MODES.map((m) => [m, REPLY_MODE_LABELS[m]] as const),
-            { def: D.replyMode },
-          ),
+          label: 'Answer as a reply',
+          hint: "On, each answer, question and song of hers is a SimpleX reply to the message it answers. Everybody sees whom she means, and the member only has to swipe it to go on. If that message was deleted, she does not answer it.",
+          control: field.toggle('answerAsReply', sh.replyMode === 'quote', { def: D.replyMode === 'quote' }),
         }),
         row({
           label: "Open with the member's name",
-          hint: 'Only used when "How she answers" is set to open with the name.',
+          hint: 'Only used while "Answer as a reply" is off.',
           control: field.toggle('namePrefixEnabled', sh.namePrefix.enabled, { def: D.namePrefix.enabled }),
         }),
       ],
@@ -1440,22 +1507,13 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       title: 'Follow-up',
       id: 'follow-up',
       scope: 'all',
-      purpose: 'After she answers, that member may go on for a while without saying her name again.',
-      form: formSpec(v, 'followup', 'all', ['followUpSeconds', 'intentCarryover', 'carryOverStopWords']),
+      purpose: html`What a short message after an answer means. How a member goes on talking with her is set under
+        <a href="/conversation/addressing#going-on">Addressing, How a conversation goes on</a>.`,
+      form: formSpec(v, 'followup', 'all', ['intentCarryover', 'carryOverStopWords']),
       rows: [
         row({
-          label: 'How long a member may go on without her name',
-          hint: '0 switches it off: every message then needs her name.',
-          control: field.number('followUpSeconds', sh.followUpSeconds, {
-            min: 0,
-            max: 3600,
-            unit: 'seconds',
-            def: D.followUpSeconds,
-          }),
-        }),
-        row({
           label: 'A short follow-up continues the last question',
-          hint: 'After a price answer, "monero?" is read as another price question. Only for a known asset, never for a new lookup, and never for publishing or taking consent back.',
+          hint: 'In reply to a price, "monero?" is read as another price question. Only for a known asset, never for a new lookup, and never for publishing or taking consent back.',
           control: field.toggle('intentCarryover', sh.intentCarryover, { def: D.intentCarryover }),
         }),
       ],
@@ -2356,9 +2414,7 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
         }),
         row({
           label: "Remember a member's language",
-          hint: html`For as long as the member may go on without her name
-            (<a href="/conversation/replies#follow-up">Replies and limits, Follow-up</a>), a message
-            that gives no clue is answered in the language of their last one.`,
+          hint: 'A message that gives no clue is answered in the language of the message it replies to, or, soon after an answer, of their last one.',
           control: field.toggle('rememberMemberLanguage', sh.rememberMemberLanguage, { def: D.rememberMemberLanguage }),
         }),
       ],
@@ -2603,9 +2659,12 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
           if (has(key)) next[key] = bodyString(body, key);
         }
       } else if (section === 'followup') {
-        if (has('followUpSeconds')) next['followUpSeconds'] = bodyString(body, 'followUpSeconds');
         if (has('intentCarryover')) next['intentCarryover'] = 'intentCarryover' in body;
         if (has('carryOverStopWords')) next['carryOverStopWords'] = bodyString(body, 'carryOverStopWords');
+      } else if (section === 'going-on') {
+        for (const key of ['goesOn', 'followUpSeconds', 'lateAfterMinutes']) {
+          if (has(key)) next[key] = bodyString(body, key);
+        }
       } else if (section === 'memory') {
         const memory = { ...((next['memory'] ?? {}) as Record<string, unknown>) };
         if (has('memoryMaxMessages')) memory['maxMessages'] = bodyString(body, 'memoryMaxMessages');
@@ -2617,7 +2676,6 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
         if (has('defaultLanguage')) next['defaultLanguage'] = bodyString(body, 'defaultLanguage');
         if (has('rememberMemberLanguage')) next['rememberMemberLanguage'] = 'rememberMemberLanguage' in body;
       } else if (section === 'replies') {
-        if (has('replyMode')) next['replyMode'] = bodyString(body, 'replyMode');
         const stored = (next['namePrefix'] ?? {}) as { enabled?: unknown; templates?: Record<string, unknown> };
         // The whole section sends every opening; a form that names its fields changes the
         // ones it sends and keeps the others.
@@ -2625,10 +2683,13 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
         for (const key of Object.keys(body)) {
           if (key.startsWith('prefix:') && has(key)) templates[key.slice('prefix:'.length)] = bodyString(body, key);
         }
-        next['namePrefix'] = {
-          enabled: has('namePrefixEnabled') ? 'namePrefixEnabled' in body : stored.enabled,
-          templates,
-        };
+        const prefixed = has('namePrefixEnabled') ? 'namePrefixEnabled' in body : stored.enabled;
+        next['namePrefix'] = { enabled: prefixed, templates };
+        // One switch on the page, three ways in the record: a reply, or a message of its own
+        // with or without the member's name in front.
+        if (has('answerAsReply')) {
+          next['replyMode'] = 'answerAsReply' in body ? 'quote' : prefixed === false ? 'plain' : 'mention';
+        }
         if (has('replyLimitPerMember')) next['replyLimitPerMember'] = bodyString(body, 'replyLimitPerMember');
         if (has('replyLimitPerChat')) next['replyLimitPerChat'] = bodyString(body, 'replyLimitPerChat');
       } else if (section === 'nicknames') {

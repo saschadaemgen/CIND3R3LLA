@@ -12,11 +12,14 @@ import {
   answerSingle,
   asksForSinglePost,
   beginSingle,
+  soundsLikeAnAnswer,
   takeBackPost,
   type PostRef,
 } from './approval.js';
-import { approvalLine } from './approval-copy.js';
+import { approvalLine, questionStarts } from './approval-copy.js';
+import type { DirectText } from '../bot/parse.js';
 import type { CapturedMessage } from '../capture/message.js';
+import { isPlainMatter, openFor, yesAndRest, type SentRef } from '../interaction/her-messages.js';
 import type { Queryable } from '../db/pool.js';
 import {
   dropAsking,
@@ -29,7 +32,7 @@ import { status } from '../web/status.js';
 
 export interface ApprovalTransport {
   /** Into an existing direct contact. */
-  sendDirect(contactId: number, text: string): Promise<void>;
+  sendDirect(contactId: number, text: string): Promise<SentRef | null>;
   /** Invites a group member to a direct chat with this first message; returns the contact. */
   openDirect(groupId: number, groupMemberId: number, text: string): Promise<number>;
 }
@@ -40,18 +43,54 @@ export interface ApprovalChatDeps {
   lang: () => string;
   /** Whether this message names her or replies to her. */
   addressed: (msg: CapturedMessage) => boolean;
-  /** A line in the group, archived as consent talk. */
-  sayInGroup: (msg: CapturedMessage, text: string) => Promise<void>;
+  /** What this message says after her name, or null when it does not begin with it. */
+  afterHerName: (msg: CapturedMessage) => string | null;
+  /** A line in the group, archived as consent talk. `asks`: it is a question about a post. */
+  sayInGroup: (msg: CapturedMessage, text: string, asks?: boolean) => Promise<SentRef | null>;
+  /** An answer that was said to nobody: she may say once how to go on. */
+  hint?: (msg: CapturedMessage) => Promise<void>;
   transport: ApprovalTransport;
 }
 
 const HERE = /^\s*(here|hier)\b/i;
 const TAKE_BACK = /unpublish|take (it|this|that) back|zurückziehen|nimm .*zurück/i;
 
-/** The words a member writes after her name, so "cind3r3lla, yes" is a yes. */
-function withoutName(text: string): string {
-  return text.replace(/^\s*@?[\p{L}\p{N}_'-]+\s*[,:]\s*/u, '');
+/** Words that say it is about publishing a post, for a yes that is no reply. */
+const THE_MATTER = /publish|veröffentlich|veroeffentlich|\b(post|beitrag)\b/iu;
+const YES_WORD = /^(yes|yeah|yep|sure|ok|okay|ja|jo|klar|gern|gerne)\b/i;
+const NO_WORD = /^(no|nope|nein|nee)\b/i;
+
+/**
+ * To which question is this said (CCB-S6-050)? `open`: the one that waits now. `older`: another
+ * message of hers. `none`: it replies to nothing of hers.
+ *
+ * Exactly the one it replies to. A second yes that was still on its way must not agree to the
+ * next question, which is the one that publishes.
+ */
+function saidTo(
+  r: PublicationRequest,
+  msg: Pick<CapturedMessage, 'quoted' | 'quotedText' | 'quotedFromBot'>,
+): 'open' | 'older' | 'none' {
+  if (!msg.quotedFromBot) return 'none';
+  const { itemId, sharedId } = msg.quoted ?? {};
+  if (r.questionItemId === null && r.questionSharedId === null) {
+    return r.step !== null && (msg.quotedText ?? '').startsWith(questionStarts(r.step, r.lang)) ? 'open' : 'older';
+  }
+  const same =
+    (itemId !== undefined && itemId === r.questionItemId) || (sharedId !== undefined && sharedId === r.questionSharedId);
+  return same ? 'open' : 'older';
 }
+
+/** "Yes, publish this" says what it is about, and "no, leave that post" too. */
+function yesWithMatter(text: string): string | null {
+  const said = yesAndRest(text, { yes: (w) => YES_WORD.test(w), no: (w) => NO_WORD.test(w) });
+  if (!said || !THE_MATTER.test(said.rest)) return null;
+  if (!said.yes) return 'no';
+  return isPlainMatter(said.rest) ? text : null;
+}
+
+const isOver = (r: PublicationRequest, at: string): boolean =>
+  Date.parse(at) - Date.parse(r.questionAt ?? r.updatedAt) > openFor('approval');
 
 function refOf(msg: CapturedMessage): PostRef | undefined {
   return msg.quoted && !msg.quotedFromBot ? msg.quoted : undefined;
@@ -107,17 +146,37 @@ export class ApprovalChat {
 
     const asking = await this.askingOf(msg.groupId, msg.senderMemberId);
     if (asking) {
-      const text = withoutName(msg.text);
-      if (asking.channel === 'direct' && HERE.test(text)) {
+      const named = this.deps.afterHerName(msg);
+      const text = named ?? msg.text;
+      if (asking.channel === 'direct' && HERE.test(text) && (msg.quotedFromBot || named !== null)) {
         await updateAsking(this.deps.db, asking.id, { channel: 'group' });
-        await this.deps.sayInGroup(msg, await this.currentQuestion(asking));
+        await this.askInGroup(msg, asking, await this.currentQuestion(asking));
         return true;
       }
       if (asking.channel === 'group') {
-        const answer = await answerSingle(this.deps.db, asking, text, msg.sentAt, ref);
-        if (answer !== undefined) {
-          await this.refresh(msg.groupId, msg.senderMemberId);
-          await this.deps.sayInGroup(msg, answer);
+        const to = saidTo(asking, msg);
+        const sounds = soundsLikeAnAnswer(asking.step, text);
+        // Without a reply a yes has to say what about. A number only chooses, and is asked about.
+        const byName = to !== 'none' || named === null || ref ? null
+          : asking.step === 'which' && sounds ? named : yesWithMatter(named);
+        if (to === 'open' || byName !== null) {
+          if (sounds && isOver(asking, msg.sentAt)) {
+            await dropAsking(this.deps.db, asking.memberId);
+            this.open.delete(key(msg.groupId, msg.senderMemberId));
+            await this.deps.sayInGroup(msg, approvalLine('ended', asking.lang));
+            return true;
+          }
+          const answer = await answerSingle(this.deps.db, asking, byName ?? text, msg.sentAt);
+          if (answer !== undefined) {
+            await this.askInGroup(msg, asking, answer);
+            return true;
+          }
+        } else if (to === 'older' && sounds) {
+          await this.deps.sayInGroup(msg, approvalLine('questionOver', asking.lang));
+          return true;
+        } else if (to === 'none' && named === null && !ref && sounds) {
+          // Said to nobody. It does nothing, and it stays out of the public stream like the rest.
+          await this.deps.hint?.(msg);
           return true;
         }
       }
@@ -147,6 +206,20 @@ export class ApprovalChat {
     return true;
   }
 
+  /** Says it in the group, and keeps which message the question stands in while one is open. */
+  private async askInGroup(msg: CapturedMessage, request: PublicationRequest, text: string): Promise<void> {
+    await this.refresh(msg.groupId, msg.senderMemberId);
+    const asks = this.open.has(key(msg.groupId, msg.senderMemberId));
+    const sent = await this.deps.sayInGroup(msg, text, asks);
+    if (asks) await this.standsIn(request.id, sent);
+  }
+
+  private async standsIn(requestId: number, sent: SentRef | null): Promise<void> {
+    await updateAsking(this.deps.db, requestId, {
+      question: { itemId: sent?.itemId ?? null, sharedId: sent?.sharedId ?? null, at: new Date() },
+    });
+  }
+
   /** Direct where it can be had; the group, step for step, where it cannot. */
   private async takeItPrivately(
     msg: CapturedMessage,
@@ -155,8 +228,9 @@ export class ApprovalChat {
   ): Promise<void> {
     try {
       let contactId = msg.senderContactId;
+      let sent: SentRef | null = null;
       if (contactId !== undefined) {
-        await this.deps.transport.sendDirect(contactId, text);
+        sent = await this.deps.transport.sendDirect(contactId, text);
       } else {
         if (msg.senderGroupMemberId === undefined) throw new Error('no group member id');
         contactId = await this.deps.transport.openDirect(
@@ -166,6 +240,7 @@ export class ApprovalChat {
         );
       }
       await updateAsking(this.deps.db, request.id, { channel: 'direct', contactId });
+      await this.standsIn(request.id, sent);
       await this.deps.sayInGroup(msg, approvalLine('directAnnounce', request.lang));
     } catch (err) {
       // Not a fault of hers: the group may not allow direct messages, or the member's app
@@ -174,7 +249,7 @@ export class ApprovalChat {
         `Publication: no direct chat possible (${err instanceof Error ? err.message : String(err)}); ` +
           'continuing in the group.',
       );
-      await this.deps.sayInGroup(msg, text);
+      await this.askInGroup(msg, request, text);
     }
   }
 
@@ -186,7 +261,8 @@ export class ApprovalChat {
   }
 
   /** A text in a direct chat with a member who has something open. Anything else is ignored. */
-  async handleDirect(contactId: number, text: string, at: string): Promise<void> {
+  async handleDirect(said: DirectText): Promise<void> {
+    const { contactId, text, at } = said;
     try {
       const known = await listRequests(this.deps.db, { contactId });
       if (known.length === 0) return;
@@ -208,10 +284,26 @@ export class ApprovalChat {
       }
       const asking = known.find((r) => r.state === 'asking' && r.channel === 'direct');
       if (!asking) return;
-      const answer = await answerSingle(this.deps.db, asking, text, at);
+      const to = saidTo(asking, said);
+      const byMatter = to === 'none' ? yesWithMatter(text) : null;
+      if (to !== 'open' && byMatter === null) {
+        // There is nobody else here who could be meant, so she says it each time.
+        if (soundsLikeAnAnswer(asking.step, text)) {
+          await this.deps.transport.sendDirect(contactId, approvalLine(to === 'older' ? 'questionOver' : 'replyToQuestion', asking.lang));
+        }
+        return;
+      }
+      if (soundsLikeAnAnswer(asking.step, text) && isOver(asking, at)) {
+        await dropAsking(this.deps.db, asking.memberId);
+        this.open.delete(key(asking.groupId, asking.memberId));
+        await this.deps.transport.sendDirect(contactId, approvalLine('ended', asking.lang));
+        return;
+      }
+      const answer = await answerSingle(this.deps.db, asking, byMatter ?? text, at);
       if (answer === undefined) return;
       await this.refresh(asking.groupId, asking.memberId);
-      await this.deps.transport.sendDirect(contactId, answer);
+      const sent = await this.deps.transport.sendDirect(contactId, answer);
+      if (this.open.has(key(asking.groupId, asking.memberId))) await this.standsIn(asking.id, sent);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       status.error(`A direct answer about publication could not be handled: ${message}`);

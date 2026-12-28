@@ -39,7 +39,8 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_INTERACTION } from '../src/interaction/settings.js';
-import { buildHelpReply, buildHelpTopic } from '../src/interaction/help.js';
+import { buildHelpReply, buildHelpTopic, talkLine } from '../src/interaction/help.js';
+import { howLine, type How } from '../src/interaction/her-messages.js';
 import { arrivalNotice } from '../src/consent/commands.js';
 import {
   abilityPhrases,
@@ -64,6 +65,8 @@ const NAMES: Record<string, string> = {
   '–': 'en-dash',
   '―': 'horizontal-bar',
 };
+
+const HOWS: readonly How[] = ['yes-no', 'hide-delete', 'delete-no', 'number', 'number-title', 'look', 'play', 'search', 'put-on'];
 
 let failures = 0;
 let scanned = 0;
@@ -115,12 +118,16 @@ for (const lang of ['en', 'de'] as const) {
       intro: '',
       wake: 'Cinderella',
       lang,
+      goesOn: 'reply',
       features: EVERYTHING_ON,
       needsApproval: true,
       exampleTrack: 'A Song',
       links: ['https://x/a', 'https://x/b'],
     }),
   );
+  // How to talk with her and how to answer a question (CCB-S6-050), outside the persona too.
+  for (const goesOn of ['reply', 'window'] as const) check(`talk.${goesOn}.${lang}`, talkLine(goesOn, lang));
+  for (const how of HOWS) check(`how.${how}.${lang}`, howLine(how, lang));
   check(`helpTopic.consent.${lang}`, buildHelpTopic('consent', 'Cinderella', lang, true));
   check(`helpTopic.prices.${lang}`, buildHelpTopic('prices', 'Cinderella', lang, true));
   // What she says about herself is composed in self-facts.ts, outside the persona.

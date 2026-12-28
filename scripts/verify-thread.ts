@@ -98,7 +98,8 @@ async function main(): Promise<void> {
       capabilities: () => capabilityCatalog(web ? ['PRICE', 'LOOKUP'] : ['PRICE']),
       db,
       botProfileId: 1,
-      settings: () => normalizeInteraction({ ...DEFAULT_INTERACTION, runFacts: FACTS }),
+      // Also without a reply for a while (CCB-S6-050): what a bare yes means there is asked here.
+      settings: () => normalizeInteraction({ ...DEFAULT_INTERACTION, runFacts: FACTS, goesOn: 'window' }),
       now: () => clock,
       random: () => 0,
       timeZone: 'Europe/Berlin',
@@ -277,7 +278,9 @@ async function main(): Promise<void> {
   const question = r.said;
   a.route('UNKNOWN');
   r = await a.say('yes', { who: 'member-p' });
-  check('a yes to the consent question asked last is a yes to that', r.searched.length === 0 && r.said.includes('passed your request'), r);
+  check('a yes to nobody, with a question about consent open, does nothing at all', r.searched.length === 0 && !r.said.includes('passed your request'), r);
+  r = await a.say('yes', { who: 'member-p', reply: { to: question, fromHer: true } });
+  check('a yes in reply to that question is a yes to that', r.searched.length === 0 && r.said.includes('passed your request'), r);
   a = room({ says: OFFER });
   a.route('PUBLISH');
   await a.say('Cinderella publish me', { who: 'member-q' });
@@ -291,7 +294,9 @@ async function main(): Promise<void> {
   a.route('UNKNOWN');
   await a.say(`Cinderella ${CPU}`, { who: 'member-r', after: 5 });
   r = await a.say('yes', { who: 'member-r', after: 5 });
-  check('a bare yes to the offer made last searches, and publishes nothing', r.searched[0] === CPU && !r.said.includes('passed your request'), r);
+  check('a bare yes with both open does neither', r.searched.length === 0 && !r.said.includes('passed your request'), r);
+  r = await a.say('yes', { who: 'member-r', reply: { to: OFFER, fromHer: true }, after: 5 });
+  check('  and in reply to the offer it searches, and publishes nothing', r.searched[0] === CPU && !r.said.includes('passed your request'), r);
   for (const t of ['I can\'t look that up.', 'I can search the archive for you.', 'I looked it up.', 'You could look it up yourself.', 'I would look at the stars.', 'Ich kann das nicht nachschauen.', 'I can find out what love is.']) {
     check(`CONTROL: "${t}" is no offer`, !offersLookup(t) && withoutLookupOffer(t) === t);
   }

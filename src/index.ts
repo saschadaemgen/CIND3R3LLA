@@ -61,6 +61,7 @@ import {
   latestMemberAudio,
   playMemberUpload,
   playTrackToGroup,
+  type Answering,
   type MusicDeps,
 } from './plugins/music/service.js';
 import {
@@ -110,7 +111,9 @@ import { SettingsService } from './settings/service.js';
 import { SecurityService } from './security/settings.js';
 import { ArchiveService } from './archive/settings.js';
 import { InteractionService, fillPersona } from './interaction/settings.js';
-import { InteractionEngine } from './interaction/engine.js';
+import { InteractionEngine, type MusicOps } from './interaction/engine.js';
+import { talkLine } from './interaction/help.js';
+import type { SentRef } from './interaction/her-messages.js';
 import {
   AiRuntimeService,
   currentReplyModel,
@@ -365,9 +368,17 @@ function namedVersion<T extends { title: string }>(versions: T[], words: string)
  * service, scoped so a bot can only see and play its own assignments - the
  * absent-capability property the harness mutates.
  */
-function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: PluginService, botProfileId: number) {
+function musicOpsFor(
+  cfg: Config,
+  interaction: InteractionService,
+  plugins: PluginService,
+  botProfileId: number,
+  /** The message every song of these answers, when one was asked for (CCB-S6-050). */
+  answering?: Answering,
+): MusicOps {
   const deps = makeMusicDeps(cfg, interaction, plugins);
   return {
+    inReplyTo: (itemId, stillThere) => musicOpsFor(cfg, interaction, plugins, botProfileId, { itemId, stillThere }),
     view: () => botMusicView(deps, botProfileId),
     library: () => libraryForBot(deps.db, botProfileId),
     titleSong: async () => {
@@ -382,6 +393,7 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
       const out = await playTrackToGroup(deps, botProfileId, groupId, track, {
         requested: true,
         assignmentId: null,
+        answering,
       });
       return out.busy
         ? ('busy' as const)
@@ -412,6 +424,7 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
       const out = await playTrackToGroup(deps, botProfileId, groupId, track, {
         requested: true,
         assignmentId: null,
+        answering,
       });
       return out.busy
         ? ('busy' as const)
@@ -429,6 +442,7 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
       const out = await playTrackToGroup(deps, botProfileId, groupId, track, {
         requested: true,
         assignmentId: null,
+        answering,
       });
       return out.busy
         ? ('busy' as const)
@@ -454,6 +468,7 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
       const out = await playTrackToGroup(deps, botProfileId, groupId, track, {
         requested: true,
         assignmentId: null,
+        answering,
       });
       return out.busy
         ? ('busy' as const)
@@ -469,6 +484,7 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
       const out = await playTrackToGroup(deps, botProfileId, groupId, track, {
         requested: true,
         assignmentId: null,
+        answering,
       });
       return out.busy
         ? ('busy' as const)
@@ -484,6 +500,7 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
       const out = await playTrackToGroup(deps, botProfileId, groupId, track, {
         requested: true,
         assignmentId: null,
+        answering,
       });
       return out.busy
         ? ('busy' as const)
@@ -509,6 +526,7 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
       const out = await playTrackToGroup(deps, botProfileId, groupId, track, {
         requested: true,
         assignmentId: null,
+        answering,
       });
       return out.busy
         ? ('busy' as const)
@@ -533,6 +551,7 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
       const out = await playTrackToGroup(deps, botProfileId, groupId, track, {
         requested: true,
         assignmentId: null,
+        answering,
       });
       return out.busy
         ? ('busy' as const)
@@ -546,7 +565,7 @@ function musicOpsFor(cfg: Config, interaction: InteractionService, plugins: Plug
     playUpload: async (groupId: number, senderMemberId: string) => {
       if (!deps.uploadsEnabledFor(botProfileId)) return 'off' as const;
       const file = await latestMemberAudio(deps.db, groupId, senderMemberId);
-      const out = await playMemberUpload(deps, botProfileId, groupId, file);
+      const out = await playMemberUpload(deps, botProfileId, groupId, file, answering);
       if (out.ok) return 'sent' as const;
       switch (out.refusal) {
         case 'capability-off': return 'off' as const;
@@ -605,7 +624,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     msg: CapturedMessage,
     text: string,
     opts: { quote: boolean } & BotReplyMeta,
-  ): Promise<void> => {
+  ): Promise<SentRef | null> => {
     // The engine checks this itself before it calls here. This is for the two callers
     // that are not the engine, the slash consent handler and the approval conversation,
     // so no path can answer, or quote, a message that is gone. What the message DID is
@@ -614,7 +633,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
       log.info(
         `Reply withheld: the message it answers in group ${String(msg.groupId)} was deleted before it left.`,
       );
-      return Promise.resolve();
+      return Promise.resolve(null);
     }
     return withBotCapture(placeholderFor, (t, o: { quote: boolean }) => sendOut(msg, t, o))(text, opts);
   };
@@ -664,6 +683,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     transition: (beat, _index, lang) => engine.reciteTransition(beat.title, lang),
     send: recitalSendPort,
     reserve: (groupId, memberId) => engine.allowRecital(groupId, memberId),
+    answersAsReply: () => interaction.get(botProfileId).replyMode === 'quote',
     schedule: async (groupId, lang, beatIndex, delayMs) => {
       await enqueueJob(getPool(), RECITAL_JOB, {
         idempotencyKey: `recital:${String(groupId)}:${lang}:${String(beatIndex)}`,
@@ -802,7 +822,9 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     botProfileId,
     lang: () => interaction.get(botProfileId).defaultLanguage,
     addressed: (msg) => msg.quotedFromBot || engine.isExplicitAddress(msg),
-    sayInGroup: async (msg, text) => {
+    afterHerName: (msg) => engine.afterHerName(msg),
+    hint: (msg) => engine.hintToReply(msg),
+    sayInGroup: async (msg, text, asks) => {
       const s = interaction.get(botProfileId);
       const out = formatOutbound(text, {
         mode: s.replyMode,
@@ -810,16 +832,18 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
           ? (s.namePrefix.templates[s.defaultLanguage] ?? s.namePrefix.templates['en'] ?? null)
           : null,
         displayName: msg.senderDisplayName,
-        allowQuote: false,
+        allowQuote: true,
       });
-      await sendAndArchive(msg, out.text, {
-        quote: false,
+      const sent = await sendAndArchive(msg, out.text, {
+        quote: out.quote,
         category: 'consent',
         lang: s.defaultLanguage,
         mentions: out.prefixName
           ? [{ displayName: out.prefixName, memberId: msg.senderMemberId }]
           : [],
       });
+      engine.noteSent(msg, sent, out.text, s.defaultLanguage, asks === true ? { kind: 'approval' } : null);
+      return sent;
     },
     transport: approvalTransport,
   });
@@ -835,7 +859,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
   bot.events.on('newChatItems', async ({ chatItems }) => {
     for (const item of chatItems) {
       const direct = parseDirectText(item);
-      if (direct) await approval.handleDirect(direct.contactId, direct.text, direct.at);
+      if (direct) await approval.handleDirect(direct);
     }
   });
   // Items the approval conversation took, so they are filed as consent talk.
@@ -964,7 +988,7 @@ async function startCaptureWorker(
     // owner-resolved for the same reason the erasure path is.
     setRecitalSendPort(
       sdkRecitalPort({
-        sendGroupText: (groupId, text) => host.runtime.sendGroupTextAsOwner(groupId, text),
+        sendGroupText: (groupId, text, inReplyTo) => host.runtime.sendGroupTextAsOwner(groupId, text, inReplyTo),
         sendGroupComposedAsOwner: (groupId, composed) =>
           host.runtime.sendGroupComposedAsOwner(groupId, composed),
       }),
@@ -1216,7 +1240,7 @@ async function startCaptureWorker(
         // Recorded once the rooms are known, and watched from here on: a join by LINK
         // updated nothing before this, which is why nobody saw one happen.
         await reconcileMemberships(host, 'observed');
-        watchMemberships(host, plugins);
+        watchMemberships(host, plugins, interaction);
 
         // Per bot, and only CURRENT memberships (CCB-S5-034, D-192). This read
         // `ownership.all().map(g => g.localDisplayName)`: every bot's groups flattened into
@@ -1389,7 +1413,7 @@ async function reconcileMemberships(host: RuntimeHost, how: MembershipHow): Prom
  * recorded, and the room index is rebuilt so the new membership takes effect on the next
  * message rather than at the next restart.
  */
-function watchMemberships(host: RuntimeHost, plugins: PluginService): void {
+function watchMemberships(host: RuntimeHost, plugins: PluginService, interaction: InteractionService): void {
   // Console actions that end a membership refresh through this too (D-201).
   setRoomRefresher(() => refreshRooms(host, plugins));
   setGroupSizeSource(host.runtime);
@@ -1412,7 +1436,12 @@ function watchMemberships(host: RuntimeHost, plugins: PluginService): void {
     {
       db: getPool(),
       settingsFor: (botProfileId) =>
-        resolveWelcomeSettings(getPool(), plugins.getStates(), botProfileId),
+        resolveWelcomeSettings(
+          getPool(),
+          plugins.getStates(),
+          botProfileId,
+          talkLine(interaction.get(botProfileId).goesOn, interaction.get(botProfileId).defaultLanguage),
+        ),
     },
   );
   for (const bot of host.bots) {

@@ -77,8 +77,13 @@ export interface CapturedMessage {
    * not have to widen this type on a live deployment; nothing reads it today.
    */
   senderGroupMemberId: number | undefined;
-  /** Group-message timestamp (ISO 8601). */
+  /**
+   * When it was sent (ISO 8601): the moment the sender's server took it, which the core calls the
+   * item's time. A phone that was offline sends when it is back, and nobody is told more.
+   */
   sentAt: string;
+  /** When it reached this bot (ISO 8601), so that a late one is known (CCB-S6-050). */
+  arrivedAt?: string | undefined;
   /** Capture type classification. */
   type: CapturedType;
   /** Text body (may be empty for pure-media messages). */

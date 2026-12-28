@@ -39,6 +39,10 @@ export interface PublicationRequest {
   decidedAt: string | null;
   decidedBy: string | null;
   reason: string | null;
+  /** Her message with the question that is open now, and when she asked it (CCB-S6-050). */
+  questionItemId: number | null;
+  questionSharedId: string | null;
+  questionAt: string | null;
 }
 
 interface Row {
@@ -65,6 +69,9 @@ interface Row {
   decided_at: string | Date | null;
   decided_by: string | null;
   reason: string | null;
+  question_item_id: string | number | null;
+  question_shared_id: string | null;
+  question_at: string | Date | null;
 }
 
 const num = (v: string | number | null): number | null => (v === null ? null : Number(v));
@@ -95,6 +102,9 @@ function map(r: Row): PublicationRequest {
     decidedAt: r.decided_at === null ? null : iso(r.decided_at),
     decidedBy: r.decided_by,
     reason: r.reason,
+    questionItemId: num(r.question_item_id),
+    questionSharedId: r.question_shared_id,
+    questionAt: r.question_at === null ? null : iso(r.question_at),
   };
 }
 
@@ -228,6 +238,8 @@ export async function updateAsking(
     contactId?: number | null;
     withName?: boolean;
     withPicture?: boolean;
+    /** Where the question now stands. Null: the last one does not count any more. */
+    question?: { itemId: number | null; sharedId: string | null; at: Date } | null;
   },
 ): Promise<void> {
   const clauses = ['updated_at = now()'];
@@ -242,6 +254,11 @@ export async function updateAsking(
   if (set.contactId !== undefined) add('contact_id', set.contactId);
   if (set.withName !== undefined) add('with_name', set.withName);
   if (set.withPicture !== undefined) add('with_picture', set.withPicture);
+  if (set.question !== undefined) {
+    add('question_item_id', set.question?.itemId ?? null);
+    add('question_shared_id', set.question?.sharedId ?? null);
+    add('question_at', set.question?.at ?? null);
+  }
   await db.query(
     `UPDATE publication_requests SET ${clauses.join(', ')} WHERE id = $1 AND state = 'asking'`,
     params,

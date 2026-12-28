@@ -31,24 +31,24 @@ const COPY = {
     de: 'Dieser Beitrag ist wieder privat.',
   },
   directAnnounce: {
-    en: 'I have sent you a direct message about it. If you do not see it, write "here" and we do it in the group.',
-    de: 'Ich habe dir dazu eine direkte Nachricht geschickt. Wenn du sie nicht siehst, schreib "hier", dann machen wir es in der Gruppe.',
+    en: 'I have sent you a direct message about it. If you do not see it, reply to this message with "here" and we do it in the group.',
+    de: 'Ich habe dir dazu eine direkte Nachricht geschickt. Wenn du sie nicht siehst, antworte auf diese Nachricht mit "hier", dann machen wir es in der Gruppe.',
   },
   whichPost: {
-    en: 'Which post do you mean? Answer with its number, or reply to it in the group and say "publish this".\n{list}',
-    de: 'Welchen Beitrag meinst du? Antworte mit der Nummer, oder antworte in der Gruppe auf ihn und sag "veröffentliche das".\n{list}',
+    en: 'Which post do you mean?\n{list}\nReply to this message with its number, or reply to the post itself in the group and say "publish this".',
+    de: 'Welchen Beitrag meinst du?\n{list}\nAntworte auf diese Nachricht mit der Nummer, oder antworte in der Gruppe auf den Beitrag selbst und sag "veröffentliche das".',
   },
   noPosts: {
     en: 'I do not hold a post of yours that could be published.',
     de: 'Ich habe keinen Beitrag von dir, der veröffentlicht werden könnte.',
   },
   confirmPost: {
-    en: 'Is it this one: "{quote}"? Say yes or no.',
-    de: 'Ist es dieser: "{quote}"? Sag ja oder nein.',
+    en: 'Is it this one: "{quote}"?\nReply to this message with yes or no.',
+    de: 'Ist es dieser: "{quote}"?\nAntworte auf diese Nachricht mit ja oder nein.',
   },
   agree: {
-    en: 'This would appear on the public website: that one post with its media, and your name and profile picture with it. Say "without name" to leave those off. The operator has to approve it first, and you can take it back at any time: just tell me, or use /unpublish as the quick way. Your other posts stay private. Publish it? Say yes, "without name", or no.',
-    de: 'Auf der öffentlichen Website erschiene: genau dieser Beitrag mit seinen Medien, dazu dein Name und dein Profilbild. Sag "ohne Namen", um beides wegzulassen. Der Betreiber muss zuerst zustimmen, und du kannst ihn jederzeit zurücknehmen: sag es mir einfach, oder nimm /unpublish als Abkürzung. Deine anderen Beiträge bleiben privat. Veröffentlichen? Sag ja, "ohne Namen" oder nein.',
+    en: 'This would appear on the public website: that one post with its media, and your name and profile picture with it. Say "without name" to leave those off. The operator has to approve it first, and you can take it back at any time: just tell me, or use /unpublish as the quick way. Your other posts stay private. Publish it?\nReply to this message with yes, "without name", or no.',
+    de: 'Auf der öffentlichen Website erschiene: genau dieser Beitrag mit seinen Medien, dazu dein Name und dein Profilbild. Sag "ohne Namen", um beides wegzulassen. Der Betreiber muss zuerst zustimmen, und du kannst ihn jederzeit zurücknehmen: sag es mir einfach, oder nimm /unpublish als Abkürzung. Deine anderen Beiträge bleiben privat. Veröffentlichen?\nAntworte auf diese Nachricht mit ja, "ohne Namen" oder nein.',
   },
   singleWaiting: {
     en: 'It is with the operator now. The post stays private until it is approved, and I will tell you the answer.',
@@ -82,6 +82,19 @@ const COPY = {
     en: 'You already have {n} single posts waiting. Let the operator answer those first.',
     de: 'Es warten schon {n} einzelne Beiträge von dir. Warte zuerst auf die Antwort.',
   },
+  // CCB-S6-050: an answer counts for exactly the question it replies to.
+  questionOver: {
+    en: 'That question is no longer open, so I did nothing. The one that counts is the last one I asked about this post.',
+    de: 'Diese Frage ist nicht mehr offen, deshalb habe ich nichts getan. Es zählt die letzte, die ich zu diesem Beitrag gestellt habe.',
+  },
+  ended: {
+    en: 'That question is no longer open, so I did nothing. Ask me again and we start fresh.',
+    de: 'Diese Frage ist nicht mehr offen, deshalb habe ich nichts getan. Frag mich noch einmal, dann fangen wir neu an.',
+  },
+  replyToQuestion: {
+    en: 'Please reply to my question itself, then I know for certain which one you are answering.',
+    de: 'Antworte bitte auf meine Frage selbst, dann weiß ich sicher, welche du beantwortest.',
+  },
   failed: {
     en: 'I could not do that just now because of a temporary error. Nothing was published. Please try again.',
     de: 'Das ging gerade wegen eines vorübergehenden Fehlers nicht. Nichts wurde veröffentlicht. Versuch es bitte noch einmal.',
@@ -110,6 +123,15 @@ const COPY = {
 } as const;
 
 export type ApprovalLine = keyof typeof COPY;
+
+/**
+ * How the question of a step begins, to know it by where the core gave no number for it: the
+ * first message of a direct chat goes out with the invitation and has none.
+ */
+export function questionStarts(step: 'which' | 'confirm' | 'agree', lang: string): string {
+  const key = step === 'which' ? 'whichPost' : step === 'confirm' ? 'confirmPost' : 'agree';
+  return COPY[key][lang === 'de' ? 'de' : 'en'].split(/[\n{]/)[0]!.slice(0, 40);
+}
 
 export function approvalLine(
   key: ApprovalLine,

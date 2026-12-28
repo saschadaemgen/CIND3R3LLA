@@ -18,6 +18,7 @@ import {
   type LinkInput,
 } from '../db/messages.js';
 import { status } from '../web/status.js';
+import { withoutQuotedWords } from '../bot/parse.js';
 import { noteMemberPicture } from '../db/member-pictures.js';
 import { enqueueScreeningScan } from '../queue/index.js';
 import type { CaptureHooks } from './handler.js';
@@ -54,7 +55,7 @@ export function makePersistenceHooks(cfg: Config): CaptureHooks {
             type: msg.type,
             textBody: msg.text.length > 0 ? msg.text : null,
             linksText,
-            rawJson: msg.raw,
+            rawJson: withoutQuotedWords(msg.raw),
             memberCategory: msg.holdAs ?? null,
           });
           await replaceLinks(db, id, links);

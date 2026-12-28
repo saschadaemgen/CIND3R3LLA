@@ -125,6 +125,8 @@ async function main(): Promise<void> {
       /tor only|tor safe|chess/i.test(text) ? Promise.resolve(unknownResult('en')) : ruleResolver.resolve(text, ctx),
   });
 
+  let last = '';
+  /** `later: false` is a reply to her last message, a moment later (CCB-S6-050). */
   const say = async (text: string, later = true): Promise<{ played: (number | string)[]; reply: string }> => {
     nowMs += later ? 3_600_000 : 20_000;
     played.length = 0;
@@ -132,8 +134,9 @@ async function main(): Promise<void> {
     item += 1;
     await engine.handle({
       groupId: 1, groupName: 'demo', itemId: item, sharedMsgId: undefined, senderMemberId: 'sascha', senderDisplayName: 'Sascha',
-      sentAt: new Date(nowMs).toISOString(), type: 'text', text, linkPreview: undefined, file: undefined, forwarded: false, quotedFromBot: false, raw: {} as T.AChatItem,
+      sentAt: new Date(nowMs).toISOString(), type: 'text', text, linkPreview: undefined, file: undefined, forwarded: false, quotedFromBot: !later, ...(later ? {} : { quotedText: last }), raw: {} as T.AChatItem,
     } satisfies CapturedMessage);
+    last = replies.at(-1) ?? last;
     return { played: [...played], reply: replies.join(' | ') };
   };
   const plays = async (text: string, what: number | string): Promise<void> => {

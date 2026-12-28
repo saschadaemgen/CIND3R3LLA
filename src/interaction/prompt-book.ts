@@ -96,6 +96,8 @@ const EVERYTHING_IN_SCOPE: PromptRuleContext = {
   hasAbilities: true,
   hasRepliedTo: true,
   hasCounted: true,
+  goesByReply: true,
+  arrivedLate: true,
 };
 
 /**

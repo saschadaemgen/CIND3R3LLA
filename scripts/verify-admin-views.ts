@@ -607,7 +607,10 @@ async function main(): Promise<void> {
     iaPage.body.includes('There is no bot yet') &&
       iaPage.body.includes('name="naturalAddressing"') &&
       iaPage.body.includes('name="confidenceThreshold"') &&
-      !iaPage.body.includes('name="followUpSeconds"') &&
+      // How a conversation goes on stands here since CCB-S6-050, beside who is heard at all.
+      iaPage.body.includes('name="goesOn"') &&
+      iaPage.body.includes('name="followUpSeconds"') &&
+      iaPage.body.includes('name="lateAfterMinutes"') &&
       !iaPage.body.includes('name="replyLimitPerMember"'),
   );
   const iaCsrf = csrfFrom(iaPage.body);
@@ -636,8 +639,9 @@ async function main(): Promise<void> {
       sectionPages['guards']!.includes('name="maxPrefixWords"'),
   );
   check(
-    'follow-up holds the window, carry-over and the interjection stop list',
-    sectionPages['followup']!.includes('name="followUpSeconds"') &&
+    'follow-up holds carry-over and the interjection stop list, and leads to how a member goes on',
+    !sectionPages['followup']!.includes('name="followUpSeconds"') &&
+      sectionPages['followup']!.includes('/conversation/addressing#going-on') &&
       sectionPages['followup']!.includes('name="intentCarryover"') &&
       sectionPages['followup']!.includes('name="carryOverStopWords"'),
   );
@@ -649,8 +653,8 @@ async function main(): Promise<void> {
       !sectionPages['replies']!.includes('name="defaultLanguage"'),
   );
   check(
-    'replies holds the reply mode and rate limits',
-    sectionPages['replies']!.includes('name="replyMode"') &&
+    'replies holds whether she answers as a reply, and the rate limits',
+    sectionPages['replies']!.includes('name="answerAsReply"') &&
       sectionPages['replies']!.includes('name="replyLimitPerMember"'),
   );
   check(
@@ -767,15 +771,19 @@ async function main(): Promise<void> {
     maxPrefixChars: '20',
   });
   await post({
-    section: 'followup',
+    section: 'going-on',
+    goesOn: 'window',
     followUpSeconds: '90',
+    lateAfterMinutes: '25',
+  });
+  await post({
+    section: 'followup',
     intentCarryover: 'on',
     carryOverStopWords: 'nice, cool, thanks',
   });
   await post({ section: 'language', replyLanguageMode: 'fixed', defaultLanguage: 'de' });
   await post({
     section: 'replies',
-    replyMode: 'mention',
     namePrefixEnabled: 'on',
     'prefix:en': '{name} —',
     replyLimitPerMember: '9',
@@ -833,7 +841,7 @@ async function main(): Promise<void> {
   );
   check(
     'follow-up: window and the interjection stop list saved',
-    iaVal.followUpSeconds === 90 && iaVal.carryOverStopWords.includes('nice'),
+    iaVal.followUpSeconds === 90 && iaVal['goesOn'] === 'window' && iaVal['lateAfterMinutes'] === 25 && iaVal.carryOverStopWords.includes('nice'),
   );
   check(
     'language: mode and default saved',

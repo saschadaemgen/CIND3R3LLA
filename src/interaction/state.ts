@@ -10,9 +10,8 @@
  *
  * Three mechanisms live here:
  *
- *  - the **follow-up window** (§2), which is what turns commands into
- *    conversation: after she replies, that member may keep talking without
- *    repeating her name;
+ *  - the **follow-up window** (§2): since CCB-S6-050 only for a bot that is set to go on
+ *    without a reply. What stands open in her messages is in `her-messages.ts`;
  *  - the **reply rate limit** (§4.5), per member and per chat, so the group
  *    cannot be flooded through her;
  *  - the **retort rotation and anti-spam counter** (§6), so she never repeats a
@@ -20,73 +19,12 @@
  *    poking her.
  */
 
-import type { Intent } from './intent.js';
-
-/**
- * What kind of answer an open offer is waiting for (CCB-S3-013).
- *
- *   `consent`       — the original yes/no on publish or unpublish.
- *   `revokeChoice`  — hide or delete, after a revocation. There is NO default:
- *                     a bare affirmation answers nothing here, because "yes" to
- *                     "hide or delete?" does not name a choice.
- *   `deleteConfirm` — the destructive confirmation. Accepts ONLY the literal
- *                     word, never an affirmation.
- *
- * The kind is carried on the offer rather than inferred at the answer site, so
- * the acceptance rule travels with the question that asked it.
- */
-export type PendingKind = 'consent' | 'revokeChoice' | 'deleteConfirm' | 'restoreConfirm';
-
-/** A consent change she has proposed and is waiting to hear an answer about. */
-export interface PendingConfirmation {
-  kind: PendingKind;
-  intent: Extract<Intent, 'PUBLISH' | 'UNPUBLISH'>;
-  /** The member already publishes; the yes adds the profile picture and nothing else. */
-  extrasOnly?: boolean;
-  /** Language the request came in — the answer follows it. */
-  lang: string;
-  /** Epoch ms after which the offer lapses (tracks the follow-up window). */
-  expiresAt: number;
-}
-
-/** An asset choice she has offered and is waiting for an answer to (§1). */
-export interface PendingChoice {
-  symbol: string;
-  options: {
-    id: string;
-    symbol: string;
-    name: string;
-    chain?: string;
-    contract?: string;
-    provider: string;
-  }[];
-  expiresAt: number;
-}
-
-/**
- * "The only thing I find under WEATHER is a small token. Is that the one you mean?"
- * (CCB-S6-026). The question she asked, and what the member had asked before it.
- */
-export interface CoinQuestion {
-  symbol: string;
-  option: PendingChoice['options'][number];
-  /** The price question as it was understood, so a yes answers all of it. */
-  slots: { base?: string; quote?: string; amount?: number; baseAlternates?: string[] };
-  /** The member's own words, which is what a no is looked up with. */
-  asked: string;
-  lang: string;
-  expiresAt: number;
-}
-
 interface MemberEntry {
   followUpUntil: number;
   /** Language detected for this member, kept for the follow-up window (§6). */
   lang: string | undefined;
   /** Last READ-ONLY intent this member used, for elliptical follow-ups (§7c). */
   lastIntent: string | undefined;
-  pending: PendingConfirmation | undefined;
-  choice: PendingChoice | undefined;
-  coinQuestion?: CoinQuestion | undefined;
   /** Consecutive nickname addresses; resets on a proper address or after a rest. */
   nicknameStreak: number;
   lastNicknameAt: number;
@@ -254,8 +192,6 @@ export class ConversationState {
         followUpUntil: 0,
         lang: undefined,
         lastIntent: undefined,
-        pending: undefined,
-        choice: undefined,
         nicknameStreak: 0,
         lastNicknameAt: 0,
         replies: [],
@@ -334,69 +270,6 @@ export class ConversationState {
   closeFollowUp(groupId: number, memberId: string): void {
     const entry = this.members.get(ConversationState.key(groupId, memberId));
     if (entry) entry.followUpUntil = 0;
-  }
-
-  /* ── Pending consent confirmations (§4.1) ──────────────────────────────── */
-
-  getPending(groupId: number, memberId: string, now: number): PendingConfirmation | undefined {
-    const entry = this.members.get(ConversationState.key(groupId, memberId));
-    if (!entry?.pending) return undefined;
-    if (entry.pending.expiresAt <= now) {
-      entry.pending = undefined;
-      return undefined;
-    }
-    return entry.pending;
-  }
-
-  setPending(groupId: number, memberId: string, pending: PendingConfirmation): void {
-    this.member(groupId, memberId).pending = pending;
-  }
-
-  clearPending(groupId: number, memberId: string): void {
-    const entry = this.members.get(ConversationState.key(groupId, memberId));
-    if (entry) entry.pending = undefined;
-  }
-
-  /* ── Pending asset disambiguation (CCB-S3-004 §1) ──────────────────────── */
-
-  getPendingChoice(groupId: number, memberId: string, now: number): PendingChoice | undefined {
-    const entry = this.members.get(ConversationState.key(groupId, memberId));
-    if (!entry?.choice) return undefined;
-    if (entry.choice.expiresAt <= now) {
-      entry.choice = undefined;
-      return undefined;
-    }
-    return entry.choice;
-  }
-
-  setPendingChoice(groupId: number, memberId: string, choice: PendingChoice): void {
-    const entry = this.member(groupId, memberId);
-    entry.choice = choice;
-    entry.coinQuestion = undefined;
-  }
-
-  getCoinQuestion(groupId: number, memberId: string, now: number): CoinQuestion | undefined {
-    const entry = this.members.get(ConversationState.key(groupId, memberId));
-    if (!entry?.coinQuestion) return undefined;
-    if (entry.coinQuestion.expiresAt <= now) entry.coinQuestion = undefined;
-    return entry.coinQuestion;
-  }
-
-  /** One open price question per member: asking this one replaces an unanswered list. */
-  setCoinQuestion(groupId: number, memberId: string, question: CoinQuestion): void {
-    const entry = this.member(groupId, memberId);
-    entry.coinQuestion = question;
-    entry.choice = undefined;
-  }
-
-  clearCoinQuestion(groupId: number, memberId: string): void {
-    const entry = this.members.get(ConversationState.key(groupId, memberId));
-    if (entry) entry.coinQuestion = undefined;
-  }
-
-  clearPendingChoice(groupId: number, memberId: string): void {
-    const entry = this.members.get(ConversationState.key(groupId, memberId));
-    if (entry) entry.choice = undefined;
   }
 
   /* ── Nicknames (§6) ────────────────────────────────────────────────────── */
@@ -607,7 +480,6 @@ export class ConversationState {
       const lastActivity = Math.max(
         entry.followUpUntil,
         entry.lastNicknameAt,
-        entry.pending?.expiresAt ?? 0,
         entry.replies[entry.replies.length - 1] ?? 0,
       );
       if (now - lastActivity > IDLE_EVICT_MS) this.members.delete(key);

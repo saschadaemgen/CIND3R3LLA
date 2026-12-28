@@ -78,6 +78,13 @@ function onlyThings(phrase: string): boolean {
   return normTokens(phrase).every((x) => OWN_THINGS.has(x) || AROUND.has(x));
 }
 
+/** Are these words nothing but the member's own things and the words around them? */
+export function onlyOwnThings(words: readonly string[]): boolean {
+  return words.every((x) => isOwnWord(x) || AROUND.has(x) || OF_THINGS.has(x));
+}
+/** Words for things as much as for people. Only beside a choice that is about one's own things. */
+const OF_THINGS = words('it them they this that sie es das diese');
+
 function sameName(a: string, b: string): boolean {
   const x = normTokens(a).join(' ');
   return x !== '' && x === normTokens(b).join(' ');

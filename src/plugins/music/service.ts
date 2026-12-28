@@ -27,7 +27,8 @@ import { basename, join } from 'node:path';
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import type { Queryable } from '../../db/pool.js';
 import type { MusicSendPort, MusicSentMessage } from '../../bot/music-port.js';
-import { parseSentGroupItem } from '../../bot/parse.js';
+import { parseSentGroupItem, withoutQuotedWords } from '../../bot/parse.js';
+import { describeChatError } from '../../bot/runtime/chat-error.js';
 import { insertBotMessage } from '../../db/bot-messages.js';
 import { readMediaFile } from '../../media/at-rest.js';
 import { log } from '../../log.js';
@@ -94,6 +95,15 @@ export function trackCaption(track: Pick<Track, 'title' | 'artist'>): string {
   return track.artist === null || track.artist === '' ? track.title : `${track.title} - ${track.artist}`;
 }
 
+/**
+ * The message a song answers (CCB-S6-050), and whether it is still there. Asked at the last
+ * moment: an encode takes seconds, and a message deleted in them is not answered.
+ */
+export interface Answering {
+  itemId: number;
+  stillThere: () => boolean;
+}
+
 export interface PlayOutcome {
   sent: boolean;
   /** 'video' | 'voice' - which proven shape went out. */
@@ -117,7 +127,7 @@ export async function playTrackToGroup(
   botProfileId: number,
   groupId: number,
   track: Track,
-  origin: { requested: boolean; assignmentId: number | null },
+  origin: { requested: boolean; assignmentId: number | null; answering?: Answering | undefined },
 ): Promise<PlayOutcome> {
   const port = deps.port();
   if (port === null) {
@@ -138,19 +148,30 @@ export async function playTrackToGroup(
         ? null
         : await ensureEncoded(deps.db, deps.musicRoot, track, deps.onFault);
     const current = (await freshTrack(deps.db, track.id)) ?? track;
+    const { answering } = origin;
+    if (answering && !answering.stillThere()) {
+      log.info(`music: the message that asked for a song in group ${String(groupId)} was deleted; sending nothing.`);
+      return { sent: true, shape: null, busy: false };
+    }
+    const to = answering?.itemId;
 
     try {
       if (encodedPath !== null && current.coverPath !== null) {
         shape = 'video';
-        sent = await port.sendVideo(groupId, encodedPath, caption, current.coverPath, duration);
+        sent = await port.sendVideo(groupId, encodedPath, caption, current.coverPath, duration, to);
       } else {
         // Coverless - or the encode faulted, which degrades HERE, to the shape
         // that always works, rather than losing the track (D-214's rule).
         shape = 'voice';
-        await port.sendText(groupId, caption);
+        // Title and player are one answer in two messages. The first one says to whom.
+        await port.sendText(groupId, caption, to);
         sent = await port.sendVoice(groupId, current.filePath, duration);
       }
     } catch (error) {
+      if (to !== undefined && /invalidQuote/i.test(describeChatError(error))) {
+        log.info(`music: the message that asked for a song in group ${String(groupId)} is gone; sending nothing.`);
+        return { sent: true, shape: null, busy: false };
+      }
       // D-223: a play whose send failed is a FAILED play. No play row (the
       // budget's basis must be what actually reached the room), no archive
       // row, and the caller gets a distinct outcome so the member is told in
@@ -218,7 +239,7 @@ async function archiveOwnSend(
       searchBody: caption,
       mentions: [],
       musicTrackId: trackId,
-      rawJson: sent.raw,
+      rawJson: withoutQuotedWords(sent.raw),
     });
   } catch (error) {
     log.warn(
@@ -355,6 +376,7 @@ export async function playMemberUpload(
   botProfileId: number,
   groupId: number,
   file: { mediaPath: string; mime: string | null; size: number; name: string } | null,
+  answering?: Answering,
 ): Promise<UploadPlayback> {
   if (!deps.uploadsEnabledFor(botProfileId)) return { ok: false, refusal: 'capability-off', shape: null };
   if (file === null) return { ok: false, refusal: 'no-file', shape: null };
@@ -405,7 +427,7 @@ export async function playMemberUpload(
       try {
         await encodeMusicVideo({ coverPath, audioPath: plainPath, outPath: mp4Path });
         const caption = tags.title ?? file.name;
-        const sentVideo = await port.sendVideo(groupId, mp4Path, caption, coverPath, duration);
+        const sentVideo = await port.sendVideo(groupId, mp4Path, caption, coverPath, duration, answering?.itemId);
         sentAny = true;
         if (sentVideo.itemId !== null) {
           noteFileWatch();
@@ -422,8 +444,8 @@ export async function playMemberUpload(
         log.warn(`music: member-upload encode failed (${String(error)}); playing as voice.`);
       }
     }
-    if (tags.title !== null) await port.sendText(groupId, tags.title);
-    const sentVoice = await port.sendVoice(groupId, plainPath, duration);
+    if (tags.title !== null) await port.sendText(groupId, tags.title, answering?.itemId);
+    const sentVoice = await port.sendVoice(groupId, plainPath, duration, tags.title === null ? answering?.itemId : undefined);
     sentAny = true;
     if (sentVoice.itemId !== null) {
       noteFileWatch();

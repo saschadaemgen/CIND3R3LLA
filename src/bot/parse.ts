@@ -208,6 +208,7 @@ export function parseGroupMessage(aChatItem: T.AChatItem): CapturedMessage | nul
     senderRole: asMemberRole(member.memberRole),
     senderGroupMemberId: member.groupMemberId,
     sentAt: chatItem.meta.itemTs,
+    arrivedAt: chatItem.meta.createdAt,
     type: classifyType(msgContent, file !== undefined),
     text: msgContent.text ?? '',
     linkPreview: buildLinkPreview(msgContent),
@@ -221,14 +222,42 @@ export function parseGroupMessage(aChatItem: T.AChatItem): CapturedMessage | nul
 }
 
 /** A member's text in a direct chat, which only the approval conversation reads. */
-export function parseDirectText(
-  aci: T.AChatItem,
-): { contactId: number; text: string; at: string } | null {
+export interface DirectText extends Pick<CapturedMessage, 'quoted' | 'quotedText'> {
+  contactId: number;
+  text: string;
+  at: string;
+  /** It replies to a message of hers. */
+  quotedFromBot: boolean;
+}
+
+export function parseDirectText(aci: T.AChatItem): DirectText | null {
   const { chatInfo, chatItem } = aci;
   if (chatInfo.type !== 'direct' || chatItem.chatDir.type !== 'directRcv') return null;
   if (chatItem.content.type !== 'rcvMsgContent' || chatItem.meta.itemEdited) return null;
   const text = chatItem.content.msgContent.text ?? '';
-  return { contactId: chatInfo.contact.contactId, text, at: chatItem.meta.itemTs };
+  return {
+    contactId: chatInfo.contact.contactId,
+    text,
+    at: chatItem.meta.itemTs,
+    quotedFromBot: chatItem.quotedItem?.chatDir?.type === 'directSnd',
+    ...quotedRef(chatItem.quotedItem),
+  };
+}
+
+/**
+ * The item as it is stored: without the words of the message it replies to (CCB-S6-050).
+ *
+ * A reply carries them, so storing the item whole kept a second copy of what somebody else wrote,
+ * where neither their withdrawal nor the retention pass would find it. Which message it was
+ * stays.
+ */
+export function withoutQuotedWords(raw: RawItem): RawItem {
+  const item = raw as { chatItem?: { quotedItem?: Record<string, unknown> } } | null;
+  const quote = item?.chatItem?.quotedItem;
+  if (!item || !quote) return raw;
+  const kept = { ...quote };
+  for (const words of ['content', 'formattedText', 'markdownBlocks']) delete kept[words];
+  return { ...item, chatItem: { ...item.chatItem, quotedItem: kept } };
 }
 
 /** What a reply points at (CCB-S6-023). */

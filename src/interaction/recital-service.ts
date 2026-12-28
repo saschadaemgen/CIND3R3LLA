@@ -60,12 +60,13 @@ export interface RecitalDeps {
   transition?: (beat: RecitalBeat, index: number, lang: string) => Promise<string | null>;
   /** Sends one message into a group. Null when nothing is hosting. */
   send: (() => {
-    sendText(groupId: number, text: string): Promise<void>;
+    sendText(groupId: number, text: string, inReplyTo?: number): Promise<void>;
     sendImage(
       groupId: number,
       filePath: string,
       caption: string,
       preview: string | null,
+      inReplyTo?: number,
     ): Promise<void>;
   } | null);
   /**
@@ -75,6 +76,8 @@ export interface RecitalDeps {
    * to make impossible.
    */
   reserve: (groupId: number, memberId: string) => boolean;
+  /** Whether her answers are replies, as the operator set it. */
+  answersAsReply?: () => boolean;
   /** Books the next beat on the durable queue. */
   schedule: (groupId: number, lang: string, beatIndex: number, delayMs: number) => Promise<void>;
 }
@@ -94,7 +97,8 @@ async function planFor(deps: RecitalDeps, lang: string): Promise<RecitalPlan | n
   return plan.beats.length >= 3 ? plan : null;
 }
 
-function portFor(deps: RecitalDeps, groupId: number, lang: string): RecitalPort {
+/** `inReplyTo`: the request, for the first message only. The rest is the reading going on. */
+function portFor(deps: RecitalDeps, groupId: number, lang: string, inReplyTo?: number): RecitalPort {
   return {
     transition: (beat, index) =>
       deps.transition ? deps.transition(beat, index, lang) : Promise.resolve(null),
@@ -103,17 +107,17 @@ function portFor(deps: RecitalDeps, groupId: number, lang: string): RecitalPort 
       const out = deps.send();
       if (!out) throw new Error('nothing is hosting; the recital cannot send');
       if (!imagePath) {
-        await out.sendText(groupId, text);
+        await out.sendText(groupId, text, inReplyTo);
         return;
       }
       // A chapter whose image has gone ships as text. The briefing is explicit that a
       // missing image never blocks a chapter, and `chapterImagePreview` already logs why.
       const preview = await chapterImagePreview(deps.assetRoot, imagePath);
       if (preview === null) {
-        await out.sendText(groupId, text);
+        await out.sendText(groupId, text, inReplyTo);
         return;
       }
-      await out.sendImage(groupId, resolveAssetPath(deps.assetRoot, imagePath), text, preview);
+      await out.sendImage(groupId, resolveAssetPath(deps.assetRoot, imagePath), text, preview, inReplyTo);
     },
     scheduleNext: (nextIndex, delayMs) => deps.schedule(groupId, lang, nextIndex, delayMs),
   };
@@ -164,7 +168,7 @@ export async function startRecital(
     `Recital: reading ${String(plan.beats.length)} beats in group ${String(msg.groupId)} ` +
       `(${String(plan.omitted)} rules not read, ${String(plan.withheld)} withheld).`,
   );
-  return await sendRecitalBeat(portFor(deps, msg.groupId, lang), plan, 0, {
+  return await sendRecitalBeat(portFor(deps, msg.groupId, lang, deps.answersAsReply?.() === true ? msg.itemId : undefined), plan, 0, {
     german: lang.toLowerCase().startsWith('de'),
     pacingMs: settings.pacingMs,
   });

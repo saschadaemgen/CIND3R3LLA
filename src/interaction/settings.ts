@@ -257,6 +257,13 @@ export const PERSONA_KEYS = [
   'priceNotACoin', // it was not, and web search is off for this bot
   'priceNotNow', // it was, and no market gives a price for it at this moment - {name}
   'slashUnknown', // a slash command she does not have
+  // CCB-S6-050. A conversation goes by replies: what she says about that.
+  'replyHint', // went on without a reply; once per member and day at the most
+  'questionOver', // an answer to a question that takes none any more
+  'questionNotYours', // an answer to a question she asked somebody else
+  'consentHow', // a yes or no about their words that does not say what about - {say}
+  'whichQuestion', // an answer that could be to more than one open question
+  'lateNote', // under an answer to a message that arrived late - {late}
   'searchNothing', // /search found nothing - {query}
   'searchNothingWeb', // appended to it when web search is on - {query}
 ] as const;
@@ -387,6 +394,13 @@ export const PERSONA_CATEGORY: Record<PersonaKey, ReplyCategory> = {
   priceNotACoin: 'disambiguation',
   priceNotNow: 'disambiguation',
   slashUnknown: 'help',
+  replyHint: 'help',
+  // These four can be part of an exchange about consent, and such an exchange is never public.
+  questionOver: 'consent',
+  questionNotYours: 'consent',
+  consentHow: 'consent',
+  whichQuestion: 'consent',
+  lateNote: 'help',
   searchNothing: 'search',
   searchNothingWeb: 'search',
 };
@@ -409,6 +423,10 @@ export interface NicknameSettings {
  */
 export const REPLY_MODES = ['plain', 'mention', 'quote'] as const;
 export type ReplyMode = (typeof REPLY_MODES)[number];
+
+/** How a conversation goes on after her answer (CCB-S6-050). */
+export const GOES_ON = ['reply', 'window'] as const;
+export type GoesOn = (typeof GOES_ON)[number];
 
 export interface NamePrefixSettings {
   /** Whether `mention` mode actually prefixes. Off → `mention` behaves as `plain`. */
@@ -527,8 +545,19 @@ export interface InteractionSettings {
   maxPrefixWords: number;
   /** Longest prefix, in characters, that may precede the name. */
   maxPrefixChars: number;
-  /** Seconds a member may keep talking to her without repeating the wake word. */
+  /**
+   * How a conversation goes on after her answer (CCB-S6-050, D-315).
+   *
+   *   `reply`   by replying to one of her messages, or with her name. Nothing else is hers.
+   *   `window`  also without either, for {@link followUpSeconds} after her answer.
+   *
+   * A yes or no about a member's own words needs the reply or the name in BOTH.
+   */
+  goesOn: GoesOn;
+  /** Seconds a member may keep talking to her without either, when {@link goesOn} is `window`. */
   followUpSeconds: number;
+  /** Minutes between sending and arriving from which a message counts as late (CCB-S6-050). */
+  lateAfterMinutes: number;
   /**
    * What she can see of the conversation she is in (CCB-S4-044, D-147).
    *
@@ -623,7 +652,7 @@ const PERSONA_EN: PersonaStrings = {
   // Consent texts. Anything NEW that would become public about a member: ask the operator how
   // to handle it, never add another round of confirming on your own (CCB-S6-015).
   publishConfirm:
-    '🕯️ Shall I carry your words into the light? Say *yes* to confirm. Only what you say ' +
+    '🕯️ Shall I carry your words into the light? Only what you say ' +
     'from this moment on, never anything from before. It stays public until you take it back; ' +
     'taking it back hides everything at once, and then the choice of keeping your words hidden ' +
     'or destroying them is yours.',
@@ -659,16 +688,16 @@ const PERSONA_EN: PersonaStrings = {
   // CCB-S5-044. No line deliberately echoes member text: the searchResult
   // lesson - an echoed phrase becomes publishable the day the category is
   // switched on, so the unknown-track line names no title.
-  musicPlaylists: '🎵 My playlists: {playlists}. Ask what is on one, by number or name.',
+  musicPlaylists: '🎵 My playlists: {playlists}.',
   musicNoPlaylists: '🎵 I hold no playlists yet.',
   musicOverview:
     '🎵 I keep a library here: {tracks} tracks across {genres}, in {playlists} playlists. Ask me which playlists I have, what is on one, or tell me to play something - a number or a name works at every step, and I play one track at a time.',
   musicUnknownPlaylist: '🎵 I looked, and I hold no playlist by that name. Ask me which playlists I have.',
   musicTracks: '🎵 On the playlist {playlist}: {tracks}',
   musicUnknownTrack: '🎵 I looked, and I hold no track by that name.',
-  musicWhich: '🎵 I hold more than one like that: {list}. Say the number or the title.',
-  musicClosest: '🎵 Nothing by exactly that name. The closest I have: {list}. Say the number or the title.',
-  musicNoMatch: '🎵 I hold nothing like that. My playlists: {playlists}. Ask what is on one, by number or name.',
+  musicWhich: '🎵 I hold more than one like that: {list}.',
+  musicClosest: '🎵 Nothing by exactly that name. The closest I have: {list}.',
+  musicNoMatch: '🎵 I hold nothing like that. My playlists: {playlists}.',
   musicBusy: '🎵 One is already on its way to this room. Ask me again when it lands.',
   musicUnavailable: '🎵 I cannot reach my library just now.',
   musicGenreYes: '🎵 Yes, I have {genre}: {tracks}. Want the playlist, or shall I put one on?',
@@ -683,7 +712,7 @@ const PERSONA_EN: PersonaStrings = {
   musicUploadTooLarge: '🎧 That file is bigger than I am allowed to carry: {limit} is my line.',
   bookIsRules: '📕 The Book of Eli is my rule book, where my laws are written. 🎵 It is also my title song, a song about me by {artist}, in {count} versions. Say *{wake}, play your title song* and I put one on.',
   songAboutMe: '🎵 About me. The Book of Eli is my title song, by {artist}, in {count} versions. Shall I play one?',
-  extrasConfirm: '🕯️ Your words are already public. One thing more: say *yes* and I add what is written here, until you take it back.',
+  extrasConfirm: '🕯️ Your words are already public. One thing more: with your yes I add what is written here, until you take it back.',
   extrasShown: '✨ Done. *{wake}, unpublish me* takes it back together with your posts.',
   bookIsRulesOnly: '📕 The Book of Eli is my rule book, where my laws are written.',
   bookOpening: '📕 The Book of Eli holds the {total} laws I run under, and {quotable} of them I may read to you. Ask for one by number, like *law 12*, or by subject, like *a law about names*.',
@@ -744,7 +773,7 @@ const PERSONA_EN: PersonaStrings = {
   unpublishConfirm:
     '🌙 This takes back everything you have published, all at once, and it happens the moment ' +
     'you say so. Nothing new will follow it. Afterwards I shall ask whether you want me to keep ' +
-    'your words hidden or destroy them for good. Say *yes* to confirm.',
+    'your words hidden or destroy them for good. Shall I?',
   unpublished:
     '🌙 Back into the dark they go. Your words are out of the public archive, and nothing new ' +
     'will follow them there.',
@@ -809,7 +838,7 @@ const PERSONA_EN: PersonaStrings = {
   // Blanking it in the admin restores this default.
   // The FIRST LINE of the help message (CCB-S6-024). The rest is built by the application
   // from what is switched on for this bot, so it cannot name a feature that is off.
-  help: '🕯️ I am {wake}, an AI character for SimpleX groups. Just talk to me: say my name and ask.',
+  help: '🕯️ I am {wake}, an AI character for SimpleX groups.',
   // CCB-S3-006 §6 — one fact per line, icons carrying meaning, the emphasised
   // elements being the amount, the asset and the value. Verified against the
   // real parser: single delimiters only, and no leading whitespace, because
@@ -819,7 +848,7 @@ const PERSONA_EN: PersonaStrings = {
   priceUnknownAsset:
     '🕯️ I do not know *{symbol}*. Ask the keeper of this house to add it to my ledger.',
   priceAmbiguous:
-    '🕯️ More than one *{symbol}* is known to me. Which do you mean?\n\n{options}\n\nAnswer with a number.',
+    '🕯️ More than one *{symbol}* is known to me. Which do you mean?\n\n{options}',
   // CCB-S6-024. A visitor read "the markets are out of earshot" three times and asked the
   // operator whether it was a bug. It now says what failed, in plain words.
   priceUnavailable:
@@ -846,9 +875,9 @@ const PERSONA_EN: PersonaStrings = {
   // exact word required, because that word is the safety mechanism.
   revokeChoice:
     '🌙 Your words are hidden now, and no one can see them. What shall I do with them?\n\n' +
-    'Say *hide* and I keep them safely out of sight; you can ask me to bring them back whenever ' +
+    '*hide*: I keep them safely out of sight; you can ask me to bring them back whenever ' +
     'you like.\n' +
-    'Say *delete* and I destroy them instead, and then they are gone from my archive for good.\n\n' +
+    '*delete*: I destroy them instead, and then they are gone from my archive for good.\n\n' +
     'Until you tell me, they stay hidden.',
   hidden:
     '🌙 Hidden it is. Your words rest quietly with me, out of the public archive and out of ' +
@@ -858,9 +887,9 @@ const PERSONA_EN: PersonaStrings = {
     'messages and everything you sent with them leave my archive and my own memory of this chat ' +
     'at once, and asking me later will not return them. Copies inside my keeper’s backups fade ' +
     'as those backups age out.\n\n' +
-    'If you are certain, write the word *delete*. Nothing else will do it.',
+    'If you are certain, answer with the word *delete*. Nothing else will do it.',
   deleteNeedsWord:
-    '🔥 I need the word itself for this one. Write *delete* if you truly mean it, or *no* to ' +
+    '🔥 I need the word itself for this one: *delete* if you truly mean it, or *no* to ' +
     'leave your words hidden instead.',
   deleted:
     '🔥 It is done. {n} of your messages are gone from my archive, and everything you sent with ' +
@@ -896,7 +925,7 @@ const PERSONA_EN: PersonaStrings = {
     'Say *{wake}, publish me* whenever you want to begin again, from that moment on.',
   restoreConfirm:
     '✨ Shall I carry your hidden words back into the light? They return to the public archive ' +
-    'exactly as they were, and anyone can read them again. Say *yes* and it is done.',
+    'exactly as they were, and anyone can read them again.',
   // ── CCB-S6-024 ──────────────────────────────────────────────────────────
   // {facts} is written by the application from the operator's own three texts, one line
   // each, and names what he left empty as not told. No model words this.
@@ -913,13 +942,24 @@ const PERSONA_EN: PersonaStrings = {
   slashUnknown:
     '🕯️ I do not know that command. You can just tell me what you want in plain words. For ' +
     'what I can do, say *{wake}, help*, or use /help as the quick way.',
+  // ── CCB-S6-050 ──────────────────────────────────────────────────────────
+  replyHint:
+    '🕯️ I only hear you when you reply to one of my messages or say my name. Reply to my ' +
+    'message, and we go on.',
+  questionOver: '🕯️ That question is no longer open, so I did nothing. Ask me again and we start fresh.',
+  questionNotYours: '🕯️ That question was for somebody else, so your answer changes nothing.',
+  consentHow:
+    '🔑 For this I need your answer as a reply to my question itself, so that nobody is ' +
+    'misunderstood. Or say *{wake}, {say}*.',
+  whichQuestion: '🕯️ I have more than one question open with you. Reply to the one you mean.',
+  lateNote: '🕯️ Your message reached me {late} after you sent it.',
 };
 
 const PERSONA_DE: PersonaStrings = {
   // CCB-S5-063: same correction as the English. "Endgültig; danach gibt es kein
   // Zurückholen" was untrue about the member's own rights: hide is restorable by design.
   publishConfirm:
-    '🕯️ Soll ich deine Worte ans Licht tragen? Sag *ja* zur Bestätigung. Nur das, was du ab ' +
+    '🕯️ Soll ich deine Worte ans Licht tragen? Nur das, was du ab ' +
     'jetzt sagst, nie etwas von vorher. Es bleibt öffentlich, bis du es zurücknimmst; das ' +
     'Zurücknehmen verbirgt alles auf einmal, und danach entscheidest du, ob ich deine Worte ' +
     'verborgen aufbewahre oder vernichte.',
@@ -938,16 +978,16 @@ const PERSONA_DE: PersonaStrings = {
   // Kanal anonym veroeffentlicht wird. Es steht dort, wo ein NAME stand, also muss es sich
   // wie ein Name lesen: "Aus dem Kanal einem Kanal" waere falsch, daher die Klammern.
   bridgeAnonymousChannel: '(nicht genannt)',
-  musicPlaylists: '🎵 Meine Playlists: {playlists}. Frag, was auf einer liegt, mit Nummer oder Namen.',
+  musicPlaylists: '🎵 Meine Playlists: {playlists}.',
   musicNoPlaylists: '🎵 Ich habe noch keine Playlists.',
   musicOverview:
     '🎵 Ich fuehre hier eine Bibliothek: {tracks} Titel aus {genres}, in {playlists} Playlists. Frag mich, welche Playlists ich habe, was auf einer liegt, oder sag mir, dass ich etwas spielen soll - Nummer oder Name geht bei jedem Schritt, und ich spiele einen Titel nach dem anderen.',
   musicUnknownPlaylist: '🎵 Ich habe nachgesehen, eine Playlist mit diesem Namen habe ich nicht. Frag mich, welche Playlists ich habe.',
   musicTracks: '🎵 Auf der Playlist {playlist}: {tracks}',
   musicUnknownTrack: '🎵 Ich habe nachgesehen, einen Titel mit diesem Namen habe ich nicht.',
-  musicWhich: '🎵 Davon habe ich mehr als einen: {list}. Sag die Nummer oder den Titel.',
-  musicClosest: '🎵 Genau so heißt bei mir nichts. Am nächsten kommt: {list}. Sag die Nummer oder den Titel.',
-  musicNoMatch: '🎵 So etwas habe ich nicht. Meine Playlists: {playlists}. Frag, was auf einer liegt, mit Nummer oder Namen.',
+  musicWhich: '🎵 Davon habe ich mehr als einen: {list}.',
+  musicClosest: '🎵 Genau so heißt bei mir nichts. Am nächsten kommt: {list}.',
+  musicNoMatch: '🎵 So etwas habe ich nicht. Meine Playlists: {playlists}.',
   musicBusy: '🎵 Eines ist schon unterwegs in diesen Raum. Frag mich nochmal, wenn es da ist.',
   musicUnavailable: '🎵 Ich komme gerade nicht an meine Bibliothek.',
   musicGenreYes: '🎵 Das habe ich: {genre}, {tracks}. Willst du die Playlist, oder soll ich einen auflegen?',
@@ -962,7 +1002,7 @@ const PERSONA_DE: PersonaStrings = {
   musicUploadTooLarge: '🎧 Diese Datei ist groesser, als ich tragen darf: {limit} ist meine Grenze.',
   bookIsRules: '📕 The Book of Eli ist mein Regelbuch, in dem meine Gesetze stehen. 🎵 Es ist auch mein Titelsong, ein Lied über mich von {artist}, in {count} Versionen. Sag *{wake}, spiel deinen Titelsong*, und ich lege eine auf.',
   songAboutMe: '🎵 Über mich. The Book of Eli ist mein Titelsong, von {artist}, in {count} Versionen. Soll ich eine spielen?',
-  extrasConfirm: '🕯️ Deine Worte sind schon öffentlich. Eins noch: sag *ja*, und ich füge hinzu, was hier steht, bis du es zurücknimmst.',
+  extrasConfirm: '🕯️ Deine Worte sind schon öffentlich. Eins noch: mit deinem Ja füge ich hinzu, was hier steht, bis du es zurücknimmst.',
   extrasShown: '✨ Erledigt. *{wake}, widerrufe das* nimmt es zusammen mit deinen Beiträgen zurück.',
   bookIsRulesOnly: '📕 The Book of Eli ist mein Regelbuch, in dem meine Gesetze stehen.',
   bookOpening: '📕 Im Book of Eli stehen die {total} Gesetze, unter denen ich laufe, und {quotable} davon darf ich dir vorlesen. Frag nach einem mit Nummer, etwa *Gesetz 12*, oder sag *zeig mir ein Gesetz*.',
@@ -1007,7 +1047,7 @@ const PERSONA_DE: PersonaStrings = {
   unpublishConfirm:
     '🌙 Das nimmt alles zurück, was du veröffentlicht hast, auf einmal, und zwar in dem Moment, ' +
     'in dem du es sagst. Nichts Neues folgt mehr. Danach frage ich dich, ob ich deine Worte ' +
-    'verborgen halten oder endgültig vernichten soll. Sag *ja* zum Bestätigen.',
+    'verborgen halten oder endgültig vernichten soll. Soll ich?',
   unpublished:
     '🌙 Zurück ins Dunkel damit. Deine Worte sind aus dem öffentlichen Archiv, und nichts Neues ' +
     'folgt ihnen dorthin.',
@@ -1047,13 +1087,13 @@ const PERSONA_DE: PersonaStrings = {
   // a forgery marker (protected-text.ts: the literal in front of the first placeholder),
   // and a reply of hers that began the way a German self-introduction begins would be
   // removed as a forged application line. The English line is short enough not to.
-  help: '🕯️ {wake} hier, eine KI-Figur für SimpleX-Gruppen. Sprich einfach mit mir: sag meinen Namen und frag.',
+  help: '🕯️ {wake} hier, eine KI-Figur für SimpleX-Gruppen.',
   price: '💰 *{amount} {base}* sind etwa *{value} {quote}*\n📊 {detail}',
   conversion: '🔮 *{amount} {base}* sind etwa *{value} {quote}*\n📊 {detail}',
   priceUnknownAsset:
     '🕯️ *{symbol}* kenne ich nicht. Bitte den Hausherrn, es in mein Verzeichnis aufzunehmen.',
   priceAmbiguous:
-    '🕯️ Ich kenne mehr als ein *{symbol}*. Welches meinst du?\n\n{options}\n\nAntworte mit einer Zahl.',
+    '🕯️ Ich kenne mehr als ein *{symbol}*. Welches meinst du?\n\n{options}',
   priceUnavailable:
     '🌙 Ich erreiche meine Kursanbieter gerade nicht und habe deshalb keine Zahl für dich. Versuch es gleich noch einmal.',
   priceOnlySmall:
@@ -1071,9 +1111,9 @@ const PERSONA_DE: PersonaStrings = {
   // Umlaute, also wird auch *loeschen* erkannt (siehe `deleteWords`).
   revokeChoice:
     '🌙 Deine Worte sind jetzt verborgen, niemand kann sie sehen. Was soll ich mit ihnen tun?\n\n' +
-    'Sag *verbergen*, dann bewahre ich sie sicher außer Sicht; du kannst sie jederzeit ' +
+    '*verbergen*: ich bewahre sie sicher außer Sicht; du kannst sie jederzeit ' +
     'zurückholen lassen.\n' +
-    'Sag *löschen*, dann vernichte ich sie, und danach sind sie endgültig aus meinem Archiv ' +
+    '*löschen*: ich vernichte sie, und danach sind sie endgültig aus meinem Archiv ' +
     'verschwunden.\n\n' +
     'Bis du es mir sagst, bleiben sie verborgen.',
   hidden:
@@ -1086,9 +1126,9 @@ const PERSONA_DE: PersonaStrings = {
     'meine eigene Erinnerung an diesen Chat, und späteres Fragen bringt sie nicht wieder. ' +
     'Kopien in den Sicherungen meines Hausherrn ' +
     'verblassen, sobald diese Sicherungen auslaufen.\n\n' +
-    'Wenn du sicher bist, schreibe das Wort *löschen*. Nichts anderes tut es.',
+    'Wenn du sicher bist, antworte mit dem Wort *löschen*. Nichts anderes tut es.',
   deleteNeedsWord:
-    '🔥 Hierfür brauche ich das Wort selbst. Schreibe *löschen*, wenn du es wirklich meinst, ' +
+    '🔥 Hierfür brauche ich das Wort selbst: *löschen*, wenn du es wirklich meinst, ' +
     'oder *nein*, dann bleiben deine Worte verborgen.',
   deleted:
     '🔥 Es ist vollbracht. {n} deiner Nachrichten sind aus meinem Archiv verschwunden, und alles, ' +
@@ -1127,8 +1167,7 @@ const PERSONA_DE: PersonaStrings = {
     'diesem Moment an.',
   restoreConfirm:
     '✨ Soll ich deine verborgenen Worte zurück ans Licht tragen? Sie kehren genau so ins ' +
-    'öffentliche Archiv zurück, wie sie waren, und jeder kann sie wieder lesen. Sag *ja*, und ' +
-    'es ist getan.',
+    'öffentliche Archiv zurück, wie sie waren, und jeder kann sie wieder lesen.',
   // CCB-S6-024, see the English above.
   runFacts: '🕯️ Das hat mir mein Betreiber darüber gesagt, wo ich laufe.\n{facts}',
   runFactsUnset:
@@ -1142,6 +1181,19 @@ const PERSONA_DE: PersonaStrings = {
   slashUnknown:
     '🕯️ Diesen Befehl kenne ich nicht. Sag mir einfach in normalen Worten, was du möchtest. ' +
     'Was ich kann, erfährst du mit *{wake}, Hilfe*, oder mit /help als Abkürzung.',
+  // CCB-S6-050, see the English above.
+  replyHint:
+    '🕯️ Ich höre dich nur, wenn du auf eine meiner Nachrichten antwortest oder meinen Namen ' +
+    'sagst. Antworte auf meine Nachricht, dann geht es weiter.',
+  questionOver:
+    '🕯️ Diese Frage ist nicht mehr offen, deshalb habe ich nichts getan. Frag mich noch einmal, ' +
+    'dann fangen wir neu an.',
+  questionNotYours: '🕯️ Diese Frage galt jemand anderem, deine Antwort ändert also nichts.',
+  consentHow:
+    '🔑 Dafür brauche ich deine Antwort als Antwort auf meine Frage selbst, damit niemand falsch ' +
+    'verstanden wird. Oder sag *{wake}, {say}*.',
+  whichQuestion: '🕯️ Ich habe mehr als eine Frage an dich offen. Antworte auf die, die du meinst.',
+  lateNote: '🕯️ Deine Nachricht kam erst {late} nach dem Absenden bei mir an.',
 };
 
 const RETORTS_EN = [
@@ -1244,9 +1296,9 @@ export const DEFAULT_INTERACTION: InteractionSettings = {
     'ok', 'okay', 'k', 'great', 'super', 'nett', 'danke', 'geil', 'krass',
     'stark', 'top', 'perfekt', 'alles klar',
   ],
-  // Non-quoting by default (CCB-S3-003). Switch to `mention` to have her address
-  // the member by name, or back to `quote` for the original behaviour.
-  replyMode: 'plain',
+  // An answer is a reply to the message it answers (CCB-S6-050), so everybody sees whom she
+  // means and a member only has to swipe to go on. It was `plain` from CCB-S3-003 until then.
+  replyMode: 'quote',
   namePrefix: {
     enabled: true,
     // Stored WITHOUT a trailing space; the formatter owns the separator, so an
@@ -1295,7 +1347,9 @@ export const DEFAULT_INTERACTION: InteractionSettings = {
   ],
   maxPrefixWords: 3,
   maxPrefixChars: 20,
+  goesOn: 'reply',
   followUpSeconds: 60,
+  lateAfterMinutes: 10,
   memory: { ...DEFAULT_HISTORY_LIMITS },
   recital: { ...DEFAULT_RECITAL_SETTINGS },
   invocationRecord: { enabled: true, retentionDays: 90 },
@@ -1764,7 +1818,9 @@ export function normalizeInteraction(input: unknown): InteractionSettings {
         : [...d.fillerPrefixes],
     maxPrefixWords: int(o['maxPrefixWords'], 0, MAX_PREFIX_WORDS_BOUND, d.maxPrefixWords),
     maxPrefixChars: int(o['maxPrefixChars'], 0, MAX_PREFIX_CHARS_BOUND, d.maxPrefixChars),
+    goesOn: o['goesOn'] === 'window' ? 'window' : o['goesOn'] === 'reply' ? 'reply' : d.goesOn,
     followUpSeconds: int(o['followUpSeconds'], 0, 3600, d.followUpSeconds),
+    lateAfterMinutes: int(o['lateAfterMinutes'], 1, 1440, d.lateAfterMinutes),
     // Bounded by the model rather than by the form, so a hand-crafted POST cannot produce
     // a history that crowds her own rules out of the context.
     memory: normalizeHistoryLimits(o['memory'] as Partial<Record<keyof HistoryLimits, unknown>>),

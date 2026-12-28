@@ -2320,3 +2320,11 @@ has the same problem in the other direction (it suggests video channels).
 - **A fan is pictures that follow each other.** Somebody else's post between two of them, or the end of a loaded page, makes two.
 - **"Skip" is gone from listening** in this look: the design has one button. The rows still have it.
 - **Not seen:** a real phone, Firefox and Safari, a screen reader.
+
+## A conversation goes by replies (CCB-S6-050, D-315): what it leaves
+
+- [ ] **Two bots in one room** (CCB-S6-051) build on this: neither hears the other's answers any more, because they are replies to members.
+- **After a restart open questions are over.** Said to whoever answers one. If restarts in the middle of talks become common, the open
+  questions could go into the database.
+- **A message typed long ago on a phone that was offline** counts as sent when the phone came back. Nothing in SimpleX says more.
+- **The hint is given only when nobody else has written since the question.** In a busy group somebody who does not know it is not told.

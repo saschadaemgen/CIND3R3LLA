@@ -88,8 +88,13 @@ export async function resetDemoData(ctx: ViewContext): Promise<void> {
   log.info('Demo: archive reset to empty.');
 }
 
-/** Builds the domain message a visitor's typing becomes. */
-function visitorMessage(text: string, itemId: number): CapturedMessage {
+/**
+ * Builds the domain message a visitor's typing becomes.
+ *
+ * A conversation with her goes by replies (CCB-S6-050) and this page has nothing to swipe. There
+ * is one visitor and there is her, so what is typed after her answer is a reply to it.
+ */
+function visitorMessage(text: string, itemId: number, replyTo: string | undefined): CapturedMessage {
   return {
     groupId: DEMO_GROUP,
     groupName: 'Demo Group',
@@ -103,7 +108,8 @@ function visitorMessage(text: string, itemId: number): CapturedMessage {
     linkPreview: undefined,
     file: undefined,
     forwarded: false,
-    quotedFromBot: false,
+    quotedFromBot: replyTo !== undefined,
+    ...(replyTo === undefined ? {} : { quotedText: replyTo }),
     raw: { demo: true, itemId },
   } as unknown as CapturedMessage;
 }
@@ -173,7 +179,7 @@ export function registerDemo(app: FastifyInstance, ctx: ViewContext): void {
     const before = transport.sends.length;
 
     try {
-      await engine.handle(visitorMessage(text, nextItemId++));
+      await engine.handle(visitorMessage(text, nextItemId++, transport.sends.at(-1)?.text));
     } catch (err) {
       log.error(`Demo: engine failed on a visitor message: ${err instanceof Error ? err.message : String(err)}`);
       return reply.send({

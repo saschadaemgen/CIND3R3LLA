@@ -196,10 +196,14 @@ async function main(): Promise<void> {
       searchBody: text, mentions: [], rawJson: {},
     });
   };
-  const send = async (_msg: CapturedMessage, text: string, meta?: { category?: string }): Promise<void> => {
+  /** Her last message, which an answer without her name replies to (CCB-S6-050). */
+  let hers = { itemId: 0, text: '' };
+  const send = async (_msg: CapturedMessage, text: string, meta?: { category?: string }): Promise<{ itemId: number; sharedId: null }> => {
     said.push(text);
     everything.push(text);
     await herLine(text, meta?.category ?? 'consent');
+    hers = { itemId: item, text };
+    return { itemId: item, sharedId: null };
   };
 
   const standing = (symbol: string): 'fiat' | 'given' | 'pinned' | 'unknown' => {
@@ -303,9 +307,10 @@ async function main(): Promise<void> {
     botProfileId: bot,
     lang: () => 'en',
     addressed: (msg) => msg.quotedFromBot || engine.isExplicitAddress(msg),
+    afterHerName: (msg) => engine.afterHerName(msg),
     sayInGroup: async (msg, text) => send(msg, text, { category: 'consent' }),
     transport: {
-      sendDirect: () => Promise.resolve(),
+      sendDirect: () => Promise.resolve(null),
       openDirect: (_g: number, member: number) => Promise.resolve(1000 + member),
     },
   });
@@ -351,7 +356,7 @@ async function main(): Promise<void> {
 
   const members: Record<string, number> = {};
   const gm = (member: string): number => (members[member] ??= Object.keys(members).length + 1);
-  const groupItem = (text: string, member: string, itemId: number, quote?: { itemId: number; fromBot: boolean; by?: string }): unknown => ({
+  const groupItem = (text: string, member: string, itemId: number, quote?: { itemId: number; fromBot: boolean; by?: string; text?: string }): unknown => ({
     chatInfo: { type: 'group', groupInfo: { groupId: GROUP, localDisplayName: 'demo', groupProfile: { displayName: 'demo' } } },
     chatItem: {
       chatDir: { type: 'groupRcv', groupMember: { groupMemberId: gm(member), memberId: member, localDisplayName: member, memberProfile: { displayName: member }, memberRole: 'member' } },
@@ -362,7 +367,7 @@ async function main(): Promise<void> {
             quotedItem: {
               itemId: quote.itemId,
               chatDir: quote.fromBot ? { type: 'groupSnd' } : { type: 'groupRcv', groupMember: { memberId: quote.by ?? member } },
-              content: { type: 'text', text: '' },
+              content: { type: 'text', text: quote.text ?? '' },
               sentAt: new Date(nowMs).toISOString(),
             },
           }
@@ -373,13 +378,16 @@ async function main(): Promise<void> {
   /** Says something in the group. `gap` is how long after the previous message, in seconds. */
   const say = async (
     text: string,
-    opts: { member?: string; gap?: number; quote?: { itemId: number; fromBot: boolean; by?: string } } = {},
+    opts: { member?: string; gap?: number; quote?: { itemId: number; fromBot: boolean; by?: string }; post?: boolean } = {},
   ): Promise<Said> => {
     nowMs += (opts.gap ?? 8) * 1000;
+    // `post`: said to the room. Anything else without her name or a slash is said to her, and
+    // that is a reply.
+    const quote = opts.quote ?? (opts.post === true || /^(cinderella|\/)/i.test(text) ? undefined : { ...hers, fromBot: true });
     item += 1;
     const itemId = item;
     said.length = 0;
-    await listeners.get('newChatItems')?.({ chatItems: [groupItem(text, opts.member ?? VISITOR, itemId, opts.quote)] });
+    await listeners.get('newChatItems')?.({ chatItems: [groupItem(text, opts.member ?? VISITOR, itemId, quote)] });
     return { replies: [...said], itemId };
   };
   const HOUR = 3600;
@@ -621,7 +629,7 @@ async function main(): Promise<void> {
   // not run. READ FROM THE SOURCE, and said so: that it asks the same question before it
   // sends, and that the engine is told about a deletion before the archive is.
   const indexSource = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
-  check('   src/index.ts withholds a reply for a deleted message on the other two paths (read, not driven)', /if \(answersDeleted\(msg\)\) \{[\s\S]{0,260}return Promise\.resolve\(\);/.test(indexSource) && indexSource.includes('answersDeleted = (msg) => engine.answersDeleted(msg);'));
+  check('   src/index.ts withholds a reply for a deleted message on the other two paths (read, not driven)', /if \(answersDeleted\(msg\)\) \{[\s\S]{0,260}return Promise\.resolve\(null\);/.test(indexSource) && indexSource.includes('answersDeleted = (msg) => engine.answersDeleted(msg);'));
   check('   and tells the engine about a deletion (read, not driven)', indexSource.includes('engine.noteDeleted('));
 
   /* ════════════════════════════════════════════════════════════════════════ */
@@ -642,17 +650,17 @@ async function main(): Promise<void> {
   await say('/publish', { member: 'hank', gap: HOUR });
   const hankRequest = (await listRequests(db)).find((q) => q.memberId === 'hank');
   if (hankRequest) await decide(async (fn) => fn(db) as never, hankRequest.id, true, 'operator', null);
-  await say('a post of mine', { member: 'hank' });
+  await say('a post of mine', { member: 'hank', post: true });
   await say('Cinderella, take it back', { member: 'hank', gap: HOUR });
   r = await say('yes', { member: 'hank' });
-  check('   after "take it back" and "yes" she asks hide or delete', r.replies.some((t) => /Say \*hide\*/.test(t)), short(r.replies.join(' / '), 160));
+  check('   after "take it back" and "yes" she asks hide or delete', r.replies.some((t) => /with \*hide\* or \*delete\*/.test(t)), short(r.replies.join(' / '), 160));
   r = await say('/hide', { member: 'hank' });
   check('   and "/hide" answers that question exactly as "hide" does', r.replies.length === 1 && r.replies[0]?.startsWith(opens(EN['hidden'] ?? '')) === true, short(r.replies[0]));
   const publicNow = async (member: string): Promise<number> =>
     Number(((await db.query<{ n: string }>(`SELECT count(*)::text AS n FROM published_messages WHERE sender_member_id = $1`, [member])).rows[0]?.n) ?? '0');
   check('   hidden means not public', (await publicNow('hank')) === 0);
   r = await say('Cinderella, restore my words', { member: 'hank', gap: HOUR });
-  check('   the restore prompt says "yes and it is done"', /Say \*yes\* and it is done/.test(r.replies[0] ?? ''), short(r.replies[0]));
+  check('   the restore prompt says how to answer it', /Reply to this message with \*yes\* or \*no\*/.test(r.replies[0] ?? ''), short(r.replies[0]));
   r = await say('yes', { member: 'hank' });
   check('   and that is true: after "yes" the post is public again, with no second approval', (await publicNow('hank')) === 1);
 
@@ -660,7 +668,7 @@ async function main(): Promise<void> {
   await say('/publish', { member: 'gus', gap: HOUR });
   const gusRequest = (await listRequests(db)).find((q) => q.memberId === 'gus');
   if (gusRequest) await decide(async (fn) => fn(db) as never, gusRequest.id, true, 'operator', null);
-  await say('a post gus will destroy', { member: 'gus' });
+  await say('a post gus will destroy', { member: 'gus', post: true });
   await say('Cinderella, take it back', { member: 'gus', gap: HOUR });
   await say('yes', { member: 'gus' });
   const gusRows = async (): Promise<number> =>
@@ -716,7 +724,7 @@ async function main(): Promise<void> {
   await say('/publish', { member: 'jo', gap: HOUR });
   const joRequest = (await listRequests(db)).find((q) => q.memberId === 'jo');
   if (joRequest) await decide(async (fn) => fn(db) as never, joRequest.id, true, 'operator', null);
-  await say('the glass slipper was left on the stairs', { member: 'jo' });
+  await say('the glass slipper was left on the stairs', { member: 'jo', post: true });
   r = await say('/search glass slipper', { gap: HOUR });
   check('   CONTROL: a query that matches a public post is counted', /I count 1 public message/.test(r.replies[0] ?? ''), short(r.replies[0]));
 
@@ -727,6 +735,7 @@ async function main(): Promise<void> {
   r = await say('Cinderella, help', { gap: HOUR });
   const help = r.replies[0] ?? '';
   const expected = buildHelpReply({
+    goesOn: 'reply',
     intro: EN['help'] ?? '', wake: 'Cinderella', lang: 'en', features: allOn, needsApproval: true,
     exampleTrack: 'Through the Dark', links: ['https://cind3r3lla.com', 'https://github.com/saschadaemgen/CIND3R3LLA'],
   });
@@ -814,7 +823,7 @@ async function main(): Promise<void> {
 
     // A single post: reply to it and say the words. A member who is not publishing.
     const single = `single-${lang}`;
-    const post = await say('one post worth keeping', { member: single, gap: HOUR });
+    const post = await say('one post worth keeping', { member: single, gap: HOUR, post: true });
     const singleBefore = (await listRequests(db)).filter((q) => q.memberId === single).length;
     r = await say(ex.single, { member: single, quote: { itemId: post.itemId, fromBot: false, by: single } });
     const after = (await listRequests(db)).filter((q) => q.memberId === single);
@@ -903,12 +912,12 @@ async function main(): Promise<void> {
   check('E1 with approval on, a request waits', (await countPendingRequests(db)) === waitingBefore + 1);
   await setNeedsApproval(db, GROUP, false);
   check('   switching approval off approves nothing: it still waits', (await countPendingRequests(db)) === waitingBefore + 1);
-  await say('written while waiting', { member: 'kim' });
+  await say('written while waiting', { member: 'kim', post: true });
   const publicOf = async (member: string): Promise<number> =>
     Number(((await db.query<{ n: string }>(`SELECT count(*)::text AS n FROM published_messages WHERE sender_member_id = $1`, [member])).rows[0]?.n) ?? '0');
   check('   and nothing of that member is public', (await publicOf('kim')) === 0);
   r = await say('/publish', { member: 'lea', gap: HOUR });
-  await say('written after asking', { member: 'lea' });
+  await say('written after asking', { member: 'lea', post: true });
   check('   a NEW request takes effect at once', (await countPendingRequests(db)) === waitingBefore + 1 && (await publicOf('lea')) === 1, short(r.replies[0]));
   check('   and she no longer says the operator approves first', !/operator/i.test(r.replies.join(' ')), short(r.replies[0], 160));
   await setNeedsApproval(db, GROUP, true);

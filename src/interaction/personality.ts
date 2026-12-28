@@ -897,6 +897,8 @@ export function dialledPromptInputs(
     // Facts about one message, set by the transport from the request.
     hasRepliedTo: false,
     hasCounted: false,
+    goesByReply: false,
+    arrivedLate: false,
   };
 
   const values: Record<string, string> = {};

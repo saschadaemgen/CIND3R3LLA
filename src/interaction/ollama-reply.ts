@@ -277,6 +277,10 @@ export interface AiReplyRequest {
    * (CCB-S6-041). Nothing of the member's text is in here but the figures of a sum.
    */
   counted?: readonly string[] | undefined;
+  /** This bot is spoken to by a reply or its name, and by nothing else (CCB-S6-050). */
+  goesByReply?: boolean | undefined;
+  /** The message arrived late: how long after it was sent, in words (CCB-S6-050). */
+  lateBy?: string | undefined;
   /**
    * How far back the history she was given is allowed to reach, in minutes.
    *
@@ -672,6 +676,8 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
     hasLawPage: request.lawPage === true,
     hasRepliedTo: (request.repliedTo?.text ?? '') !== '',
     hasCounted: (request.counted?.length ?? 0) > 0,
+    goesByReply: request.goesByReply === true,
+    arrivedLate: (request.lateBy ?? '') !== '',
   };
 
   // Everything except the quoted block, so the quoted block can be rendered WITH it.
@@ -693,6 +699,7 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
     knowledgeFence: KNOWLEDGE_FENCE,
     repliedToFence: REPLIED_TO_FENCE,
     countedFacts: (request.counted ?? []).join(' '),
+    lateBy: request.lateBy ?? '',
     // What she may honestly say she can see. The COUNT is what was actually supplied after
     // every limit bound, not the configured maximum, because telling her she can see twenty
     // when she was handed four is the same class of false statement D-140 removed.

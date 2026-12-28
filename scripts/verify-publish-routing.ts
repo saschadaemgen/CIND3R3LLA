@@ -115,7 +115,10 @@ async function main(): Promise<void> {
   const confirm = (lang: 'en' | 'de'): string =>
     (settings.persona[lang]?.publishConfirm ?? '').split('{')[0]?.slice(0, 20) ?? '';
   let itemId = 1;
+  let last = '';
+  /** Without her name it is a reply to her last message (CCB-S6-050). */
   async function say(text: string): Promise<string> {
+    const answers = !/^cinderella/i.test(text);
     replies.length = 0;
     asked.length = 0;
     await engine.handle({
@@ -131,9 +134,11 @@ async function main(): Promise<void> {
       linkPreview: undefined,
       file: undefined,
       forwarded: false,
-      quotedFromBot: false,
+      quotedFromBot: answers,
+      ...(answers ? { quotedText: last } : {}),
       raw: {} as T.AChatItem,
     } satisfies CapturedMessage);
+    last = replies.at(-1) ?? last;
     return replies.join(' | ');
   }
   const later = (): void => {
@@ -185,6 +190,10 @@ async function main(): Promise<void> {
     asked.join(','),
   );
   nowMs += 5_000;
+  model = { intent: 'PRICE', base: 'Bitcoin' };
+  await say('cinderella what is the price of Bitcoin?');
+  asked.length = 0;
+  model = { intent: 'UNKNOWN' };
   await say('monero?');
   check('control: an elliptical coin follow-up still is', asked.length === 1, asked.join(','));
 

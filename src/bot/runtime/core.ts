@@ -939,10 +939,10 @@ export class MultiProfileRuntime {
    * an unknown owner rather than sending as the active profile, which would read one
    * bot's book into another bot's group.
    */
-  async sendGroupTextAsOwner(groupId: number, text: string): Promise<T.AChatItem[]> {
+  async sendGroupTextAsOwner(groupId: number, text: string, quotedItemId?: number): Promise<T.AChatItem[]> {
     const owner = this.ownership.owner(groupId);
     if (owner === undefined) throw new UnknownGroupOwnerError(groupId);
-    return await this.sendGroupText(owner, groupId, text);
+    return await this.sendGroupText(owner, groupId, text, quotedItemId);
   }
 
   /**

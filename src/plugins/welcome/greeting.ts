@@ -89,6 +89,8 @@ export interface WelcomeSettings {
   separateReturning: boolean;
   destination: Destination;
   fallback: Fallback;
+  /** The sentence on how to talk with her, under the greeting. Empty when it is switched off. */
+  howTo?: string;
 }
 
 export interface GreetingContext {
@@ -162,7 +164,10 @@ export function planGreeting(settings: WelcomeSettings, ctx: GreetingContext): G
   return {
     kind: 'send',
     route: settings.destination,
-    text: fillPlaceholders(text, { member: ctx.memberName, group: ctx.groupName }),
+    // The application's own sentence, under the operator's words and never inside them.
+    text: [fillPlaceholders(text, { member: ctx.memberName, group: ctx.groupName }), settings.howTo ?? '']
+      .filter((part) => part !== '')
+      .join('\n\n'),
   };
 }
 

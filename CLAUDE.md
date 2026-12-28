@@ -408,7 +408,7 @@ in one database and broken in the one beside it is not a promise.
   and is set from the same page, `/_ttl <userId> <seconds>` through the scheduler),
   `media/` (metadata detection and stripping, video matchers),
   `interaction/`
-  (wake word, intent resolver, dialogue engine, persona, help - **built line by line from what
+  (`her-messages.ts`: what she asked and in which message it stands open, D-315; wake word, intent resolver, dialogue engine, persona, help - **built line by line from what
   is switched on for the bot since CCB-S6-024, never a template the model rewords** -
   `self-facts.ts`: what she may say about where she runs and what she can do, pure, with the
   operator's three texts as the only source (D-285), `personality.ts`: the
@@ -813,6 +813,9 @@ in one database and broken in the one beside it is not a promise.
   "not told" is a rule of its own because a prompt that is silent about where she runs is the
   state production was in when she invented a machine. Plus `grounding.answer-or-say-so`, and
   `identity.model` reworded under a guard on its shipped text).
+  · 103 a conversation goes by replies (CCB-S6-050, D-315: `goesOn`, `followUpSeconds` and `lateAfterMinutes` may
+  be one bot's own; which message an approval question stands in; `reply_hints`; the words of a
+  replied-to message taken out of `raw_json`; two rules)
   Runner: `node dist/db/migrate.js`.
   **Numbers 017, 018 and 019 each exist TWICE** — the unconsolidated local-AI work (D-068)
   added `017_cinderella_profiles`, `018_runtime_policy_decisions` and `019_bot_onboarding`
@@ -820,7 +823,8 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **102**, a channel goes into a group by a switch (D-313), so the next is 103;
+  (the highest on disk is currently **103**, a conversation goes by replies (D-315), so the next is 104;
+  102, a channel goes into a group by a switch (D-313);
   101, which membership was a channel (D-311);
   100, a channel's picture and link (D-309);
   099, what a reply replies to and what the program worked out (D-305);
@@ -1099,6 +1103,12 @@ of another origin, in a REAL Chrome; `PART=measure AT=phone` runs a part; it nee
 set. **The measures of the bubble are the operator's and binding: only `--u` changes. A post that is drawn a second time on a page
 carries `data-of`, or it stays when its post is withdrawn. A change of the list goes through `settle()`.** How it feels is seen by
 using it,
+`verify:replies` (CCB-S6-050, D-315): she is heard by her name or a reply to her and by nothing else, an answer
+goes to the question in the message it replies to, in both languages, through the parser, the engine and the
+approval conversation; about ten seconds. **A question she asks goes out with `asks` and `how` in the reply's
+options and never with a state of its own, or no reply can find it; a yes about a member's own words has one door,
+`answerConsent`. A check that answers her replies to her last message (`quotedFromBot`, `quotedText`): a loose yes does
+nothing, and that is not a fault. What a stored item replies to is stored without its words (`withoutQuotedWords`).**
 `verify:asks` (CCB-S6-047, D-312): every step that asks, collected from the pages, with and without a
 script; no window of the browser's own anywhere in the panel; the pictures of channels and groups behind the
 sign-in. **A step that needs a question gets a `Question` (`web/panel/ask.ts`), never a script of its own,

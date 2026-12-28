@@ -70,7 +70,14 @@ import {
   namedThing,
   type NamedThing,
 } from './resolver.js';
-import { ConversationState, type CoinQuestion, type PendingChoice, type PendingConfirmation, readingAllowanceMs } from './state.js';
+import { ConversationState, readingAllowanceMs } from './state.js';
+import {
+  asksForAReply, HerMessages, howLine, isConsentKind, isOpen, isPersonal, isPlainMatter, openFor, placeNamed,
+  withoutHowLines, yesAndRest,
+  type Asked, type AssetOption, type ConsentKind, type HerMessage, type How, type MusicList, type Question,
+  type SentRef, type Topic,
+} from './her-messages.js';
+import { claimReplyHint, releaseReplyHint } from '../db/reply-hints.js';
 import {
   NEAR_MISS_EXCERPT,
   recordNearMiss,
@@ -214,7 +221,8 @@ import { listRecitalChapters } from '../db/recital-chapters.js';
 import { listGroupHistory, questionBehind, repliedToMayBeShown } from '../db/messages.js';
 import { screenLookup } from './lookup-gate.js';
 import { attributionFor } from './attribution.js';
-import { isSomebodysName, whoseConsent } from './consent-target.js';
+import { isSomebodysName, onlyOwnThings, whoseConsent } from './consent-target.js';
+import { describeChatError as describeError } from '../bot/runtime/chat-error.js';
 import type { SearchResult as WebSearchResult } from '../plugins/web-search/providers/types.js';
 import { recordConversation } from './conversation-log.js';
 import {
@@ -264,27 +272,12 @@ export interface MusicOps {
   titleSong(): Promise<{ artist: string; count: number } | null>;
   /** Plays a version of it: the one the words name, else the least played in this room. */
   playTitleSong(groupId: number, words: string): Promise<'sent' | 'busy' | 'empty' | 'send-failed' | 'unavailable'>;
+  /**
+   * The same, with every song sent as a reply to this message (CCB-S6-050). `stillThere` is asked
+   * at the last moment, because a message that was deleted meanwhile is not answered.
+   */
+  inReplyTo?(itemId: number, stillThere: () => boolean): MusicOps;
 }
-
-/**
- * What she last LISTED in a group (CCB-S5-044 follow-up): the context that lets
- * "what's on 2" and "play 3" answer with a number, which is what makes the
- * exchange a conversation rather than a menu. Ten minutes, then a bare number
- * means nothing again - the follow-up-window shape.
- */
-interface MusicListContext {
-  kind: 'playlists' | 'tracks' | 'genre' | 'titleSong';
-  /** Playlist names in shown order, or track (id,title) pairs in shown order. */
-  playlists?: string[];
-  tracks?: { id: number; title: string }[];
-  /** The genre a card just confirmed - the subject a short affirmative takes. */
-  genre?: string;
-  /** She asked which of these was meant, so a title answers as well as a number. */
-  asking?: boolean;
-  expiresAt: number;
-}
-
-const MUSIC_LIST_CONTEXT_MS = 10 * 60_000;
 
 /** "do you have ..." in either language - the ask a genre card answers (D-221). */
 const MUSIC_HAVE_ASK = /(?:do you have|have you got|hast du|gibt es|haben sie)\b/;
@@ -378,6 +371,13 @@ function musicNamesWord(text: string, name: string): boolean {
  */
 const MUSIC_REPLY = { bypassLimit: true } as const;
 
+/** What a reply to this list or card does. */
+function howToTake(list: MusicList): How {
+  if (list.kind === 'genre' || list.kind === 'titleSong') return 'put-on';
+  if (list.kind === 'playlists') return 'look';
+  return list.asking === true ? 'number-title' : 'play';
+}
+
 /** "next" / "another one" / "noch eins", whole-message, with an optional named source. */
 const MUSIC_NEXT_BARE = /^(?:next|another(?:\s+one)?|one\s+more|weiter|noch\s+ein(?:s|en)?|n(?:ae|ä)chste\w*)\b(?:\s+(.{0,60}?))?\s*[!.?]*$/;
 
@@ -436,7 +436,9 @@ export interface InteractionDeps {
     msg: CapturedMessage,
     text: string,
     opts: { quote: boolean } & BotReplyMeta,
-  ) => Promise<void>;
+    // Which message it became, so that an answer to it finds its question. A transport that
+    // cannot say is matched by the words instead (CCB-S6-050).
+  ) => Promise<SentRef | null | void>;
   /** Injectable clock (harness). */
   now?: () => number;
   /** Injectable randomness for retort rotation (harness). */
@@ -729,18 +731,23 @@ interface ReplyOptions {
   /** Appended to the reply on its own line. Part of the reply itself. */
   suffix?: string;
   /**
+   * What this message asks (CCB-S6-050): a new question, or one asked before and now repeated.
+   * It stands open in THIS message, and only a reply to it, or her name and the matter, answers.
+   */
+  asks?: Asked | Question;
+  /** How the question is answered, said in a line of the application's under it. */
+  how?: How;
+  /** What a later "and Tokyo?" in reply to this message is about. */
+  topic?: Topic;
+  /** Filed under this instead of the line's own category. */
+  category?: ReplyCategory;
+  /**
    * THE FOOT (CCB-S6-029, D-292): what the application puts UNDER her words, each on its own
    * line, last of all. Where the answer is from and what it is worth, and nothing else. In
    * SimpleX it reads like any other line; the archive keeps which lines these are, so the
    * website can set them small. A new line of this kind goes here and never into the text.
    */
   foot?: readonly string[];
-  /**
-   * Never quote, whatever `replyMode` says (CCB-S3-003 §1). Set on the consent
-   * confirmation prompts: they may carry a name prefix so the member knows the
-   * prompt is theirs, but must not repeat their message back at the group.
-   */
-  neverQuote?: boolean;
 }
 
 /** The foot as it is sent, or ''. */
@@ -756,10 +763,13 @@ function footText(opts: ReplyOptions): string {
  */
 function matchChoice(
   instruction: string,
-  choice: PendingChoice,
-): PendingChoice['options'][number] | undefined {
+  choice: { options: readonly AssetOption[] },
+): AssetOption | undefined {
   const t = instruction.trim().toLowerCase();
   if (!t) return undefined;
+  // "The second one" names it as well as "2" does.
+  const place = placeNamed(t, choice.options.length);
+  if (place !== null) return choice.options[place - 1];
   // The WHOLE message must be the number. `Number.parseInt` reads a prefix, so
   // "2 min" and "1x" used to select an option and write a permanent global pin
   // out of somebody saying how long something would take.
@@ -982,30 +992,46 @@ const FEATURES_TTL_MS = 15_000;
 /** How long "she just told me where she runs" stays live for a follow-up. */
 const SELF_TOPIC_MS = 3 * 60_000;
 
-/** How long a plain "yes" still takes her offer to look something up. */
-const OFFER_YES_MS = 10 * 60_000;
-/** How long an offer can be taken by replying to it. After that the archive is asked. */
-const OFFER_KEPT_MS = 60 * 60_000;
-const OFFERS_KEPT = 20;
+/** How long an answer WITHOUT a reply still takes an offer or a list, where that is allowed. */
+const WITHOUT_REPLY_MS = 10 * 60_000;
+/** A hint is only for somebody who goes on at once. */
+const HINT_WITHIN_MS = 120_000;
 /** The most of a replied-to message she is given. */
 const REPLIED_TO_CHARS = 1200;
 
-/** An offer she made to look something up (CCB-S6-041, D-305). */
-interface LookupOffer {
-  memberId: string;
-  /** What goes to the search, and what the answer is worded to. */
-  query: string;
-  asked: string;
+/** A question about a member's own words, as the methods that act on it take it. */
+interface ConsentQuestion {
+  kind: ConsentKind;
+  intent: Extract<Intent, 'PUBLISH' | 'UNPUBLISH'>;
+  extrasOnly?: boolean | undefined;
   lang: string;
-  /** What she said when she offered, to know a reply to it by. */
-  said: string;
-  /** What the question itself replied to, so the answer still knows. */
-  context: Pick<CapturedMessage, 'quoted' | 'quotedText' | 'quotedFromBot'>;
-  /** The message the question stood in. If that is deleted, the offer is gone with it. */
-  itemId: number;
-  at: number;
-  /** Nothing else was said by this member since, so a bare yes can only mean this. */
-  fresh: boolean;
+  /** The open question itself, closed once it was acted on. Absent for a slash command. */
+  question?: Question;
+}
+
+/** How long a message was on its way, from what the core says of both moments. */
+function delayOf(msg: CapturedMessage): number {
+  if (msg.arrivedAt === undefined) return 0;
+  const delay = Date.parse(msg.arrivedAt) - Date.parse(msg.sentAt);
+  return Number.isFinite(delay) && delay > 0 ? delay : 0;
+}
+
+/** Words before a comma that call nobody. */
+const GOING_ON = new Set(['and', 'ok', 'okay', 'so', 'but', 'well', 'hm', 'hmm', 'yes', 'no', 'thanks', 'cool', 'und', 'aber', 'also', 'ja', 'nein', 'danke', 'gut', 'naja']);
+/** "And Tokyo?", "what about the other one?": a question that hangs on the last answer. */
+const GOES_ON_ASKING = /^\s*(?:and|und|what about|how about|was ist mit|wie ist es mit|wie sieht es mit)(?![\p{L}\p{N}])/iu;
+
+/** "14 minutes", "2 hours", "3 days": how late a message came. */
+function inWords(ms: number, lang: string): string {
+  const de = lang.toLowerCase().startsWith('de');
+  const minutes = Math.round(ms / 60_000);
+  const [n, one, many] =
+    minutes < 90
+      ? [minutes, de ? 'Minute' : 'minute', de ? 'Minuten' : 'minutes']
+      : minutes < 48 * 60
+        ? [Math.round(minutes / 60), de ? 'Stunde' : 'hour', de ? 'Stunden' : 'hours']
+        : [Math.round(minutes / 1440), de ? 'Tag' : 'day', de ? 'Tage' : 'days'];
+  return `${String(n)} ${n === 1 ? one : many}`;
 }
 
 /** How long a deletion is remembered. Far longer than any reply takes to compose. */
@@ -1014,6 +1040,12 @@ const DELETED_MEMORY_MS = 10 * 60_000;
 /** A weather message nobody addressed to her: it opens with the subject, or it asks. */
 const WEATHER_UNADDRESSED =
   /^(?:weather|wetter|forecast|what|how|is|will|wie|was|regnet|schneit)(?![\p{L}\p{N}])|\?\s*$/iu;
+
+/** How an answer reached her: as a reply to her message, with her name, or with neither. */
+type AnswerWay = 'reply' | 'name' | 'loose';
+
+/** What a member said to a question about their own words. */
+type ConsentAnswer = 'yes' | 'no' | 'hide' | 'delete';
 
 export class InteractionEngine {
   private readonly state = new ConversationState();
@@ -1031,6 +1063,8 @@ export class InteractionEngine {
   /** IANA zone the server runs in, told to her with the time (CCB-S4-036). */
   private readonly timeZone: string;
   private readonly random: () => number;
+  /** Her own messages, and what stands open in them (CCB-S6-050). */
+  private readonly her = new HerMessages();
 
   constructor(private readonly deps: InteractionDeps) {
     this.now = deps.now ?? ((): number => Date.now());
@@ -1061,7 +1095,7 @@ export class InteractionEngine {
     this.handledCategory = null;
     const s = this.deps.settings();
     if (!s.naturalAddressing) return false;
-    this.ageOffers(msg, s);
+    this.heard(msg, s);
     // Media and files are content, never instructions — a caption that happens
     // to say "publish me" is not a consent decision.
     if (msg.type !== 'text' || msg.file) return false;
@@ -1082,7 +1116,7 @@ export class InteractionEngine {
       await this.answerHelp(
         msg,
         s,
-        this.replyLanguage(msg, s, msg.text, undefined, this.now()),
+        this.replyLanguage(msg, s, msg.text, this.now()),
         msg.text.trim(),
       );
       return true;
@@ -1109,7 +1143,7 @@ export class InteractionEngine {
       // member's search request publish as ordinary chat past a switch the operator had
       // turned off. It simply does not speak.
       if (!this.answersGroupCommands(msg.groupId)) return true;
-      const searchLang = this.replyLanguage(msg, s, msg.text, undefined, this.now());
+      const searchLang = this.replyLanguage(msg, s, msg.text, this.now());
       const query = (slashSearch[1] ?? '').trim();
       if (!query) {
         // A bare `/search` is a member who knows the command and not the shape of it.
@@ -1141,7 +1175,7 @@ export class InteractionEngine {
       if (word === 'publish' || word === 'unpublish') return false;
       const now = this.now();
       this.state.prune(now);
-      const slashLang = this.replyLanguage(msg, s, msg.text, undefined, now);
+      const slashLang = this.replyLanguage(msg, s, msg.text, now);
       const forced = SLASH_INTENTS[word];
       if (forced !== undefined) {
         // One bot speaks for a group (D-182), and the other still classifies the message.
@@ -1154,7 +1188,7 @@ export class InteractionEngine {
       if (word === 'hide' || word === 'delete') {
         this.handledCategory = 'confirmation';
         if (!this.answersGroupCommands(msg.groupId)) return true;
-        return this.slashChoice(msg, s, slashLang, word, now);
+        return this.slashChoice(msg, s, slashLang, word);
       }
       // ── AN UNKNOWN COMMAND GETS ONE SHORT LINE (CCB-S6-024, D) ──────────
       //
@@ -1173,6 +1207,9 @@ export class InteractionEngine {
     const now = this.now();
     this.state.prune(now);
 
+    // Whose turn it is comes from the message: her name in it, or the message it replies to
+    // (CCB-S6-050). The clock decides only for a bot that is set to go on without a reply.
+    //
     // A FORWARDED message is content someone is sharing, not someone speaking to
     // her (CCB-S3-005 §1). This guard is not cosmetic: a forwarded announcement
     // whose first words are her name and which quotes the commands it documents
@@ -1213,8 +1250,15 @@ export class InteractionEngine {
       instruction = msg.text;
       explicit = true;
       strong = s.addressing.strongSignalReply;
-    } else if (inWindow || this.musicCardLive(msg.groupId, now) || this.freshOffer(msg) !== null) {
-      // Mid-conversation (§2).
+    } else if (
+      s.goesOn === 'window' &&
+      // A reply to somebody else's message is said to them, and a late one belongs to a moment
+      // that is over.
+      !this.repliesTo(msg) &&
+      this.lateBy(msg, s) === 0 &&
+      (inWindow || this.musicCardLive(msg.groupId, now) || this.freshOffer(msg) !== null)
+    ) {
+      // Mid-conversation (§2), for a bot that listens without a reply for a while.
       //
       // ── A LIVE MUSIC CARD HOLDS THE DOOR OPEN TOO (CCB-S5-048, D-233) ────
       //
@@ -1242,7 +1286,7 @@ export class InteractionEngine {
           this.noteNearMiss(msg, s, now, 'strict-mode-no-greeting', relaxed.instruction, undefined);
         }
       }
-      return false;
+      return this.leftAlone(msg, s, now);
     }
 
     // Arriving inside the window is a strong signal in its own right, whichever
@@ -1260,10 +1304,14 @@ export class InteractionEngine {
   /** May this be a consent request or an answer to one she asked (CCB-S6-015)? */
   mayBeConsent(msg: CapturedMessage): boolean {
     if (msg.type !== 'text' || msg.file) return false;
-    return (
-      this.state.getPending(msg.groupId, msg.senderMemberId, this.now()) !== undefined ||
-      mentionsConsent(msg.text)
-    );
+    if (this.her.openConsent(msg.groupId, msg.senderMemberId, this.sentAt(msg)) !== undefined) return true;
+    if (mentionsConsent(msg.text)) return true;
+    // An answer to a question that is over is still part of that exchange, also after a restart.
+    if (!msg.quotedFromBot) return false;
+    const about = this.her.repliedTo(msg)?.question?.asked;
+    return about === undefined
+      ? asksForAReply(msg.quotedText ?? '')
+      : isConsentKind(about.kind) || about.kind === 'approval' || about.kind === 'hint';
   }
 
   isExplicitAddress(msg: CapturedMessage): boolean {
@@ -1271,6 +1319,501 @@ export class InteractionEngine {
     if (!s.naturalAddressing) return false;
     if (msg.type !== 'text' || msg.file) return false;
     return detectAddress(msg.text, s).kind !== 'none';
+  }
+
+  /* ── An answer and its question (CCB-S6-050, D-315) ────────────────────── */
+
+  /** Does this message reply to one, whoever wrote it? */
+  private repliesTo(msg: CapturedMessage): boolean {
+    return msg.quoted !== undefined || msg.quotedText !== undefined;
+  }
+
+  /** When the member said it, on this machine's clock. An answer is judged by that moment. */
+  private sentAt(msg: CapturedMessage): number {
+    return this.now() - delayOf(msg);
+  }
+
+  /** How late it came, in milliseconds, or 0 when it did not. */
+  private lateBy(msg: CapturedMessage, s: InteractionSettings): number {
+    const delay = delayOf(msg);
+    return delay >= s.lateAfterMinutes * 60_000 ? delay : 0;
+  }
+
+  /** Who wrote here last, and when it reached her. For the hint, which never breaks into a talk. */
+  private readonly lastHeard = new Map<number, Map<string, number>>();
+  /** When a member last said something that was no yes. After that a bare yes takes no offer. */
+  private readonly movedOn = new Map<string, number>();
+
+  private heard(msg: CapturedMessage, s: InteractionSettings): void {
+    const now = this.now();
+    const room = this.lastHeard.get(msg.groupId) ?? new Map<string, number>();
+    room.set(msg.senderMemberId, now);
+    for (const [member, at] of room) if (now - at > 60 * 60_000) room.delete(member);
+    this.lastHeard.set(msg.groupId, room);
+    const key = `${String(msg.groupId)}:${msg.senderMemberId}`;
+    if (!this.saysYesToHer(msg, s)) this.movedOn.set(key, now);
+    if (this.movedOn.size > 2000) {
+      for (const [k, at] of this.movedOn) if (now - at > WITHOUT_REPLY_MS) this.movedOn.delete(k);
+    }
+  }
+
+  /**
+   * Is this an answer to that question? Predicates over the text and nothing else, so what is
+   * no answer goes on as an ordinary message and nobody is ever trapped in a question.
+   */
+  private async answers(asked: Asked, text: string, s: InteractionSettings): Promise<boolean> {
+    switch (asked.kind) {
+      case 'consent':
+      case 'restoreConfirm':
+      case 'revokeChoice':
+      case 'deleteConfirm':
+        return this.consentAnswer(asked.kind, text, s) !== null;
+      case 'approval':
+        return this.matchesList(text, s.affirmations) || this.matchesList(text, s.declines) || placeNamed(text, 9) !== null;
+      case 'asset':
+        return matchChoice(text, asked) !== undefined;
+      case 'coin':
+        return this.coinAnswer(text, s) !== null;
+      case 'offer':
+        return takesTheOffer(text, (t) => this.matchesList(t, s.affirmations));
+      case 'music': {
+        const { list } = asked;
+        if (list.kind === 'genre' || list.kind === 'titleSong') {
+          return MUSIC_AFFIRMATIVE.test(text.toLowerCase().trim()) || (this.matchesList(text, s.affirmations) && isPlainMatter(text));
+        }
+        return this.placeIn(list, text) !== null || (list.asking === true && (await this.answersWhich(list, text)) !== null);
+      }
+      case 'hint':
+        return asked.about?.question ? this.answers(asked.about.question.asked, text, s) : false;
+    }
+  }
+
+  /** The place in one of her lists that a message names, or null. */
+  private placeIn(list: MusicList, text: string): number | null {
+    return placeNamed(text, (list.kind === 'playlists' ? list.playlists : list.tracks)?.length ?? 0, list.taken);
+  }
+
+  /**
+   * What an answer says to a question about a member's own words. A no counts first, whatever the
+   * question: nothing may be harder to stop than to start. A yes with a doubt in it is none.
+   */
+  private consentAnswer(kind: ConsentKind, text: string, s: InteractionSettings): ConsentAnswer | null {
+    if (this.matchesList(text, s.declines)) return 'no';
+    // ONLY the word itself, and read before anything else could take it for something of its own.
+    if (kind === 'revokeChoice' || kind === 'deleteConfirm') {
+      if (this.matchesLiteral(text, s.deleteWords)) return 'delete';
+      if (kind === 'revokeChoice' && this.matchesList(text, s.hideWords)) return 'hide';
+    }
+    return this.matchesList(text, s.affirmations) && isPlainMatter(text) ? 'yes' : null;
+  }
+
+  /**
+   * "Cinderella, yes, publish me": an answer without a reply. It counts only when it says what
+   * it is about, because a bare yes could be to anything (CCB-S6-050).
+   */
+  private async consentByName(
+    asked: Extract<Asked, { kind: ConsentKind }>,
+    msg: CapturedMessage,
+    text: string,
+    s: InteractionSettings,
+  ): Promise<ConsentAnswer | null> {
+    const said = yesAndRest(text, {
+      yes: (w) => this.matchesList(w, s.affirmations),
+      no: (w) => this.matchesList(w, s.declines),
+    });
+    if (said && !said.yes) return mentionsConsent(said.rest) || this.namesOwn(said.rest, s.deleteWords) ? 'no' : null;
+    const rest = said?.rest ?? text;
+    if (!isPlainMatter(rest) || whoseConsent(rest, undefined, msg.senderDisplayName).whose !== 'own') return null;
+    if (asked.kind === 'revokeChoice') {
+      // Hiding or deleting names itself; deleting is asked about once more all the same.
+      if (this.namesOwn(rest, s.hideWords)) return 'hide';
+      return this.namesOwn(rest, s.deleteWords) ? 'delete' : null;
+    }
+    if (!said) return null;
+    if (asked.kind === 'deleteConfirm') return this.namesOwn(rest, s.deleteWords) ? 'delete' : null;
+    const meant = await ruleResolver.resolve(rest, {
+      threshold: s.confidenceThreshold,
+      defaultLanguage: s.defaultLanguage,
+      intents: ['PUBLISH', 'UNPUBLISH', 'RESTORE'],
+    });
+    return meant.intent === (asked.kind === 'restoreConfirm' ? 'RESTORE' : asked.intent) ? 'yes' : null;
+  }
+
+  /** One of these words, and beside it nothing but the member's own things. */
+  private namesOwn(text: string, choice: readonly string[]): boolean {
+    const words = normTokens(text);
+    const chosen = choice.map((c) => normTokens(c)).filter((c) => c.length === 1).map((c) => c[0]);
+    return words.length <= 8 && words.some((w) => chosen.includes(w)) && onlyOwnThings(words.filter((w) => !chosen.includes(w)));
+  }
+
+  private coinAnswer(text: string, s: InteractionSettings): ReturnType<typeof readCoinAnswer> {
+    return readCoinAnswer(
+      text,
+      (t) => this.matchesList(t, s.affirmations),
+      (t) => this.matchesList(t, s.declines),
+    );
+  }
+
+  /**
+   * Takes a message as the answer to the question it belongs to. True when it was one, whatever
+   * came of it.
+   *
+   *   A REPLY belongs to the message it replies to, and to no other, however late it comes and
+   *   whatever was said in between.
+   *   WITH HER NAME it may take the one question that is open to this member. Two of them, and
+   *   she asks which. A yes about their own words has to say so.
+   *   WITH NEITHER it takes a list or an offer of a moment ago, for a bot set to listen that way,
+   *   and never anything about consent.
+   */
+  private async takeAnswer(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    text: string,
+    how: AnswerWay,
+    now: number,
+  ): Promise<boolean> {
+    const at = this.sentAt(msg);
+    if (how === 'reply') return this.takeReply(msg, s, text, at, now);
+
+    const { groupId, senderMemberId: member } = msg;
+    const consent = this.her.openConsent(groupId, member, at);
+    const about = consent?.question?.asked;
+    if (consent && about && isConsentKind(about.kind) && how === 'name') {
+      const asked = about as Extract<Asked, { kind: ConsentKind }>;
+      const said = await this.consentByName(asked, msg, text, s);
+      if (said !== null) return this.answerConsent(msg, s, consent, said);
+    }
+    // "Cinderella, yes" in reply to somebody else is about what they wrote.
+    if (this.repliesTo(msg)) return false;
+
+    // The approval conversation has had its turn before this engine; what is left of it here is
+    // a yes that does not say what about.
+    const bare = [consent, this.her.open(groupId, at, (q, m) => m.memberId === member && q.asked.kind === 'approval').at(-1)]
+      .filter((m): m is HerMessage => m !== undefined);
+    let onConsent: HerMessage | null = null;
+    // One that names a matter is no bare yes: what it asks for is read further down.
+    for (const m of bare) {
+      if (m.question && !mentionsConsent(text) && (await this.answers(m.question.asked, text, s))) onConsent = m;
+    }
+
+    const takers: HerMessage[] = [];
+    for (const m of this.her.open(groupId, at, (q) => !isConsentKind(q.asked.kind) && q.asked.kind !== 'approval' && q.asked.kind !== 'hint')) {
+      const asked = m.question?.asked;
+      if (!asked || !this.mayTake(asked, m, msg, how, now) || !(await this.answers(asked, text, s))) continue;
+      takers.push(m);
+    }
+    if (onConsent !== null) {
+      if (how === 'loose') return this.leftAlone(msg, s, now);
+      const word = onConsent.question?.asked.kind;
+      const no = this.matchesList(text, s.declines);
+      // Nothing is done on a bare no either, and nothing needs saying: nothing happens.
+      if (no && takers.length === 0) return false;
+      this.handledCategory = 'confirmation';
+      if (takers.length > 0) await this.reply(msg, s, this.langOf(onConsent), 'whichQuestion', {});
+      else await this.sayHowToAnswer(msg, s, onConsent, word === 'approval');
+      return true;
+    }
+    const newest = takers.at(-1);
+    if (!newest) return false;
+    // Of two lists the last one shown is meant. Of a list and an offer nobody can say.
+    if (how === 'name' && takers.some((m) => m.question?.asked.kind !== newest.question?.asked.kind)) {
+      this.handledCategory = 'confirmation';
+      await this.reply(msg, s, this.langOf(newest), 'whichQuestion', {});
+      return true;
+    }
+    return this.act(msg, s, newest, text, now);
+  }
+
+  /** May an answer that is no reply take this? Decided before it is read. */
+  private mayTake(asked: Asked, m: HerMessage, msg: CapturedMessage, how: AnswerWay, now: number): boolean {
+    if (how === 'loose' && now - m.at > WITHOUT_REPLY_MS) return false;
+    if (asked.kind === 'offer') return this.stillOnOffer(m, msg.senderMemberId, now);
+    if (asked.kind !== 'music') return m.memberId === msg.senderMemberId;
+    return this.musicListMeant(msg, now)?.message === m;
+  }
+
+  /** Nothing else was said by this member since, so a yes can only mean this offer. */
+  private stillOnOffer(m: HerMessage, memberId: string, now: number): boolean {
+    const moved = this.movedOn.get(`${String(m.groupId)}:${memberId}`) ?? 0;
+    return m.memberId === memberId && moved <= m.at && now - m.at < WITHOUT_REPLY_MS;
+  }
+
+  private langOf(m: HerMessage): string {
+    return m.question?.lang ?? m.lang;
+  }
+
+  private async takeReply(msg: CapturedMessage, s: InteractionSettings, text: string, at: number, now: number): Promise<boolean> {
+    let m = this.her.repliedTo(msg);
+    if (m?.question?.asked.kind === 'hint') {
+      // They did what the hint said and swiped the hint. It leads on to what it was about,
+      // except for a yes about their own words: that goes to that question itself.
+      const about = m.question.asked.about;
+      if (!about?.question || !(await this.answers(about.question.asked, text, s))) return false;
+      const { kind } = about.question.asked;
+      if (isConsentKind(kind) || kind === 'approval') {
+        this.handledCategory = 'confirmation';
+        await this.sayHowToAnswer(msg, s, about, kind === 'approval');
+        return true;
+      }
+      m = about;
+    }
+    if (m === null) return this.replyToAForgottenOne(msg, s, text, now);
+    const { question } = m;
+    if (question === null || !(await this.answers(question.asked, text, s))) return false;
+    const { kind } = question.asked;
+    const personal = isPersonal(kind);
+    if (personal && m.memberId !== msg.senderMemberId) {
+      this.handledCategory = 'confirmation';
+      log.info(`Interaction: ${msg.senderMemberId} answered a question that was asked of somebody else; did nothing.`);
+      await this.reply(msg, s, this.replyLanguage(msg, s, text, now), 'questionNotYours', {});
+      return true;
+    }
+    // An approval that is still open was answered before this engine was asked.
+    if (kind === 'approval' || !isOpen(question, at)) return this.sayItIsOver(msg, s, question.lang, personal);
+    return this.act(msg, s, m, text, now);
+  }
+
+  /**
+   * A reply to a message of hers from before a restart. No question is open any more, so nothing
+   * is done on one. An offer to search is the exception, because what it was for stands in the
+   * archive beside it, and a search changes nothing.
+   */
+  private async replyToAForgottenOne(msg: CapturedMessage, s: InteractionSettings, text: string, now: number): Promise<boolean> {
+    const quote = msg.quotedText ?? '';
+    const offered = offersLookup(quote);
+    if (offered && this.mayLookUp() && takesTheOffer(text, (t) => this.matchesList(t, s.affirmations))) {
+      const before = await this.askedBefore(msg, s);
+      if (before !== null) {
+        const lang = this.replyLanguage({ ...msg, text: before.asked, quotedFromBot: false }, s, before.asked, now);
+        if (this.sentAt(msg) - before.answeredAt.getTime() > openFor('offer')) return this.sayItIsOver(msg, s, lang, false);
+        return this.lookUpFor(msg, s, lang, {
+          query: before.asked, asked: before.asked, context: { quoted: undefined, quotedText: undefined, quotedFromBot: false },
+        });
+      }
+    }
+    if (!asksForAReply(quote)) return false;
+    const answer =
+      this.matchesList(text, s.affirmations) || this.matchesList(text, s.declines) || this.matchesList(text, s.hideWords) ||
+      this.matchesLiteral(text, s.deleteWords) || placeNamed(text, 9) !== null;
+    if (!answer) return false;
+    return this.sayItIsOver(msg, s, this.replyLanguage({ ...msg, text: quote }, s, quote, now), true);
+  }
+
+  private async sayItIsOver(msg: CapturedMessage, s: InteractionSettings, lang: string, consent: boolean): Promise<boolean> {
+    this.handledCategory = 'confirmation';
+    log.info('Interaction: an answer came to a question that is no longer open; did nothing.');
+    await this.reply(msg, s, lang, 'questionOver', {}, consent ? {} : { category: 'help' });
+    return true;
+  }
+
+  /** What to say with her name, for a question that a bare yes cannot answer. */
+  private async sayHowToAnswer(msg: CapturedMessage, s: InteractionSettings, m: HerMessage, approval: boolean): Promise<void> {
+    const lang = this.langOf(m);
+    const de = lang.toLowerCase().startsWith('de');
+    const asked = m.question?.asked;
+    const say = approval
+      ? de ? 'ja, veröffentliche das' : 'yes, publish this'
+      : asked?.kind === 'restoreConfirm'
+        ? de ? 'ja, stelle meine Worte wieder her' : 'yes, restore my posts'
+        : asked?.kind === 'revokeChoice'
+          ? de ? 'verbergen' : 'hide my posts'
+          : asked?.kind === 'deleteConfirm'
+            ? de ? 'ja, meine Beiträge löschen' : 'yes, delete my posts'
+            : asked?.kind === 'consent' && asked.intent === 'UNPUBLISH'
+              ? de ? 'ja, nimm mich raus' : 'yes, unpublish me'
+              : de ? 'ja, veröffentliche mich' : 'yes, publish me';
+    await this.reply(msg, s, lang, 'consentHow', { say });
+  }
+
+  /** The answer is one, the question is open, and it is this member's to give. */
+  private async act(msg: CapturedMessage, s: InteractionSettings, m: HerMessage, text: string, now: number): Promise<boolean> {
+    const question = m.question;
+    if (!question) return false;
+    const { asked, lang } = question;
+    switch (asked.kind) {
+      case 'consent':
+      case 'restoreConfirm':
+      case 'revokeChoice':
+      case 'deleteConfirm': {
+        const said = this.consentAnswer(asked.kind, text, s);
+        return said === null ? false : this.answerConsent(msg, s, m, said);
+      }
+      case 'asset': {
+        const picked = matchChoice(text, asked);
+        if (!picked || !this.deps.prices?.()) return false;
+        question.ended = 'answered';
+        this.handledCategory = 'disambiguation';
+        // The pick is written with the price and not before it.
+        return this.answerPrice(msg, s, lang, { base: asked.symbol }, now, false, '', {
+          symbol: asked.symbol, option: picked, provider: picked.provider,
+        });
+      }
+      case 'coin':
+        this.handledCategory = 'disambiguation';
+        return this.settleCoinQuestion(msg, s, text, question, asked, now);
+      case 'offer':
+        question.ended = 'answered';
+        if (this.deletedItems.has(`${String(msg.groupId)}:${String(asked.askedItemId)}`) || !this.mayLookUp()) {
+          return this.sayItIsOver(msg, s, lang, false);
+        }
+        return this.lookUpFor(msg, s, lang, asked);
+      case 'music': {
+        // One more yes would put on one more song.
+        if (asked.list.kind === 'genre' || asked.list.kind === 'titleSong') question.ended = 'answered';
+        this.handledCategory = null;
+        const place = this.placeIn(asked.list, text);
+        if (place !== null) asked.list.taken = [...(asked.list.taken ?? []), place];
+        const said = place === null ? text : /^(?:play|spiel|put|leg)/i.test(text.trim()) ? `play ${String(place)}` : String(place);
+        return this.answerMusicSafely(msg, s, lang, said, asked.list);
+      }
+      case 'approval':
+      case 'hint':
+        return false;
+    }
+  }
+
+  /** Her offer to look something up, taken. */
+  private async lookUpFor(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    lang: string,
+    offer: Pick<Extract<Asked, { kind: 'offer' }>, 'query' | 'asked' | 'context'>,
+  ): Promise<boolean> {
+    this.handledCategory = MEMBER_CATEGORY_FOR_INTENT['LOOKUP'] ?? null;
+    log.info('Interaction: her offer to look something up was taken');
+    return this.answerLookup({ ...msg, ...offer.context, text: offer.asked }, s, lang, { query: offer.query }, offer.asked);
+  }
+
+  /** What a member said to a question about their own words. */
+  private async answerConsent(msg: CapturedMessage, s: InteractionSettings, m: HerMessage, said: ConsentAnswer): Promise<boolean> {
+    const question = m.question;
+    if (!question || !isConsentKind(question.asked.kind)) return false;
+    const asked = question.asked as Extract<Asked, { kind: ConsentKind }>;
+    const pending: ConsentQuestion = { ...asked, lang: question.lang, question };
+    this.handledCategory = 'confirmation';
+    if (said === 'no') {
+      question.ended = 'answered';
+      // Declining the destruction leaves the content hidden, which is where the revocation
+      // already put it. "Cancelled" alone would leave the member unsure what state they are in.
+      if (asked.kind === 'deleteConfirm' || asked.kind === 'revokeChoice') return this.chooseHideNow(msg, s, pending);
+      await this.reply(msg, s, pending.lang, 'cancelled', {});
+      return true;
+    }
+    switch (asked.kind) {
+      case 'deleteConfirm':
+        if (said === 'delete') return this.performDelete(msg, s, pending);
+        // A yes is never enough here. She asks for the word again, and it is the same question.
+        await this.reply(msg, s, pending.lang, 'deleteNeedsWord', {}, { asks: question, how: 'delete-no' });
+        return true;
+      case 'revokeChoice':
+        if (said === 'delete') return this.askDeleteConfirmation(msg, s, pending);
+        if (said === 'hide') return this.chooseHideNow(msg, s, pending);
+        // A bare "yes" names neither. There is no default (§A.1).
+        await this.reply(msg, s, pending.lang, 'revokeChoice', {}, { asks: question, how: 'hide-delete' });
+        return true;
+      case 'restoreConfirm':
+        question.ended = 'answered';
+        return this.performRestore(msg, s, pending.lang);
+      case 'consent':
+        return this.performConsentChange(msg, s, pending);
+    }
+  }
+
+  /* ── What is not said to her (CCB-S6-050) ──────────────────────────────── */
+
+  /**
+   * A message with neither her name nor a reply to her. She does nothing on it, ever. A yes to a
+   * question about the member's own words stays out of the public stream all the same, and
+   * somebody who plainly goes on talking with her is told once how that is done.
+   */
+  private async leftAlone(msg: CapturedMessage, s: InteractionSettings, now: number): Promise<boolean> {
+    if (this.repliesTo(msg) || msg.forwarded) return false;
+    let about: HerMessage | null = null;
+    let consentTalk = false;
+    for (const m of this.her.open(msg.groupId, this.sentAt(msg), (q, h) => h.memberId === msg.senderMemberId && q.asked.kind !== 'hint')) {
+      if (!m.question || !(await this.answers(m.question.asked, msg.text, s))) continue;
+      about = m;
+      if (isConsentKind(m.question.asked.kind) || m.question.asked.kind === 'approval') consentTalk = true;
+    }
+    const hinted = this.lateBy(msg, s) === 0 && this.goesOnWithHer(msg, now, about) && (await this.hint(msg, s, now, about));
+    if (consentTalk) this.handledCategory = 'confirmation';
+    return consentTalk || hinted;
+  }
+
+  /**
+   * Is this plainly the next thing said to her? She spoke last and to this member, just now, and
+   * nobody else has written since they asked. And the words are an answer to what she asked, or
+   * a question put to her.
+   */
+  private goesOnWithHer(msg: CapturedMessage, now: number, about: HerMessage | null): boolean {
+    const last = this.her.last(msg.groupId);
+    if (!last || last.memberId !== msg.senderMemberId || now - last.at > HINT_WITHIN_MS + readingAllowanceMs(last.text)) return false;
+    for (const [member, at] of this.lastHeard.get(msg.groupId) ?? []) {
+      if (member !== msg.senderMemberId && at >= last.askedAt) return false;
+    }
+    if (about !== null) return true;
+    // "Bob, what do you think?" is said to Bob.
+    const called = /^\s*@?([\p{L}\p{N}_.'-]+)\s*[,:]/u.exec(msg.text)?.[1];
+    if (msg.text.includes('@') || (called !== undefined && !GOING_ON.has(fold(called)))) return false;
+    return msg.text.length <= 300 && /\?\s*$/u.test(msg.text) && (SPEAKS_TO_HER.test(msg.text) || GOES_ON_ASKING.test(msg.text));
+  }
+
+  private async hint(msg: CapturedMessage, s: InteractionSettings, now: number, about: HerMessage | null): Promise<boolean> {
+    try {
+      if (!(await claimReplyHint(this.deps.db, msg.senderMemberId, new Date(now)))) return false;
+    } catch (error) {
+      // Said twice is worse than not said: without the record there is no hint.
+      log.warn(`Interaction: could not read who was told how to go on (${error instanceof Error ? error.message : String(error)}); saying nothing.`);
+      return false;
+    }
+    const lang = about ? this.langOf(about) : (this.her.last(msg.groupId)?.lang ?? this.replyLanguage(msg, s, msg.text, now));
+    const kind = about?.question?.asked.kind;
+    const sent = await this.reply(msg, s, lang, 'replyHint', {}, {
+      asks: { kind: 'hint', about },
+      openWindow: false,
+      // Beside a question about their words it is part of that exchange, and never public.
+      ...(kind !== undefined && (isConsentKind(kind) || kind === 'approval') ? { category: 'consent' as const } : {}),
+    });
+    if (sent) return true;
+    await releaseReplyHint(this.deps.db, msg.senderMemberId).catch(() => undefined);
+    return false;
+  }
+
+  /** What this message says after her name, or null when it does not begin with it. */
+  afterHerName(msg: CapturedMessage): string | null {
+    const address = detectAddress(msg.text, this.deps.settings());
+    return address.kind === 'wake' ? address.instruction : null;
+  }
+
+  /** The approval conversation's loose answer: the same hint, and never more than that. */
+  async hintToReply(msg: CapturedMessage): Promise<void> {
+    await this.leftAlone(msg, this.deps.settings(), this.now());
+  }
+
+  /** A message of hers that did not come from this engine, and what it asks, if anything. */
+  noteSent(msg: CapturedMessage, sent: SentRef | null, text: string, lang: string, asks: Asked | null): void {
+    this.remember(msg, sent, text, lang, null, asks);
+  }
+
+  private remember(msg: CapturedMessage, sent: SentRef | null, text: string, lang: string, topic: Topic | null, asks: Asked | Question | null): void {
+    const now = this.now();
+    this.her.note({
+      groupId: msg.groupId,
+      memberId: msg.senderMemberId,
+      itemId: sent?.itemId ?? null,
+      sharedId: sent?.sharedId ?? null,
+      text,
+      lang,
+      at: now,
+      askedAt: this.lastHeard.get(msg.groupId)?.get(msg.senderMemberId) ?? now,
+      topic,
+      question:
+        asks === null
+          ? null
+          : 'expiresAt' in asks
+            ? asks
+            : { asked: asks, lang, expiresAt: now + openFor(asks.kind), ended: null },
+    });
   }
 
   /* ── Dispatch ──────────────────────────────────────────────────────────── */
@@ -1292,97 +1835,17 @@ export class InteractionEngine {
     // Warm the feature list once per message, so the prompt facts below are read from it
     // synchronously and every lane tells her the same thing about herself.
     await this.features();
-    const pending = this.state.getPending(msg.groupId, msg.senderMemberId, now);
     // The language of THIS message, decided before anything is resolved, so the
     // not-understood reply is covered too (§6). It is refined AFTER resolution when
     // a keyword set matched, which is authoritative (CCB-S3-005 Addendum A).
-    let lang = this.replyLanguage(msg, s, instruction, pending, now);
+    let lang = this.replyLanguage(msg, s, instruction, now);
 
-    // ── HER OFFER TO LOOK SOMETHING UP IS KEPT (CCB-S6-041, D-305) ────────
+    // ── AN ANSWER GOES TO ITS QUESTION, BEFORE ANYTHING ELSE (CCB-S6-050, D-315) ──
     //
-    // FIRST, because an offer that still stands is by construction the last thing she said to
-    // this member: anything else they wrote ended it. So a yes that could mean this can not mean
-    // an older question about publishing, and nothing is published on a yes that meant a search.
-    // A reply to the consent question itself names that question and never comes here.
-    const offer = forced === undefined && this.mayLookUp() ? await this.offerTaken(msg, s, now) : null;
-    if (offer !== null) {
-      this.handledCategory = MEMBER_CATEGORY_FOR_INTENT['LOOKUP'] ?? null;
-      log.info('Interaction: her offer to look something up was taken');
-      return this.answerLookup(
-        { ...msg, ...offer.context, text: offer.asked },
-        s,
-        offer.lang,
-        { query: offer.query },
-        offer.asked,
-      );
-    }
-
-    // An outstanding offer is answered before anything else is considered.
-    //
-    // The acceptance rule comes from the OFFER, not from this site (CCB-S3-013).
-    // Putting a destructive offer into the same slot and then checking its kind
-    // afterwards would not be enough: the affirmation branch has to be the thing
-    // that is conditional, or "yes", "ok", "sure", "klar" would each complete a
-    // destruction before any later check ran.
-    if (pending) {
-      // A decline always cancels, whatever the offer is. Nothing destructive may
-      // ever be harder to stop than to start.
-      if (this.matchesList(instruction, s.declines)) {
-        this.handledCategory = 'confirmation';
-        this.state.clearPending(msg.groupId, msg.senderMemberId);
-        // Declining the destruction leaves the content hidden, which is where the
-        // revocation already put it. Saying so is the honest answer: "cancelled"
-        // alone would leave the member unsure what state they are in.
-        if (pending.kind === 'deleteConfirm' || pending.kind === 'revokeChoice') {
-          return this.chooseHideNow(msg, s, pending);
-        }
-        await this.reply(msg, s, pending.lang, 'cancelled', {});
-        return true;
-      }
-
-      if (pending.kind === 'deleteConfirm') {
-        // ONLY the literal word. Checked before resolution, so a member writing
-        // "delete" cannot have it swallowed by the UNPUBLISH lexicon instead.
-        if (this.matchesLiteral(instruction, s.deleteWords)) {
-          this.handledCategory = 'confirmation';
-          return this.performDelete(msg, s, pending);
-        }
-        if (this.matchesList(instruction, s.affirmations)) {
-          // The failure this whole mechanism exists to prevent. Re-ask rather than
-          // act, and keep the offer open so the member can simply write the word.
-          this.handledCategory = 'confirmation';
-          await this.reply(msg, s, pending.lang, 'deleteNeedsWord', {}, { neverQuote: true });
-          return true;
-        }
-        // Anything else falls through to ordinary handling, so a member is never
-        // trapped in the offer. It lapses on its own if they walk away.
-      } else if (pending.kind === 'revokeChoice') {
-        if (this.matchesLiteral(instruction, s.deleteWords)) {
-          this.handledCategory = 'confirmation';
-          return this.askDeleteConfirmation(msg, s, pending);
-        }
-        if (this.matchesList(instruction, s.hideWords)) {
-          this.handledCategory = 'confirmation';
-          return this.chooseHideNow(msg, s, pending);
-        }
-        // A bare "yes" names neither option, so it answers nothing. Re-asking is
-        // the only safe reading of it: there is no default (§A.1).
-        if (this.matchesList(instruction, s.affirmations)) {
-          this.handledCategory = 'confirmation';
-          await this.reply(msg, s, pending.lang, 'revokeChoice', {}, { neverQuote: true });
-          return true;
-        }
-      } else if (pending.kind === 'restoreConfirm') {
-        if (this.matchesList(instruction, s.affirmations)) {
-          this.handledCategory = 'confirmation';
-          this.state.clearPending(msg.groupId, msg.senderMemberId);
-          return this.performRestore(msg, s, pending.lang);
-        }
-      } else if (this.matchesList(instruction, s.affirmations)) {
-        this.handledCategory = 'confirmation';
-        return this.performConsentChange(msg, s, pending);
-      }
-    }
+    // A yes, a no, a number, "the second one": what it means stands in the message it replies
+    // to. Nothing below may read it as something of its own.
+    const how: AnswerWay = msg.quotedFromBot ? 'reply' : explicit ? 'name' : 'loose';
+    if (forced === undefined && (await this.takeAnswer(msg, s, instruction, how, now))) return true;
 
     // Inside the follow-up window she is listening to messages that were never
     // marked for her, so the bar to ACT on one is higher than for a message that
@@ -1394,24 +1857,6 @@ export class InteractionEngine {
     const threshold = explicit
       ? s.confidenceThreshold
       : Math.max(s.confidenceThreshold, IMPLICIT_MIN_CONFIDENCE);
-
-    // A pending "which HEX did you mean?" is answered before anything else is
-    // resolved — the reply is a bare "1" or a name, which resolves to nothing.
-    const choice = this.state.getPendingChoice(msg.groupId, msg.senderMemberId, now);
-    if (choice) {
-      this.handledCategory = 'disambiguation';
-      if (await this.resolveChoice(msg, s, lang, instruction, choice, now)) return true;
-      this.handledCategory = null;
-    }
-
-    // "Is that the one you mean?" (CCB-S6-026). Yes, no, "the coin", "the phone". Anything
-    // else is not an answer and goes on as an ordinary message.
-    const coin = this.state.getCoinQuestion(msg.groupId, msg.senderMemberId, now);
-    if (coin && forced === undefined) {
-      this.handledCategory = 'disambiguation';
-      if (await this.settleCoinQuestion(msg, s, instruction, coin, now)) return true;
-      this.handledCategory = null;
-    }
 
     let result = forced !== undefined
       ? ({ intent: forced, confidence: 1, slots: {}, lang } as Awaited<ReturnType<typeof resolveIntent>>)
@@ -1442,10 +1887,13 @@ export class InteractionEngine {
       // this bound, any ordinary sentence inside the window that happened to
       // contain a noun became a price question, which is the same
       // over-eagerness CCB-S3-005 spent a whole briefing removing.
-      normTokens(instruction).length <= CARRY_OVER_MAX_TOKENS &&
-      this.state.inFollowUp(msg.groupId, msg.senderMemberId, now)
+      normTokens(instruction).length <= CARRY_OVER_MAX_TOKENS
     ) {
-      const previous = this.state.rememberedIntent(msg.groupId, msg.senderMemberId, now);
+      // "Monero?" in reply to a price is about prices, however long ago that was. Without a
+      // reply it is about whatever was asked a moment ago.
+      const previous = this.repliesTo(msg)
+        ? this.her.repliedTo(msg)?.topic === 'price' ? 'PRICE' : undefined
+        : this.state.rememberedIntent(msg.groupId, msg.senderMemberId, now);
       // PRICE only. A carried SEARCH took the fragment VERBATIM as the query, so
       // "nice one" after a search answer produced "I found 0 moments where this
       // group spoke of nice one" — the same invention this rule exists to stop,
@@ -1506,18 +1954,6 @@ export class InteractionEngine {
       this.noteNearMiss(msg, s, now, 'too-long', instruction, result);
       tooLong = true;
       result = { intent: 'UNKNOWN', confidence: 0, slots: {}, lang };
-    }
-
-    // A real new instruction supersedes an unanswered offer. Anything she did
-    // NOT understand leaves the offer standing — a member who says "one moment"
-    // mid-confirmation should still be able to say "yes" afterwards.
-    if (pending && result.intent !== 'UNKNOWN') {
-      this.state.clearPending(msg.groupId, msg.senderMemberId);
-    }
-    // The same for her question about a coin, so that a later "yes" to something else can
-    // never write a pin.
-    if (coin && result.intent !== 'UNKNOWN') {
-      this.state.clearCoinQuestion(msg.groupId, msg.senderMemberId);
     }
 
     // A message that literally begins with "help"/"hilfe" is a help request
@@ -1589,7 +2025,7 @@ export class InteractionEngine {
         return true;
       }
       if (result.intent === 'UNKNOWN') {
-        const said = msg.quotedFromBot ? (msg.quotedText ?? '') : '';
+        const said = msg.quotedFromBot ? withoutHowLines(msg.quotedText ?? '') : '';
         // "No", with no question open: hers is a quiet word and not a jibe.
         if (explicit && isBareNo(instruction) && (!/\?\s*$/u.test(said) || offersLookup(said))) {
           await this.replyWithText(msg, s, lang, plainLine('allRight', lang, this.random), 'conversation');
@@ -1793,17 +2229,10 @@ export class InteractionEngine {
           await this.sayOwn(msg, s, approvalLine('standingAlreadyActive', lang));
           return true;
         }
-        const followUpMs = s.followUpSeconds * 1000;
-        this.state.setPending(msg.groupId, msg.senderMemberId, {
-          kind: 'consent',
-          intent: result.intent,
-          extrasOnly,
-          lang,
-          // The offer lives exactly as long as the conversation does.
-          expiresAt: now + Math.max(followUpMs, 15_000),
-        });
-        // §1 — a confirmation prompt may carry a name prefix so the member knows
-        // the prompt is theirs, but must never quote them back to the group.
+        // IT IS A REPLY TO THEIR REQUEST since CCB-S6-050, so everybody sees whose question it is
+        // and they answer by replying to it. It was sent without one so that she would not
+        // repeat a member's words to the group; what that protected is kept in `sendReply`
+        // and `withoutQuotedWords`.
         await this.reply(
           msg,
           s,
@@ -1818,14 +2247,15 @@ export class InteractionEngine {
           // edited confirmation can ask for a yes without saying them.
           result.intent === 'PUBLISH'
             ? {
-                neverQuote: true,
+                asks: { kind: 'consent', intent: result.intent, extrasOnly },
+                how: 'yes-no',
                 suffix: extrasOnly
                   ? extrasNotice(lang, lacksPicture, lacksReactions)
                   : (await needsApproval(this.deps.db, msg.groupId))
                     ? `${publishNotice(lang)} ${approvalLine('asksFirst', lang)}`
                     : publishNotice(lang),
               }
-            : { neverQuote: true },
+            : { asks: { kind: 'consent', intent: 'UNPUBLISH' }, how: 'yes-no' },
         );
         return true;
       }
@@ -1902,14 +2332,10 @@ export class InteractionEngine {
         // sentence republish a member's whole hidden archive without them ever
         // asking for it. Same handshake, same 'consent' pending kind.
         if (await this.notTheirOwnConsent(msg, s, lang, instruction, result)) return true;
-        const followUpMs = s.followUpSeconds * 1000;
-        this.state.setPending(msg.groupId, msg.senderMemberId, {
-          kind: 'restoreConfirm',
-          intent: 'PUBLISH',
-          lang,
-          expiresAt: now + Math.max(followUpMs, 15_000),
+        await this.reply(msg, s, lang, 'restoreConfirm', {}, {
+          asks: { kind: 'restoreConfirm', intent: 'PUBLISH' },
+          how: 'yes-no',
         });
-        await this.reply(msg, s, lang, 'restoreConfirm', {}, { neverQuote: true });
         return true;
       }
 
@@ -2092,9 +2518,9 @@ export class InteractionEngine {
    * Which language to answer in (§6), in order of authority:
    *
    *  1. `fixed` mode — always the configured default.
-   *  2. An OPEN confirmation offer — its language wins, so a prompt and its
-   *     result can never come back in different languages mid-handshake.
-   *  3. Confident detection from THIS message.
+   *  2. Confident detection from THIS message. (An answer to a question of hers never
+   *     comes here: it is answered in the language the question was asked in.)
+   *  3. The language of the message of hers it replies to.
    *  4. The language the exchange has been running in (a bare `yes` carries no
    *     signal of its own).
    *  5. The configured default.
@@ -2106,7 +2532,6 @@ export class InteractionEngine {
     msg: CapturedMessage,
     s: InteractionSettings,
     instruction: string,
-    pending: PendingConfirmation | undefined,
     now: number,
   ): string {
     const available = (code: string | undefined): string | undefined =>
@@ -2114,7 +2539,6 @@ export class InteractionEngine {
 
     const fallback = available(s.defaultLanguage) ?? 'en';
     if (s.replyLanguageMode === 'fixed') return fallback;
-    if (pending) return available(pending.lang) ?? fallback;
 
     // Detect from the member's own words, not from which keyword set matched —
     // that is what left an English message answered in German.
@@ -2127,6 +2551,8 @@ export class InteractionEngine {
       return lang;
     }
 
+    const spoken = msg.quotedFromBot ? available(this.her.repliedTo(msg)?.lang) : undefined;
+    if (spoken !== undefined) return spoken;
     if (s.rememberMemberLanguage) {
       const remembered = available(
         this.state.rememberedLanguage(msg.groupId, msg.senderMemberId, now),
@@ -2326,7 +2752,9 @@ export class InteractionEngine {
     const limits = s.memory;
     if (limits.maxMessages <= 0 || limits.maxChars <= 0 || limits.windowMinutes <= 0) return [];
 
-    const now = this.now();
+    // A late message is answered from where it stood, and not from what came after it.
+    const late = this.lateBy(msg, s) > 0;
+    const now = late ? Date.parse(msg.sentAt) : this.now();
     try {
       const raw = await listGroupHistory(this.deps.db, msg.groupId, {
         // Over-fetch against the COUNT only. The character budget can drop entries the
@@ -2334,6 +2762,7 @@ export class InteractionEngine {
         // than the operator asked for whenever one of them was long.
         limit: Math.min(limits.maxMessages * 2, 200),
         sinceIso: new Date(now - limits.windowMinutes * 60_000).toISOString(),
+        untilIso: late ? msg.sentAt : undefined,
         // The message she is answering is the CURRENT one, not history. Without this it
         // would appear twice: once as the question and once as a thing she remembers.
         beforeChatItemId: msg.itemId,
@@ -2358,8 +2787,9 @@ export class InteractionEngine {
       const rows = raw
         .map((row) => ({
           ...row,
-          text: stripProtectedLines(row.text, markers).text,
+          text: withoutHowLines(stripProtectedLines(row.text, markers).text),
         }))
+        .filter((row) => row.text !== '')
         // A bare refusal of hers teaches her to refuse the next thing too (CCB-S6-041, D-307):
         // "Nope. Not happening." stood in the thread twice, and came back three times to
         // questions that had nothing to do with it. What was asked stays in.
@@ -2420,6 +2850,14 @@ export class InteractionEngine {
    * explicit archive, consent, price or lookup question inside the window still goes where it
    * belongs, and only an otherwise-unclaimed question becomes a follow-up.
    */
+  /** Did she just say that: in the message replied to, or without a reply a moment ago? */
+  private onTopic(msg: CapturedMessage, topic: 'overview' | 'scene', now: number): boolean {
+    if (this.repliesTo(msg)) return this.her.repliedTo(msg)?.topic === topic;
+    return topic === 'overview'
+      ? this.state.inOverviewWindow(msg.groupId, msg.senderMemberId, now)
+      : this.state.inSceneWindow(msg.groupId, msg.senderMemberId, now);
+  }
+
   private aboutHerRules(msg: CapturedMessage, now: number, explicit: boolean): boolean {
     if (
       asksAboutRules(msg.text) ||
@@ -2430,13 +2868,12 @@ export class InteractionEngine {
       return true;
     }
     if (explicit) return false;
-    if (this.state.inOverviewWindow(msg.groupId, msg.senderMemberId, now)) return true;
+    if (this.onTopic(msg, 'overview', now)) return true;
     // THE SCENE'S WINDOW IS NARROWER (CCB-S5-005). It admits only a message asking for
     // another page, because a scene's invitation is a narrower offer than an overview's and
     // an ordinary question shortly after one must stay an ordinary conversation.
     return (
-      asksForAnotherLaw(msg.text) &&
-      this.state.inSceneWindow(msg.groupId, msg.senderMemberId, now)
+      asksForAnotherLaw(msg.text) && this.onTopic(msg, 'scene', now)
     );
   }
 
@@ -2498,8 +2935,7 @@ export class InteractionEngine {
     const wanted =
       asked !== null
         ? lawByNumber(rules, asked)
-        : asksForAnotherLaw(msg.text) &&
-            this.state.inSceneWindow(msg.groupId, msg.senderMemberId, this.now())
+        : asksForAnotherLaw(msg.text) && this.onTopic(msg, 'scene', this.now())
           ? nextSoftLaw(rules, this.state.lastLawShown(msg.groupId))
           : null;
 
@@ -2625,6 +3061,9 @@ export class InteractionEngine {
   noteExternalReply(groupId: number, memberId: string): void {
     const s = this.deps.settings();
     this.state.openFollowUp(groupId, memberId, this.now(), s.followUpSeconds * 1000);
+    // A command about their words settles what she had asked about them. A yes to that question
+    // may still be on its way, and it must not undo what they did after it.
+    this.her.endConsent(groupId, memberId);
   }
 
   /**
@@ -3209,9 +3648,6 @@ export class InteractionEngine {
    * A successful play sends NO reply line: the track arriving is the reply,
    * and a confirmation sentence on top of it would be noise.
    */
-  /** The last list she showed per group; see MusicListContext. */
-  private readonly musicLists = new Map<number, MusicListContext>();
-
   /** The DJ facts for the prompt, cached briefly: counts change slowly and every
    * conversational reply would otherwise pay three queries for them. */
   private musicFactsCache: { at: number; facts: MusicPromptFacts } | null = null;
@@ -3284,13 +3720,25 @@ export class InteractionEngine {
    * wrote, so a room she has shown nothing in is unaffected.
    */
   private musicCardLive(groupId: number, now: number): boolean {
-    const live = this.musicLists.get(groupId);
-    return live !== undefined && live.expiresAt > now;
+    return this.her.open(groupId, now, (q, m) => q.asked.kind === 'music' && now - m.at <= WITHOUT_REPLY_MS).length > 0;
+  }
+
+  /**
+   * The list a message means that is no reply: the last one shown to this member, or else the
+   * only one that stands in this room (CCB-S6-050). It was the last one shown to anybody, and
+   * three members asking at once picked songs from each other's lists.
+   */
+  private musicListMeant(msg: CapturedMessage, now: number): { message: HerMessage; list: MusicList } | null {
+    const open = this.her.open(msg.groupId, now, (q, m) => q.asked.kind === 'music' && now - m.at <= WITHOUT_REPLY_MS);
+    const own = open.filter((m) => m.memberId === msg.senderMemberId);
+    const message = own.at(-1) ?? (new Set(open.map((m) => m.memberId)).size === 1 ? open.at(-1) : undefined);
+    const asked = message?.question?.asked;
+    return message && asked?.kind === 'music' ? { message, list: asked.list } : null;
   }
 
   /** Which of the tracks she asked about a reply means, or null. */
   private async answersWhich(
-    live: MusicListContext,
+    live: MusicList,
     text: string,
   ): Promise<number | null> {
     const music = this.deps.music?.() ?? null;
@@ -3320,26 +3768,6 @@ export class InteractionEngine {
     const music = this.deps.music?.() ?? null;
     if (music === null) return false;
     const text = instruction.toLowerCase().trim();
-    const live = this.musicLists.get(msg.groupId);
-    const cardLive = live !== undefined && live.expiresAt > this.now();
-    if (cardLive && (live.kind === 'genre' || live.kind === 'titleSong') && MUSIC_AFFIRMATIVE.test(text)) {
-      return true;
-    }
-    // ── A NUMBER ANSWERS THE LIST IT WAS PRINTED UNDER (CCB-S5-048, D-233) ──
-    //
-    // She numbers every list she shows: "1. Evening Set (3), 2. ...". A member answering
-    // one types the number and nothing else, which is the most natural reply there is and
-    // was the one thing the lane could not hear. It reached the model, which had the DJ
-    // sheet in its prompt and answered with a track that does not exist.
-    //
-    // Bounded by the live card BOTH ways: no list, no claim. A bare "1" in a room where
-    // she has shown nothing is a member counting something of their own, and it stays
-    // conversation exactly as it does today.
-    if (cardLive && (live.kind === 'playlists' || live.kind === 'tracks') && MUSIC_BARE_INDEX.test(text)) {
-      return true;
-    }
-    // A title in answer to "which of these?" (CCB-S6-017).
-    if (cardLive && live.asking === true && (await this.answersWhich(live, text)) !== null) return true;
     if (await this.namesHeldMusic(instruction)) return true;
     // The abbreviated listing request, disambiguated by the NUMBER rather than by hope:
     // "pls" is "playlist" here and "please" everywhere else in the language, so it is
@@ -3387,9 +3815,11 @@ export class InteractionEngine {
     s: InteractionSettings,
     lang: string,
     instruction: string,
+    /** The list this answers, when it is an answer. */
+    taken: MusicList | null = null,
   ): Promise<boolean> {
     try {
-      return await this.answerMusic(msg, s, lang, instruction);
+      return await this.answerMusic(msg, s, lang, instruction, taken);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       log.error(`music: the lane failed answering group ${String(msg.groupId)}: ${detail}`);
@@ -3408,8 +3838,11 @@ export class InteractionEngine {
     s: InteractionSettings,
     lang: string,
     instruction: string,
+    taken: MusicList | null = null,
   ): Promise<boolean> {
-    const music = this.deps.music?.() ?? null;
+    const library = this.deps.music?.() ?? null;
+    // The song is the answer, so it is a reply like any other of hers (CCB-S6-050).
+    const music = s.replyMode === 'quote' ? (library?.inReplyTo?.(msg.itemId, () => !this.answersDeleted(msg)) ?? library) : library;
     if (music === null) {
       await this.reply(msg, s, lang, 'musicUnavailable', {}, MUSIC_REPLY);
       return true;
@@ -3420,12 +3853,19 @@ export class InteractionEngine {
       ? `play ${wanted}`
       : instruction.toLowerCase().trim();
     const now = this.now();
-    const context = this.musicLists.get(msg.groupId);
-    const live = context !== undefined && context.expiresAt > now ? context : undefined;
+    // A list is the one in the message replied to, and without a reply the one shown to this member.
+    const live = taken ?? (this.repliesTo(msg) ? undefined : this.musicListMeant(msg, now)?.list);
 
-    const remember = (ctx: Omit<MusicListContext, 'expiresAt'>): void => {
-      this.musicLists.set(msg.groupId, { ...ctx, expiresAt: now + MUSIC_LIST_CONTEXT_MS });
+    let shown: MusicList | null = null;
+    const remember = (list: MusicList): void => {
+      shown = list;
     };
+    /** Every line of this lane, with the list it shows and how to take something from it. */
+    const say = (key: PersonaKey, vars: Record<string, string | number>): Promise<boolean> =>
+      this.reply(msg, s, lang, key, vars, {
+        ...MUSIC_REPLY,
+        ...(shown === null ? {} : { asks: { kind: 'music' as const, list: shown }, how: howToTake(shown) }),
+      });
     const playOutcomeReply = async (
       outcome: 'sent' | 'busy' | 'unknown' | 'empty' | 'send-failed' | 'unavailable',
     ): Promise<void> => {
@@ -3441,15 +3881,15 @@ export class InteractionEngine {
                 : outcome === 'empty'
                   ? 'musicNoPlaylists'
                   : 'musicUnavailable';
-      if (key !== null) await this.reply(msg, s, lang, key, {}, MUSIC_REPLY);
+      if (key !== null) await say(key, {});
     };
     const overview = async (): Promise<boolean> => {
       const facts = await music.facts();
-      await this.reply(msg, s, lang, 'musicOverview', {
+      await say('musicOverview', {
         tracks: facts.tracks,
         genres: facts.genres.length === 0 ? 'no genres yet' : facts.genres.map((g) => g.name).join(', '),
         playlists: facts.playlists,
-      }, MUSIC_REPLY);
+      });
       return true;
     };
     const listTracksOf = async (nameOrIndex: string): Promise<boolean> => {
@@ -3465,7 +3905,7 @@ export class InteractionEngine {
           fromContext = (await music.view()).playlists[n - 1]?.name;
         }
         if (fromContext === undefined) {
-          await this.reply(msg, s, lang, 'musicUnknownPlaylist', {}, MUSIC_REPLY);
+          await say('musicUnknownPlaylist', {});
           return true;
         }
         name = fromContext;
@@ -3484,16 +3924,16 @@ export class InteractionEngine {
           remember({ kind: 'tracks', tracks: genreList.items });
           const shownG = genreList.items.slice(0, 15).map((t, idx) => `${String(idx + 1)}. ${t.title}`).join(', ');
           const tracksG = genreList.total > 15 ? `${shownG}, and ${String(genreList.total - 15)} more` : shownG;
-          await this.reply(msg, s, lang, 'musicGenreTracks', { genre: genreList.genre, tracks: tracksG }, MUSIC_REPLY);
+          await say('musicGenreTracks', { genre: genreList.genre, tracks: tracksG });
           return true;
         }
-        await this.reply(msg, s, lang, 'musicUnknownPlaylist', {}, MUSIC_REPLY);
+        await say('musicUnknownPlaylist', {});
         return true;
       }
       remember({ kind: 'tracks', tracks: found.items });
       const shown = found.items.slice(0, 15).map((t, idx) => `${String(idx + 1)}. ${t.title}`).join(', ');
       const tracks = found.total > 15 ? `${shown}, and ${String(found.total - 15)} more` : shown;
-      await this.reply(msg, s, lang, 'musicTracks', { playlist: found.playlist, tracks }, MUSIC_REPLY);
+      await say('musicTracks', { playlist: found.playlist, tracks });
       return true;
     };
 
@@ -3518,7 +3958,7 @@ export class InteractionEngine {
                     ? 'musicUploadOff'
                     : 'musicUnavailable';
       if (key !== null) {
-        await this.reply(msg, s, lang, key, key === 'musicUploadTooLarge' ? { limit: limitMb } : {}, MUSIC_REPLY);
+        await say(key, key === 'musicUploadTooLarge' ? { limit: limitMb } : {});
       }
       return true;
     }
@@ -3527,7 +3967,6 @@ export class InteractionEngine {
     if (live?.asking === true && !MUSIC_BARE_INDEX.test(text)) {
       const meant = await this.answersWhich(live, text);
       if (meant !== null) {
-        this.musicLists.delete(msg.groupId);
         await playOutcomeReply(await music.playById(msg.groupId, meant));
         return true;
       }
@@ -3558,14 +3997,14 @@ export class InteractionEngine {
       }
       const view = await music.view();
       if (view.playlists.length === 0) {
-        await this.reply(msg, s, lang, 'musicNoPlaylists', {}, MUSIC_REPLY);
+        await say('musicNoPlaylists', {});
         return true;
       }
       remember({ kind: 'playlists', playlists: view.playlists.map((pl) => pl.name) });
       const playlists = view.playlists
         .map((pl, idx) => `${String(idx + 1)}. ${pl.name} (${String(pl.trackCount)})`)
         .join(', ');
-      await this.reply(msg, s, lang, 'musicPlaylists', { playlists }, MUSIC_REPLY);
+      await say('musicPlaylists', { playlists });
       return true;
     }
 
@@ -3602,12 +4041,12 @@ export class InteractionEngine {
         // decides - the play branch falls through to the title ladder
         // ("play one more time" is a TITLE), the bare form answers honestly.
         if (fallthrough) return null;
-        await this.reply(msg, s, lang, 'musicNotHeld', {}, MUSIC_REPLY);
+        await say('musicNotHeld', {});
         return true;
       }
       const out = await music.playNext(msg.groupId);
       if (out === 'empty') {
-        await this.reply(msg, s, lang, 'musicNothingToFollow', {}, MUSIC_REPLY);
+        await say('musicNothingToFollow', {});
         return true;
       }
       await playOutcomeReply(out);
@@ -3632,7 +4071,7 @@ export class InteractionEngine {
       if (live.kind === 'playlists') {
         const name = live.playlists?.[n - 1];
         if (name === undefined) {
-          await this.reply(msg, s, lang, 'musicUnknownPlaylist', {}, MUSIC_REPLY);
+          await say('musicUnknownPlaylist', {});
           return true;
         }
         return await listTracksOf(name);
@@ -3640,7 +4079,7 @@ export class InteractionEngine {
       if (live.kind === 'tracks') {
         const item = live.tracks?.[n - 1];
         if (item === undefined) {
-          await this.reply(msg, s, lang, 'musicUnknownTrack', {}, MUSIC_REPLY);
+          await say('musicUnknownTrack', {});
           return true;
         }
         await playOutcomeReply(await music.playById(msg.groupId, item.id));
@@ -3658,7 +4097,7 @@ export class InteractionEngine {
         (live?.kind === 'playlists' ? live.playlists?.[n - 1] : undefined) ??
         (await music.view()).playlists[n - 1]?.name;
       if (name === undefined) {
-        await this.reply(msg, s, lang, 'musicUnknownPlaylist', {}, MUSIC_REPLY);
+        await say('musicUnknownPlaylist', {});
         return true;
       }
       return await listTracksOf(name);
@@ -3683,13 +4122,13 @@ export class InteractionEngine {
           : (view.playlists.find((pl) => musicNamesWord(ref, pl.name))?.name ??
             findPlaylist(await music.library(), ref)?.name);
       if (listName === undefined) {
-        await this.reply(msg, s, lang, 'musicUnknownPlaylist', {}, MUSIC_REPLY);
+        await say('musicUnknownPlaylist', {});
         return true;
       }
       const listing = await music.tracksOf(listName);
       const item = listing?.items[n - 1];
       if (item === undefined) {
-        await this.reply(msg, s, lang, 'musicUnknownTrack', {}, MUSIC_REPLY);
+        await say('musicUnknownTrack', {});
         return true;
       }
       await playOutcomeReply(await music.playById(msg.groupId, item.id));
@@ -3711,7 +4150,7 @@ export class InteractionEngine {
         if (live?.kind === 'tracks') {
           const item = live.tracks?.[n - 1];
           if (item === undefined) {
-            await this.reply(msg, s, lang, 'musicUnknownTrack', {}, MUSIC_REPLY);
+            await say('musicUnknownTrack', {});
             return true;
           }
           await playOutcomeReply(await music.playById(msg.groupId, item.id));
@@ -3720,14 +4159,14 @@ export class InteractionEngine {
         if (live?.kind === 'playlists') {
           const name = live.playlists?.[n - 1];
           if (name === undefined) {
-            await this.reply(msg, s, lang, 'musicUnknownPlaylist', {});
+            await say('musicUnknownPlaylist', {});
             return true;
           }
           await playOutcomeReply(await music.playFromPlaylist(msg.groupId, name));
           return true;
         }
         // A bare number with nothing listed recently means nothing.
-        await this.reply(msg, s, lang, 'musicUnknownTrack', {}, MUSIC_REPLY);
+        await say('musicUnknownTrack', {});
         return true;
       }
       const nextArg = MUSIC_NEXT_ARG.exec(arg);
@@ -3789,11 +4228,11 @@ export class InteractionEngine {
       if (found.kind === 'ask') {
         const items = titled(found.ids);
         remember({ kind: 'tracks', tracks: items, asking: true });
-        await this.reply(msg, s, lang, 'musicWhich', { list: numberedList(items) }, MUSIC_REPLY);
+        await say('musicWhich', { list: numberedList(items) });
         return true;
       }
       if (found.kind === 'no-position') {
-        await this.reply(msg, s, lang, 'musicUnknownTrack', {}, MUSIC_REPLY);
+        await say('musicUnknownTrack', {});
         return true;
       }
       for (const c of rungs) {
@@ -3816,11 +4255,11 @@ export class InteractionEngine {
       const offers = found.kind === 'none' ? titled(found.closest) : [];
       if (offers.length > 0) {
         remember({ kind: 'tracks', tracks: offers, asking: true });
-        await this.reply(msg, s, lang, 'musicClosest', { list: numberedList(offers) }, MUSIC_REPLY);
+        await say('musicClosest', { list: numberedList(offers) });
       } else if (library.playlists.length > 0) {
         remember({ kind: 'playlists', playlists: library.playlists.map((p) => p.name) });
         const playlists = library.playlists.map((p, i) => `${String(i + 1)}. ${p.name}`).join(', ');
-        await this.reply(msg, s, lang, 'musicNoMatch', { playlists }, MUSIC_REPLY);
+        await say('musicNoMatch', { playlists });
       } else {
         await playOutcomeReply('unknown');
       }
@@ -3839,12 +4278,10 @@ export class InteractionEngine {
     // contradict nothing - and nothing down here can start a transfer except
     // the affirmative, which is a member taking an offer she just made.
     if (live?.kind === 'titleSong' && MUSIC_AFFIRMATIVE.test(text)) {
-      this.musicLists.delete(msg.groupId);
       await playOutcomeReply(await music.playTitleSong(msg.groupId, text));
       return true;
     }
     if (live?.kind === 'genre' && live.genre !== undefined && MUSIC_AFFIRMATIVE.test(text)) {
-      this.musicLists.delete(msg.groupId);
       await playOutcomeReply(await music.playByGenre(msg.groupId, live.genre));
       return true;
     }
@@ -3852,17 +4289,17 @@ export class InteractionEngine {
     const asked = facts.genres.filter((g) => musicNamesWord(text, g.name));
     if (asked.length === 1 && asked[0] !== undefined) {
       remember({ kind: 'genre', genre: asked[0].name });
-      await this.reply(msg, s, lang, 'musicGenreYes', {
+      await say('musicGenreYes', {
         genre: asked[0].name,
         tracks: trackCountPhrase(asked[0].count, lang),
-      }, MUSIC_REPLY);
+      });
       return true;
     }
     if (asked.length > 1) {
       const list = asked
         .map((g) => `${g.name} (${trackCountPhrase(g.count, lang)})`)
         .join(', ');
-      await this.reply(msg, s, lang, 'musicGenresSome', { list }, MUSIC_REPLY);
+      await say('musicGenresSome', { list });
       return true;
     }
     const askedList = (await music.view()).playlists.find((pl) => musicNamesWord(text, pl.name));
@@ -3878,7 +4315,7 @@ export class InteractionEngine {
         .split(/[^\p{L}\p{N}]+/u)
         .filter((t) => t.length > 0);
       if (leftovers.every((t) => MUSIC_GENERIC_WORDS.has(t))) return await overview();
-      await this.reply(msg, s, lang, 'musicNotHeld', {}, MUSIC_REPLY);
+      await say('musicNotHeld', {});
       return true;
     }
 
@@ -3897,7 +4334,7 @@ export class InteractionEngine {
     // Everything else still gets the overview, because a music question that names no
     // position is genuinely the general question.
     if (/[0-9]/.test(text)) {
-      await this.reply(msg, s, lang, 'musicNotUnderstood', {}, MUSIC_REPLY);
+      await say('musicNotUnderstood', {});
       return true;
     }
     return await overview();
@@ -4021,7 +4458,8 @@ export class InteractionEngine {
         // Ask, never choose — and remember the options so the member's answer
         // can be pinned globally and nobody is asked again (§1).
         const options = outcome.options.slice(0, 5);
-        this.state.setPendingChoice(msg.groupId, msg.senderMemberId, {
+        const asks: Asked = {
+          kind: 'asset',
           symbol: outcome.symbol,
           options: options.map((o) => ({
             id: o.id,
@@ -4031,8 +4469,7 @@ export class InteractionEngine {
             ...(o.contract ? { contract: o.contract } : {}),
             provider: outcome.provider,
           })),
-          expiresAt: now + Math.max(s.followUpSeconds * 1000, 60_000),
-        });
+        };
         // One candidate per line, numbered, with the figure that actually tells
         // a real asset from a clone (§6). A comma-separated run was unreadable.
         await this.reply(msg, s, lang, 'priceAmbiguous', {
@@ -4046,7 +4483,7 @@ export class InteractionEngine {
               return parts.join(' · ');
             })
             .join('\n'),
-        });
+        }, { asks, how: 'number' });
         return true;
       }
 
@@ -4054,7 +4491,8 @@ export class InteractionEngine {
         // ONE MATCH IS NO EVIDENCE (CCB-S6-026). There is a token for almost every word, so
         // she asks once, in a sentence, and nothing is written until the member says yes.
         const o = outcome.option;
-        this.state.setCoinQuestion(msg.groupId, msg.senderMemberId, {
+        const asks: Asked = {
+          kind: 'coin',
           symbol: outcome.symbol,
           option: {
             id: o.id,
@@ -4066,16 +4504,14 @@ export class InteractionEngine {
           },
           slots: { ...slots, base },
           asked: words,
-          lang,
-          expiresAt: now + Math.max(s.followUpSeconds * 1000, 60_000),
-        });
+        };
         await this.reply(
           msg,
           s,
           lang,
           'priceOnlySmall',
           { word: outcome.symbol, name: plainName(o.name || o.symbol), chain: o.chain ?? '' },
-          o.chain ? {} : { template: withoutChain },
+          { asks, how: 'yes-no', ...(o.chain ? {} : { template: withoutChain }) },
         );
         return true;
       }
@@ -4145,38 +4581,11 @@ export class InteractionEngine {
             value: formatValue(outcome.value, quoteDecimals),
             detail,
           },
-          { foot },
+          { foot, topic: 'price' },
         );
         return true;
       }
     }
-  }
-
-  /**
-   * Handles a member picking one of the assets she offered. The answer is pinned
-   * GLOBALLY, so the question is asked once per symbol for the whole instance
-   * rather than once per member (§1).
-   */
-  private async resolveChoice(
-    msg: CapturedMessage,
-    s: InteractionSettings,
-    lang: string,
-    instruction: string,
-    choice: PendingChoice,
-    now: number,
-  ): Promise<boolean> {
-    const picked = matchChoice(instruction, choice);
-    if (!picked) return false;
-
-    this.state.clearPendingChoice(msg.groupId, msg.senderMemberId);
-    if (!this.deps.prices?.()) return false;
-    // Answer the original question now that the ambiguity is settled. The pick is written with
-    // the price and not before it.
-    return this.answerPrice(msg, s, lang, { base: choice.symbol }, now, false, '', {
-      symbol: choice.symbol,
-      option: picked,
-      provider: picked.provider,
-    });
   }
 
   /** Do the documents given to this bot hold something on this question? */
@@ -4222,7 +4631,7 @@ export class InteractionEngine {
     msg: CapturedMessage,
     s: InteractionSettings,
   ): Promise<{ speaker: string; text: string; answered?: string } | undefined> {
-    const said = msg.quotedText?.trim() ?? '';
+    const said = withoutHowLines(msg.quotedText ?? '');
     if (said === '') return undefined;
     const itemId = msg.quoted?.itemId;
     if (itemId !== undefined && this.deletedItems.has(`${String(msg.groupId)}:${String(itemId)}`)) return undefined;
@@ -4251,7 +4660,7 @@ export class InteractionEngine {
     if (text === '') return undefined;
     const speaker = msg.quotedFromBot ? 'You' : clean(name ?? '') || 'A member of this group';
     // Hers was itself an answer: "Why not?" is about the question she did not answer.
-    const before = clean((await this.askedBefore(msg, s)) ?? '').slice(0, REPLIED_TO_CHARS / 2);
+    const before = clean((await this.askedBefore(msg, s))?.asked ?? '').slice(0, REPLIED_TO_CHARS / 2);
     return { speaker, text, ...(before === '' ? {} : { answered: before }) };
   }
 
@@ -4265,9 +4674,6 @@ export class InteractionEngine {
     );
   }
 
-  /** Her offers in each room, newest last. In memory: after a restart the archive answers. */
-  private readonly offers = new Map<number, LookupOffer[]>();
-
   /** Is this message a yes, said to her and not in reply to somebody else? */
   private saysYesToHer(msg: CapturedMessage, s: InteractionSettings): boolean {
     if (msg.type !== 'text' || msg.file || msg.forwarded) return false;
@@ -4280,75 +4686,25 @@ export class InteractionEngine {
     return address.kind === 'wake' ? address.instruction : text;
   }
 
-  /** Whatever a member says that is no yes ends what a bare yes could mean. */
-  private ageOffers(msg: CapturedMessage, s: InteractionSettings): void {
-    const now = this.now();
-    const kept = (this.offers.get(msg.groupId) ?? []).filter((o) => now - o.at < OFFER_KEPT_MS);
-    if (kept.length === 0) {
-      this.offers.delete(msg.groupId);
-      return;
-    }
-    this.offers.set(msg.groupId, kept);
-    if (kept.some((o) => o.fresh && o.memberId === msg.senderMemberId) && !this.saysYesToHer(msg, s)) {
-      for (const o of kept) if (o.memberId === msg.senderMemberId) o.fresh = false;
-    }
-  }
-
-  /** The offer a bare yes of this member takes, if one stands. */
-  private freshOffer(msg: CapturedMessage): LookupOffer | null {
+  /** The offer a yes of this member takes that is no reply, if one stands. */
+  private freshOffer(msg: CapturedMessage): HerMessage | null {
     const now = this.now();
     return (
-      (this.offers.get(msg.groupId) ?? []).findLast(
-        (o) => o.fresh && o.memberId === msg.senderMemberId && now - o.at < OFFER_YES_MS,
-      ) ?? null
+      this.her.open(msg.groupId, now, (q, m) => q.asked.kind === 'offer' && this.stillOnOffer(m, msg.senderMemberId, now)).at(-1) ?? null
     );
   }
 
-  /** The offer this message says yes to, taken off the list, or null. */
-  private async offerTaken(
-    msg: CapturedMessage,
-    s: InteractionSettings,
-    now: number,
-  ): Promise<LookupOffer | null> {
-    if (!this.saysYesToHer(msg, s)) return null;
-    const list = this.offers.get(msg.groupId) ?? [];
-    const quote = msg.quotedText?.trim() ?? '';
-    let offer: LookupOffer | null;
-    if (quote !== '') {
-      // A reply says which one. The core may have cut the quote short.
-      offer = list.findLast((o) => quote.includes(o.said) || (quote.length >= 20 && o.said.startsWith(quote))) ?? null;
-      if (offer === null && offersLookup(quote)) offer = await this.offerFromArchive(msg, s, now);
-    } else {
-      offer = this.freshOffer(msg);
-    }
-    if (offer === null) return null;
-    this.offers.set(msg.groupId, list.filter((o) => o !== offer));
-    if (this.deletedItems.has(`${String(msg.groupId)}:${String(offer.itemId)}`)) return null;
-    return offer;
-  }
-
-  /** An offer from before a restart: her message stands in the archive beside its question. */
-  private async offerFromArchive(
-    msg: CapturedMessage,
-    s: InteractionSettings,
-    now: number,
-  ): Promise<LookupOffer | null> {
-    const asked = await this.askedBefore(msg, s);
-    if (asked === null) return null;
-    return {
-      memberId: msg.senderMemberId, query: asked, asked, said: msg.quotedText ?? '', itemId: -1, at: now, fresh: false,
-      lang: this.replyLanguage({ ...msg, text: asked }, s, asked, undefined, now),
-      context: { quoted: undefined, quotedText: undefined, quotedFromBot: false },
-    };
-  }
-
   /** The question that the message replied to here had answered, without her name. */
-  private async askedBefore(msg: CapturedMessage, s: InteractionSettings): Promise<string | null> {
+  private async askedBefore(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+  ): Promise<{ asked: string; answeredAt: Date } | null> {
     const itemId = msg.quoted?.itemId;
     if (!msg.quotedFromBot || itemId === undefined) return null;
     try {
-      const asked = await questionBehind(this.deps.db, msg.groupId, itemId);
-      return asked === null ? null : this.instructionOf(asked, s).trim() || null;
+      const before = await questionBehind(this.deps.db, msg.groupId, itemId);
+      const asked = before === null ? '' : this.instructionOf(before.asked, s).trim();
+      return before === null || asked === '' ? null : { asked, answeredAt: before.answeredAt };
     } catch (error) {
       log.warn(
         `Interaction: could not read the question behind a reply (${error instanceof Error ? error.message : String(error)}).`,
@@ -4357,18 +4713,14 @@ export class InteractionEngine {
     }
   }
 
-  /** She offered: keep what for. "What about AMD?" is searched with the question before it. */
-  private async noteOffer(msg: CapturedMessage, s: InteractionSettings, lang: string, said: string): Promise<void> {
+  /** What her offer was made for. "What about AMD?" is searched with the question before it. */
+  private async offerFor(msg: CapturedMessage, s: InteractionSettings): Promise<Asked> {
     const asked = this.instructionOf(msg.text, s).trim();
     const before = normTokens(asked).length <= 6 ? await this.askedBefore(msg, s) : null;
-    const list = this.offers.get(msg.groupId) ?? [];
-    for (const o of list) if (o.memberId === msg.senderMemberId) o.fresh = false;
-    list.push({
-      memberId: msg.senderMemberId, query: before === null ? asked : `${before} ${asked}`, asked, lang, said: said.trim(),
+    return {
+      kind: 'offer', query: before === null ? asked : `${before.asked} ${asked}`, asked, askedItemId: msg.itemId,
       context: { quoted: msg.quoted, quotedText: msg.quotedText, quotedFromBot: msg.quotedFromBot },
-      itemId: msg.itemId, at: this.now(), fresh: true,
-    });
-    this.offers.set(msg.groupId, list.slice(-OFFERS_KEPT));
+    };
   }
 
   /**
@@ -4467,17 +4819,15 @@ export class InteractionEngine {
     msg: CapturedMessage,
     s: InteractionSettings,
     instruction: string,
-    question: CoinQuestion,
+    open: Question,
+    question: Extract<Asked, { kind: 'coin' }>,
     now: number,
   ): Promise<boolean> {
-    const answer = readCoinAnswer(
-      instruction,
-      (text) => this.matchesList(text, s.affirmations),
-      (text) => this.matchesList(text, s.declines),
-    );
+    const answer = this.coinAnswer(instruction, s);
     if (answer === null) return false;
-    this.state.clearCoinQuestion(msg.groupId, msg.senderMemberId);
-    const { lang, symbol, option } = question;
+    open.ended = 'answered';
+    const { lang } = open;
+    const { symbol, option } = question;
 
     if (answer.kind === 'yes') {
       if (!this.deps.prices?.()) return false;
@@ -4542,6 +4892,7 @@ export class InteractionEngine {
       : buildHelpReply({
           // The operator's first line (the persona `help` text). Everything under it is
           // built from what is switched on for this bot: see help.ts.
+          goesOn: s.goesOn,
           intro: s.persona[helpLang]?.help ?? '',
           wake: s.wakeWord,
           lang: helpLang,
@@ -4656,8 +5007,11 @@ export class InteractionEngine {
     // minute ago. "What about AMD?" under an answer about processors was told where she runs.
     const replies = msg.quotedText !== undefined || msg.quoted !== undefined;
     const onSubject = replies ? this.saidWhereSheRuns(msg, s) : topicLive;
+    // Going on is a reply since CCB-S6-050, so "Is it a VPS?" comes under "Good evening". That
+    // speaks of no machine, and what is left for "it" is her.
+    const saidOfAnother = replies && !(msg.quotedFromBot && !namesAHost(msg.quotedText ?? ''));
     const follows =
-      (shape === 'is-it' && (onSubject || (!replies && (explicit || inFollowUp) && namesAHost(instruction)))) ||
+      (shape === 'is-it' && (onSubject || (!saidOfAnother && (explicit || inFollowUp) && namesAHost(instruction)))) ||
       (shape === 'fragment' && onSubject);
     if (asksWhereSheRuns(instruction) || follows) {
       this.handledCategory = 'help';
@@ -4812,15 +5166,14 @@ export class InteractionEngine {
     s: InteractionSettings,
     lang: string,
     word: 'hide' | 'delete',
-    now: number,
   ): Promise<boolean> {
-    const open = this.state.getPending(msg.groupId, msg.senderMemberId, now);
-    const pending: PendingConfirmation = open ?? {
-      kind: 'revokeChoice',
-      intent: 'UNPUBLISH',
-      lang,
-      expiresAt: now + Math.max(s.followUpSeconds * 1000, 15_000),
-    };
+    const question = this.her.openConsent(msg.groupId, msg.senderMemberId, this.sentAt(msg))?.question ?? undefined;
+    const asked = question?.asked;
+    const open: ConsentQuestion | undefined =
+      question && asked && isConsentKind(asked.kind)
+        ? { ...(asked as Extract<Asked, { kind: ConsentKind }>), lang: question.lang, question }
+        : undefined;
+    const pending: ConsentQuestion = open ?? { kind: 'revokeChoice', intent: 'UNPUBLISH', lang };
     if (word === 'hide') return this.chooseHideNow(msg, s, pending);
     if (open?.kind === 'deleteConfirm') return this.performDelete(msg, s, pending);
     if (open?.kind === 'revokeChoice') return this.askDeleteConfirmation(msg, s, pending);
@@ -4881,7 +5234,9 @@ export class InteractionEngine {
     // writes an opening line in front of the body. Production opened the help message with
     // "Ah, the help message. Let me make it a bit less formal.": the model talking about
     // the task. Help is the application's text from first line to last.
-    const out = formatOutbound(body, {
+    const opts = this.withOwnLines(msg, s, lang, {});
+    const foot = footText(opts);
+    const out = formatOutbound(foot ? `${body}\n${foot}` : body, {
       mode: s.replyMode,
       prefixTemplate: this.prefixTemplate(s, lang),
       displayName: msg.senderDisplayName,
@@ -4894,7 +5249,7 @@ export class InteractionEngine {
       msg,
       s,
       out,
-      {},
+      opts,
       {
         category: 'help',
         lang,
@@ -4909,12 +5264,12 @@ export class InteractionEngine {
   private async performConsentChange(
     msg: CapturedMessage,
     s: InteractionSettings,
-    pending: PendingConfirmation,
+    pending: ConsentQuestion,
   ): Promise<boolean> {
     const action = pending.intent === 'PUBLISH' ? 'opt_in' : 'opt_out';
     if (pending.extrasOnly === true) {
       await this.addExtras(msg);
-      this.state.clearPending(msg.groupId, msg.senderMemberId);
+      if (pending.question) pending.question.ended = 'answered';
       await this.reply(msg, s, pending.lang, 'extrasShown', {}, { bypassLimit: true });
       return true;
     }
@@ -4959,7 +5314,7 @@ export class InteractionEngine {
       return true;
     }
 
-    this.state.clearPending(msg.groupId, msg.senderMemberId);
+    if (pending.question) pending.question.ended = 'answered';
     if (outcome !== 'active' && outcome !== 'out') {
       const line =
         outcome === 'pending'
@@ -4995,8 +5350,8 @@ export class InteractionEngine {
   }
 
   /**
-   * One of the application's own consent sentences, sent like any consent line: never quoted,
-   * never dropped by the limiter, archived as consent talk and so never public.
+   * One of the application's own consent sentences, sent like any consent line: never dropped by
+   * the limiter, archived as consent talk and so never public.
    */
   private async sayOwn(msg: CapturedMessage, s: InteractionSettings, text: string): Promise<void> {
     const out = formatOutbound(text, {
@@ -5005,16 +5360,17 @@ export class InteractionEngine {
         ? (s.namePrefix.templates[s.defaultLanguage] ?? s.namePrefix.templates['en'] ?? null)
         : null,
       displayName: msg.senderDisplayName,
-      allowQuote: false,
+      allowQuote: true,
     });
-    await this.deps.send(msg, out.text, {
-      quote: false,
+    const ref = await this.deps.send(msg, out.text, {
+      quote: out.quote,
       category: 'consent',
       lang: s.defaultLanguage,
       mentions: out.prefixName
         ? [{ displayName: out.prefixName, memberId: msg.senderMemberId }]
         : [],
     });
+    this.remember(msg, ref ?? null, out.text, s.defaultLanguage, null, null);
   }
 
   /** The yes named picture and reactions: record both and keep what the profile shows now. */
@@ -5040,16 +5396,13 @@ export class InteractionEngine {
    * question is idempotent and the underlying state is already 'pending'.
    */
   async askRevokeChoice(msg: CapturedMessage, s: InteractionSettings, lang: string): Promise<boolean> {
-    const followUpMs = s.followUpSeconds * 1000;
-    this.state.setPending(msg.groupId, msg.senderMemberId, {
-      kind: 'revokeChoice',
-      intent: 'UNPUBLISH',
-      lang,
-      expiresAt: Date.now() + Math.max(followUpMs, 15_000),
-    });
     // bypassLimit, because a dropped prompt here would leave the member believing
     // they had answered a question they never saw.
-    await this.reply(msg, s, lang, 'revokeChoice', {}, { neverQuote: true, bypassLimit: true });
+    await this.reply(msg, s, lang, 'revokeChoice', {}, {
+      asks: { kind: 'revokeChoice', intent: 'UNPUBLISH' },
+      how: 'hide-delete',
+      bypassLimit: true,
+    });
     return true;
   }
 
@@ -5123,9 +5476,9 @@ export class InteractionEngine {
   private async chooseHideNow(
     msg: CapturedMessage,
     s: InteractionSettings,
-    pending: PendingConfirmation,
+    pending: ConsentQuestion,
   ): Promise<boolean> {
-    this.state.clearPending(msg.groupId, msg.senderMemberId);
+    if (pending.question) pending.question.ended = 'answered';
     let outcome;
     try {
       // The result is deliberately not branched on. `recorded: false` means the
@@ -5172,22 +5525,15 @@ export class InteractionEngine {
   private async askDeleteConfirmation(
     msg: CapturedMessage,
     s: InteractionSettings,
-    pending: PendingConfirmation,
+    pending: ConsentQuestion,
   ): Promise<boolean> {
-    const followUpMs = s.followUpSeconds * 1000;
-    this.state.setPending(msg.groupId, msg.senderMemberId, {
-      kind: 'deleteConfirm',
-      intent: 'UNPUBLISH',
-      lang: pending.lang,
-      expiresAt: Date.now() + Math.max(followUpMs, 15_000),
-    });
     await this.reply(
       msg,
       s,
       pending.lang,
       'deleteConfirm',
       {},
-      { neverQuote: true, bypassLimit: true },
+      { asks: { kind: 'deleteConfirm', intent: 'UNPUBLISH' }, how: 'delete-no', bypassLimit: true },
     );
     return true;
   }
@@ -5202,9 +5548,9 @@ export class InteractionEngine {
   private async performDelete(
     msg: CapturedMessage,
     s: InteractionSettings,
-    pending: PendingConfirmation,
+    pending: ConsentQuestion,
   ): Promise<boolean> {
-    this.state.clearPending(msg.groupId, msg.senderMemberId);
+    if (pending.question) pending.question.ended = 'answered';
     let outcome;
     try {
       outcome = await chooseDelete(
@@ -5283,6 +5629,7 @@ export class InteractionEngine {
     s: InteractionSettings,
     lang: string,
   ): Promise<boolean> {
+    this.her.endConsent(msg.groupId, msg.senderMemberId);
     const notBefore =
       s.undoWindowSeconds > 0
         ? new Date(new Date(msg.sentAt).getTime() - s.undoWindowSeconds * 1000).toISOString()
@@ -5364,7 +5711,7 @@ export class InteractionEngine {
       return true;
     }
 
-    const lang = this.replyLanguage(msg, s, msg.text, undefined, now);
+    const lang = this.replyLanguage(msg, s, msg.text, now);
 
     // Moderation (CCB-S4-032, CCB-S4-033). Counted BEFORE the anti-spam check would have
     // mattered and after it has passed, so the count reflects nicknames she actually
@@ -5399,7 +5746,7 @@ export class InteractionEngine {
       await this.sendReply(
         msg,
         s,
-        { text: alone, quote: false },
+        { text: alone, quote: s.replyMode === 'quote' },
         { openWindow: false },
         {
           category: 'nickname',
@@ -5462,7 +5809,7 @@ export class InteractionEngine {
       await this.sendReply(
         msg,
         s,
-        { text: personalized, quote: false },
+        { text: personalized, quote: s.replyMode === 'quote' },
         { openWindow: false },
         // A retort names nobody — the instruction was discarded, not read, and a
         // retort carries no name prefix (that would read as her talking TO them).
@@ -5562,6 +5909,7 @@ export class InteractionEngine {
     return (request) =>
       inner({
         botProfileId: this.deps.botProfileId ?? null,
+        goesByReply: this.deps.settings().goesOn === 'reply',
         ...request,
         // AFTER the spread, deliberately, and unlike `botProfileId` above it (CCB-S5-027).
         // This is the one path every model call in this engine takes, so setting it here
@@ -5954,6 +6302,7 @@ export class InteractionEngine {
           german: lang.toLowerCase().startsWith('de'),
         }),
         'conversation',
+        { topic: 'scene' },
       );
       this.state.noteScene(msg.groupId, msg.senderMemberId, this.now());
       this.state.noteLawShown(msg.groupId, rule.id);
@@ -5971,12 +6320,8 @@ export class InteractionEngine {
         await this.reply(msg, s, lang, aboutSong ? 'songAboutMe' : 'bookIsRules', {
           artist: song.artist,
           count: String(song.count),
-        });
+        }, { asks: { kind: 'music', list: { kind: 'titleSong' } }, how: 'put-on' });
         // Both lines offer to play it, so a plain "yes" takes the offer.
-        this.musicLists.set(msg.groupId, {
-          kind: 'titleSong',
-          expiresAt: this.now() + MUSIC_LIST_CONTEXT_MS,
-        });
       }
       return true;
     }
@@ -5991,7 +6336,7 @@ export class InteractionEngine {
         await this.reply(msg, s, lang, 'bookOpening', {
           total: String(rules.filter((rule) => rule.enabled).length),
           quotable: String(quotable),
-        });
+        }, { topic: 'scene' });
         this.state.noteScene(msg.groupId, msg.senderMemberId, this.now());
         recordConversation({
           at: this.now(),
@@ -6163,6 +6508,8 @@ export class InteractionEngine {
             historyWindowMinutes: s.memory.windowMinutes,
             // WHAT THIS REPLIES TO (CCB-S6-041), fenced like the history and beside it.
             repliedTo,
+            // That it came late, and by how much (CCB-S6-050).
+            ...(this.lateBy(msg, s) > 0 ? { lateBy: inWords(this.lateBy(msg, s), lang) } : {}),
             // THE OPERATOR'S DOCUMENTS (CCB-S5-022), fenced in the user message and
             // incapable of causing anything, exactly as the history and the search
             // results are. Empty unless something cleared the relevance floor.
@@ -6540,14 +6887,17 @@ export class InteractionEngine {
       }
     }
 
-    const sent = await this.replyWithText(msg, s, lang, body, 'conversation', { foot });
+    const sent = await this.replyWithText(msg, s, lang, body, 'conversation', {
+      foot,
+      ...(offered ? { asks: await this.offerFor(msg, s), how: 'search' as const } : {}),
+      ...(disclosure.ruleOverview !== undefined ? { topic: 'overview' as const } : page ? { topic: 'scene' as const } : {}),
+    });
     // THE GATE'S RING HOLDS WHAT THE ROOM SAW (D-253): the MODEL text, recorded only when
     // the reply actually left. A rate-limited reply reached nobody, so a later
     // near-duplicate of it is not a repeat to the member and must not be refused as one.
     // `spoken` rather than `body`, because the application appends its lines after.
     if (sent && spoken !== null) {
       this.state.noteModelReply(msg.groupId, spoken, REPETITION_WINDOW);
-      if (offered) await this.noteOffer(msg, s, lang, body);
     }
     // 'rate-limited' is a separate outcome rather than a missing row, because a dropped
     // reply and a reply that never happened look identical from the group and the
@@ -6586,7 +6936,7 @@ export class InteractionEngine {
           : result.intent === 'UNPUBLISH'
             ? german ? 'nimm mich raus' : 'unpublish me'
             : german ? 'veröffentliche mich' : 'publish me';
-      await this.reply(msg, s, lang, 'consentWhose', { ask }, { neverQuote: true });
+      await this.reply(msg, s, lang, 'consentWhose', { ask });
       return true;
     }
     log.info(`Interaction: refused a third-party consent request from member ${msg.senderMemberId}.`);
@@ -6612,9 +6962,10 @@ export class InteractionEngine {
      * with `bypassLimit`, so a lookup costs one unit of a member's reply allowance rather
      * than two.
      */
-    options: ReplyOptions = {},
+    given: ReplyOptions = {},
     /** Whether it left. Threaded out for the free-conversation diagnostics. */
   ): Promise<boolean> {
+    const options = this.withOwnLines(msg, s, lang, given);
     const foot = footText(options);
     const out = formatOutbound(foot ? `${text}\n${foot}` : text, {
       mode: s.replyMode,
@@ -6642,14 +6993,37 @@ export class InteractionEngine {
     );
   }
 
+  /** Messages under whose answer it was said that they came late. Once for each is enough. */
+  private readonly lateSaid = new Set<string>();
+
+  /**
+   * The lines of the application's that a reply of hers ends with: that the message it answers
+   * came late, and how a question in it is answered. In that order, so that the way to answer is
+   * the last thing somebody reads.
+   */
+  private withOwnLines(msg: CapturedMessage, s: InteractionSettings, lang: string, opts: ReplyOptions): ReplyOptions {
+    const own: string[] = [];
+    const late = this.lateBy(msg, s);
+    const key = `${String(msg.groupId)}:${String(msg.itemId)}`;
+    // Not under a holding line, which is no answer yet.
+    if (late > 0 && opts.uncounted !== true && !this.lateSaid.has(key)) {
+      if (this.lateSaid.size > 500) this.lateSaid.clear();
+      this.lateSaid.add(key);
+      own.push(fillPersona(this.persona(s, lang, 'lateNote'), { late: inWords(late, lang) }));
+    }
+    if (opts.how !== undefined) own.push(howLine(opts.how, lang));
+    return own.length === 0 ? opts : { ...opts, foot: [...(opts.foot ?? []), ...own] };
+  }
+
   private async reply(
     msg: CapturedMessage,
     s: InteractionSettings,
     lang: string,
     key: PersonaKey,
     vars: Record<string, string | number>,
-    opts: ReplyOptions = {},
-  ): Promise<void> {
+    given: ReplyOptions = {},
+  ): Promise<boolean> {
+    const opts = this.withOwnLines(msg, s, lang, given);
     // The body's own placeholders are filled FIRST and separately from the name
     // prefix — see the {name} footgun note in reply.ts. Formatting deliberately
     // happens here rather than inside sendReply's try/catch, so a broken prefix
@@ -6699,7 +7073,7 @@ export class InteractionEngine {
       mode: s.replyMode,
       prefixTemplate: this.prefixTemplate(s, lang),
       displayName: msg.senderDisplayName,
-      allowQuote: opts.neverQuote !== true,
+      allowQuote: true,
     });
 
     // Which member names this reply carries into the archive (CCB-S3-007 §2).
@@ -6720,8 +7094,8 @@ export class InteractionEngine {
       mentions.push({ displayName: out.prefixName, memberId: msg.senderMemberId });
     }
 
-    await this.sendReply(msg, s, out, opts, {
-      category: PERSONA_CATEGORY[key],
+    return this.sendReply(msg, s, out, opts, {
+      category: opts.category ?? PERSONA_CATEGORY[key],
       lang,
       mentions,
       // The question this answers (CCB-S3-009), so the pair publishes or
@@ -6863,18 +7237,29 @@ export class InteractionEngine {
     const text = this.withoutRawSlots(s, out.text, String(meta.category));
     try {
       const foot = footText(opts);
-      await this.deps.send(msg, text, {
+      const ref = await this.deps.send(msg, text, {
         quote: out.quote,
         ...meta,
         ...(foot ? { footLines: foot.split('\n').length } : {}),
       });
+      // The question stands open from here on, in this message: one that never left asks nothing.
+      this.remember(msg, ref ?? null, text, meta.lang, opts.topic ?? null, opts.asks ?? null);
       pulse.sent(msg.groupId);
     } catch (err) {
+      // The core refuses to reply to a message that was deleted meanwhile, also when the news of
+      // it has not reached this program yet. Then nobody is waiting for the answer.
+      if (out.quote && /invalidQuote/i.test(describeError(err))) {
+        this.noteDeleted(msg.groupId, [msg.itemId]);
+        log.info(
+          `Interaction: the message being answered in group ${String(msg.groupId)} is gone; sending nothing.`,
+        );
+        return false;
+      }
       // ERROR and status.error, not a warning (CCB-S5-006 regression hunt). A reply that was
       // worded, formatted and then failed to leave is a fault on the capture path in the
       // sense CCB-S3-023 means: the member asked, the application answered, and nobody got
       // it. It reached only the log before, at a level an operator does not watch.
-      const detail = err instanceof Error ? err.message : String(err);
+      const detail = describeError(err);
       log.error(
         `Interaction: failed to reply to member ${msg.senderMemberId} in group ` +
           `${String(msg.groupId)}: ${detail}`,

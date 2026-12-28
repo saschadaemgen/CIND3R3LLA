@@ -323,10 +323,14 @@ export async function repliedToMayBeShown(
   return { allowed: true, displayName: held?.name ?? null };
 }
 
-/** The question one of her messages answered, as it was written, or null (CCB-S6-041). */
-export async function questionBehind(db: Queryable, groupId: number, itemId: number): Promise<string | null> {
-  const { rows } = await db.query<{ body: string | null }>(
-    `SELECT q.text_body AS body
+/** The question one of her messages answered, and when she answered it, or null (CCB-S6-041). */
+export async function questionBehind(
+  db: Queryable,
+  groupId: number,
+  itemId: number,
+): Promise<{ asked: string; answeredAt: Date } | null> {
+  const { rows } = await db.query<{ body: string | null; at: string | Date }>(
+    `SELECT q.text_body AS body, b.sent_at AS at
        FROM messages b JOIN messages q ON q.id = b.reply_to_id
       WHERE b.group_id = $1 AND b.group_msg_id = $2::BIGINT AND b.is_bot AND NOT q.is_bot
         AND q.deleted = FALSE AND q.group_deleted = FALSE AND q.moderation_state <> 'rejected'
@@ -335,13 +339,14 @@ export async function questionBehind(db: Queryable, groupId: number, itemId: num
     [groupId, itemId],
   );
   const body = rows[0]?.body?.trim() ?? '';
-  return body === '' ? null : body;
+  return body === '' || !rows[0] ? null : { asked: body, answeredAt: new Date(rows[0].at) };
 }
 
 export async function listGroupHistory(
   db: Queryable,
   groupId: number,
-  opts: { limit: number; sinceIso: string; beforeChatItemId?: ChatItemId },
+  /** `untilIso`: only what had been said by then, for a message that arrived late (CCB-S6-050). */
+  opts: { limit: number; sinceIso: string; untilIso?: string | undefined; beforeChatItemId?: ChatItemId },
 ): Promise<GroupHistoryRow[]> {
   if (opts.limit <= 0) return [];
 
@@ -353,11 +358,12 @@ export async function listGroupHistory(
     body: string | null;
   }>(
     `SELECT * FROM (
-       SELECT m.sender_member_id, m.sender_display_name, m.is_bot, m.sent_at,
+       SELECT m.id, m.sender_member_id, m.sender_display_name, m.is_bot, m.sent_at,
               CASE WHEN m.is_bot THEN m.search_body ELSE m.text_body END AS body
          FROM messages m
         WHERE m.group_id = $1
           AND m.sent_at >= $2
+          AND ($5::timestamptz IS NULL OR m.sent_at <= $5::timestamptz)
           -- THE CHAT-ITEM ID, AGAINST THE CHAT-ITEM COLUMN (D-258). This compared the
           -- caller's itemId to m.id, the archive's own primary key: two unrelated
           -- sequences, both plain numbers, so the guard either never fired or removed
@@ -378,8 +384,9 @@ export async function listGroupHistory(
         ORDER BY m.sent_at DESC, m.id DESC
         LIMIT $4
      ) recent
-     ORDER BY recent.sent_at ASC`,
-    [groupId, opts.sinceIso, opts.beforeChatItemId ?? null, opts.limit],
+     -- By when it was SENT, never by when it arrived; two of one moment in the order they came.
+     ORDER BY recent.sent_at ASC, recent.id ASC`,
+    [groupId, opts.sinceIso, opts.beforeChatItemId ?? null, opts.limit, opts.untilIso ?? null],
   );
 
   return rows

@@ -18,13 +18,14 @@
  */
 
 import type { RawItem } from '../adapter/types.js';
-import { parseSentGroupItem } from '../bot/parse.js';
+import { parseSentGroupItem, withoutQuotedWords } from '../bot/parse.js';
 import { log } from '../log.js';
 import { withTransaction, type Queryable } from '../db/pool.js';
 import { insertBotMessage, resolveMemberByDisplayName, type BotMention } from '../db/bot-messages.js';
 import { redactNames } from '../archive/redact.js';
 import { messageIdFor } from '../media/pipeline.js';
 import type { ReplyCategory } from '../archive/settings.js';
+import type { SentRef } from '../interaction/her-messages.js';
 
 /** A member named in a reply, as the send site knows them. */
 export interface ReplyMention {
@@ -156,7 +157,7 @@ export async function recordBotReply(
       searchBody,
       mentions,
       footLines,
-      rawJson: item,
+      rawJson: withoutQuotedWords(item),
     });
   }
 }
@@ -168,7 +169,7 @@ export async function recordBotReply(
 export function withBotCapture(
   placeholder: (lang: string) => string,
   send: (text: string, opts: { quote: boolean }) => Promise<readonly RawItem[]>,
-): (text: string, opts: { quote: boolean } & BotReplyMeta) => Promise<void> {
+): (text: string, opts: { quote: boolean } & BotReplyMeta) => Promise<SentRef | null> {
   return async (text, opts) => {
     // The send comes first and is NOT in the try: a message that failed to go out
     // must not be archived as though it had.
@@ -184,5 +185,8 @@ export function withBotCapture(
         }`,
       );
     }
+    // Which message it became, so that an answer to it is known for one (CCB-S6-050).
+    const item = sent.length > 0 ? parseSentGroupItem(sent[0]) : null;
+    return item === null ? null : { itemId: item.itemId, sharedId: item.sharedMsgId };
   };
 }

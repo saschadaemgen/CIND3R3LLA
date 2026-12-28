@@ -70,6 +70,8 @@ const UNREAD_BOT_SETTINGS = ['create-profile', 'update-profile'].flatMap((action
 ]);
 
 export const EXCEPTIONS: { kind: 'field' | 'form' | 'route' | 'option' | 'type'; what: string; why: string }[] = [
+  { kind: 'field', what: 'POST /interaction [section=followup] followUpSeconds', why: 'Ordered (CCB-S6-050, D-315): it stands under Addressing, "How a conversation goes on", and is one bot\'s own now (section=going-on, same name).' },
+  { kind: 'field', what: 'POST /interaction [section=replies] replyMode', why: 'Ordered (CCB-S6-050, D-315): "Answer as a reply" is a switch, answerAsReply. Off, the switch for the name in front decides between the two others.' },
   ...['consent', 'followup', 'language', 'memory', 'replies', 'reset'].map((x) => ({ kind: 'field' as const, what: `POST /interaction [section=${x}] botProfileId`, why: ALL_BOTS })),
   { kind: 'field', what: 'POST /interaction [section=archive] cat:bridge', why: 'It stood in two places. It stands in one now, under Publishing, Announcements block ("In streams that show every group"). Saving this section leaves it alone.' },
   ...UNREAD_BOT_SETTINGS,

@@ -150,6 +150,9 @@ interface Case {
   /** The message replied to, and what the program worked out (CCB-S6-041). */
   repliedTo?: { speaker: string; text: string };
   counted?: readonly string[];
+  /** Heard by a reply or her name only, and a message that came late (CCB-S6-050). */
+  goesByReply?: boolean;
+  lateBy?: string;
 }
 
 /**
@@ -303,6 +306,16 @@ const CASES: Case[] = [
     now: NOW,
     counted: ['2 + 2 = 4.'],
   },
+  // CCB-S6-050. What every bot that ships is told, and what a late message adds to it.
+  {
+    id: 'conversation.goes-by-reply',
+    mode: 'conversation',
+    personality: personality(),
+    identity: IDENTITY_FULL,
+    now: NOW,
+    goesByReply: true,
+    lateBy: '14 minutes',
+  },
 ];
 
 /** The output bound this case's dial earns, which is also what the length rule interpolates. */
@@ -337,6 +350,8 @@ function render(testCase: Case, rules: PromptRuleSet): string {
     ...(testCase.capabilities ? { capabilities: testCase.capabilities as never } : {}),
     ...(testCase.repliedTo ? { repliedTo: testCase.repliedTo } : {}),
     ...(testCase.counted ? { counted: testCase.counted } : {}),
+    ...(testCase.goesByReply ? { goesByReply: true } : {}),
+    ...(testCase.lateBy ? { lateBy: testCase.lateBy } : {}),
     ...(testCase.historyWindowMinutes !== undefined
       ? { historyWindowMinutes: testCase.historyWindowMinutes }
       : {}),
@@ -381,6 +396,8 @@ function selectionFor(
     hasLawPage: testCase.lawPage === true,
     hasRepliedTo: testCase.repliedTo !== undefined,
     hasCounted: (testCase.counted?.length ?? 0) > 0,
+    goesByReply: testCase.goesByReply === true,
+    arrivedLate: testCase.lateBy !== undefined,
   };
   const values: Record<string, string> = {
     ...base.values,
@@ -390,6 +407,7 @@ function selectionFor(
     knowledgeFence: KNOWLEDGE_FENCE,
     repliedToFence: REPLIED_TO_FENCE,
     countedFacts: (testCase.counted ?? []).join(' '),
+    lateBy: testCase.lateBy ?? '',
     historyCount: String(testCase.history?.length ?? 0),
     historyMinutes: String(testCase.historyWindowMinutes ?? 0),
     ruleTotal: String(testCase.ruleOverview?.total ?? 0),

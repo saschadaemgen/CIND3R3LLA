@@ -386,6 +386,12 @@ async function main(): Promise<void> {
     raw: {} as T.AChatItem,
   });
 
+  /** Without her name it is a reply to her last message (CCB-S6-050). */
+  let last = '';
+  const replyMsg = (text: string, groupId: number = GROUP): CapturedMessage => ({
+    ...makeMsg(text, groupId), quotedFromBot: true, quotedText: last,
+  });
+
   const engineFor = (botId: number) =>
     new InteractionEngine({
       capabilities: () => catalog,
@@ -393,6 +399,7 @@ async function main(): Promise<void> {
       settings: () => settings,
       send: async (_msg, text) => {
         replies.push(text);
+        last = text;
         return Promise.resolve();
       },
       now: () => clock.getTime(),
@@ -862,6 +869,8 @@ async function main(): Promise<void> {
   replies.length = 0; calls.length = 0;
   clock = new Date(clock.getTime() + 61_000);
   await dj.handle(makeMsg('yes'));
+  check('and said to nobody the same yes plays nothing', calls.length === 0, JSON.stringify(calls));
+  await dj.handle(replyMsg('yes'));
   check("THE OFFER TAKEN BARE: 'yes' with no wake word plays a track of THAT genre",
     calls.some((c) => c.kind === 'voice' || c.kind === 'video'), JSON.stringify(calls));
   check('  and she said nothing that merely LOOKS like a play',
@@ -870,7 +879,7 @@ async function main(): Promise<void> {
   // NEGATIVE CONTROL: an affirmative with no standing offer plays nothing.
   replies.length = 0; calls.length = 0;
   clock = new Date(clock.getTime() + 61_000);
-  await dj.handle(makeMsg('yes', 9922));
+  await dj.handle(replyMsg('yes', 9922));
   check('POSITIVE CONTROL of the offer: a bare yes with NO card live plays nothing',
     calls.length === 0, JSON.stringify(calls));
 
@@ -885,7 +894,7 @@ async function main(): Promise<void> {
   clock = new Date(clock.getTime() + 61_000);
   await dj.handle(makeMsg('CIND3R3LLA which playlists do you have?'));
   replies.length = 0; calls.length = 0;
-  await dj.handle(makeMsg('1'));
+  await dj.handle(replyMsg('1'));
   // Position ONE is Chillstep, not Evening Set. The first draft of this assertion named
   // the wrong playlist and went red against CORRECT behaviour, which is the D-111 shape:
   // the verifier was wrong and the implementation was right.
@@ -897,7 +906,7 @@ async function main(): Promise<void> {
   // FAULT 2: the abbreviated form. It invented "Neon Dreams by Synthwave Revival".
   replies.length = 0; calls.length = 0;
   clock = new Date(clock.getTime() + 61_000);
-  await dj.handle(makeMsg('show me pls 1'));
+  await dj.handle(replyMsg('show me pls 1'));
   check("FAULT 2: 'show me pls 1' is the lane's, not the model's",
     replies.length === 1 && (replies[0] ?? '').includes('On the playlist Chillstep'),
     replies[0] ?? '(none)');
@@ -905,7 +914,7 @@ async function main(): Promise<void> {
   // FAULT 3: the most natural full phrasing, claimed at 0.92 and answered wrongly.
   replies.length = 0; calls.length = 0;
   clock = new Date(clock.getTime() + 61_000);
-  await dj.handle(makeMsg('play track 1 from playlist 1'));
+  await dj.handle(replyMsg('play track 1 from playlist 1'));
   check("FAULT 3: 'play track 1 from playlist 1' plays, rather than 'no track by that name'",
     calls.some((c) => c.kind === 'voice' || c.kind === 'video'),
     `${JSON.stringify(calls)} ${JSON.stringify(replies)}`);

@@ -78,6 +78,7 @@ const REPLY_ASSEMBLY_PLACEHOLDERS: ReadonlySet<string> = new Set([
   'historyFence',
   'repliedToFence',
   'countedFacts',
+  'lateBy',
   'historyCount',
   'historyMinutes',
 ]);

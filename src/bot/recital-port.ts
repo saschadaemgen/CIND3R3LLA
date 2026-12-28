@@ -20,13 +20,15 @@ import type { T } from '@simplex-chat/types';
 import { log } from '../log.js';
 
 export interface RecitalSendPort {
-  sendText(groupId: number, text: string): Promise<void>;
+  /** `inReplyTo`: the request this answers, for the first message of a reading (CCB-S6-050). */
+  sendText(groupId: number, text: string, inReplyTo?: number): Promise<void>;
   /** Caption and image travel as ONE message; see `sendImageToChat` for the confirmation. */
   sendImage(
     groupId: number,
     filePath: string,
     caption: string,
     preview: string | null,
+    inReplyTo?: number,
   ): Promise<void>;
 }
 
@@ -63,23 +65,24 @@ export function recitalSendPort(): RecitalSendPort | null {
  * the beat land as the bot that began the chapter.
  */
 export interface RecitalRuntimePort {
-  sendGroupText(groupId: number, text: string): Promise<unknown>;
+  sendGroupText(groupId: number, text: string, inReplyTo?: number): Promise<unknown>;
   sendGroupComposedAsOwner(groupId: number, composed: T.ComposedMessage[]): Promise<unknown>;
 }
 
 /** Binds the port to the runtime, which knows which bot owns which group. */
 export function sdkRecitalPort(runtime: RecitalRuntimePort): RecitalSendPort {
   return {
-    async sendText(groupId, text) {
-      await runtime.sendGroupText(groupId, text);
+    async sendText(groupId, text, inReplyTo) {
+      await runtime.sendGroupText(groupId, text, inReplyTo);
     },
-    async sendImage(groupId, filePath, caption, preview) {
+    async sendImage(groupId, filePath, caption, preview, inReplyTo) {
       try {
         await runtime.sendGroupComposedAsOwner(groupId, [
           {
             fileSource: { filePath },
             msgContent: { type: 'image', text: caption, image: preview ?? '' },
             mentions: {},
+            ...(inReplyTo === undefined ? {} : { quotedItemId: inReplyTo }),
           },
         ]);
       } catch (err) {
@@ -90,7 +93,7 @@ export function sdkRecitalPort(runtime: RecitalRuntimePort): RecitalSendPort {
             err instanceof Error ? err.message : String(err)
           }); sending the chapter as text.`,
         );
-        await runtime.sendGroupText(groupId, caption);
+        await runtime.sendGroupText(groupId, caption, inReplyTo);
       }
     },
   };

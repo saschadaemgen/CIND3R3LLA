@@ -126,7 +126,7 @@ async function main(): Promise<void> {
     sendDirect: (contact: number, text: string) => {
       if (!directWorks) return Promise.reject(new Error('direct messages not allowed'));
       direct.push({ contact, text });
-      return Promise.resolve();
+      return Promise.resolve(null);
     },
     openDirect: (_g: number, member: number, text: string) => {
       if (!directWorks) return Promise.reject(new Error('direct messages not allowed'));
@@ -136,13 +136,18 @@ async function main(): Promise<void> {
     },
   };
 
-  const herLine = async (text: string, category: string): Promise<void> => {
+  /** Her last message in the group, which an answer replies to (CCB-S6-050). */
+  let hers = { itemId: 0, text: '' };
+  const herLine = async (text: string, category: string): Promise<{ itemId: number; sharedId: null }> => {
     item += 1;
+    hers = { itemId: item, text };
+    const itemId = item;
     await insertBotMessage(db, {
       groupId: GROUP, groupMsgId: item, sharedMsgId: null, senderMemberId: 'bot', senderDisplayName: 'CIND3R3LLA',
       sentAt: new Date(nowMs).toISOString(), text, category: category as never, lang: 'en',
       searchBody: text, mentions: [], rawJson: {},
     });
+    return { itemId, sharedId: null };
   };
 
   const rules = await seededPromptRules();
@@ -151,10 +156,9 @@ async function main(): Promise<void> {
     db,
     botProfileId: 1,
     settings: () => normalizeInteraction(DEFAULT_INTERACTION),
-    send: async (msg, text, meta) => {
+    send: (_msg, text, meta) => {
       said.push(text);
-      await herLine(text, meta?.category ?? 'consent');
-      void msg;
+      return herLine(text, meta?.category ?? 'consent');
     },
     now: () => nowMs,
     random: () => 0,
@@ -168,9 +172,10 @@ async function main(): Promise<void> {
     botProfileId: 1,
     lang: () => 'en',
     addressed: (msg) => msg.quotedFromBot || engine.isExplicitAddress(msg),
-    sayInGroup: async (_msg, text) => {
+    afterHerName: (msg) => engine.afterHerName(msg),
+    sayInGroup: (_msg, text) => {
       said.push(text);
-      await herLine(text, 'consent');
+      return herLine(text, 'consent');
     },
     transport,
   });
@@ -213,7 +218,7 @@ async function main(): Promise<void> {
   const members: Record<string, number> = {};
   const gm = (member: string): number => (members[member] ??= Object.keys(members).length + 1);
   /** Says something in the group; returns the item id. `quote` replies to an earlier item. */
-  const say = async (text: string, member: string, quote?: { itemId: number; by: string }, edited = false): Promise<number> => {
+  const say = async (text: string, member: string, quote?: { itemId: number; by: string; text?: string }, edited = false): Promise<number> => {
     nowMs += 20_000;
     item += 1;
     const itemId = item;
@@ -224,20 +229,24 @@ async function main(): Promise<void> {
     );
     return itemId;
   };
-  const groupItem = (text: string, member: string, itemId: number, quote?: { itemId: number; by: string }): unknown => ({
+  const groupItem = (text: string, member: string, itemId: number, quote?: { itemId: number; by: string; text?: string }): unknown => ({
     chatInfo: { type: 'group', groupInfo: { groupId: GROUP, localDisplayName: 'demo', groupProfile: { displayName: 'demo' } } },
     chatItem: {
       chatDir: { type: 'groupRcv', groupMember: { groupMemberId: gm(member), memberId: member, localDisplayName: member, memberProfile: { displayName: member }, memberRole: 'member' } },
       meta: { itemId, itemTs: new Date(nowMs).toISOString(), itemText: text },
       content: { type: 'rcvMsgContent', msgContent: { type: 'text', text } },
       ...(quote
-        ? { quotedItem: { itemId: quote.itemId, chatDir: { type: 'groupRcv', groupMember: { memberId: quote.by } }, content: { type: 'text', text: '' }, sentAt: new Date(nowMs).toISOString() } }
+        ? { quotedItem: { itemId: quote.itemId, chatDir: quote.by === 'bot' ? { type: 'groupSnd' } : { type: 'groupRcv', groupMember: { memberId: quote.by } }, content: { type: 'text', text: quote.text ?? '' }, sentAt: new Date(nowMs).toISOString() } }
         : {}),
     },
   });
+  /** Answers her last message by replying to it, which is how an answer is given. */
+  const answer = (text: string, member: string): Promise<number> => say(text, member, { ...hers, by: 'bot' });
   const answerDirect = async (member: string, text: string): Promise<void> => {
     nowMs += 20_000;
-    await approval.handleDirect(1000 + gm(member), text, new Date(nowMs).toISOString());
+    await approval.handleDirect({
+      contactId: 1000 + gm(member), text, at: new Date(nowMs).toISOString(), quotedFromBot: true, quotedText: direct.at(-1)?.text,
+    });
   };
 
   const publicTexts = async (member?: string): Promise<string[]> =>
@@ -324,14 +333,14 @@ async function main(): Promise<void> {
   check('the start date stays', startBefore === startAfter, `${startBefore} / ${startAfter}`);
   check('she says already publishing', said.at(-1)?.includes('already publishing') === true, said.at(-1) ?? '');
   await say('cinderella publish me', 'ann');
-  await say('yes', 'ann');
+  await answer('yes', 'ann');
   const startNatural = (await db.query<{ a: string }>("SELECT opted_in_at::text AS a FROM consent WHERE member_id = 'ann'")).rows[0]?.a;
   check('nor does asking in words move it', startNatural === startBefore);
   check('and both posts are still public', (await publicTexts('ann')).includes('written while waiting'));
 
   console.log('\n4. Refused');
   await say('cinderella publish me', 'bo');
-  await say('yes', 'bo');
+  await answer('yes', 'bo');
   await say('bo keeps writing', 'bo');
   const boReq = (await listRequests(db, { state: 'pending', memberId: 'bo' }))[0];
   check('the natural yes makes a request too', boReq !== undefined && boReq.withReactions);
@@ -393,8 +402,8 @@ async function main(): Promise<void> {
   const ev = await say('eve anonymous post', 'eve');
   await say('cinderella publish this', 'eve', { itemId: ev, by: 'eve' });
   check('she asks in the group instead', said.at(-1)?.includes('eve anonymous post') === true, said.at(-1) ?? '');
-  await say('yes', 'eve');
-  await say('without name', 'eve');
+  await answer('yes', 'eve');
+  await answer('without name', 'eve');
   const anon = (await listRequests(db, { state: 'pending', memberId: 'eve' }))[0]!;
   check('the group walk ends in a request', anon !== undefined && anon.withName === false);
   await press(`/approvals/${anon.id}/approve`);
