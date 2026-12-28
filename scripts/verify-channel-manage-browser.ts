@@ -91,8 +91,8 @@ async function main(): Promise<void> {
     await run(`document.querySelector('#${row}').scrollIntoView({ block: 'start', behavior: 'instant' }); scrollBy(0, -90)`);
     await sleep(200);
     await shot('2-opened');
-    await press(`#${row} .ch-rm > summary`);
-    check('the question before removing opens in the same way', await until(`document.querySelector('#${row} .ch-ask').getBoundingClientRect().height > 100 && document.querySelector('#${row} .ch-rm').classList.contains('on')`));
+    await press(`#${row} .ch-rm [data-ask]`);
+    check('the question before removing stands in its row', await until(`/^Remove .+\\?/.test(document.querySelector('#${row} .rw.asking .rh')?.textContent ?? '') && document.querySelector('#${row} .yes')?.textContent === 'Yes, remove it'`));
     await sleep(600);
     await run(`document.querySelector('#${row} .ch-rm').scrollIntoView({ block: 'center', behavior: 'instant' })`);
     await sleep(200);
@@ -117,8 +117,8 @@ async function main(): Promise<void> {
     core.release();
     check('and "Connected" without a new page, still open', await until(`window.here === true && document.querySelector('#channel-905[open]').getAttribute('data-state') === 'in' && document.querySelector('#channel-905 .rh').textContent.startsWith('Connected')`));
     check('the line at the top is gone', await run<boolean>(`document.querySelector('[data-connecting-note]') === null`));
-    await press('#channel-905 .ch-rm > summary');
-    check('what is new in the row slides as well', await until(`document.querySelector('#channel-905 .ch-rm.on .ch-ask')?.getBoundingClientRect().height > 100`));
+    await press('#channel-905 .ch-rm [data-ask]');
+    check('what is new in the row asks as well', await until(`document.querySelector('#channel-905 .ask.q .yes') !== null`));
 
     console.log('3. One without a link, and a failure');
     await go(`${LIST}?bot=${String(bot)}&open=904#channel-904`);

@@ -67,7 +67,8 @@
   function bindDz(d) {
     if (d.dzBound) return;
     d.dzBound = true;
-    if (d.open) d.classList.add('on');
+    // A group of the menu that is just closing is still open and no longer on.
+    if (d.open && !d.classList.contains('dz-out')) d.classList.add('on');
     var summary = d.querySelector('summary');
     if (summary) {
       summary.addEventListener('click', function (event) {
@@ -78,7 +79,7 @@
     // The browser opens a closed <details> by itself when a search in the page or an
     // address with a #fragment leads into it. It then needs its slide state too.
     d.addEventListener('toggle', function () {
-      if (d.open && !d.classList.contains('on')) d.classList.add('on');
+      if (d.open && !d.classList.contains('on') && !d.classList.contains('dz-out')) d.classList.add('on');
     });
   }
   all('details[data-dz]').forEach(bindDz);
@@ -172,48 +173,6 @@
     });
   }
 
-  // Where the sidebar was scrolled to, so it does not jump back up on every page.
-  var sideScroll = document.querySelector('[data-side-scroll]');
-  if (sideScroll) {
-    try {
-      var kept = Number(sessionStorage.getItem('panel-side-scroll') || '0');
-      if (kept > 0) sideScroll.scrollTop = kept;
-      // The page one is on is in view, wherever the menu was left.
-      var at = sideScroll.querySelector('.nv[aria-current=page]');
-      if (at && at.offsetParent) {
-        var box = sideScroll.getBoundingClientRect();
-        var row = at.getBoundingClientRect();
-        if (row.bottom > box.bottom) sideScroll.scrollTop += row.bottom - box.bottom + 8;
-        else if (row.top < box.top) sideScroll.scrollTop -= box.top - row.top + 60;
-      }
-      window.addEventListener('pagehide', function () {
-        sessionStorage.setItem('panel-side-scroll', String(sideScroll.scrollTop));
-      });
-    } catch (e) {
-      /* private mode */
-    }
-  }
-
-  // The line in the menu: the browser carries it from one page to the next. One that cannot do
-  // that gets the same movement here, from the length the line had on the page before.
-  var rail = document.querySelector('.rail');
-  try {
-    var before = JSON.parse(sessionStorage.getItem('panel-rail') || 'null');
-    if (rail) {
-      var length = rail.offsetHeight;
-      var g = rail.parentElement.dataset.g;
-      if (document.documentElement.classList.contains('no-vt') && !reduced && rail.animate) {
-        var from = before && before.g === g ? before.h : 0;
-        if (from !== length) {
-          rail.animate([{ height: from + 'px' }, { height: length + 'px' }], { duration: MOVE, easing: 'cubic-bezier(.32,.72,0,1)' });
-        }
-      }
-      sessionStorage.setItem('panel-rail', JSON.stringify({ g: g, h: length }));
-    } else sessionStorage.removeItem('panel-rail');
-  } catch (e) {
-    /* private mode: the line is simply there */
-  }
-
   /* ── A box that needs another one ticked first: data-needs="its name" ──── */
 
   all('input[data-needs]').forEach(function (box) {
@@ -226,20 +185,429 @@
     follow();
   });
 
-  /* ── A step that asks first: data-confirm="the question" ───────────────── */
+  /* ── A picker shows the picture of what is chosen in it ────────────────── */
+
+  all('select').forEach(function (select) {
+    var holder = select.closest('.fw');
+    if (!holder || !select.querySelector('option[data-letter]')) return;
+    var show = function () {
+      var old = holder.querySelector('.face');
+      if (old) old.remove();
+      var option = select.selectedOptions[0];
+      if (!option || !option.hasAttribute('data-letter')) return;
+      var src = option.getAttribute('data-face');
+      var face = document.createElement(src ? 'img' : 'span');
+      face.className = 'face face-s';
+      if (src) {
+        face.src = src;
+        face.alt = '';
+      } else {
+        face.textContent = option.getAttribute('data-letter');
+        face.setAttribute('aria-hidden', 'true');
+      }
+      holder.appendChild(face);
+    };
+    select.addEventListener('change', show);
+    select.addEventListener('panel:reset', show);
+    show();
+  });
+
+  /* ── A step that asks first (CCB-S6-047) ───────────────────────────────────
+
+     The button slides aside in its place and turns into the answer; the question slides into the
+     row's own line. What the button carries is written by src/web/panel/ask.ts. */
+
+  var ANSWER = 9000;
+  var TOO_SOON = 700;
+  var SLIDE = 720;
+  var asking = null;
+  var waitingRead = null;
+  var said = null;
+
+  function later(ms, fn) {
+    return setTimeout(fn, reduced ? Math.min(ms, 60) : ms);
+  }
+
+  /** For somebody who does not see the row change. */
+  function announce(text) {
+    if (!said) {
+      said = document.createElement('div');
+      said.className = 'vh';
+      said.setAttribute('role', 'status');
+      document.body.appendChild(said);
+    }
+    said.textContent = '';
+    setTimeout(function () {
+      said.textContent = text;
+    }, 60);
+  }
+
+  /** The line the question goes into: the row's own, one under a table's row, or one above the buttons. */
+  function lineFor(button) {
+    var line = document.createElement('span');
+    var tr = button.closest('tr');
+    if (tr) {
+      if (tr.nextElementSibling && tr.nextElementSibling.classList.contains('ask-tr')) tr.nextElementSibling.remove();
+      var under = document.createElement('tr');
+      under.className = 'ask-tr';
+      var cell = document.createElement('td');
+      cell.colSpan = tr.cells.length;
+      line.className = 'ask-l';
+      cell.appendChild(line);
+      under.appendChild(cell);
+      tr.after(under);
+      return { el: line, row: tr, own: under };
+    }
+    var row = button.closest('.rw');
+    var text = row ? row.querySelector('.rl') : null;
+    if (text) {
+      var own = null;
+      var hint = text.querySelector('.rh');
+      if (!hint) {
+        hint = line;
+        hint.className = 'rh';
+        text.appendChild(hint);
+        own = hint;
+      }
+      return { el: hint, row: row, own: own };
+    }
+    var holder = button.closest('.sa, .pb-acts, .pb-inline') || button.form || button;
+    var before = holder.previousElementSibling;
+    if (before && before.classList.contains('ask-l')) before.remove();
+    line.className = 'ask-l ask-free';
+    holder.before(line);
+    return { el: line, row: line, own: line };
+  }
+
+  /** Changes what a line says; the row grows or shrinks with it. */
+  function words(line, nodes, kind) {
+    var before = line.offsetHeight;
+    var span = document.createElement('span');
+    span.className = 'ask-w' + (kind ? ' ask-' + kind : '');
+    nodes.forEach(function (node) {
+      span.appendChild(node);
+    });
+    line.textContent = '';
+    line.appendChild(span);
+    if (reduced || !line.animate) return;
+    var after = line.offsetHeight;
+    line.classList.add('ask-grows');
+    line.animate([{ height: before + 'px' }, { height: after + 'px' }], { duration: 620, easing: 'cubic-bezier(.32,.72,0,1)' }).onfinish = function () {
+      line.classList.remove('ask-grows');
+    };
+    span.animate([{ opacity: 0, transform: 'translateX(26px)' }, { opacity: 1, transform: 'none' }], {
+      duration: 760,
+      easing: 'cubic-bezier(.2,.75,.2,1)',
+    });
+  }
+
+  function textNode(text) {
+    return [document.createTextNode(text)];
+  }
+
+  /** What is gone closes, so that what stood below it moves up instead of jumping. */
+  function closeAway(el, then) {
+    if (!el || reduced || !el.animate) {
+      if (el) el.hidden = true;
+      then();
+      return;
+    }
+    var how = { duration: 760, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' };
+    if (el.tagName === 'TR') {
+      var rows = [el];
+      if (el.nextElementSibling && el.nextElementSibling.classList.contains('ask-tr')) rows.push(el.nextElementSibling);
+      rows.forEach(function (tr) {
+        Array.prototype.forEach.call(tr.cells, function (cell) {
+          var inner = document.createElement('div');
+          while (cell.firstChild) inner.appendChild(cell.firstChild);
+          cell.appendChild(inner);
+          inner.style.overflow = 'hidden';
+          inner.animate([{ height: inner.offsetHeight + 'px', opacity: 1 }, { height: '0px', opacity: 0 }], how);
+          cell.animate([{}, { paddingTop: '0px', paddingBottom: '0px' }], how);
+        });
+      });
+    } else {
+      el.style.overflow = 'hidden';
+      el.style.minHeight = '0';
+      el.animate(
+        [
+          { height: el.offsetHeight + 'px', opacity: 1 },
+          { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', borderWidth: '0px' },
+        ],
+        how,
+      );
+    }
+    setTimeout(then, 780);
+  }
+
+  /** Something typed or changed and not sent yet, which reading the page again would lose. */
+  function unsent() {
+    if (dirtyControls().length > 0) return true;
+    return all('main form:not([data-save]) :is(input, textarea)').some(function (el) {
+      if (el.type === 'hidden' || el.disabled) return false;
+      return el.type === 'checkbox' || el.type === 'radio' ? el.checked !== el.defaultChecked : el.type === 'file' ? el.files.length > 0 : el.value !== el.defaultValue;
+    });
+  }
+
+  /** The page as it is now: every other place that shows what was changed is true again. */
+  function readAgain(to) {
+    var url = new URL(to || location.href, location.href);
+    if (url.pathname !== location.pathname) {
+      location.assign(url.href);
+      return;
+    }
+    waitingRead = function () {
+      if (asking || unsent()) return;
+      waitingRead = null;
+      ['saved', 'ok', 'notice', 'note', 'error', 'problem'].forEach(function (name) {
+        url.searchParams.delete(name);
+      });
+      history.replaceState(history.state, '', url.pathname + url.search);
+      location.reload();
+    };
+    waitingRead();
+  }
+
+  async function sendAsked(action, body) {
+    var send = function () {
+      return fetch(action, {
+        method: 'POST',
+        headers: { 'x-csrf-token': csrf(), 'content-type': 'application/x-www-form-urlencoded', 'x-panel-ask': '1' },
+        body: body,
+        credentials: 'same-origin',
+      });
+    };
+    await stepUpIfNeeded(false);
+    var res = await send();
+    if (res.status === 403 && res.headers.get('x-step-up-required') === '1') {
+      await stepUpIfNeeded(true);
+      res = await send();
+    }
+    var text = await res.text();
+    var answer = null;
+    try {
+      answer = JSON.parse(text);
+    } catch (e) {
+      /* a page: the step was done and has nothing to add */
+    }
+    if (!res.ok) throw new Error((answer && answer.error) || 'The server answered ' + res.status + '.');
+    if (answer && answer.refused) throw new Error(answer.refused);
+    return answer || {};
+  }
+
+  function ask(button) {
+    var form = button.form;
+    if (!form || !form.reportValidity()) return;
+    if (asking) asking.back(false);
+
+    var question = button.getAttribute('data-ask').replace(/\{(\w+)\}/g, function (whole, name) {
+      var el = form.elements.namedItem(name);
+      if (!el) return whole;
+      return (el.selectedOptions ? el.selectedOptions[0].textContent : el.value).replace(/\s+/g, ' ').trim();
+    });
+    var place = lineFor(button);
+    var line = place.el;
+    var kept = Array.prototype.slice.call(line.childNodes);
+    if (line.askKept) kept = line.askKept;
+    line.askKept = kept;
+
+    var box = document.createElement('span');
+    box.className = 'ask';
+    var view = document.createElement('span');
+    view.className = 'ask-v';
+    var track = document.createElement('span');
+    track.className = 'ask-t';
+    var a = document.createElement('span');
+    a.className = 'ask-a';
+    var b = document.createElement('span');
+    b.className = 'ask-b';
+    b.setAttribute('role', 'group');
+    b.setAttribute('aria-label', question);
+    var small = button.classList.contains('bt-s') ? ' bt-s' : '';
+    var yes = document.createElement('button');
+    yes.type = 'button';
+    yes.className = 'bt yes' + small;
+    var run = document.createElement('span');
+    run.className = 'run';
+    yes.appendChild(run);
+    yes.appendChild(document.createTextNode(button.getAttribute('data-yes')));
+    var no = document.createElement('button');
+    no.type = 'button';
+    no.className = 'bt b2 no' + small;
+    no.textContent = 'Keep it';
+    var left = document.createElement('span');
+    left.className = 'left';
+    no.appendChild(left);
+    b.appendChild(yes);
+    b.appendChild(no);
+    button.before(box);
+    a.appendChild(button);
+    track.appendChild(a);
+    track.appendChild(b);
+    view.appendChild(track);
+    box.appendChild(view);
+
+    var began = performance.now();
+    var working = false;
+    var over = false;
+    var timer = 0;
+
+    function fit(open) {
+      view.style.width = (open ? b : a).offsetWidth + 'px';
+      track.style.transform = open ? 'translateX(' + (a.offsetLeft - b.offsetLeft) + 'px)' : '';
+    }
+    function unwrap() {
+      if (!box.isConnected) return;
+      box.before(button);
+      box.remove();
+    }
+    /** The button again. `say` is left standing where the question stood; without it the old line is. */
+    function back(focus, say, kind) {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      if (asking === self) asking = null;
+      box.classList.remove('q');
+      place.row.classList.remove('asking');
+      button.inert = false;
+      fit(false);
+      if (say) words(line, textNode(say), kind);
+      else if (!place.own) {
+        words(line, kept, '');
+        line.askKept = null;
+      } else words(line, [], '');
+      later(SLIDE, function () {
+        var had = focus || box.contains(document.activeElement);
+        unwrap();
+        if (!say && place.own) place.own.remove();
+        if (had) button.focus({ preventScroll: true });
+        if (waitingRead) waitingRead();
+      });
+      if (focus) button.focus({ preventScroll: true });
+    }
+    var self = { back: back, box: box, working: function () { return working; } };
+    asking = self;
+
+    view.style.width = a.offsetWidth + 'px';
+    void view.offsetWidth;
+    box.classList.add('q');
+    place.row.classList.add('asking');
+    button.inert = true;
+    fit(true);
+    words(line, textNode(question), 'q');
+    if (!line.id) line.id = 'ask-line-' + Math.round(began);
+    no.setAttribute('aria-describedby', line.id);
+    no.focus({ preventScroll: true });
+    box.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    timer = setTimeout(function () {
+      back(box.contains(document.activeElement));
+    }, ANSWER);
+
+    // The second press of a double click, and a key held down, are not an answer.
+    function tooSoon() {
+      return performance.now() - began < TOO_SOON;
+    }
+    no.addEventListener('click', function () {
+      if (!tooSoon() && !working) back(true);
+    });
+    yes.addEventListener('click', async function () {
+      if (tooSoon() || working || over) return;
+      working = true;
+      clearTimeout(timer);
+      box.classList.add('works');
+      no.disabled = true;
+      yes.setAttribute('aria-busy', 'true');
+      var data = new FormData(form);
+      data.delete('_ask');
+      data.set('confirmed', 'yes');
+      var began2 = performance.now();
+      try {
+        var answer = await sendAsked(button.getAttribute('formaction') || form.getAttribute('action') || location.pathname, new URLSearchParams(data).toString());
+        var rest = Math.max(0, 900 - (performance.now() - began2));
+        await new Promise(function (ok) {
+          later(rest, ok);
+        });
+        box.classList.add('full');
+        done(answer);
+      } catch (err) {
+        var why = err && err.message ? err.message : 'It could not be done.';
+        working = false;
+        back(true, why, 'bad');
+        announce(why);
+      }
+    });
+
+    function done(answer) {
+      var word = button.getAttribute('data-done');
+      var ok = document.createElement('span');
+      ok.className = 'bt ok' + small;
+      ok.innerHTML = '<svg class="bi" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+      ok.appendChild(document.createTextNode(word));
+      button.hidden = true;
+      a.appendChild(ok);
+      over = true;
+      if (asking === self) asking = null;
+      track.style.transition = 'none';
+      fit(true);
+      void track.offsetWidth;
+      track.style.transition = '';
+      box.classList.remove('q');
+      place.row.classList.remove('asking');
+      fit(false);
+      var held = unsent();
+      var say = answer.said || word + '.';
+      if (held) say += ' The rest of this page shows it once your other changes are saved or discarded.';
+      words(line, textNode(say), 'done');
+      announce(say);
+      // Long enough to be read.
+      setTimeout(
+        function () {
+          var gone = button.getAttribute('data-gone');
+          var elsewhere = answer.to && new URL(answer.to, location.href).pathname !== location.pathname;
+          if (gone && !elsewhere) {
+            closeAway(button.closest(gone), function () {
+              readAgain(answer.to);
+            });
+          } else readAgain(answer.to);
+        },
+        Math.min(5000, Math.max(1900, say.length * 45)),
+      );
+    }
+  }
 
   document.addEventListener(
     'click',
     function (event) {
-      var button = event.target instanceof Element ? event.target.closest('[data-confirm]') : null;
-      if (!button) return;
-      if (!window.confirm(button.getAttribute('data-confirm') || 'Are you sure?')) {
-        event.preventDefault();
-        event.stopPropagation();
+      var button = event.target instanceof Element ? event.target.closest('button[data-ask]') : null;
+      if (!button || button.disabled) return;
+      var unless = (button.getAttribute('data-ask-unless') || '').split('=');
+      var field = unless[0] && button.form ? button.form.elements.namedItem(unless[0]) : null;
+      if (field && field.value === unless[1]) {
+        // Nothing changes, so there is nothing to ask, and the form says that it was not skipped.
+        button.removeAttribute('name');
+        return;
       }
+      event.preventDefault();
+      event.stopPropagation();
+      if (!asking || !asking.working()) ask(button);
     },
     true,
   );
+  // Enter in a field of such a form is a press on its button.
+  document.addEventListener(
+    'submit',
+    function (event) {
+      var button = event.submitter;
+      if (!button || !button.hasAttribute('data-ask') || button.name !== '_ask') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!asking || !asking.working()) ask(button);
+    },
+    true,
+  );
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && asking && !asking.working()) asking.back(true);
+  });
 
   /* ── The save bar ──────────────────────────────────────────────────────── */
 
@@ -331,6 +699,7 @@
     });
     bar.dataset.dirty = String(dirty.length);
     if (dirty.length === 0) {
+      if (waitingRead) waitingRead();
       if (!saving && !bar.dataset.note) bar.classList.remove('on');
       return;
     }

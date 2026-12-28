@@ -1195,7 +1195,11 @@ function endSection(profile: BotOnboardingProfile, csrf: string): SafeHtml {
           csrf,
           label: 'Start over',
           fields: { action: 'reset-workflow', profileId: profile.id },
-          confirm: `Start the connection of ${profile.displayName} over? The stored contact address is forgotten.`,
+          confirm: {
+            ask: `Start the connection of ${profile.displayName} over? The stored contact address is forgotten.`,
+            yes: 'Yes, start it over',
+            done: 'Started over',
+          },
         }),
       }),
       row({
@@ -1208,7 +1212,11 @@ function endSection(profile: BotOnboardingProfile, csrf: string): SafeHtml {
           label: 'Delete this bot',
           tone: 'danger',
           fields: { action: 'delete-profile', profileId: profile.id },
-          confirm: `Delete ${profile.displayName} and everything set for it alone? This cannot be undone here.`,
+          confirm: {
+            ask: `Delete ${profile.displayName} and everything set for it alone? This cannot be undone here.`,
+            yes: 'Yes, delete this bot',
+            done: 'Deleted',
+          },
         }),
       }),
     ],

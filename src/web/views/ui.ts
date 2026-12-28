@@ -17,6 +17,8 @@
 import { escapeHtml, html, raw, SafeHtml } from '../html.js';
 import { fmtTime } from '../panel/clock.js';
 import { groupOf, pageById, type PanelPage } from '../panel/structure.js';
+import { asks, type Question } from '../panel/ask.js';
+import type { FaceMark } from '../panel/faces.js';
 
 /** A moment, in the time zone of the browser that asks, and saying which. */
 export function fmtDate(iso: string | null): string {
@@ -170,13 +172,14 @@ function withUnit(inner: SafeHtml, unit: string | undefined): SafeHtml {
 
 /**
  * One choice of a select. `group` puts it under a heading of its own, together with its
- * neighbours of the same heading; `disabled` shows it and lets nobody choose it.
+ * neighbours of the same heading; `disabled` shows it and lets nobody choose it; `face` is the
+ * picture that stands beside it while it is chosen.
  */
-export type SelectOption = readonly [value: string, label: string, more?: { group?: string; disabled?: boolean }];
+export type SelectOption = readonly [value: string, label: string, more?: { group?: string; disabled?: boolean; face?: FaceMark }];
 
 export function optionList(options: readonly SelectOption[], value: string): SafeHtml {
   const one = ([v, label, more]: SelectOption): SafeHtml =>
-    html`<option value="${v}"${v === value ? raw(' selected') : ''}${more?.disabled ? raw(' disabled') : ''}>${label}</option>`;
+    html`<option value="${v}"${v === value ? raw(' selected') : ''}${more?.disabled ? raw(' disabled') : ''}${more?.face ? raw(` data-face="${escapeHtml(more.face.src ?? '')}" data-letter="${escapeHtml(more.face.letter)}"`) : ''}>${label}</option>`;
   const out: SafeHtml[] = [];
   for (let i = 0; i < options.length; ) {
     const group = options[i]?.[2]?.group;
@@ -343,6 +346,8 @@ export interface RowOptions {
   free?: boolean;
   /** Let the text column run wider, for a row with no control. */
   wideText?: boolean;
+  /** The picture of the channel or group the row is about. */
+  face?: SafeHtml | undefined;
 }
 
 function isControl(value: Control | SafeHtml | undefined): value is Control {
@@ -359,8 +364,9 @@ export function row(o: RowOptions): SafeHtml {
     ctl?.defaultText !== undefined
       ? html`<span class="df${ctl.changed ? ' on' : ''}" data-default-note>Changed. Default: ${ctl.defaultText}</span>`
       : '';
-  return html`<div class="rw" id="${id}" data-find="${o.label}" data-hint="${truncate(plain(o.hint), 200)}"${ctl?.changed ? raw(' data-changed') : ''}>
+  return html`<div class="rw${o.face ? ' pic' : ''}" id="${id}" data-find="${o.label}" data-hint="${truncate(plain(o.hint), 200)}"${ctl?.changed ? raw(' data-changed') : ''}>
     <div class="rl${o.wideText || inner === undefined ? ' rl-wide' : ''}">
+      ${o.face ?? ''}
       <span class="rn"><span>${o.label}</span><span class="chg">unsaved</span></span>
       ${o.hint ? html`<span class="rh">${o.hint}</span>` : ''}
       ${o.warn ? html`<span class="rwn">${o.warn}</span>` : ''}
@@ -416,6 +422,8 @@ export interface SectionOptions {
   body?: SafeHtml;
   /** At the right end of the band: a link or a small action. */
   aside?: SafeHtml;
+  /** The picture of the channel or group the section is about. */
+  face?: SafeHtml | undefined;
 }
 
 function present(list: (SafeHtml | null | false | '')[] | undefined): SafeHtml[] {
@@ -423,8 +431,9 @@ function present(list: (SafeHtml | null | false | '')[] | undefined): SafeHtml[]
 }
 
 /** The head of a section: its name and its one line, and quietly at the right whom it holds for. */
-export function band(o: Pick<SectionOptions, 'title' | 'purpose' | 'scope' | 'botName' | 'aside'>): SafeHtml {
+export function band(o: Pick<SectionOptions, 'title' | 'purpose' | 'scope' | 'botName' | 'aside' | 'face'>): SafeHtml {
   return html`<div class="bn">
+    ${o.face ?? ''}
     <div class="bnm">
       <h2 class="bh">${o.title}</h2>
       ${o.purpose ? html`<p class="sp">${o.purpose}</p>` : ''}
@@ -580,7 +589,7 @@ export function table(head: readonly (string | SafeHtml)[], body: readonly SafeH
  * A POST that does one thing.
  *
  * The CSRF field is not optional and not the caller's to forget. `confirm` asks first, in the
- * browser's own dialog; without a script the step simply runs, as it always did.
+ * button's own place, and without a script on a page of its own (see `panel/ask.ts`).
  */
 export function actionForm(opts: {
   action: string;
@@ -588,7 +597,7 @@ export function actionForm(opts: {
   label: string;
   fields?: Record<string, string | number>;
   tone?: 'primary' | 'quiet' | 'danger';
-  confirm?: string;
+  confirm?: Question;
   small?: boolean;
   disabled?: boolean;
 }): SafeHtml {
@@ -602,7 +611,7 @@ export function actionForm(opts: {
     <button
       type="submit"
       class="bt ${cls}${opts.small ? ' bt-s' : ''}"
-      ${opts.confirm ? raw(`data-confirm="${escapeHtml(opts.confirm)}"`) : ''}
+      ${asks(opts.confirm)}
       ${opts.disabled ? raw('disabled') : ''}
     >
       ${symbolFor(opts.label)}${opts.label}

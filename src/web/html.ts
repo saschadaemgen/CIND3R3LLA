@@ -347,6 +347,7 @@ export function page(options: PageOptions): string {
                   </div>
                 </div>
               </div>
+              <span id="page-end" hidden></span>
             </div>
           </main>
         </div>
@@ -365,6 +366,7 @@ export function page(options: PageOptions): string {
         <link rel="stylesheet" href="/assets/app.css" />
         <link rel="stylesheet" href="${ACCENT_MARKER}" data-accent />
         <script src="/assets/panel-early.js"></script>
+        ${chrome ? html`<link rel="expect" href="#page-end" blocking="render" />` : ''}
         <script src="/assets/htmx.min.js" defer></script>
         ${chrome
           ? html`<script src="/assets/webauthn-browser.js" defer></script>

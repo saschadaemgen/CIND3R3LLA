@@ -50,6 +50,7 @@ import {
 } from '../../security/settings.js';
 import { newTotpSecret, totpKeyUri, verifyTotp } from '../auth.js';
 import { escapeHtml, html, page, raw, type SafeHtml } from '../html.js';
+import { asks, type Question } from '../panel/ask.js';
 import type { ViewContext } from '../server.js';
 import { STEP_UP_WINDOW_MS } from '../security/routes.js';
 import { needsStepUp } from '../security/stepup.js';
@@ -109,14 +110,14 @@ function sideForm(
 function sideButton(
   form: string,
   label: string,
-  o: { tone?: 'primary' | 'quiet' | 'danger'; small?: boolean; confirm?: string } = {},
+  o: { tone?: 'primary' | 'quiet' | 'danger'; small?: boolean; confirm?: Question } = {},
 ): SafeHtml {
   const cls = o.tone === 'primary' ? 'b1' : o.tone === 'danger' ? 'b3' : 'b2';
   return html`<button
     type="submit"
     form="${form}"
     class="bt ${cls}${o.small ? ' bt-s' : ''}"
-    ${o.confirm ? raw(`data-confirm="${escapeHtml(o.confirm)}"`) : ''}
+    ${asks(o.confirm)}
   >
     ${symbolFor(label)}${label}
   </button>`;
@@ -250,10 +251,15 @@ export function registerSecurity(app: FastifyInstance, ctx: ViewContext): void {
             ${sideButton(`pk-delete-${String(c.id)}`, 'Remove', {
               small: true,
               tone: 'danger',
-              confirm:
-                lastUsable && !s.breakGlass.enabled
-                  ? `Remove "${c.name}"? It is your only usable passkey and the password sign-in is off: nobody could sign in afterwards.`
-                  : `Remove the passkey "${c.name}"? It can no longer sign in afterwards.`,
+              confirm: {
+                ask:
+                  lastUsable && !s.breakGlass.enabled
+                    ? `Remove "${c.name}"? It is your only usable passkey and the password sign-in is off: nobody could sign in afterwards.`
+                    : `Remove the passkey "${c.name}"? It can no longer sign in afterwards.`,
+                yes: 'Yes, remove it',
+                done: 'Removed',
+                gone: '.rw',
+              },
             })}`,
         });
       });
@@ -426,17 +432,24 @@ export function registerSecurity(app: FastifyInstance, ctx: ViewContext): void {
                   small: true,
                   ...(totpState === 'on'
                     ? {
-                        confirm:
-                          'Set the authenticator app up again? The secret in your app is replaced at once, and no code counts until you have confirmed the new one.',
+                        confirm: {
+                          ask: 'Set the authenticator app up again? The secret in your app is replaced at once, and no code counts until you have confirmed the new one.',
+                          yes: 'Yes, set it up again',
+                          done: 'Started',
+                        },
                       }
                     : {}),
                 })}
                 ${totpState === 'on'
                   ? sideButton('totp-disable', 'Switch off', {
                       small: true,
-                      confirm: s.breakGlass.totpRequired
-                        ? 'Switch the authenticator app off? A code is still asked for with the password, so the password could not sign anybody in afterwards.'
-                        : 'Switch the authenticator app off?',
+                      confirm: {
+                        ask: s.breakGlass.totpRequired
+                          ? 'Switch the authenticator app off? A code is still asked for with the password, so the password could not sign anybody in afterwards.'
+                          : 'Switch the authenticator app off? Its codes count for nothing afterwards.',
+                        yes: 'Yes, switch it off',
+                        done: 'Switched off',
+                      },
                     })
                   : null}`,
             }),

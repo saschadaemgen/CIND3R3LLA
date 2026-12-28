@@ -22,6 +22,7 @@ import { captureRoomState } from '../../capture/room-service.js';
 import { fmtDay } from './clock.js';
 import { isChannelRoom, type Room } from '../../capture/rooms.js';
 import type { SelectOption } from '../views/ui.js';
+import type { FaceMark, Faces } from './faces.js';
 
 export interface GroupOption {
   botProfileId: number | null;
@@ -122,18 +123,21 @@ export async function groupsOf(db: Queryable, botProfileId: number | null): Prom
  * The choices of a select. What was left is shown and cannot be taken, with one exception: a value
  * that is STORED already stays choosable, or saving anything beside it would lose it.
  */
-export function groupSelectOptions(list: GroupList, stored: number | null = null): SelectOption[] {
+export function groupSelectOptions(list: GroupList, stored: number | null = null, faces?: Faces): SelectOption[] {
+  const face = (g: GroupOption): { face?: FaceMark } => (faces ? { face: faces.mark([g.groupId], g.name ?? g.label) } : {});
   const value = (g: GroupOption): string => String(g.groupId);
   const all = [...list.current, ...list.left];
   return [
-    ...list.current.map((g) => [value(g), g.label] as const),
+    ...list.current.map((g) => [value(g), g.label, face(g)] as const),
     ...(stored !== null && !all.some((g) => g.groupId === stored) ? [[String(stored), `A group that is not known (group ${String(stored)})`] as const] : []),
     ...list.left.map(
       (g) =>
         [
           value(g),
           g.label,
-          list.known ? { group: LEFT_HEADING, disabled: g.groupId !== stored } : { group: 'Recorded before, not checked: she is not running' },
+          list.known
+            ? { group: LEFT_HEADING, disabled: g.groupId !== stored, ...face(g) }
+            : { group: 'Recorded before, not checked: she is not running', ...face(g) },
         ] as const,
     ),
   ];

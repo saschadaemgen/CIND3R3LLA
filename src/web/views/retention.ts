@@ -28,7 +28,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { ViewContext } from '../server.js';
 import { html, page, raw } from '../html.js';
-import { field, fmtDate, notice, pageHead, row, section, statusTile, statusTiles, table, tag } from './ui.js';
+import { asks } from '../panel/ask.js';
+import { actionForm, field, fmtDate, notice, pageHead, row, section, statusTile, statusTiles, table, tag } from './ui.js';
 import {
   DEFAULT_RETENTION,
   RETENTION_MAX_HOURS,
@@ -185,16 +186,17 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
               waiting === 0
                 ? 'Nothing is older than the limit right now, so a run would remove nothing.'
                 : 'Their content is removed and their files are deleted from disk. This cannot be undone.',
-            control: html`<form method="post" action="/retention/sweep" class="admin-action-form">
-              <input type="hidden" name="_csrf" value="${csrf}" />
-              <button
-                type="submit"
-                class="bt b3"
-                data-confirm="Remove the content of ${String(waiting)} message${waiting === 1 ? '' : 's'} now? This cannot be undone."
-              >
-                Remove now (${String(waiting)} message${waiting === 1 ? '' : 's'})
-              </button>
-            </form>`,
+            control: actionForm({
+              action: '/retention/sweep',
+              csrf,
+              label: `Remove now (${String(waiting)} message${waiting === 1 ? '' : 's'})`,
+              tone: 'danger',
+              confirm: {
+                ask: `Remove the content of ${String(waiting)} message${waiting === 1 ? '' : 's'} now? This cannot be undone.`,
+                yes: waiting === 1 ? 'Yes, remove it' : 'Yes, remove them',
+                done: 'Removed',
+              },
+            }),
             free: true,
           }),
         ],
@@ -222,7 +224,6 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
               ? {
                   control: html`<form method="post" action="/retention/core" class="pb-inline">
                     <input type="hidden" name="_csrf" value="${csrf}" />
-                    <input type="hidden" name="confirmed" value="yes" />
                     <span class="fw"
                       ><select name="seconds" class="fd" aria-label="The chat core keeps messages for">
                         ${CORE_TTL_CHOICES.map(
@@ -236,7 +237,11 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
                     <button
                       type="submit"
                       class="bt b3"
-                      data-confirm="Apply this to every bot? Everything in the chat core that is already older is deleted at once."
+                      ${asks({
+                        ask: 'Apply this to every bot? Everything in the chat core that is already older is deleted at once.',
+                        yes: 'Yes, apply it',
+                        done: 'Applied',
+                      })}
                     >
                       Apply to every bot
                     </button>

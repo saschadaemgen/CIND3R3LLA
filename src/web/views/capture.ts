@@ -20,7 +20,9 @@
 import type { FastifyInstance } from 'fastify';
 import type { ViewContext } from '../server.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
-import { factList, flash, fmtDate, notice, pageHead, row, section, slug, table, tag, symbolFor } from './ui.js';
+import { readFaces, withFace } from '../panel/faces.js';
+import { askPage, asks, wasAsked, type Question } from '../panel/ask.js';
+import { actionForm, factList, flash, fmtDate, notice, pageHead, row, section, slug, table, tag, symbolFor } from './ui.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { deleteBridgeChannel } from '../../plugins/channel-bridge/store.js';
 import {
@@ -57,13 +59,13 @@ function roomAnchor(roomKey: string): string {
   return `room-${slug(roomKey)}`;
 }
 
-/** The address of the room a record belongs to, with its `#`, or nothing when it is in none. */
-function anchorOfRecord(botProfileId: number, groupId: number): string {
-  const room = captureRoomState().rooms.find((r) =>
-    r.records.some((rec) => rec.botProfileId === botProfileId && rec.groupId === groupId),
-  );
-  return room ? `#${roomAnchor(room.key)}` : '';
-}
+/** What switching does, asked before it is done. `to` is a name, or the field it is chosen in. */
+const switchQuestion = (from: string, to: string, now?: number): Question => ({
+  ask: `Switch recording to ${to}? ${from} stops recording this room and ${to} starts, in one step, so nothing is recorded twice and nothing is missed. Everything already archived stays exactly as it is, and consent is unaffected.`,
+  yes: 'Yes, switch it',
+  done: 'Switched',
+  ...(now === undefined ? {} : { unless: { field: 'botProfileId', value: String(now) } }),
+});
 
 export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): void {
   const { db } = ctx;
@@ -72,11 +74,6 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
     Querystring: {
       saved?: string;
       error?: string;
-      confirm?: string;
-      to?: string;
-      leaving?: string;
-      bot?: string;
-      mode?: string;
     };
   }>(ROOMS, async (req, reply) => {
     const csrf = req.session?.csrfToken ?? '';
@@ -84,18 +81,12 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
     const profiles = await listBotOnboardingProfiles(db);
     const assignments = await listCaptureAssignments(db);
     const history = await listMembershipChanges(db, 25);
+    const faces = await readFaces(db);
 
     const nameOf = (botProfileId: number | null): string =>
       botProfileId === null
         ? 'nobody'
         : (profiles.find((p) => p.id === botProfileId)?.displayName ?? `bot ${String(botProfileId)}`);
-
-    /** The confirmation the operator is being asked for, if any. */
-    const pending = req.query.confirm ?? '';
-    const switchTo = bodyIntFromQuery(req.query);
-    /** The record a leave/clear confirmation is about, if any. */
-    const leaving = req.query.leaving ? Number.parseInt(req.query.leaving, 10) : null;
-    const leavingBot = req.query.bot ? Number.parseInt(req.query.bot, 10) : null;
 
     const shown = decisions.filter((d) => rooms.some((r) => r.key === d.roomKey));
     const recorded = shown.filter((d) => d.botProfileId !== null).length;
@@ -151,60 +142,6 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
               ? `Recorded by ${nameOf(d.botProfileId)}, chosen automatically.`
               : `Recorded by ${nameOf(d.botProfileId)}, the only bot here that can.`;
 
-      const leavingRecord =
-        leaving === null ? undefined : room.records.find((r) => r.groupId === leaving && r.botProfileId === leavingBot);
-
-      const leaveConfirm =
-        leavingRecord === undefined
-          ? ''
-          : html`<div class="pb-confirm" data-confirming="leave">
-              <p class="pb-strong">
-                ${leavingRecord.current
-                  ? `Leave "${room.displayName}" as ${nameOf(leavingRecord.botProfileId)}?`
-                  : `Clear the leftover record for "${room.displayName}"?`}
-              </p>
-              <p>
-                ${leavingRecord.current
-                  ? `The group is told. Rejoining needs a fresh link. Everything already archived from this room
-                     stays: the messages remain, stay published if their sender consented, and stay searchable.
-                     Leaving stops new messages arriving; it does not retract the old ones.`
-                  : `This membership is already over; only the local row goes. The archive is untouched.`}
-              </p>
-              <form method="post" action="/capture/leave" class="pb-acts">
-                <input type="hidden" name="_csrf" value="${csrf}" />
-                <input type="hidden" name="botProfileId" value="${String(leavingRecord.botProfileId)}" />
-                <input type="hidden" name="groupId" value="${String(leavingRecord.groupId)}" />
-                <input type="hidden" name="mode" value="${leavingRecord.current ? 'leave' : 'clear'}" />
-                <input type="hidden" name="confirmed" value="yes" />
-                <button type="submit" class="bt b3">${symbolFor(leavingRecord.current ? 'Leave' : 'Clear')}${leavingRecord.current ? 'Yes, leave it' : 'Yes, clear it'}</button>
-                <a href="${ROOMS}#${roomAnchor(room.key)}" class="bt b2">Cancel</a>
-              </form>
-            </div>`;
-
-      const switchConfirm =
-        pending === d.roomKey
-          ? html`<div class="pb-confirm" data-confirming="switch">
-              <p class="pb-strong">Switch recording to ${nameOf(switchTo)}?</p>
-              <p>
-                ${nameOf(d.botProfileId)} stops recording this room and ${nameOf(switchTo)} starts, in one step,
-                so nothing is recorded twice and nothing is missed in between.
-              </p>
-              <p class="mut">
-                What this does not change: everything already archived stays exactly as it is, and consent is
-                unaffected. A member who opted in stays opted in, because consent is recorded per member and
-                not per bot or per room. What it does change: messages from now on are recorded by the new bot.
-              </p>
-              <form method="post" action="/capture/assign" class="pb-acts">
-                <input type="hidden" name="_csrf" value="${csrf}" />
-                <input type="hidden" name="roomKey" value="${d.roomKey}" />
-                <input type="hidden" name="botProfileId" value="${String(switchTo ?? '')}" />
-                <input type="hidden" name="confirmed" value="yes" />
-                <button type="submit" class="bt b1">Yes, switch it</button>
-                <a href="${ROOMS}#${roomAnchor(room.key)}" class="bt b2">Cancel</a>
-              </form>
-            </div>`
-          : '';
-
       const chooser: SafeHtml =
         eligible.length === 0
           ? html``
@@ -221,16 +158,15 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
                   )}
                 </select></span
               >
-              <button type="submit" class="bt b1">${symbolFor('Set')}Set</button>
+              <button type="submit" class="bt b1" ${d.botProfileId === null ? '' : asks(switchQuestion(nameOf(d.botProfileId), '{botProfileId}', d.botProfileId))}>
+                ${symbolFor('Set')}Set
+              </button>
               ${hasAssignment
                 ? html`<button type="submit" formaction="/capture/clear" class="bt b2">Let it choose automatically</button>`
                 : ''}
             </form>`;
 
-      const choose =
-        pending === d.roomKey
-          ? null
-          : row({
+      const choose = row({
               label: 'Record this room with',
               id: `${roomAnchor(room.key)}-with`,
               hint:
@@ -268,15 +204,26 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
                 : html`<span class="mut">no</span>`}
             </td>
             <td>
-              ${leavingRecord === rec
-                ? html`<span class="mut sm">Asked above</span>`
-                : html`<form method="post" action="/capture/leave" class="admin-action-form">
-                    <input type="hidden" name="_csrf" value="${csrf}" />
-                    <input type="hidden" name="botProfileId" value="${String(rec.botProfileId)}" />
-                    <input type="hidden" name="groupId" value="${String(rec.groupId)}" />
-                    <input type="hidden" name="mode" value="${rec.current ? 'leave' : 'clear'}" />
-                    <button type="submit" class="bt bt-s b3">${symbolFor(rec.current ? 'Leave' : 'Clear')}${rec.current ? 'Leave' : 'Clear record'}</button>
-                  </form>`}
+              ${actionForm({
+                action: '/capture/leave',
+                csrf,
+                label: rec.current ? 'Leave' : 'Clear record',
+                tone: 'danger',
+                small: true,
+                fields: { botProfileId: rec.botProfileId, groupId: rec.groupId, mode: rec.current ? 'leave' : 'clear' },
+                confirm: rec.current
+                  ? {
+                      ask: `Leave "${room.displayName}" as ${nameOf(rec.botProfileId)}? The group is told, and coming back needs a fresh link. Everything already archived stays, and stays published where its sender agreed.`,
+                      yes: 'Yes, leave it',
+                      done: 'Left',
+                    }
+                  : {
+                      ask: `Clear the leftover record of ${nameOf(rec.botProfileId)} for "${room.displayName}"? This membership is already over; only the entry here goes. The archive is untouched.`,
+                      yes: 'Yes, clear it',
+                      done: 'Cleared',
+                      gone: 'tr',
+                    },
+              })}
             </td>
           </tr>`,
         ),
@@ -286,6 +233,7 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
       return section({
         title: room.displayName,
         id: roomAnchor(room.key),
+        face: faces.group(room.records.map((rec) => rec.groupId), room.displayName),
         purpose: state,
         scope: 'This room',
         aside:
@@ -295,7 +243,7 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
               ? tag(`recorded by ${nameOf(d.botProfileId)}, not decided`, 'warn')
               : tag(`recorded by ${nameOf(d.botProfileId)}`, 'on'),
         rows: [choose],
-        body: html`${switchConfirm}${leaveConfirm}<div class="pb-cards">${recordRows}</div>`,
+        body: html`<div class="pb-cards">${recordRows}</div>`,
       });
     });
 
@@ -314,7 +262,7 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
                   <td class="mut pb-nowrap">${fmtDate(h.at.toISOString())}</td>
                   <td>${nameOf(h.botProfileId)}</td>
                   <td>${h.change === 'joined' ? tag('joined', 'on') : tag('left', 'off')}</td>
-                  <td>${h.groupName}</td>
+                  <td>${withFace(faces.group([h.groupId], h.groupName, true), h.groupName)}</td>
                   <td class="mut">${h.how}</td>
                 </tr>`,
               ),
@@ -355,7 +303,7 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
   app.post<{ Body: Record<string, unknown> }>('/capture/assign', async (req, reply) => {
     const roomKey = bodyStr(req.body, 'roomKey');
     const botProfileId = bodyInt(req.body, 'botProfileId');
-    const confirmed = req.body['confirmed'] === 'yes';
+    const confirmed = wasAsked(req.body);
     const { rooms, decisions } = captureRoomState();
     const room = rooms.find((r) => r.key === roomKey);
     const decision = decisions.find((d) => d.roomKey === roomKey);
@@ -368,9 +316,12 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
     const alreadyCaptured = decision.botProfileId !== null;
     const changing = decision.botProfileId !== botProfileId;
     if (alreadyCaptured && changing && !confirmed) {
-      return reply.redirect(
-        `${ROOMS}?confirm=${encodeURIComponent(roomKey)}&to=${String(botProfileId)}#${roomAnchor(roomKey)}`,
-      );
+      reply.type('text/html');
+      const names = await listBotOnboardingProfiles(db);
+      const name = (id: number | null): string => names.find((p) => p.id === id)?.displayName ?? `bot ${String(id)}`;
+      return req.session
+        ? askPage(req.session, '/capture/assign', req.body, switchQuestion(name(decision.botProfileId), name(botProfileId)))
+        : reply.redirect(ROOMS);
     }
 
     const record = room.records.find((r) => r.botProfileId === botProfileId && r.active);
@@ -417,10 +368,8 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
     }
     // Named confirmation. Leaving is not undoable from here: rejoining needs a link the bot
     // does not keep.
-    if (bodyStr(req.body, 'confirmed') !== 'yes') {
-      return reply.redirect(
-        `${ROOMS}?leaving=${String(groupId)}&bot=${String(botProfileId)}&mode=${mode}${anchorOfRecord(botProfileId, groupId)}`,
-      );
+    if (!wasAsked(req.body)) {
+      return reply.redirect(`${ROOMS}?error=${encodeURIComponent('Nothing was changed: the question before it was not answered.')}`);
     }
     try {
       const record =
@@ -484,10 +433,3 @@ export function registerCapturePage(app: FastifyInstance, ctx: ViewContext): voi
   });
 }
 
-/** The bot the pending confirmation is about, carried on the querystring. */
-function bodyIntFromQuery(q: { to?: string } & Record<string, unknown>): number | null {
-  const raw = typeof q.to === 'string' ? q.to.trim() : '';
-  if (raw === '') return null;
-  const n = Number.parseInt(raw, 10);
-  return Number.isFinite(n) ? n : null;
-}

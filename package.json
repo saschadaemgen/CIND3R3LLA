@@ -35,6 +35,8 @@
     "verify:panel-inventory": "tsx scripts/verify-panel-inventory.ts",
     "verify:panel-save": "tsx scripts/verify-panel-save.ts",
     "verify:panel-browser": "tsx scripts/verify-panel-browser.ts",
+    "verify:asks": "tsx scripts/verify-asks.ts",
+    "verify:motion-browser": "tsx scripts/verify-motion-browser.ts",
     "verify:accent": "tsx scripts/verify-accent.ts",
     "verify:live": "tsx scripts/verify-live.ts",
     "verify:live-browser": "tsx scripts/verify-live-browser.ts",

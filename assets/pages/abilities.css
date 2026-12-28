@@ -58,7 +58,6 @@
 /* The library: search, the ticked tracks, a track in a table. */
 .ab-filter,
 .ab-bulk,
-.ab-del,
 .ab-up {
   display: flex;
   flex-wrap: wrap;
@@ -82,15 +81,8 @@
 .t .ab-acts {
   flex-wrap: nowrap;
 }
-.ab-up .rh,
-.ab-del .ab-tick {
+.ab-up .rh {
   flex-basis: 100%;
-}
-.ab-tick {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
 }
 .ab-tt {
   display: flex;

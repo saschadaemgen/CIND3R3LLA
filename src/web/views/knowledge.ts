@@ -395,7 +395,12 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
                     label: 'Remove',
                     tone: 'danger',
                     small: true,
-                    confirm: `Remove "${d.title}" and every passage of it? No bot can answer from it afterwards.`,
+                    confirm: {
+                      ask: `Remove "${d.title}" and every passage of it? No bot can answer from it afterwards.`,
+                      yes: 'Yes, remove it',
+                      done: 'Removed',
+                      gone: '.rw',
+                    },
                   })}`,
                 }),
               ),

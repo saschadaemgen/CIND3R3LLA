@@ -3,7 +3,7 @@
  * words, and which opens to what is known of it and what can be done with it.
  *
  * The state is `channelState`, which the pages of the streams read as well. A row is a <details>, so
- * all of it works without a script; the question before removing is one too, inside it.
+ * all of it works without a script.
  */
 
 import type { Queryable } from '../../db/pool.js';
@@ -14,8 +14,10 @@ import { lastFailure, needsOperator, STATE_WORDS } from '../../capture/channel-s
 import { listBridgeChannels } from '../../plugins/channel-bridge/store.js';
 import { rhythmWords } from '../panel/bridge-words.js';
 import { html, raw, type SafeHtml } from '../html.js';
+import { asks } from '../panel/ask.js';
+import type { Faces } from '../panel/faces.js';
 import { channelChoices, type ChannelChoice } from './embed-channels.js';
-import { actionForm, factList, field, fmtDate, linkButton, symbolFor } from './ui.js';
+import { actionForm, factList, field, fmtDate, linkButton, row, symbolFor } from './ui.js';
 
 const ANNOUNCEMENTS = '/publishing/announcements';
 const MAPPINGS = '/abilities/channel-bridge/mappings';
@@ -89,6 +91,7 @@ interface RowContext {
   botName: string;
   /** `Cyb3rD3sk (group 8)` */
   groupName: (groupId: number) => string;
+  faces: Faces;
   /** `bot=3`, on every link that has to stay on this bot. */
   tabQuery: string | undefined;
 }
@@ -133,7 +136,7 @@ function again(r: ChannelRow, c: RowContext): SafeHtml | '' {
   </form>`;
 }
 
-/** The question before removing, which says what goes and what stays. */
+/** Removing it: what goes and what stays stands in the row, and the button asks before it does it. */
 function remove(r: ChannelRow, c: RowContext): SafeHtml {
   const { choice } = r;
   const pairs = [...choice.carried, ...choice.paused];
@@ -157,36 +160,40 @@ function remove(r: ChannelRow, c: RowContext): SafeHtml {
             ? html`, and visitors go on reading ${posts === 1 ? 'it' : 'them'} in ${r.streams.map((s) => s.name).join(', ')}`
             : ', and stays public'
           : ''}, unless you say otherwise here.`;
-  return html`<details class="ch-rm" data-dz>
-    <summary class="ch-rms"><span class="bt b3">${symbolFor('Remove')}Remove this channel</span></summary>
-    <div class="dzc">
-      <div>
-        <form class="ch-ask" method="post" action="/bridge/channel/remove">
-          <input type="hidden" name="_csrf" value="${c.csrf}" />
-          <input type="hidden" name="botProfileId" value="${String(c.botProfileId)}" />
-          <input type="hidden" name="groupId" value="${String(r.groupId)}" />
-          <input type="hidden" name="confirmed" value="yes" />
-          <strong>Remove ${choice.name}?</strong>
-          <p><b>What goes:</b> ${goes}${pairing}</p>
-          <p><b>What stays:</b> ${stays}</p>
-          ${posts > 0
-            ? html`<label class="ch-also"
-                ><input type="checkbox" name="fromStreams" value="on" /><span
-                  >Also take its ${posts === 1 ? 'post' : 'posts'} out of the streams. Nobody can read
-                  ${posts === 1 ? 'it' : 'them'} on the website any more; in the archive nothing is
-                  deleted.</span
-                ></label
-              >`
-            : ''}
-          ${r.heldByAnother
-            ? html`<p>Another bot is in this channel too. That stays as it is, and so does what it brings over.</p>`
-            : ''}
-          <p class="mut">To follow the channel again later you need its link.</p>
-          <button type="submit" class="bt b3">${symbolFor('Remove')}Yes, remove it</button>
-        </form>
-      </div>
-    </div>
-  </details>`;
+  return row({
+    label: 'Remove this channel',
+    id: `remove-${String(r.groupId)}`,
+    free: true,
+    hint: html`<b>What goes:</b> ${goes}${pairing}<br /><b>What stays:</b> ${stays}${r.heldByAnother
+        ? ' Another bot is in this channel too. That stays as it is, and so does what it brings over.'
+        : ''}
+      To follow the channel again later you need its link.`,
+    control: html`<form class="ch-rm" method="post" action="/bridge/channel/remove">
+      <input type="hidden" name="_csrf" value="${c.csrf}" />
+      <input type="hidden" name="botProfileId" value="${String(c.botProfileId)}" />
+      <input type="hidden" name="groupId" value="${String(r.groupId)}" />
+      ${posts > 0
+        ? html`<label class="ch-also"
+            ><input type="checkbox" name="fromStreams" value="on" /><span
+              >Also take its ${posts === 1 ? 'post' : 'posts'} out of the streams. Nobody can read
+              ${posts === 1 ? 'it' : 'them'} on the website any more; in the archive nothing is deleted.</span
+            ></label
+          >`
+        : ''}
+      <button
+        type="submit"
+        class="bt b3"
+        ${asks({
+          ask: `Remove ${choice.name}? ${goes}${pairing}${posts > 0 ? ` Its ${some(posts, 'post stays', 'posts stay')} in the archive.` : ''}`,
+          yes: 'Yes, remove it',
+          done: 'Removed',
+          gone: 'details.chn',
+        })}
+      >
+        ${symbolFor('Remove')}Remove this channel
+      </button>
+    </form>`,
+  });
 }
 
 export function channelRow(r: ChannelRow, c: RowContext, open: boolean): SafeHtml {
@@ -198,8 +205,9 @@ export function channelRow(r: ChannelRow, c: RowContext, open: boolean): SafeHtm
   const last = r.lastPostAt ? html`last post ${fmtDate(r.lastPostAt.toISOString())}` : 'no post yet';
   const pairs = [...choice.carried, ...choice.paused];
   return html`<details class="chn${open ? ' on' : ''}" data-dz id="${id}" data-channel="${String(r.groupId)}" data-state="${choice.joined}"${open ? raw(' open') : ''}>
-    <summary class="rw" id="${id}-row" data-find="${choice.name}" data-hint="${words}">
+    <summary class="rw pic" id="${id}-row" data-find="${choice.name}" data-hint="${words}">
       <span class="rl rl-wide">
+        ${c.faces.channel(choice.key, choice.name)}
         <span class="rn">${amber ? html`<span class="dot" aria-hidden="true"></span>` : ''}<span>${choice.name}</span></span>
         <span class="rh"><span class="${amber ? 'ch-warn' : choice.joined === 'connecting' ? 'ch-busy' : ''}">${words}</span>, ${last}</span>
       </span>
@@ -248,8 +256,9 @@ export function channelRow(r: ChannelRow, c: RowContext, open: boolean): SafeHtm
           ${choice.joined === 'unknown'
             ? html`<p>It can be connected or removed once she is running.</p>
                 ${linkButton('/home#state', 'See her state')}`
-            : html`${again(r, c)}${remove(r, c)}`}
+            : html`${again(r, c)}`}
         </div>
+        ${choice.joined === 'unknown' ? '' : remove(r, c)}
       </div>
     </div>
   </details>`;

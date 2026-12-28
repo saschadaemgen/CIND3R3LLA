@@ -24,6 +24,7 @@ import { basename } from 'node:path';
 import { fmtTime } from '../panel/clock.js';
 import type { ViewContext } from '../server.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
+import { wasAsked } from '../panel/ask.js';
 import {
   actionForm,
   factList,
@@ -256,22 +257,6 @@ function coverThumb(t: { id: number; cover: boolean }): SafeHtml {
   return t.cover
     ? html`<img class="ab-cov" src="/music/tracks/${String(t.id)}/cover.jpg" alt="" width="40" height="40" loading="lazy" />`
     : html`<span class="ab-cov ab-cov-none" aria-hidden="true"></span>`;
-}
-
-/** A checkbox that must be ticked before a deletion is sent. It works with no script. */
-function confirmedDelete(opts: {
-  action: string;
-  csrf: string;
-  returnTo: string;
-  tick: string;
-  label: string;
-}): SafeHtml {
-  return html`<form method="post" action="${opts.action}" class="ab-del">
-    <input type="hidden" name="_csrf" value="${opts.csrf}" />
-    <input type="hidden" name="returnTo" value="${opts.returnTo}" />
-    <label class="ab-tick"><input type="checkbox" name="confirm" value="on" required /> ${opts.tick}</label>
-    <button type="submit" class="bt b3">${symbolFor(opts.label)}${opts.label}</button>
-  </form>`;
 }
 
 export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
@@ -813,7 +798,11 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
                       label: 'Delete the video',
                       tone: 'danger',
                       fields: { returnTo: `${here}#video` },
-                      confirm: 'Delete the built video? The track and its cover stay.',
+                      confirm: {
+                        ask: 'Delete the built video? The track and its cover stay.',
+                        yes: 'Yes, delete it',
+                        done: 'Deleted',
+                      },
                     })}
                   </div>`,
                   free: true,
@@ -859,15 +848,25 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         scope: 'all',
         purpose:
           'Deletes the file, its cover and its video, takes the track out of every playlist, and deletes the record of its plays. It cannot be undone.',
-        body: html`<div class="cb">
-          ${confirmedDelete({
-            action: `/music/tracks/${String(t.id)}/delete`,
-            csrf,
-            returnTo: `${LIBRARY}#tracks`,
-            tick: `Yes, delete "${t.title}"`,
-            label: 'Delete the track',
-          })}
-        </div>`,
+        rows: [
+          row({
+            label: t.title,
+            id: 'delete-track',
+            hint: 'The file, its cover and its video.',
+            control: actionForm({
+              action: `/music/tracks/${String(t.id)}/delete`,
+              csrf,
+              label: 'Delete the track',
+              tone: 'danger',
+              fields: { returnTo: `${LIBRARY}#tracks` },
+              confirm: {
+                ask: `Delete "${t.title}"? The file, its cover and its video are gone for good.`,
+                yes: 'Yes, delete it',
+                done: 'Deleted',
+              },
+            }),
+          }),
+        ],
       });
 
       reply.type('text/html');
@@ -1112,15 +1111,25 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         id: 'delete',
         scope: 'all',
         purpose: `The tracks stay in the library. ${holders.length === 0 ? 'No bot plays it.' : `${holders.map((a) => a.bot).join(', ')} will no longer have it.`} It cannot be undone.`,
-        body: html`<div class="cb">
-          ${confirmedDelete({
-            action: `/music/playlists/${String(p.id)}/delete`,
-            csrf,
-            returnTo: `${PLAYLISTS}#playlists`,
-            tick: `Yes, delete "${p.name}"`,
-            label: 'Delete the playlist',
-          })}
-        </div>`,
+        rows: [
+          row({
+            label: p.name,
+            id: 'delete-playlist',
+            hint: 'The list alone. No track is deleted.',
+            control: actionForm({
+              action: `/music/playlists/${String(p.id)}/delete`,
+              csrf,
+              label: 'Delete the playlist',
+              tone: 'danger',
+              fields: { returnTo: `${PLAYLISTS}#playlists` },
+              confirm: {
+                ask: `Delete "${p.name}"? The list is gone for good, its tracks stay in the library.`,
+                yes: 'Yes, delete it',
+                done: 'Deleted',
+              },
+            }),
+          }),
+        ],
       });
 
       reply.type('text/html');
@@ -1224,7 +1233,11 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
             label: 'Take the playlist away',
             tone: 'danger',
             fields: { returnTo: `${ASSIGNMENTS}#give` },
-            confirm: `Take ${a.playlist} away from ${a.bot}? The playlist and its tracks stay.`,
+            confirm: {
+              ask: `Take ${a.playlist} away from ${a.bot}? The playlist and its tracks stay.`,
+              yes: 'Yes, take it away',
+              done: 'Taken away',
+            },
           })}
         </div>`;
     });
@@ -1690,8 +1703,8 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
     async (req, reply) => {
       const id = Number.parseInt(req.params.id, 10);
       // Refused without the confirmation, as it always was; the answer now says why.
-      if ((req.body)['confirm'] !== 'on') {
-        return reply.redirect(refused(`${trackPage(id)}#delete`, 'Nothing was deleted: tick the box to confirm first.'));
+      if (!wasAsked(req.body)) {
+        return reply.redirect(refused(`${trackPage(id)}#delete`, 'Nothing was deleted: the question before it was not answered.'));
       }
       const at = answerAt(req.body, `${LIBRARY}#tracks`);
       const track = await deleteTrack(db, id);
@@ -1765,8 +1778,8 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
     '/music/playlists/:id/delete',
     async (req, reply) => {
       const id = Number.parseInt(req.params.id, 10);
-      if ((req.body)['confirm'] !== 'on') {
-        return reply.redirect(refused(`${playlistPage(id)}#delete`, 'Nothing was deleted: tick the box to confirm first.'));
+      if (!wasAsked(req.body)) {
+        return reply.redirect(refused(`${playlistPage(id)}#delete`, 'Nothing was deleted: the question before it was not answered.'));
       }
       const at = answerAt(req.body, `${PLAYLISTS}#playlists`);
       const ok = await deletePlaylist(db, id);

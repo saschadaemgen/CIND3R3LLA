@@ -1354,8 +1354,11 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
             csrf: v.csrf,
             label: 'Restore',
             fields: { section: 'reset', botScope: 'shared', _view: v.viewParam },
-            confirm:
-              'Restore the conversation settings, her sentences and the consent words to what she ships with, for all bots? This cannot be undone.',
+            confirm: {
+              ask: 'Restore the conversation settings, her sentences and the consent words to what she ships with, for all bots? This cannot be undone.',
+              yes: 'Yes, restore them',
+              done: 'Restored',
+            },
           }),
         }),
       ],

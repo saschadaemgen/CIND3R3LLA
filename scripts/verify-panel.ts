@@ -578,7 +578,8 @@ async function main(): Promise<void> {
   // Colour: every colour in the sheet is a grey, an amber, the red of a button that deletes, the
   // accent, or one of the swatches the accent is chosen from (CCB-S6-042). A second colour of the
   // panel's own would be found here.
-  const swatches = new Set([...ACCENT_PRESETS.map((p) => p.value.slice(1).toLowerCase()), 'ff6b6b']);
+  // And the green of a step that was asked about and is done (CCB-S6-047).
+  const swatches = new Set([...ACCENT_PRESETS.map((p) => p.value.slice(1).toLowerCase()), 'ff6b6b', '4ade9e']);
   const coloured = new Set<string>();
   for (const m of css.matchAll(/#([0-9a-fA-F]{3,8})\b/g)) {
     const hex = m[1] as string;
@@ -591,13 +592,19 @@ async function main(): Promise<void> {
     const amber = r >= g && g >= b && r - b >= 20; // warm: red at least green at least blue
     if (!amber && !swatches.has(full.toLowerCase())) coloured.add(`#${hex}`);
   }
-  check('no colour but amber, the accent and its swatches, and the red of a button that deletes', coloured.size === 0, [...coloured].slice(0, 10).join(' '));
+  check('no colour but amber, the accent and its swatches, the red of a button that deletes, and the green of done', coloured.size === 0, [...coloured].slice(0, 10).join(' '));
   const panelCss = readFileSync(resolve('assets/panel.css'), 'utf8');
   check('one duration and one curve are defined: 560 ms, cubic-bezier(.32,.72,0,1)', /--mv:\s*560ms/.test(panelCss) && /--ez:\s*cubic-bezier\(0?\.32,\s*0?\.72,\s*0,\s*1\)/.test(panelCss));
   const sources = ['assets/panel.css', ...readdirSync(resolve('assets/pages')).map((f) => `assets/pages/${f}`)];
   const strays: string[] = [];
+  // The two parts whose times the operator set himself (CCB-S6-047). Their exact values are read in
+  // a browser by verify:motion-browser; here they may not leave their part of the file.
+  const ownTimes = [/\/\* ── Page changes ─[\s\S]*?(?=\/\* ── Widths ─)/, /\/\* ── Asking before something is done [\s\S]*?(?=\/\* The save bar)/];
+  check('the two parts with times of their own are there', ownTimes.every((p) => p.test(panelCss)));
   for (const file of sources) {
-    const source = readFileSync(resolve(file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    let source = readFileSync(resolve(file), 'utf8');
+    for (const part of ownTimes) source = source.replace(part, '');
+    source = source.replace(/\/\*[\s\S]*?\*\//g, '');
     for (const m of source.matchAll(/(?:transition|animation)(?:-duration)?:\s*([^;}]+)/g)) {
       const value = m[1] as string;
       if (/^none\b/.test(value.trim())) continue;

@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 310 decisions</strong> — newest first. Highest allocated: <strong>D-311</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 311 decisions</strong> — newest first. Highest allocated: <strong>D-312</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-312 | The panel changes pages calmly, asks in the button's place, and shows whose channel it is | IMPLEMENTED |
 | D-311 | A channel says its state, is connected again with one press, and is removed without a trace | IMPLEMENTED |
 | D-310 | What reaches a header, a page, the network and a reader of files is decided in one place each | IMPLEMENTED |
 | D-309 | A channel's post looks like the channel, and visitors choose where posts come from | IMPLEMENTED |
@@ -338,6 +339,34 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-312 - The panel changes pages calmly, asks in the button's place, and shows whose channel it is
+
+**Status: IMPLEMENTED** (CCB-S6-047). Three findings of the operator: the page change made one feel sick,
+the browser's window for a question looked foreign, and the lists named channels without their pictures.
+
+- **Only the old page is carried over.** The browser holds a picture of it and fades it where it stands in
+  340 ms. The new page is the live one from its first frame and settles in part after part, so it can be
+  pressed and scrolled meanwhile. **Rejected:** carrying the new page over as well, which is what the
+  browser does by itself: a carried part cannot be pressed until the change is over.
+- **The page that is left writes down how it stood** (path, tabs, line in the menu, groups open) and the one
+  that comes compares, before it is drawn. So a browser without this page change gets the same movement, and
+  the two lines glide by the same code everywhere. It stays in the browser's session storage.
+- **A question is written once, on the button** (`web/panel/ask.ts`): what is asked, the answer, the word for
+  done, and what is gone afterwards. The script turns the button into the answer; without a script the same
+  form leads to a page that asks. Both send `confirmed=yes`, and the routes that refused without a ticked
+  box refuse without that. Ticked boxes before deleting are gone, there is one way of asking.
+- **The answer is given in the row and not by a page.** The script sends a header and gets what the route
+  would have led to as three fields: where, refused and why, or what was said. After it has been read the page is
+  read again where it stands, so every other place is true too. With other changes unsaved it waits for them.
+- **What is typed by hand to confirm stays typed**: switching moderation to enforcing, and a constitutional law.
+  They were never the browser's window, and a press is less than they ask on purpose.
+- **Pictures in the panel come from an address behind the sign-in** (`/media/source/…`), named by a hash. The
+  public addresses are not used, because they answer only for what may be public.
+- **In the stream a channel's sign has a light ring and a light ground of its own.** Production's signs are
+  black squares; on the dark look nothing of their edge was to be seen.
+
 ---
 
 ### D-311 - A channel says its state, is connected again with one press, and is removed without a trace

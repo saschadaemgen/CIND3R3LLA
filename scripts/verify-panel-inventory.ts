@@ -82,6 +82,11 @@ export const EXCEPTIONS: { kind: 'field' | 'form' | 'route' | 'option' | 'type';
   { kind: 'type', what: 'POST /bridge/publication/publish publish', why: SWITCH },
   { kind: 'type', what: 'POST /bridge/publication/anonymise anonymise', why: 'It was a button; it is a choice of two now, "With its name" and "Without its name". Same address, field and values.' },
   { kind: 'type', what: 'POST /bridge/mappings/:id/delete confirm', why: 'The tick box before removing is a question now, which appears when the button is pressed. The handler still refuses without the field.' },
+  ...['/embeds/:id/delete', '/music/playlists/:id/delete', '/music/tracks/:id/delete'].map((x) => ({
+    kind: 'field' as const,
+    what: `POST ${x} confirm`,
+    why: 'The box to tick is a question in the place of the button (CCB-S6-047, D-312), and the answer sends confirmed=yes. The handler refuses without it and still accepts the old field.',
+  })),
   { kind: 'form', what: 'GET /abilities/channel-bridge', why: 'The filter of the log stood on an address that showed another page, so filtering never showed the list. It sends to the log now, with the same fields.' },
   { kind: 'field', what: 'POST /embeds/:id seo_analytics_scriptUrl', why: 'Ordered removed (CCB-S6-040, D-310): the public pages share their origin with the panel, so no setting may put a script of somebody else on one. No stream used it.' },
   {

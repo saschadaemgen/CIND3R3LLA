@@ -2294,3 +2294,11 @@ has the same problem in the other direction (it suggests video channels).
   owner, or a deleted channel, is seen at the next reading of the rooms and has no day.
 - **Why an attempt failed** is kept until the next restart.
 - **Two bots in one channel** each have a row of their own, on their own page.
+
+## The calm panel (CCB-S6-047, D-312): what it leaves
+
+- **Leaving a page with unsaved changes** still brings up the browser's own question. No page can replace that one
+  when a tab is closed; links inside the panel could ask in place.
+- **A picker's open list** shows names alone. The picture stands beside what is chosen, because a browser's list
+  carries no pictures.
+- **Pages that name a group in passing** (Approvals, Messages, Moderation, Welcome) do not show its picture yet.

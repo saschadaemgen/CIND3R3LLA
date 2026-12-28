@@ -685,7 +685,12 @@ function activeBody(active: ActiveSanctionRow[], csrf: string, botName: string |
                         label: 'Lift now',
                         fields: { id: entry.id },
                         small: true,
-                        confirm: `Lift the mute on ${entry.memberDisplayName} now? Their role goes back to ${roleName(entry.previousRole)}.`,
+                        confirm: {
+                          ask: `Lift the mute on ${entry.memberDisplayName} now? Their role goes back to ${roleName(entry.previousRole)}.`,
+                          yes: 'Yes, lift it',
+                          done: 'Lifted',
+                          gone: 'tr',
+                        },
                       })
                     : html`<span class="mut sm">cannot be taken back here</span>`}
                 </td>

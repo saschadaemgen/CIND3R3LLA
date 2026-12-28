@@ -61,6 +61,8 @@ import { buildOrigin, channelKeyFor } from '../../src/plugins/channel-bridge/ori
 import { ensureChannelPublication, setChannelPublication } from '../../src/plugins/channel-bridge/publication.js';
 import { archiveCarriedPosts } from '../../src/plugins/channel-bridge/stream-posts.js';
 import { insertBotMessage } from '../../src/db/bot-messages.js';
+import { noteSource } from '../../src/db/source-pictures.js';
+import { drawOwnSvg } from '../../src/media/picture.js';
 import { createEmbedInstance, DEFAULT_EMBED_SETTINGS } from '../../src/db/embeds.js';
 import { refreshCaptureRooms } from '../../src/capture/room-service.js';
 import type { T } from '@simplex-chat/types';
@@ -636,6 +638,11 @@ export async function buildPreviewApp(PORT: number, quiet = false): Promise<Prev
     bridgeChannelName: 'HarbourNotices',
     rawJson: {},
   });
+  // Signs that are black, as the real ones are: a channel's and a group's (CCB-S6-047).
+  for (const [channelKey, groupId, colour] of [[previewChannelKey, 901, '#3ec1d3'], [null, 4, '#0a9be8']] as const) {
+    const sign = await drawOwnSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="#000"/><circle cx="48" cy="48" r="24" fill="none" stroke="${colour}" stroke-width="9"/></svg>`);
+    await noteSource(db, { channelKey, groupId, image: `data:image/png;base64,${sign.toString('base64')}` });
+  }
   // One channel published, one not, which is the state worth looking at: the page has to
   // make the difference legible and the block has to contain exactly one of them.
   await setChannelPublication(db, previewChannelKey, { publish: true }, 'preview');

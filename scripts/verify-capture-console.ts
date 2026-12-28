@@ -222,15 +222,15 @@ async function main(): Promise<void> {
   });
   check(
     'it does NOT act immediately: the operator is asked',
-    attempt.statusCode === 302 && String(attempt.headers['location']).includes('confirm='),
-    String(attempt.headers['location']),
+    attempt.statusCode === 200 && attempt.body.includes('Yes, switch it'),
+    String(attempt.statusCode),
   );
   check(
     '  and nothing was written before the answer',
     (await listCaptureAssignments(db)).length === 0,
   );
 
-  const confirmBody = await get(String(attempt.headers['location']));
+  const confirmBody = attempt.body;
   check('the question names the bot it would switch to', says(confirmBody, 'Switch recording to'));
   check(
     '  and states that consent is NOT affected, which an operator will reasonably fear',

@@ -248,23 +248,6 @@
   width: auto;
 }
 
-/* A question the server asks before it does something that cannot be taken back. */
-.pb-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px var(--px);
-  border-bottom: 1px solid var(--rule);
-  background: var(--amber-bg);
-}
-.pb-confirm p {
-  margin: 0;
-  max-width: 760px;
-}
-.pb-confirm form {
-  padding-top: 4px;
-}
-
 /* A few sentences in a row. */
 .pb-prose p {
   color: var(--fg-3);

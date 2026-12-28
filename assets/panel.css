@@ -12,7 +12,10 @@
  * a setting (a ruled row on the plain ground). "Advanced" is set in under its section.
  *
  * ONE CURVE, ONE DURATION: --mv and --ez. Everything that opens, closes, moves or is
- * highlighted uses them, so nothing in the panel has a motion of its own.
+ * highlighted uses them, so nothing in the panel has a motion of its own. Two things have times
+ * the operator set by hand (CCB-S6-047) and each keeps them in its own part of this file: how a
+ * page is changed, and how a step asks before it is done. Green is there and nowhere else, for
+ * "done".
  */
 
 @font-face {
@@ -78,6 +81,8 @@
   --amber-bg: rgba(242, 162, 58, 0.08);
   --mv: 560ms;
   --ez: cubic-bezier(0.32, 0.72, 0, 1);
+  /* How a page settles. */
+  --calm: cubic-bezier(0.2, 0.75, 0.2, 1);
   --px: 32px;
   --display: 'Space Grotesk', Inter, system-ui, sans-serif;
   color-scheme: dark;
@@ -1757,6 +1762,243 @@ a.nt:hover {
   display: none;
 }
 
+/* ── The picture of a channel or a group (CCB-S6-047) ──────────────────── */
+
+.face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #f2f2f2;
+  color: #0a0a0b;
+  font: 700 20px/1 var(--display);
+}
+/* Many signs are black, and so is the panel. */
+img.face {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+.face-s {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+}
+.rw.pic .rl {
+  position: relative;
+  padding-left: 62px;
+  min-height: 44px;
+  justify-content: center;
+}
+.rw.pic .rl > .face {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.wf {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wf > span:last-child {
+  min-width: 0;
+}
+.wf-many {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wf-many > .face + span:not(.face) {
+  margin-left: 4px;
+}
+/* A picker shows the picture of what is chosen in it. */
+.fw > .face {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 1;
+  pointer-events: none;
+}
+.app .fw:has(> .face) > select {
+  padding-left: 46px;
+}
+
+/* ── Asking before something is done (CCB-S6-047) ──────────────────────── */
+
+/* The button slides aside in its place and turns into the answer. What is beside it stays. */
+.ask {
+  display: inline-flex;
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+}
+.ask-v {
+  display: block;
+  overflow: clip;
+  max-width: 100%;
+  transition: width 720ms var(--ez);
+}
+.ask-t {
+  display: flex;
+  width: max-content;
+  transition: transform 720ms var(--ez);
+}
+.ask-a,
+.ask-b {
+  display: flex;
+  gap: 12px;
+  flex: none;
+  transition: opacity 480ms;
+}
+.ask-b {
+  margin-left: 48px;
+}
+.ask:not(.q) .ask-b,
+.ask.q .ask-a {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 480ms,
+    visibility 0s 720ms;
+}
+/* A line outside the button would be cut off by what clips the slide. */
+.ask .bt:focus-visible {
+  outline-offset: -5px;
+}
+.ask .no:focus-visible {
+  --c: var(--btn);
+  color: var(--c);
+  outline-color: var(--ac);
+}
+.ask .no:focus-visible:not(:hover)::before {
+  transform: translateX(-101%);
+}
+.yes {
+  --c: var(--red);
+  background: var(--red);
+  color: var(--bg);
+}
+/* Red it stays under the mouse, which already lies on it when it arrives: white means "at work". */
+.yes::before {
+  content: none;
+}
+.yes:hover,
+.yes:focus-visible,
+.yes:active {
+  color: var(--bg);
+}
+.yes:hover {
+  filter: brightness(1.12);
+}
+.run {
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  background: #fff;
+  transform: translateX(-101%);
+}
+/* It fills while it works, slower the longer it takes, and is full when it is done. */
+.works .run {
+  transform: translateX(-12%);
+  transition: transform 2400ms cubic-bezier(0.1, 0.7, 0.2, 1);
+}
+.works.full .run {
+  transform: none;
+  transition: transform 200ms linear;
+}
+.left {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 3px;
+  background: var(--btn);
+  transform-origin: 0 50%;
+}
+.ask.q .left {
+  animation: left-out 9s linear forwards;
+}
+.no:hover .left {
+  background: var(--red);
+}
+.works .left {
+  visibility: hidden;
+}
+@keyframes left-out {
+  to {
+    transform: scaleX(0);
+  }
+}
+.ok,
+.ok:hover {
+  --c: #4ade9e;
+  color: var(--c);
+}
+.ok:hover::before {
+  transform: translateX(-101%);
+}
+.ok path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: ok-draws 600ms 260ms var(--ez) forwards;
+}
+@keyframes ok-draws {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.ask-w {
+  display: block;
+}
+.ask-q {
+  color: #fff;
+}
+.ask-bad {
+  color: var(--amber-fg);
+}
+.ask-done {
+  color: #4ade9e;
+}
+.ask-grows {
+  display: block;
+  overflow: hidden;
+}
+.rw,
+.t tr {
+  transition: background-color 700ms;
+}
+.rw.asking,
+.t tr.asking,
+.t tr.asking + .ask-tr {
+  background: color-mix(in srgb, var(--red) 7%, transparent);
+}
+/* Where there is no row with a line of its own, the question gets one. */
+.ask-l {
+  display: block;
+  max-width: 760px;
+}
+.t .ask-tr > td {
+  padding-top: 0;
+}
+.t tr:has(+ .ask-tr) > td {
+  border-bottom-color: transparent;
+}
+.ask-free {
+  padding: 14px var(--px) 0;
+}
+.cb .ask-free,
+.rc .ask-free {
+  padding: 0 0 10px;
+}
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* The save bar: every changed setting of the page, counted, saved together. */
 .sv {
   position: sticky;
@@ -1831,216 +2073,98 @@ a.nt:hover {
 
 /* ── Page changes ──────────────────────────────────────────────────────── */
 
-/* A new page pushes in from the right while the old one gives way; going back is the
-   reverse. The frame stays where it is, and the highlight travels to its new row. */
+/* Nothing crosses the screen (CCB-S6-047). The old page fades where it stands, the new one settles
+   in part after part, each from 26 px beside its place. The browser carries over ONE thing, the
+   picture of the old page; the new page is the live one from the first moment, so it can be
+   pressed and scrolled while it settles. panel-early.js says what kind of change it is. */
 @view-transition {
   navigation: auto;
 }
-/* The whole menu clips what moves in it: it scrolls, and its name stays on top. */
-.side {
-  view-transition-name: side;
-  view-transition-group: contain;
+:root {
+  view-transition-name: none;
 }
-::view-transition-group-children(side) {
-  overflow: clip;
-}
-.side > .brand {
-  view-transition-name: brand;
-}
-.top {
-  view-transition-name: top;
-}
-.sl {
+.leaving .sl {
   view-transition-name: page;
 }
-/* The menu clips what moves in it, where a browser can hold one moving part inside another. */
-.side-scroll {
-  view-transition-name: menu;
-  view-transition-group: contain;
-}
-::view-transition-group-children(menu) {
-  overflow: clip;
-}
-/* One name per group: within a group the line changes its length and the branch glides, and from
-   one group to another the old line leaves while the new one grows. */
-.grp[data-g='character'] > .rail {
-  view-transition-name: rail-character;
-  view-transition-class: rail;
-}
-.grp[data-g='character'] > .rail > .arm {
-  view-transition-name: arm-character;
-  view-transition-class: arm;
-}
-.grp[data-g='conversation'] > .rail {
-  view-transition-name: rail-conversation;
-  view-transition-class: rail;
-}
-.grp[data-g='conversation'] > .rail > .arm {
-  view-transition-name: arm-conversation;
-  view-transition-class: arm;
-}
-.grp[data-g='abilities'] > .rail {
-  view-transition-name: rail-abilities;
-  view-transition-class: rail;
-}
-.grp[data-g='abilities'] > .rail > .arm {
-  view-transition-name: arm-abilities;
-  view-transition-class: arm;
-}
-.grp[data-g='publishing'] > .rail {
-  view-transition-name: rail-publishing;
-  view-transition-class: rail;
-}
-.grp[data-g='publishing'] > .rail > .arm {
-  view-transition-name: arm-publishing;
-  view-transition-class: arm;
-}
-.grp[data-g='moderation'] > .rail {
-  view-transition-name: rail-moderation;
-  view-transition-class: rail;
-}
-.grp[data-g='moderation'] > .rail > .arm {
-  view-transition-name: arm-moderation;
-  view-transition-class: arm;
-}
-.grp[data-g='engine'] > .rail {
-  view-transition-name: rail-engine;
-  view-transition-class: rail;
-}
-.grp[data-g='engine'] > .rail > .arm {
-  view-transition-name: arm-engine;
-  view-transition-class: arm;
-}
-.grp[data-g='system'] > .rail {
-  view-transition-name: rail-system;
-  view-transition-class: rail;
-}
-.grp[data-g='system'] > .rail > .arm {
-  view-transition-name: arm-system;
-  view-transition-class: arm;
-}
-::view-transition-old(.rail),
-::view-transition-new(.rail) {
-  height: 100%;
-}
-::view-transition-old(.rail):only-child {
-  animation-name: rail-out;
-}
-::view-transition-new(.rail):only-child {
-  animation-name: rail-in;
-}
-::view-transition-old(.arm):only-child {
-  animation-name: arm-out;
-}
-::view-transition-new(.arm):only-child {
-  animation-name: arm-in;
-}
-@keyframes rail-in {
-  from {
-    clip-path: inset(0 0 100% 0);
-  }
-}
-@keyframes rail-out {
-  to {
-    clip-path: inset(0 0 100% 0);
-  }
-}
-@keyframes arm-in {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-}
-@keyframes arm-out {
-  to {
-    clip-path: inset(0 100% 0 0);
-  }
-}
-.tul {
-  view-transition-name: tul;
-}
-::view-transition-group(*) {
-  animation-duration: 560ms;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-}
-::view-transition-old(*),
-::view-transition-new(*) {
-  animation-duration: 560ms;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+/* The old page stands under the top bar, and between tabs under the head they share. */
+::view-transition {
+  pointer-events: none;
+  clip-path: inset(var(--old-top, 64px) 0 0 0);
 }
 ::view-transition-group(page) {
-  overflow: clip;
-  z-index: 1;
-}
-::view-transition-group(side),
-::view-transition-group(top) {
-  z-index: 3;
-}
-::view-transition-group(menu) {
-  z-index: 4;
-}
-::view-transition-group(brand) {
-  z-index: 6;
-}
-::view-transition-group(.rail),
-::view-transition-group(.arm),
-::view-transition-group(tul) {
-  z-index: 5;
-}
-::view-transition-image-pair(page) {
-  isolation: auto;
-}
-::view-transition-old(page),
-::view-transition-new(page) {
-  mix-blend-mode: normal;
-  height: auto;
+  animation: none;
 }
 ::view-transition-old(page) {
-  animation-name: pg-out-left;
-  z-index: 1;
+  animation: pg-out 340ms cubic-bezier(0.4, 0, 0.6, 1) both;
+  mix-blend-mode: normal;
 }
-::view-transition-new(page) {
-  animation-name: pg-in-right;
-  z-index: 2;
-}
-html:active-view-transition-type(back)::view-transition-old(page) {
-  animation-name: pg-out-right;
-  z-index: 2;
-}
-html:active-view-transition-type(back)::view-transition-new(page) {
-  animation-name: pg-in-left;
-  z-index: 1;
-}
-@keyframes pg-in-right {
-  from {
-    transform: translateX(100%);
-  }
-}
-@keyframes pg-out-left {
+@keyframes pg-out {
   to {
-    transform: translateX(-30%);
-    filter: brightness(0.45);
+    opacity: 0;
   }
 }
-@keyframes pg-in-left {
+.in {
+  animation: settle 1000ms var(--calm) calc(var(--wait, 0ms) + var(--n, 0) * 85ms) backwards;
+}
+@keyframes settle {
   from {
-    transform: translateX(-30%);
-    filter: brightness(0.45);
+    opacity: 0;
+    transform: translateX(var(--from, 26px));
   }
 }
-@keyframes pg-out-right {
+.goes-back {
+  --from: -26px;
+}
+/* The old page is seen going first, where the browser can show it. */
+.carried {
+  --wait: 260ms;
+}
+/* The line under the tabs, from the tab one was on. */
+.tab-moves .tul {
+  transform-origin: 0 0;
+  animation: tul-glide 900ms var(--calm) backwards;
+}
+@keyframes tul-glide {
+  from {
+    transform: translateX(var(--tul-x)) scaleX(var(--tul-s));
+  }
+}
+/* The line in the menu: a new length within a group, and grown anew in another one. */
+.rail-moves .rail {
+  animation: rail-to 1000ms var(--calm) backwards;
+}
+@keyframes rail-to {
+  from {
+    height: var(--rail-from);
+  }
+}
+.rail-grows .rail > .arm {
+  animation: arm-to 700ms var(--calm) 500ms backwards;
+}
+@keyframes arm-to {
+  from {
+    width: 0;
+  }
+}
+/* The group one came from closes and the new one opens. */
+.js .grp.dz-in > .dzc {
+  animation: dz-in 760ms var(--ez) backwards;
+}
+.js .grp.dz-out > .dzc {
+  animation: dz-out 760ms var(--ez) forwards;
+}
+@keyframes dz-in {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+@keyframes dz-out {
+  from {
+    grid-template-rows: 1fr;
+  }
   to {
-    transform: translateX(100%);
+    grid-template-rows: 0fr;
   }
-}
-/* Where a browser cannot carry one page into the next, the new one still slides in. */
-.no-vt .sl {
-  animation: pg-in-right var(--mv) var(--ez);
-}
-.no-vt.nav-back .sl {
-  animation-name: pg-in-left;
-}
-.no-vt.nav-same .sl {
-  animation: none;
 }
 
 /* ── Widths ────────────────────────────────────────────────────────────── */
@@ -2149,13 +2273,6 @@ html:active-view-transition-type(back)::view-transition-new(page) {
   }
   .cb .kv dd {
     padding-left: 0;
-  }
-  .side,
-  .side > .brand,
-  .side-scroll,
-  .grp[data-g] > .rail,
-  .grp[data-g] > .rail > .arm {
-    view-transition-name: none;
   }
 }
 @media (max-width: 519px) {

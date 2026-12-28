@@ -2116,3 +2116,13 @@ The link the core holds of a channel is used on the server and never leaves it: 
 log line carries it, and the page says only that it is held. A pasted link goes in the body of a form. The
 link of a person or of a group, pasted where a channel's belongs, starts nothing; before, the link of a
 person would have been written to.
+
+## Asking before a step, and pictures behind the sign-in (CCB-S6-047, D-312)
+
+- The page that asks without a script is made from what the form itself sent, after the session and the CSRF
+  token were checked, and every word of it is escaped. It changes nothing. A passkey that a step needs is asked
+  for after the answer, as before.
+- The question is a help against a slip and no protection: whoever holds a session and its token can send the
+  answer. The sign-in, the token and the passkey are the protection.
+- `/media/source/<hash>` gives the picture of any channel or group, public or not, to a signed-in session only.
+  The hash is of the record's key and says nothing about it.

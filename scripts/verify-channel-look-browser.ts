@@ -43,7 +43,8 @@ async function main(): Promise<void> {
   const draw = async (w: number, h: number, a: string, b: string, inner: string): Promise<Buffer> =>
     sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${String(w)}" height="${String(h)}" viewBox="0 0 ${String(w)} ${String(h)}"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/>${inner}</svg>`)).jpeg().toBuffer();
   const uri = (b: Buffer): string => `data:image/jpg;base64,${b.toString('base64')}`;
-  const bell = await draw(192, 192, '#f59e0b', '#b45309', '<path d="M96 44c-24 0-36 18-36 42v26l-14 20h100l-14-20V86c0-24-12-42-36-42zM82 142a14 14 0 0 0 28 0z" fill="#fff"/>');
+  // Black, as the real signs are: on a dark stream its edge was not to be seen (CCB-S6-047).
+  const bell = await draw(192, 192, '#000', '#000', '<path d="M96 44c-24 0-36 18-36 42v26l-14 20h100l-14-20V86c0-24-12-42-36-42zM82 142a14 14 0 0 0 28 0z" fill="#fff"/>');
   const wave = await draw(192, 192, '#0ea5e9', '#1e3a8a', '<path d="M20 110q19-26 38 0t38 0 38 0 38 0" stroke="#fff" stroke-width="12" fill="none"/>');
   const add = async (key: string, name: string, image: Buffer | null, open: boolean): Promise<string> => {
     const { publicId } = await ensureChannelPublication(db, key, name);
@@ -113,6 +114,10 @@ async function main(): Promise<void> {
     const row = (): Promise<{ h: number; more: boolean; n: number }> => b.run(f, `(function(){var r=document.querySelector('.src-tags');return {h:Math.round(r.getBoundingClientRect().height),more:!document.querySelector('.src-more').hidden,n:r.children.length};})()`);
     const closed = await row();
     check('nine tags, one line, and a way to the rest', closed.n === 9 && closed.h <= 44 && closed.more, JSON.stringify(closed));
+    const ringed = await b.run<string[]>(f, `['#msg-${String(first)} .ava','[data-src="${town}"] img'].map(function(q){var s=getComputedStyle(document.querySelector(q));return s.borderTopWidth+' '+s.borderTopColor+' '+s.backgroundColor})`);
+    check('a black sign stands on a light ring and ground, in the post and in the row', ringed.every((s) => s === '2px rgb(232, 232, 236) rgb(232, 232, 236)'), ringed.join(' | '));
+    const fits = await b.run<{ over: number; cut: boolean; w: number }>(f, `(function(){var t=document.querySelector('[data-src="${town}"]'),n=t.querySelector('.src-name'),was=n.textContent;n.textContent='CIND3R3LLA AI Bot News Channel';var r={over:Math.round(n.getBoundingClientRect().right-t.getBoundingClientRect().right),cut:n.scrollWidth>n.clientWidth,w:Math.round(t.getBoundingClientRect().width)};${SHOTS ? '' : 'n.textContent=was;'}return r;})()`);
+    check('the name of a long channel fits into its frame, whole', fits.over < 0 && !fits.cut, JSON.stringify(fits));
     if (SHOTS) await b.shot(join(SHOTS, 'stream-1280.png'));
     let p = await at(b, f, '.src-more');
     await b.click(p.x, p.y);
@@ -160,6 +165,8 @@ async function main(): Promise<void> {
     await sleep(600);
     const moved = await b.run<{ left: number; h: number }>(f, `(function(){var r=document.querySelector('.src-tags');return {left:r.scrollLeft,h:r.getBoundingClientRect().height};})()`);
     check('a finger moves the row, which stays one line', before === 0 && moved.left > 60 && moved.h <= 44, JSON.stringify(moved));
+    const small = await b.run<number>(f, `(function(){var t=document.querySelector('[data-src="${town}"]'),n=t.querySelector('.src-name');n.textContent='CIND3R3LLA AI Bot News Channel and a good deal more than that';return n.getBoundingClientRect().right-t.getBoundingClientRect().right;})()`);
+    check('and one too long for a phone ends inside its frame', small < 0, String(small));
     if (SHOTS) await b.shot(join(SHOTS, 'stream-390.png'));
     await b.quit();
   }

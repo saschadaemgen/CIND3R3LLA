@@ -35,11 +35,14 @@ import {
 } from '../../db/embeds.js';
 import { ARCHIVE_TYPES, countPublished, listStreamSources, publishedLastmod, selectionFilters } from '../../db/public-archive.js';
 import { html, page, type SafeHtml } from '../html.js';
+import { readFaces } from '../panel/faces.js';
+import { wasAsked } from '../panel/ask.js';
 import { SHARE_LABELS, SHARE_NETWORKS } from '../share.js';
 import { songLevels } from '../../plugins/music/levels.js';
 import { getPlayableTrack, listPlayableTracks, type Track } from '../../plugins/music/store.js';
 import type { ViewContext } from '../server.js';
 import {
+  actionForm,
   field,
   flash,
   fmtDate,
@@ -769,17 +772,24 @@ function removeSection(instance: EmbedInstance, csrf: string): SafeHtml {
     scope: SCOPE,
     purpose:
       'Deletes this stream and its settings. No message, no file and no consent is touched. A website that shows this stream shows nothing afterwards.',
-    // A page may run no script of its own, so the question is a box that has to be ticked.
-    body: html`<form method="post" action="/embeds/${instance.id}/delete">
-      <input type="hidden" name="_csrf" value="${csrf}" />
-      ${row({
-        label: 'I understand that websites using this stream will show nothing',
-        id: 'remove-confirm',
-        hint: 'Has to be ticked before the stream can be deleted.',
-        control: field.toggle('confirm', false, { required: true, on: 'Yes', off: 'No' }),
-      })}
-      <div class="sa"><button type="submit" class="bt b3">${symbolFor('Delete this stream')}Delete this stream</button></div>
-    </form>`,
+    rows: [
+      row({
+        label: instance.name,
+        id: 'remove-stream',
+        hint: 'The stream and its settings.',
+        control: actionForm({
+          action: `/embeds/${instance.id}/delete`,
+          csrf,
+          label: 'Delete this stream',
+          tone: 'danger',
+          confirm: {
+            ask: `Delete "${instance.name}"? Websites that use this stream show nothing afterwards. No message is touched.`,
+            yes: 'Yes, delete it',
+            done: 'Deleted',
+          },
+        }),
+      }),
+    ],
   });
 }
 
@@ -833,6 +843,18 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       return `Shows ${groups}, and ${fromChannels}.`;
     };
 
+    const faces = await readFaces(ctx.db);
+    /** The pictures of what was chosen for it. A stream of every group names none. */
+    const pictures = (s: EmbedSettings): SafeHtml[] => [
+      ...(s.groupIds.length === 0 ? [] : groupChoices(rooms, decisions, channels, s.groupIds, lastKnown))
+        .filter((c) => c.ticked)
+        .map((c) => faces.group(c.ids, c.name, true)),
+      ...s.channelIds.flatMap((id) => {
+        const p = publications.find((x) => x.publicId === id);
+        return p ? [faces.channel(p.channelKey, p.channelName || '?', true)] : [];
+      }),
+    ];
+
     const today = await databaseToday(ctx);
     const rows: SafeHtml[] = [];
     for (const i of instances) {
@@ -845,7 +867,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
           id: `stream-${i.id}`,
           free: true,
           // Three lines: what it shows, whether anybody opens it, what is in it.
-          hint: html`<span class="st-l">${shows(i.settings)}</span>
+          hint: html`<span class="st-l"><span class="wf wf-many">${pictures(i.settings)}<span>${shows(i.settings)}</span></span></span>
             <span class="st-l">${use.said}.</span>
             <span class="st-l"
               >${h.posts > 0
@@ -932,6 +954,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       const origin = ctx.adminCfg.publicOrigin;
       const { rooms } = captureRoomState();
       const days = await lastMessageDays(ctx.db);
+      const faces = await readFaces(ctx.db);
       const { stored: choices, named } = await groupsOf(s, days);
 
       // The stored switches and not the running cache: after a start it is empty, and answers "off".
@@ -991,8 +1014,9 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       const settings = html`<form class="bleed" method="post" action="/embeds/${instance.id}" data-save>
         <input type="hidden" name="_csrf" value="${csrf}" />
         ${lookSection(instance)}${saveHere}
-        ${groupsSection(instance.id, choices, s.groupIds, rooms.length > 0)}${saveHere}
+        ${groupsSection(instance.id, choices, s.groupIds, rooms.length > 0, faces)}${saveHere}
         ${channelsSection({
+          faces,
           choices: channelList,
           rooms,
           days,
@@ -1001,7 +1025,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
           openStreams,
           ...(done ? { done } : {}),
         })}${saveHere}
-        ${sourcesSection(s, named, channelList)}${saveHere}
+        ${sourcesSection(s, named, channelList, faces)}${saveHere}
         ${kindsSection(s)}${saveHere}
         ${visitorsSection(s)}${saveHere}
         ${await membersSection(s)}${saveHere}
@@ -1111,7 +1135,9 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
     const instance = await getEmbedInstance(ctx.db, req.params.id);
     if (!instance) return reply.code(404).send({ error: 'embed instance not found' });
     const body = (req.body ?? {}) as Record<string, unknown>;
-    if (body['confirm'] !== 'on') return reply.redirect(`${pageOf(instance.id)}#remove`);
+    if (!wasAsked(body)) {
+      return reply.redirect(`${pageOf(instance.id)}?problem=${encodeURIComponent('Nothing was deleted: the question before it was not answered.')}`);
+    }
     await deleteEmbedInstance(ctx.db, instance.id);
     await writeAudit(
       ctx.db,

@@ -128,6 +128,11 @@ export async function placeSources(db: Queryable, items: readonly PublicItem[], 
 
 /* ── how it is drawn ──────────────────────────────────────────────────────── */
 
+/* The sign of a channel or a group is often black, and so is the stream: a light ground of its own
+   and a light ring with a dark edge make it a picture on either look (CCB-S6-047). Inside its
+   own size: what stands out would be cut off at the edge of a frame. */
+export const SIGN = 'box-sizing:border-box;background:#e8e8ec;border:2px solid #e8e8ec;outline:1px solid rgba(20,20,24,.38);outline-offset:-1px';
+
 const HORN = 'M3 11l18-6v14L3 14zM11.6 17a3 3 0 1 1-5.8-1.7';
 export const MEGAPHONE = `<svg class="horn" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${HORN}"/></svg>`;
 /** The same as the path a script draws. */

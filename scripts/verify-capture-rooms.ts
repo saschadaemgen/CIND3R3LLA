@@ -464,17 +464,17 @@ function sectionPage(): void {
     code.includes("rec.current ? tag('member', 'on') : tag('ended', 'off')"),
   );
   check(
-    '  and the leave/clear mode is chosen by `current`, on BOTH forms',
-    (code.match(/name="mode" value="\$\{(rec|leavingRecord)\.current \? 'leave' : 'clear'\}"/g) ?? []).length === 2,
+    '  and the leave/clear mode is chosen by `current`',
+    code.includes("mode: rec.current ? 'leave' : 'clear'"),
   );
   check(
-    '  and both button labels follow it',
+    '  and the button and the question before it follow it (CCB-S6-047)',
     code.includes("rec.current ? 'Leave' : 'Clear record'") &&
-      code.includes("leavingRecord.current ? 'Yes, leave it' : 'Yes, clear it'"),
+      /confirm: rec\.current\s*\? \{[\s\S]*?'Yes, leave it'[\s\S]*?\}\s*: \{[\s\S]*?'Yes, clear it'/.test(code),
   );
   check(
     'MUTATION: no membership decision still reads `active`',
-    !/(rec|leavingRecord)\.active \? (badge|tag)/.test(code) && !/value="\$\{(rec|leavingRecord)\.active \? 'leave'/.test(code),
+    !/(rec|leavingRecord)\.active \? (badge|tag)/.test(code) && !/(mode|confirm|label): rec\.active \?/.test(code),
   );
   // POSITIVE CONTROL. Every assertion above passes against a page that deleted `active`
   // entirely, which would silently convert the capture question into a membership one.

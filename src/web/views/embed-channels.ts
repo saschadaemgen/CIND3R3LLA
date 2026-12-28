@@ -29,6 +29,7 @@ import { refuseMapping, refusalText } from '../../plugins/channel-bridge/loop.js
 import { NEW_PAIRING } from '../../plugins/channel-bridge/cadence.js';
 import { rhythmWords } from '../panel/bridge-words.js';
 import { html, raw, SafeHtml } from '../html.js';
+import type { Faces } from '../panel/faces.js';
 import { field, linkButton, row, section, tag, truncate, symbolFor } from './ui.js';
 
 export interface ChannelChoice {
@@ -186,6 +187,7 @@ function need(id: string, title: string, text: string | SafeHtml, action?: SafeH
 }
 
 export interface ChannelsFacts {
+  faces: Faces;
   choices: readonly ChannelChoice[];
   rooms: readonly Room[];
   /** The day of the last message per group, to tell two groups of one name apart. */
@@ -232,7 +234,7 @@ export function destinations(c: ChannelChoice, rooms: readonly Room[]): { value:
 }
 
 /** What ticking and the operator's one switch for all streams do together, for THIS stream. */
-export function channelsSentence(f: ChannelsFacts): string {
+export function channelsSentence(f: Omit<ChannelsFacts, 'faces'>): string {
   const names = f.choices.filter((c) => c.ticked).map((c) => c.name);
   if (names.length > 0) return `Ticked: ${names.join(', ')}.`;
   if (f.settings.groupIds.length > 0) return 'No channel is ticked, so this stream shows no channel posts.';
@@ -370,7 +372,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
                 ><select class="fd" name="into:${id}" form="${STEPS_FORM}" aria-label="Group to carry ${c.name} into">
                   ${into.map(
                     (d) =>
-                      html`<option value="${d.value}" ${d === chosen ? raw('selected') : ''}>
+                      html`<option value="${d.value}" data-face="${f.faces.mark([d.id], d.name).src ?? ''}" data-letter="${f.faces.mark([d.id], d.name).letter}" ${d === chosen ? raw('selected') : ''}>
                         ${d.name}${into.filter((x) => x.name === d.name).length > 1 && f.days?.get(d.id) ? `, last message ${f.days.get(d.id) ?? ''}` : ''} (group ${String(d.id)})
                       </option>`,
                   )}
@@ -432,6 +434,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
     row({
       label: c.name,
       id: rowId,
+      face: f.faces.channel(c.key, c.name),
       hint: html`A channel${ids}. ${state}`,
       control:
         c.asGroup.length > 0

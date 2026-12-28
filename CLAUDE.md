@@ -1084,6 +1084,13 @@ through the real panel over `scripts/lib/channel-core.ts`, which answers as the 
 **Whether a bot is in a channel is asked of `channelState` and nowhere else.**
 `npm run verify:channel-manage-browser` presses the rows in a REAL Chrome; it needs Chrome and Node 22 and is
 not in the offline set),
+`verify:asks` (CCB-S6-047, D-312): every step that asks, collected from the pages, with and without a
+script; no window of the browser's own anywhere in the panel; the pictures of channels and groups behind the
+sign-in. **A step that needs a question gets a `Question` (`web/panel/ask.ts`), never a script of its own,
+and a red button without one turns this red. A list that names a channel or a group shows its picture through
+`web/panel/faces.ts`.**
+`npm run verify:motion-browser` reads the page change off its animations and presses every place that asks in
+a REAL Chrome; it needs Chrome and Node 22 and is not in the offline set. How it feels is seen by using it,
 `verify:listen-along` (CCB-S6-005, D-269: one sound at a time driven through the very code the
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
 `verify:gifs` (CCB-S6-012, D-277: the published copy keeps every frame and its timing and no

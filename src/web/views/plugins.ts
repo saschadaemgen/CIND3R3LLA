@@ -691,7 +691,12 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
                           fields: { section: 'mapping-delete', id: m.id },
                           tone: 'danger',
                           small: true,
-                          confirm: `Delete the pin for ${m.symbol}? The next question about it looks the coin up again.`,
+                          confirm: {
+                            ask: `Delete the pin for ${m.symbol}? The next question about it looks the coin up again.`,
+                            yes: 'Yes, delete it',
+                            done: 'Deleted',
+                            gone: 'tr',
+                          },
                         })}
                       </div>
                     </td>

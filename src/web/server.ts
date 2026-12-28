@@ -52,6 +52,7 @@ import { assetStamper } from './asset-version.js';
 import { applySecurityHeaders, guardHeaders } from './security/headers.js';
 import { failureLine, logFailure, refusedLine } from './failure.js';
 import { keepSaid, restoreSaid } from './said.js';
+import { ASK_HEADER, askPage, lookedAt, outcomeOf, questionIn } from './panel/ask.js';
 import { pruneFailedSignIns } from '../db/audit.js';
 import { removeUnusedAssets } from '../media/assets.js';
 import { ipAllowed } from './security/access.js';
@@ -333,11 +334,19 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // after that every header is looked at once more. The last hook on purpose.
   app.addHook('onSend', async (req, reply, payload) => {
     const location = reply.getHeader('location');
+    let out = payload;
     if (req.session && isMutating(req.method) && typeof location === 'string') {
-      reply.header('location', keepSaid(req.session.sessionId, location));
+      const to = keepSaid(req.session.sessionId, location);
+      if (req.headers[ASK_HEADER] === '1') {
+        // A step that was asked about in its row is told what became of it, and stays there.
+        reply.code(200).removeHeader('location').type('application/json; charset=utf-8');
+        out = JSON.stringify({ to, ...outcomeOf(location) });
+      } else reply.header('location', to);
+    } else if (req.session && req.method === 'GET' && reply.statusCode === 200 && String(reply.getHeader('content-type') ?? '').startsWith('text/html')) {
+      lookedAt(req.session.sessionId, req.url);
     }
     guardHeaders(reply);
-    return payload;
+    return out;
   });
 
   // A page that breaks says so (CCB-S6-043). Three public streams answered with an error for a
@@ -496,6 +505,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (path === '/login' || path.startsWith('/webauthn/login/')) return; // own guards
     if (!req.session || !csrfOk(req, req.session)) {
       return reply.code(403).send({ error: 'invalid csrf token' });
+    }
+    // A step that asks first, pressed where no script runs: the question is a page of its own.
+    const question = questionIn(req.body);
+    if (question !== null) {
+      return reply.type('text/html; charset=utf-8').send(askPage(req.session, req.url, req.body, question));
     }
     // Step-up: sensitive mutations require a fresh passkey re-verification when
     // enabled AND at least one passkey exists (else it would lock out bootstrap).

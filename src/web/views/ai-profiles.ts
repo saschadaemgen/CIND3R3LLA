@@ -48,6 +48,7 @@ import {
   type CinderellaProfileRole,
 } from '../../profiles/service.js';
 import { html, page, type SafeHtml } from '../html.js';
+import { readFaces, type Faces } from '../panel/faces.js';
 import type { ViewContext } from '../server.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { groupsOf, refuseLeftGroup, LEFT_HEADING, type GroupList } from '../panel/groups.js';
@@ -239,7 +240,11 @@ function listSection(profile: CinderellaProfile, csrf: string): SafeHtml {
           },
           ...(profile.enabled
             ? {
-                confirm: `She will answer nobody in the ${String(groups)} group(s) of "${profile.displayName}". Switch off?`,
+                confirm: {
+                  ask: `Switch this list off? She will answer nobody in the ${String(groups)} group(s) of "${profile.displayName}".`,
+                  yes: 'Yes, switch it off',
+                  done: 'Switched off',
+                },
               }
             : {}),
         })}`,
@@ -249,7 +254,7 @@ function listSection(profile: CinderellaProfile, csrf: string): SafeHtml {
 }
 
 /** The groups to choose from, one line per number: two bots can use one number for two groups. */
-function numbersToChoose(list: GroupList, listed: ReadonlySet<number>): SelectOption[] {
+function numbersToChoose(list: GroupList, listed: ReadonlySet<number>, faces: Faces): SelectOption[] {
   const once = (groups: GroupList['current']): [string, string][] => {
     const byNumber = new Map<number, string[]>();
     for (const g of groups) byNumber.set(g.groupId, [...(byNumber.get(g.groupId) ?? []), g.label]);
@@ -258,13 +263,15 @@ function numbersToChoose(list: GroupList, listed: ReadonlySet<number>): SelectOp
   return [
     ['', 'Choose a group'],
     ...once(list.current).map(([id, label]): SelectOption =>
-      listed.has(Number(id)) ? [id, `${label}, listed already`, { disabled: true }] : [id, label],
+      listed.has(Number(id))
+        ? [id, `${label}, listed already`, { disabled: true }]
+        : [id, label, { face: faces.mark([Number(id)], label) }],
     ),
     ...once(list.left).map(([id, label]): SelectOption => [id, label, { group: LEFT_HEADING, disabled: true }]),
   ];
 }
 
-function groupsSection(profile: CinderellaProfile, csrf: string, list: GroupList, listed: ReadonlySet<number>): SafeHtml {
+function groupsSection(profile: CinderellaProfile, csrf: string, list: GroupList, listed: ReadonlySet<number>, faces: Faces): SafeHtml {
   return section({
     title: 'Groups',
     id: 'groups',
@@ -299,7 +306,7 @@ function groupsSection(profile: CinderellaProfile, csrf: string, list: GroupList
             ? 'The groups her bots are in, with the number each is known by. A group can stand in one list only.'
             : 'She is not running, so her groups could not be read. Give the number the bot knows the group by. A group can stand in one list only.',
           control: list.known
-            ? field.select('simplexGroupId', '', numbersToChoose(list, listed), { required: true })
+            ? field.select('simplexGroupId', '', numbersToChoose(list, listed, faces), { required: true })
             : field.text('simplexGroupId', '', { type: 'number', required: true }),
         }),
         row({
@@ -343,7 +350,13 @@ function memberRow(
     },
     ...(blocked
       ? {}
-      : { confirm: `She will stop answering ${member.displayLabel} in "${group.localDisplayName}". Block?` }),
+      : {
+          confirm: {
+            ask: `Block ${member.displayLabel}? She will stop answering them in "${group.localDisplayName}".`,
+            yes: 'Yes, block them',
+            done: 'Blocked',
+          },
+        }),
   });
 
   return html`<tr>
@@ -357,13 +370,14 @@ function memberRow(
   </tr>`;
 }
 
-function groupSection(profile: CinderellaProfile, group: CinderellaGroup, csrf: string): SafeHtml {
+function groupSection(profile: CinderellaProfile, group: CinderellaGroup, csrf: string, faces: Faces): SafeHtml {
   const blocked = group.authorities.filter((m) => m.role === 'blocked' && m.enabled).length;
   const formId = `add-member-${String(group.id)}`;
 
   return section({
     title: `Group: ${group.localDisplayName}`,
     id: `group-${String(group.id)}`,
+    face: faces.group([group.simplexGroupId], group.localDisplayName),
     scope: `SimpleX group ${String(group.simplexGroupId)}, all bots`,
     purpose: `${kindName(group.kind)}. ${String(group.authorities.length)} member(s) written down, ${String(blocked)} blocked.`,
     rows: [
@@ -386,7 +400,13 @@ function groupSection(profile: CinderellaProfile, group: CinderellaGroup, csrf: 
             enabled: group.enabled ? 'false' : 'true',
           },
           ...(group.enabled
-            ? { confirm: `She will answer nobody in "${group.localDisplayName}". Switch off?` }
+            ? {
+                confirm: {
+                  ask: `Switch her off here? She will answer nobody in "${group.localDisplayName}".`,
+                  yes: 'Yes, switch her off',
+                  done: 'Switched off',
+                },
+              }
             : {}),
         })}`,
       }),
@@ -590,6 +610,7 @@ export function registerAiProfiles(app: FastifyInstance, ctx: ViewContext): void
     const requestedProfileId = optionalPositiveId(req.query.profile);
     const selected = profiles.find((profile) => profile.id === requestedProfileId) ?? profiles[0] ?? null;
 
+    const faces = await readFaces(ctx.db);
     const said = req.query.error
       ? notice('warn', 'Not saved', req.query.error)
       : req.query.saved
@@ -604,7 +625,7 @@ export function registerAiProfiles(app: FastifyInstance, ctx: ViewContext): void
             one(`So she answers in every group she is in, and answers every member. To switch her off
               in one group or to block a member, make a list below, then add the group to it.`),
           )}${newListSection(csrf, true)}`
-        : html`${profiles.length > 1 ? listChooser(profiles, selected) : ''}${listSection(selected, csrf)}${groupsSection(selected, csrf, await groupsOf(ctx.db, null), new Set(profiles.flatMap((p) => p.groups.map((g) => g.simplexGroupId))))}${selected.groups.map((group) => groupSection(selected, group, csrf))}${responsibleSection(
+        : html`${profiles.length > 1 ? listChooser(profiles, selected) : ''}${listSection(selected, csrf)}${groupsSection(selected, csrf, await groupsOf(ctx.db, null), new Set(profiles.flatMap((p) => p.groups.map((g) => g.simplexGroupId))), faces)}${selected.groups.map((group) => groupSection(selected, group, csrf, faces))}${responsibleSection(
             selected,
             csrf,
           )}${newListSection(csrf, false)}`;

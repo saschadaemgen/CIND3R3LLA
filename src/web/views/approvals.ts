@@ -363,7 +363,12 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
                       csrf,
                       '',
                       'slate',
-                      `Take back the approval of ${a.name ?? 'this member'}? Their posts are hidden at once.`,
+                      {
+                        ask: `Take back the approval of ${a.name ?? 'this member'}? Their posts are hidden at once.`,
+                        yes: 'Yes, take it back',
+                        done: 'Taken back',
+                        gone: 'tr',
+                      },
                     )}
                   </td>
                 </tr>`,
@@ -402,7 +407,12 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
                       csrf,
                       '',
                       'slate',
-                      'Take this post back? It is hidden at once.',
+                      {
+                        ask: 'Take this post back? It is hidden at once.',
+                        yes: 'Yes, take it back',
+                        done: 'Taken back',
+                        gone: 'tr',
+                      },
                     )}
                   </td>
                 </tr>`,

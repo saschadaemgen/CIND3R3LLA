@@ -128,21 +128,11 @@
   color: var(--fg);
 }
 .ch-rm {
-  width: 100%;
-}
-.ch-rms {
-  display: inline-block;
-  cursor: pointer;
-  list-style: none;
-}
-.ch-ask {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  margin: 16px 0 0;
-  padding: 2px 0 2px 16px;
-  border-left: 2px solid var(--rule-2);
+  align-items: flex-end;
+  gap: 14px;
+  margin: 0;
 }
 .ch-also {
   display: flex;

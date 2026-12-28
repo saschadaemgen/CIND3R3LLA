@@ -507,7 +507,11 @@ function modeSection(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml {
               csrf,
               label: 'Switch to fixed rules',
               fields: { mode: 'rules' },
-              confirm: 'Switch every bot to fixed rules only? No model is asked until you switch it on again.',
+              confirm: {
+                ask: 'Switch every bot to fixed rules only? No model is asked until you switch it on again.',
+                yes: 'Yes, switch to fixed rules',
+                done: 'Switched',
+              },
             })
           : snapshot.requestedEnabled
             ? actionForm({
@@ -1366,7 +1370,11 @@ function lastCallsSection(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml {
           action: '/ai/telemetry/reset',
           csrf,
           label: 'Clear the counts',
-          confirm: 'Clear the counts since start and the list of last calls?',
+          confirm: {
+            ask: 'Clear the counts since start and the list of last calls? They begin again at zero.',
+            yes: 'Yes, clear them',
+            done: 'Cleared',
+          },
         }),
       }),
     ],

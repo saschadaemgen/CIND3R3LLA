@@ -36,7 +36,7 @@ import {
 } from './render.js';
 import { FONT_FACE_CSS } from './fonts.js';
 import { CHANNEL_CSS, FOOT_CSS } from './message-text.js';
-import { channelMark, groupMark, senderName, sourceUrl } from './sources.js';
+import { channelMark, groupMark, senderName, SIGN, sourceUrl } from './sources.js';
 import { MOTION_CSS, MOTION_HEAD, MOTION_SCRIPT } from './motion.js';
 import { SIZE_SCRIPT, sizeLine } from './group-size.js';
 import { LISTEN_SCRIPT, PLAYER_SCRIPT, listenBar } from './player.js';
@@ -120,6 +120,7 @@ form.filters a.reset{color:var(--muted);font-size:15px;min-height:44px;display:i
 .ava{width:48px;height:48px;border-radius:50%;object-fit:cover;display:flex;align-items:center;justify-content:center;background:var(--bg-dark);color:var(--fg);font-weight:700}
 .from-bot img.ava{border:2px solid var(--accent)}
 .from-channel .ava{border-radius:12px}
+.from-channel img.ava{${SIGN}}
 .main{min-width:0}
 .meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px}
 .who{color:var(--fg);font-weight:700}

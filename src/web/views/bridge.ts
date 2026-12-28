@@ -32,6 +32,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ViewContext } from '../server.js';
 import type { Queryable } from '../../db/pool.js';
 import { escapeHtml, html, page, raw, type SafeHtml } from '../html.js';
+import { readFaces, withFace } from '../panel/faces.js';
+import { wasAsked } from '../panel/ask.js';
 import {
   actionForm,
   factList,
@@ -473,6 +475,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
 
     const mappings = selectedBotId === null ? [] : await listBridgeMappings(db, selectedBotId);
     return {
+      faces: await readFaces(db),
       csrf,
       selection,
       selectedBotId,
@@ -532,6 +535,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                         botProfileId: Number(botField),
                         botName: v.botName ?? 'This bot',
                         groupName: v.withId,
+                        faces: v.faces,
                         tabQuery: v.tabQuery,
                       },
                       req.query.open === String(r.groupId),
@@ -727,9 +731,10 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       .map((c): SelectOption => {
         const last = c.lastPostAt ? `last post ${fmtDay(c.lastPostAt)}` : 'no post yet';
         const label = `${c.channelName}${(channelTimes.get(c.channelName) ?? 0) > 1 ? `, ${last}` : ''} (group ${String(c.sourceGroupId)})`;
+        const face = v.faces.mark([c.sourceGroupId], c.channelName);
         return v.inNow.has(c.sourceGroupId) || !v.groups.known
-          ? [String(c.sourceGroupId), label]
-          : [String(c.sourceGroupId), label, { group: 'Not connected, cannot be chosen', disabled: true }];
+          ? [String(c.sourceGroupId), label, { face }]
+          : [String(c.sourceGroupId), label, { group: 'Not connected, cannot be chosen', disabled: true, face }];
       });
     const firstChannel = channelOptions.find(([, , more]) => !more?.disabled)?.[0] ?? '';
 
@@ -783,7 +788,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                   : 'She is not running, so the groups she is in could not be read. These are the ones messages were recorded from.',
                 control: field.select('destGroupId', '', [
                   ['', 'None chosen'],
-                  ...groupSelectOptions(v.groups),
+                  ...groupSelectOptions(v.groups, null, v.faces),
                 ]),
               }),
               choiceRow('add', true),
@@ -811,6 +816,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     /** Each waiting post, and under it each group it goes to with its own turn. */
     interface Waits {
       channel: string;
+      channelId: number;
       post: BridgePostRow;
       to: { mapping: BridgeMapping; when: string; can: boolean }[];
     }
@@ -855,7 +861,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
           }
           waitingFor.set(m.id, live);
         }
-        for (const post of posts) pending.push({ channel: ch.channelName, post, to: to.get(post.id) ?? [] });
+        for (const post of posts) pending.push({ channel: ch.channelName, channelId: ch.sourceGroupId, post, to: to.get(post.id) ?? [] });
       }
     }
     const pairings = v.mappings.map((m) => {
@@ -867,6 +873,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       return section({
         title,
         id,
+        face: v.faces.group([m.sourceGroupId], channelName),
         purpose: `A new post goes into the group ${rhythmWords(m)}. Last announced: ${m.lastSentAt ? fmtDate(m.lastSentAt.toISOString()) : 'never'}.`,
         scope: 'bot',
         botName: v.botName,
@@ -924,8 +931,12 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
               label: 'Remove',
               tone: 'danger',
               small: true,
-              fields: { confirm: 'on' },
-              confirm: `Remove "${title}" and the record of what it brought over?`,
+              confirm: {
+                ask: `Remove this pairing? New posts of ${channelName} stay out of the group from now on, and the record of what it brought over is deleted.`,
+                yes: 'Yes, remove it',
+                done: 'Removed',
+                gone: '.sec',
+              },
             }),
           }),
         ],
@@ -947,8 +958,9 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
         pending.length === 0
           ? html`<div class="cb mut">Nothing is waiting.</div>`
           : html`${pending.map(
-              ({ channel, post: p, to }) => html`<div class="rw bk-wait" data-waiting="${String(p.id)}">
+              ({ channel, channelId, post: p, to }) => html`<div class="rw pic bk-wait" data-waiting="${String(p.id)}">
                 <div class="rl rl-wide">
+                  ${v.faces.group([channelId], channel)}
                   <span class="rn">${truncate(p.text, 120)}</span>
                   <span class="rh"
                     >From ${channel}, posted
@@ -972,7 +984,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                     ? ''
                     : to.map(
                         (t) => html`<div class="bk-to">
-                          <span><strong>Into ${v.withId(t.mapping.destGroupId)}:</strong> <span data-when>${t.when}</span></span>
+                          ${withFace(v.faces.group([t.mapping.destGroupId], v.withId(t.mapping.destGroupId), true), html`<strong>Into ${v.withId(t.mapping.destGroupId)}:</strong> <span data-when>${t.when}</span>`)}
                           ${t.can
                             ? actionForm({
                                 action: `/bridge/mappings/${String(t.mapping.id)}/now`,
@@ -1023,8 +1035,8 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     const everyGroup = await groupsOf(db, null);
     const destOptions: SelectOption[] = [
       ['', 'Every group'],
-      ...everyGroup.current.map((g) => [String(g.groupId), g.label] as const),
-      ...everyGroup.left.map((g) => [String(g.groupId), g.label, { group: everyGroup.known ? 'No longer in these groups' : 'Recorded before' }] as const),
+      ...everyGroup.current.map((g) => [String(g.groupId), g.label, { face: v.faces.mark([g.groupId], g.name ?? g.label) }] as const),
+      ...everyGroup.left.map((g) => [String(g.groupId), g.label, { group: everyGroup.known ? 'No longer in these groups' : 'Recorded before', face: v.faces.mark([g.groupId], g.name ?? g.label) }] as const),
     ];
     const names = new Map([...everyGroup.current, ...everyGroup.left].map((g) => [g.groupId, g.label]));
     const filtered = Boolean(req.query.channel || req.query.dest || req.query.since || req.query.until);
@@ -1076,8 +1088,11 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                 (f) => html`<tr>
                   <td class="bk-nw">${fmtDate(f.sentAt.toISOString())}</td>
                   <td>${tag(KIND_WORDS[f.kind])}</td>
-                  <td>${f.origin.channelName}</td>
-                  <td class="mut">${names.get(f.destGroupId) ?? v.withId(f.destGroupId)}</td>
+                  <td>${withFace(v.faces.channel(f.origin.channelKey, f.origin.channelName, true), f.origin.channelName)}</td>
+                  <td class="mut">${withFace(
+                    v.faces.group([f.destGroupId], names.get(f.destGroupId) ?? '?', true),
+                    names.get(f.destGroupId) ?? v.withId(f.destGroupId),
+                  )}</td>
                   <td>${truncate(f.postText, 100)}</td>
                 </tr>`,
               ),
@@ -1267,6 +1282,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
             return section({
               title: label,
               id,
+              face: v.faces.channel(p.channelKey, label),
               purpose: `${publishedLine(p.archived, p.published)} What you decide here holds for this channel, whichever bot is in it.`,
               scope: 'This channel, for all bots',
               rows: [
@@ -1558,7 +1574,11 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                   csrf: v.csrf,
                   label: 'Sweep now',
                   tone: 'danger',
-                  confirm: `Delete ${String(total)} file${total === 1 ? '' : 's'} now? A deleted file cannot be brought back.`,
+                  confirm: {
+                    ask: `Delete ${String(total)} file${total === 1 ? '' : 's'} now? A deleted file cannot be brought back.`,
+                    yes: total === 1 ? 'Yes, delete it' : 'Yes, delete them',
+                    done: 'Deleted',
+                  },
                 }),
               }
             : {
@@ -1901,8 +1921,8 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       const id = Number.parseInt(req.params.id, 10);
       const mapping = await getBridgeMapping(db, id);
       if (mapping === null) return reply.redirect(`${MAPPINGS}?error=${encodeURIComponent('That pairing no longer exists.')}`);
-      if ((req.body)['confirm'] !== 'on') {
-        return reply.redirect(to(MAPPINGS, mapping.botProfileId, ''));
+      if (!wasAsked(req.body)) {
+        return reply.redirect(to(MAPPINGS, mapping.botProfileId, `error=${encodeURIComponent('Nothing was removed: the question before it was not answered.')}`));
       }
       await deleteBridgeMapping(db, id);
       await writeAudit(db, req.session?.username ?? 'unknown', 'bridge.mapping.delete', `mapping:${String(id)}`, {});

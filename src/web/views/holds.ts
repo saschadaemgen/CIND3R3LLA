@@ -365,7 +365,11 @@ function holdCard(
                   csrf,
                   back,
                   'red',
-                  'Destroy this content now? It cannot be brought back.',
+                  {
+                    ask: 'Destroy this content now? It cannot be brought back.',
+                    yes: 'Yes, destroy it',
+                    done: 'Destroyed',
+                  },
                 )}
             ${h.state === 'active'
               ? actionButton(
@@ -374,7 +378,11 @@ function holdCard(
                   csrf,
                   back,
                   'slate',
-                  'Escalate this hold? It can never be released or destroyed from this panel afterwards.',
+                  {
+                    ask: 'Escalate this hold? It can never be released or destroyed from this panel afterwards.',
+                    yes: 'Yes, escalate it',
+                    done: 'Escalated',
+                  },
                 )
               : ''}
             ${textLink(`/publishing/archive?id=${String(h.messageId)}`, 'Open in Messages')}

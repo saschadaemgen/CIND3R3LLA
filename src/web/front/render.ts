@@ -18,7 +18,7 @@
  */
 
 import { CHANNEL_CSS, FOOT_CSS, messageBlocks, type Piece } from './message-text.js';
-import { channelMark, groupMark, senderName, sourceUrl, type StreamSource } from './sources.js';
+import { channelMark, groupMark, senderName, SIGN, sourceUrl, type StreamSource } from './sources.js';
 import { filterUi, sourceBoxes, sortSelect, SORT_AGAIN, FILTER_CSS, FILTER_HEAD, FILTER_SCRIPT } from './filters.js';
 import { ARRIVE_CSS, ARRIVE_SCRIPT } from './arrive.js';
 import { animatedPicture } from './gifs.js';
@@ -280,7 +280,7 @@ form.filters a.reset{align-self:center;color:var(--muted);font-size:.85rem}
 .item .meta{display:flex;gap:8px;align-items:baseline;font-size:.8rem;color:var(--muted);margin-bottom:6px;padding-right:72px}
 .item .who{font-weight:600;color:var(--text-bright)}
 /* Members have no picture in this look; a channel's stands small before its name (CCB-S6-043). */
-.item .meta .ava{width:28px;height:28px;border-radius:7px;object-fit:cover;align-self:center}
+.item .meta .ava{width:28px;height:28px;border-radius:7px;object-fit:cover;align-self:center;${SIGN}}
 .item.from-channel .meta{align-items:center;flex-wrap:wrap}
 /* Hers, marked quietly (CCB-S3-007 §4): a reader should be able to tell whose
    voice a line is in without the archive turning into two visual systems. */

@@ -7,7 +7,7 @@
  */
 
 import { html, raw, type SafeHtml } from '../html.js';
-import { MEGAPHONE, sourceUrl, type StreamSource } from './sources.js';
+import { MEGAPHONE, sourceUrl, type StreamSource, SIGN } from './sources.js';
 
 export const FILTER_STRINGS = {
   en: {
@@ -74,7 +74,7 @@ export function sortSelect(lang: string, rated: string | undefined): SafeHtml {
 }
 
 const face = (s: StreamSource, basePath: string): SafeHtml =>
-  html`${s.picture ? html`<img src="${sourceUrl(basePath, s.id)}" alt="" width="24" height="24" />` : null}${s.channel ? raw(MEGAPHONE) : null}${s.name}`;
+  html`${s.picture ? html`<img src="${sourceUrl(basePath, s.id)}" alt="" width="24" height="24" />` : null}${s.channel ? raw(MEGAPHONE) : null}<span class="src-name">${s.name}</span>`;
 
 /** The same choice in the plain form, for a visitor without scripts. */
 export function sourceBoxes(lang: string, sources: readonly StreamSource[], chosen: readonly string[]): SafeHtml {
@@ -175,8 +175,9 @@ export const FILTER_CSS = `.filterui{display:none}
 /* One line high however many there are: it opens with a press, and a finger moves it. */
 .src-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
 .src-tags{display:flex;gap:8px;flex:1 1 auto;min-width:0;overflow:hidden}
-.src-tags .tag{flex:none;max-width:min(100%,320px)}
-.src-tags .tag img{flex:none;width:24px;height:24px;margin-left:-6px;border-radius:6px;object-fit:cover}
+.src-tags .tag{flex:none;max-width:min(100%,460px)}
+.src-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.src-tags .tag img{flex:none;width:24px;height:24px;margin-left:-6px;border-radius:6px;object-fit:cover;${SIGN}}
 .src-tags .tag[aria-pressed=true] img{margin-left:0}
 .src-tags .tag svg{flex:none;color:var(--accent)}
 .src-row.over:not(.open) .src-tags{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent)}

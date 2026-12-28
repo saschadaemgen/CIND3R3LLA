@@ -27,10 +27,22 @@
     return { status: res.status, data: data };
   }
 
+  // Said on the page and never in a window of the browser's.
+  function say(msg) {
+    var line = document.createElement('div');
+    line.className = 'nb nb-warn';
+    line.setAttribute('role', 'alert');
+    line.textContent = msg;
+    var head = document.querySelector('.ph');
+    if (head) head.after(line);
+    else document.body.prepend(line);
+    line.scrollIntoView({ block: 'nearest' });
+  }
+
   function showStatus(id, msg) {
     var el = document.getElementById(id);
     if (!el) {
-      alert(msg);
+      say(msg);
       return;
     }
     el.textContent = msg;
@@ -112,7 +124,7 @@
           form.dataset.stepupDone = '1';
           form.submit();
         } catch (e) {
-          alert((e && e.message ? e.message : 'Re-verification failed') + '. Nothing was changed.');
+          say((e && e.message ? e.message : 'Re-verification failed') + '. Nothing was changed.');
         }
       },
       true,

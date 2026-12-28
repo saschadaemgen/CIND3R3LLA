@@ -12,6 +12,7 @@ import { SOURCE_NAME_MAX } from '../../db/embeds.js';
 import type { Room } from '../../capture/rooms.js';
 import { STATE_WORDS } from '../../capture/channel-state.js';
 import { html, raw, type SafeHtml } from '../html.js';
+import type { Faces } from '../panel/faces.js';
 import type { GroupChoice } from './embed-groups.js';
 import { channelHref, destinations, STEPS_FORM, type ChannelChoice } from './embed-channels.js';
 import { field, linkButton, notice, row, section, symbolFor, tag } from './ui.js';
@@ -26,6 +27,7 @@ export function sourcesSection(
   s: EmbedSettings,
   groups: readonly GroupChoice[],
   channels: readonly ChannelChoice[],
+  faces: Faces,
 ): SafeHtml {
   const every = s.groupIds.length === 0;
   const rows: SafeHtml[] = [];
@@ -36,6 +38,7 @@ export function sourcesSection(
       row({
         label: g.name,
         id: `source-group-${g.ids.join('-')}`,
+        face: faces.group(g.ids, g.name),
         hint: `A group${inIt ? '' : ', not in this stream, so its name is shown nowhere'}. Empty: its real name.`,
         ...(s.sources.choose && inIt && !saved ? { warn: 'Not offered to visitors yet, because its name was not saved here. Save the page to offer it.' } : {}),
         control: field.text(groupField(g.ids), saved?.name ?? g.name, { maxlength: SOURCE_NAME_MAX, label: `Name visitors read for ${g.name}` }),
@@ -48,6 +51,7 @@ export function sourcesSection(
       row({
         label: c.name,
         id: `source-channel-${c.publicId}`,
+        face: faces.channel(c.key, c.name),
         hint: c.anonymised
           ? 'A channel that is shown without its name, so it is not offered and this name is shown nowhere.'
           : `A channel${every || c.ticked ? '' : ', not in this stream, so its name is shown nowhere'}. With the switch on, its posts carry this name too. Empty: its real name.`,

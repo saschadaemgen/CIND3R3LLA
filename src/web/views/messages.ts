@@ -16,7 +16,8 @@ import {
 } from '../../db/admin-queries.js';
 import { writeAudit } from '../../db/audit.js';
 import { setDeletedById, setModerationState } from '../../db/messages.js';
-import { escapeHtml, html, page, raw, type SafeHtml } from '../html.js';
+import { html, page, raw, type SafeHtml } from '../html.js';
+import { asks, type Question } from '../panel/ask.js';
 import { typeIcon } from '../icons.js';
 import type { ViewContext } from '../server.js';
 import { fromField, zoneName } from '../panel/clock.js';
@@ -135,7 +136,7 @@ export function mediaCell(m: {
  * A POST that does one thing to one item, as a small button.
  *
  * `red` is a step that takes something away (amber outline), `green` the step that settles
- * the item (white), `slate` anything else. `confirm` asks first where a script runs.
+ * the item (white), `slate` anything else. `confirm` asks first, in the button's place.
  */
 export function actionButton(
   label: string,
@@ -143,13 +144,13 @@ export function actionButton(
   csrf: string,
   back: string,
   tone: 'red' | 'slate' | 'green',
-  confirm?: string,
+  confirm?: Question,
 ): SafeHtml {
   const cls = tone === 'red' ? 'b3' : tone === 'green' ? 'b1' : 'b2';
   return html`<form method="post" action="${action}" class="admin-action-form">
     <input type="hidden" name="_csrf" value="${csrf}" />
     <input type="hidden" name="back" value="${back}" />
-    <button type="submit" class="bt bt-s ${cls}" ${confirm ? raw(`data-confirm="${escapeHtml(confirm)}"`) : ''}>
+    <button type="submit" class="bt bt-s ${cls}" ${asks(confirm)}>
       ${symbolFor(label)}${label}
     </button>
   </form>`;

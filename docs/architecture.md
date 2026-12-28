@@ -4867,8 +4867,8 @@ play request to the music lane when the model did not, and to choose the track.
   (presets, `accentRefusal`) and the address of the stylesheet; the server puts
   `/assets/accent-<rrggbb>.css` in place of `ACCENT_MARKER` in every page of the panel, sign-in
   included; stored as the live setting `panelAccent`. Everything in `panel.css` derives from `--ac`.
-  `band()` in `views/ui.ts` is the head of a section. `.rail` and `.arm` are the line in the menu, one
-  view-transition name per group, inside the menu's own group so they are clipped by it. `.bt` is the
+  `band()` in `views/ui.ts` is the head of a section. `.rail` and `.arm` are the line in the menu, which
+  moves by the page change of D-312. `.bt` is the
   only shape of a button (`b1` main, `b2` other, `b3` deletes or leaves); `symbolFor` gives the same
   first word the same symbol; `linkButton` and `textLink` are the same grey button with an arrow.
 - **Groups to choose from.** `web/panel/groups.ts`: `groupsOf(db, bot)` answers what she is in, what
@@ -4962,3 +4962,19 @@ gives null where it is not certain; none overrides a consent intent or an outrig
   new parts into a page sends `panel:new` on the part around them, and `panel.js` gives them their slide.
 - **Checks.** `verify:channel-manage` over `scripts/lib/channel-core.ts`, a stand-in that answers as the real
   core was measured to; `verify:channel-manage-browser` in a real Chrome.
+
+## Changing pages, asking, and the pictures of channels in the panel (CCB-S6-047, D-312)
+
+- **Changing pages.** `assets/panel-early.js` runs before a page is drawn. On leaving it writes down how the page
+  stood; on arriving it compares and puts classes on the document, numbers the parts of the page (at most ten
+  steps) and restores the menu. The stylesheet's "Page changes" does the moving. The one part the browser carries
+  over is the old `.sl`, named only while it is being left; `--old-top` keeps it under the top bar, and
+  between two tabs under the head they share. This replaces the carried menu line of D-302.
+- **Asking.** `web/panel/ask.ts` holds `Question`, the attributes a button carries (`asks`), the page that asks
+  without a script (`askPage`, called by the server for any form that brings `_ask`), and `outcomeOf`, which
+  turns a route's redirect into the answer for the script. The script is "A step that asks first" in
+  `assets/panel.js`. A question that depends on a choice names the field in braces and is asked by its route.
+- **Pictures.** `web/panel/faces.ts` reads all of them once for a page and draws a picture or a letter; `row`,
+  `section` and `SelectOption` take one. What a stream draws around a channel's sign is `SIGN` in
+  `web/front/sources.ts`.
+- **Checks.** `verify:asks`; `verify:motion-browser` in a real Chrome.

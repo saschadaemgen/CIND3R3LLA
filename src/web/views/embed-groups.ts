@@ -11,6 +11,7 @@
 
 import { isChannelRoom, type CaptureDecision, type Room } from '../../capture/rooms.js';
 import { html, type SafeHtml } from '../html.js';
+import type { Faces } from '../panel/faces.js';
 import { field, row, section } from './ui.js';
 
 export interface GroupChoice {
@@ -102,6 +103,7 @@ export function groupsSection(
   choices: readonly GroupChoice[],
   stored: readonly number[],
   roomsKnown: boolean,
+  faces: Faces,
 ): SafeHtml {
   const note = (c: GroupChoice): SafeHtml | string | undefined => {
     if (c.state === 'missing') {
@@ -137,6 +139,7 @@ export function groupsSection(
         return row({
           label: twice(c) ? `${c.name}, ${last(c)}` : c.name,
           id: `group-${c.ids.join('-')}`,
+          face: faces.group(c.ids, c.name),
           hint: `${c.current || !roomsKnown ? 'A group' : 'A group she has left'}, ${last(c)}, ${idLabel(c.ids)}.`,
           ...(warn !== undefined ? { warn } : {}),
           control: field.toggle('groups', c.ticked, { value: c.ids.join(','), on: 'Chosen', off: 'Not chosen', label: c.name }),

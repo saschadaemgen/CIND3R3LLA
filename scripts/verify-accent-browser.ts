@@ -142,20 +142,27 @@ async function main(): Promise<void> {
 
   await still(false);
   await go('/abilities/web-search');
-  // The animations of a page change, stopped half way and read there.
-  const change = async (href: string): Promise<{ names: string[]; at: Record<string, string> }> => {
-    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.addEventListener('pagereveal', (e) => { window.__vt = e.viewTransition ? e.viewTransition.ready.then(() => { const all = document.getAnimations(); all.forEach((a) => { a.pause(); a.currentTime = 280; }); const at = {}; for (const a of all) { const p = a.effect.pseudoElement; if (/rail|arm/.test(p)) { const s = getComputedStyle(document.documentElement, p); at[p] = s.height + ' ' + s.clipPath + ' ' + s.transform; } } return { names: all.map((a) => a.effect.pseudoElement + ' ' + a.animationName), at }; }) : null; });` }, b.page);
+  // The animations of a page change, stopped on their way and read there.
+  type Held = { names: string[]; line: number; arm: number };
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.addEventListener('pagereveal', () => requestAnimationFrame(() => {
+    const all = document.getAnimations().filter((a) => a.animationName);
+    all.forEach((a) => { a.pause(); a.currentTime = a.animationName === 'arm-to' ? 700 : 200; });
+    const r = document.querySelector('.rail');
+    window.__held = { names: all.map((a) => a.animationName), line: r ? r.getBoundingClientRect().height : 0, arm: r ? r.firstElementChild.getBoundingClientRect().width : 0 };
+  }));` }, b.page);
+  const change = async (href: string): Promise<Held> => {
     await run(`document.querySelector('a.nv[href="${href}"]').click()`);
-    await sleep(300);
-    await settled();
-    return (await run<{ names: string[]; at: Record<string, string> } | null>(`window.__vt`)) ?? { names: [], at: {} };
+    for (let i = 0; i < 200; i++) {
+      const held = await run<Held | null>(`location.pathname === '${href}' ? (window.__held ?? null) : null`).catch(() => null);
+      if (held) return held;
+      await sleep(30);
+    }
+    return { names: [], line: 0, arm: 0 };
   };
   const within = await change('/abilities/channel-bridge');
-  const group = within.at['::view-transition-group(rail-abilities)'] ?? '';
-  // Row 1 to row 5: 69 px to 221 px. Half way in time the curve is well past half way, and not there.
-  const h = parseFloat(group);
-  check('within a group the line is carried: half way it is between its two lengths', h > 75 && h < 219, group || within.names.filter((n) => /rail/.test(n)).join());
-  check('and the branch glides with it', /matrix/.test(within.at['::view-transition-group(arm-abilities)'] ?? ''), within.at['::view-transition-group(arm-abilities)']);
+  // Row 1 to row 5: 69 px to 221 px.
+  check('within a group the line is carried: on the way it is between its two lengths', within.names.includes('rail-to') && within.line > 75 && within.line < 219, `${String(within.line)} px`);
+  check('and the branch goes with it, whole', within.arm === 18, String(within.arm));
   // Numbers do not say that it is SEEN: the menu once lay behind its own ground for the whole way.
   const picture = Buffer.from((await b.send('Page.captureScreenshot', { format: 'png' }, b.page))['data'] as string, 'base64');
   if (process.env['ACCENT_SHOT']) writeFileSync(process.env['ACCENT_SHOT'], picture);
@@ -168,13 +175,13 @@ async function main(): Promise<void> {
       if ((data[i + 1] as number) > 200) bright++;
       if (x === 28 && (data[i] as number) > 200 && (data[i + 1] as number) < 110) onLine++;
     }
-  check('on the way the menu and its line are to be seen in the picture', bright > 900 && onLine > 190 && onLine < 234, `${String(bright)} bright points, a line of ${String(onLine)} px`);
+  check('on the way the menu and its line are to be seen in the picture', bright > 900 && onLine > 75 && onLine < 219, `${String(bright)} bright points, a line of ${String(onLine)} px`);
   await run(`document.getAnimations().forEach((a) => a.finish())`);
   await run(`document.querySelector('.grp[data-g=system] > summary').click()`);
   await sleep(50);
   await run(`document.getAnimations().forEach((a) => a.finish())`);
   const across = await change('/system/security');
-  check('to another group the old line leaves and the new one grows', across.names.some((n) => n === '::view-transition-old(rail-abilities) rail-out') && across.names.some((n) => n === '::view-transition-new(rail-system) rail-in'), across.names.filter((n) => /rail/.test(n)).join(' | '));
+  check('to another group the new line grows from nothing, and its branch after it', across.names.includes('rail-to') && across.names.includes('arm-to') && across.line > 0 && across.line < 100 && across.arm > 0 && across.arm < 18, JSON.stringify(across));
   await run(`document.getAnimations().forEach((a) => a.finish())`);
   await run(`document.querySelector('.grp-here > summary').click()`);
   await sleep(60);

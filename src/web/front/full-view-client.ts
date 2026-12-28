@@ -42,7 +42,7 @@
  */
 
 import { LIGHT_CORE } from './light-client.js';
-import { MEGAPHONE_PATH } from './sources.js';
+import { MEGAPHONE_PATH, SIGN } from './sources.js';
 import { BLUR_CORE, SHOW_CORE, SHOW_CSS, SHOW_VIEW, SHOW_WORDS } from './slideshow-client.js';
 
 export const VIEW_WORDS = {
@@ -186,6 +186,7 @@ body{font:400 16px/1.4 'Source Sans 3','Segoe UI',system-ui,sans-serif;color:#ff
 .bot .lb-who{color:var(--name)}
 a.lb-who{text-decoration:underline;text-decoration-color:rgba(255,255,255,.4);text-underline-offset:3px}
 .chn .lb-ava{border-radius:10px}
+.chn img.lb-ava{box-shadow:none;${SIGN}}
 .chan{display:inline-flex;align-items:center;gap:5px;margin-top:2px;color:color-mix(in srgb,var(--accent) 62%,#fff);font:700 13px/1.3 'Source Sans 3','Segoe UI',system-ui,sans-serif}
 .lb-from{display:block;margin-top:2px;font:400 13px/1.3 'Source Sans 3','Segoe UI',system-ui,sans-serif;color:var(--ink2)}
 .lb-time{display:block;margin-top:2px;font:400 12px/1.2 'JetBrains Mono',ui-monospace,monospace;color:var(--ink2)}
