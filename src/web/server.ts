@@ -23,6 +23,7 @@ import { InteractionService } from '../interaction/settings.js';
 import { PluginService } from '../plugins/service.js';
 // Side-effect import: defining a plugin is what puts it in the registry.
 import '../plugins/crypto-prices/plugin.js';
+import { status } from './status.js';
 import { log } from '../log.js';
 import { GlobalRateLimiter, LoginRateLimiter } from './auth.js';
 import {
@@ -283,6 +284,19 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       return out;
     }
     return payload;
+  });
+
+  // A page that breaks says so (CCB-S6-043). Three public streams answered with an error for a
+  // night and no line of any log had it. Named by the route, not the address: an address holds
+  // what a visitor searched for. On the dashboard once an hour for each route.
+  const toldAt = new Map<string, number>();
+  app.addHook('onError', async (req, _reply, error) => {
+    if ((error.statusCode ?? 500) < 500) return;
+    const route = `${req.method} ${req.routeOptions.url ?? '(no route)'}`;
+    log.error(`Web: ${route} failed: ${error.stack ?? error.message}`);
+    if (Date.now() - (toldAt.get(route) ?? 0) < 3_600_000) return;
+    toldAt.set(route, Date.now());
+    status.error(`A page of the website failed (${route}): ${error.message}. Visitors get an error there until it is repaired.`);
   });
 
   // The times on a page are the browser's (CCB-S6-042). First of all hooks that wait for

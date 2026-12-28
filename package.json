@@ -167,6 +167,7 @@
     "verify:lookup-honesty": "tsx scripts/verify-lookup-honesty.ts",
     "verify:bridge": "tsx scripts/verify-bridge.ts",
     "verify:channel-publication": "tsx scripts/verify-channel-publication.ts",
+    "verify:channel-pages": "tsx scripts/verify-channel-pages.ts",
     "verify:bridge-retention": "tsx scripts/verify-bridge-retention.ts",
     "verify:music": "tsx scripts/verify-music.ts",
     "verify:music-requests": "tsx scripts/verify-music-requests.ts",

@@ -7,6 +7,7 @@
  * wording to find out.
  */
 
+import { cut as cutText } from './cut.js';
 import type { FormattedRun, PublicItem } from '../../db/public-archive.js';
 
 /** A piece of a line: plain, formatted (`f` is SimpleX's own name for it), or a link. */
@@ -125,7 +126,7 @@ export function shortText(
     if (gap) t = t.trimStart();
     if (t === '') return;
     gap = t.endsWith(' ');
-    if (t.length > left) t = `${t.slice(0, left - 1)}…`;
+    if (t.length > left) t = `${cutText(t, left - 1)}…`;
     left -= t.length;
     const last = say[say.length - 1];
     if (p.href === undefined && last && last.href === undefined) last.t += t;

@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 306 decisions</strong> — newest first. Highest allocated: <strong>D-307</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 307 decisions</strong> — newest first. Highest allocated: <strong>D-308</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-308 | A post cannot take a page down, and a page that breaks says so | IMPLEMENTED |
 | D-307 | A refusal belongs to one request, nothing is said a hundred times, and she knows the time | IMPLEMENTED |
 | D-306 | A page that carries the name that was asked for answers to a lower bar | IMPLEMENTED |
 | D-305 | A reply knows what it replies to, an offer is kept by the program, and the program counts | IMPLEMENTED |
@@ -335,6 +336,24 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-308 - A post cannot take a page down, and a page that breaks says so
+
+**Status: IMPLEMENTED** (CCB-S6-043, "Look at first"). From the evening of 2026-12-27 until the morning
+of 2026-12-28 three of the operator's four streams, and the announcements page of all four, answered
+with a server error.
+
+- **The share link cut a text at 99 characters, and an emoji is two of them.** One channel post had one
+  exactly there. Half an emoji cannot stand in an address, `encodeURIComponent` throws, and the page is
+  built as a whole. It came with the first channel made public, and any member's post could have done
+  it. Every cut of a text on the public pages goes through `cut` now.
+- **No log had a line of it.** The web server runs without a logger and nothing caught the error. An
+  answer of 500 or above is logged with its cause and stands on the dashboard, once an hour for each
+  route. By its route and never its address, which holds what a visitor searched for.
+- **The announcements page led nowhere.** Its pictures, share links and report form were built from its
+  own address and were all 404. They lead to the stream's now, and it no longer names a feed.
+- `verify:channel-pages` opens every page with an emoji across every place where one is cut, with and
+  without pictures, and follows the page's own links.
 
 ### D-307 - A refusal belongs to one request, nothing is said a hundred times, and she knows the time
 

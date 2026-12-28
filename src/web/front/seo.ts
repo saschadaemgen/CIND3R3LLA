@@ -11,6 +11,7 @@
  * buildFeedXml (RSS 2.0), buildRobotsTxt, buildOgSvg (auto social image).
  */
 
+import { cut } from './cut.js';
 import type { EmbedInstance, SeoSettings } from '../../db/embeds.js';
 import type { ArchiveType, PublicFilters, PublicItem } from '../../db/public-archive.js';
 
@@ -88,6 +89,8 @@ export interface SeoContext {
   origin: string;
   /** `${origin}/embed/${id}`. */
   basePath: string;
+  /** Where the media of its posts lie, when the page itself lies elsewhere. */
+  itemBase?: string;
   /** Canonical URL for the current view (already includes active query). */
   canonicalUrl: string;
   /** Latest published image id for default preview imagery (or null). */
@@ -211,6 +214,7 @@ function itemText(it: PublicItem): string {
 }
 
 export interface ItemSeoContext {
+  itemBase?: string;
   instance: EmbedInstance;
   seo: SeoSettings;
   item: PublicItem;
@@ -236,9 +240,9 @@ export function itemSeoHead(c: ItemSeoContext): SeoHead {
   const canonicalUrl = applyBase(c.canonicalUrl);
   const instanceName = c.instance.name || 'Community Archive';
   const full = itemText(item);
-  const short = full.length > 70 ? `${full.slice(0, 69)}…` : full;
+  const short = full.length > 70 ? `${cut(full, 69)}…` : full;
   const title = short ? `${short} · ${instanceName}` : instanceName;
-  const description = (full.slice(0, 200) || DEFAULT_DESCRIPTION).trim();
+  const description = (cut(full, 200) || DEFAULT_DESCRIPTION).trim();
   const ogImageUrl =
     item.type === 'image' && item.hasMedia
       ? `${c.basePath}/media/${item.id}`
@@ -289,7 +293,7 @@ function itemJsonLd(c: ItemSeoContext, url: string, headline: string, descriptio
   };
   if (it.textBody) node['text'] = it.textBody;
   if (c.seo.jsonld.media && it.hasMedia && it.type === 'image') {
-    const m = `${c.basePath}/media/${it.id}`;
+    const m = `${c.itemBase ?? c.basePath}/media/${it.id}`;
     node['image'] = { '@type': 'ImageObject', url: m, contentUrl: m };
   }
   return ldJson(node);
@@ -308,7 +312,7 @@ function postingNode(c: SeoContext, it: PublicItem, type: string): Record<string
   };
   if (it.textBody) node['text'] = it.textBody;
   if (c.seo.jsonld.media && it.hasMedia) {
-    const mediaUrl = `${c.basePath}/media/${it.id}`;
+    const mediaUrl = `${c.itemBase ?? c.basePath}/media/${it.id}`;
     if (it.type === 'image') {
       node['image'] = { '@type': 'ImageObject', url: mediaUrl, contentUrl: mediaUrl };
     } else if (it.type === 'video') {
@@ -333,7 +337,7 @@ function postingNode(c: SeoContext, it: PublicItem, type: string): Record<string
       embedUrl,
       contentUrl: embedUrl,
     };
-    if (it.hasMedia) vo['thumbnailUrl'] = `${c.basePath}/media/${it.id}`;
+    if (it.hasMedia) vo['thumbnailUrl'] = `${c.itemBase ?? c.basePath}/media/${it.id}`;
     node['video'] = vo;
   }
   return node;
@@ -480,7 +484,7 @@ export interface FeedContext {
 }
 
 function snippet(it: PublicItem): string {
-  if (it.textBody) return it.textBody.replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (it.textBody) return cut(it.textBody.replace(/\s+/g, ' ').trim(), 80);
   return `${it.type} from ${it.senderDisplayName}`;
 }
 
@@ -565,7 +569,7 @@ export function buildRobotsTxt(origin: string): string {
 
 /** A 1200×630 social-preview SVG (rasterized to PNG by the route via sharp). */
 export function buildOgSvg(title: string, siteName: string, accent: string): string {
-  const t = title.length > 70 ? `${title.slice(0, 68)}…` : title;
+  const t = title.length > 70 ? `${cut(title, 68)}…` : title;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">` +
     `<rect width="1200" height="630" fill="#0b1220"/>` +

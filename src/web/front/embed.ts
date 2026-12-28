@@ -82,6 +82,7 @@ import { decorateItems, publishedPreview } from './media.js';
 import { gifVideoPath, hasGifVideo } from '../../media/gif-video.js';
 import { SILENCE_WAV } from './player.js';
 import { loadFont } from './fonts.js';
+import { cut } from './cut.js';
 import {
   TEASER_SIZE,
   renderSeamlessCards,
@@ -433,6 +434,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         total,
         origin,
         basePath,
+        itemBase: `${origin}/embed/${instance.id}`,
         canonicalUrl: `${basePath}${canonicalQuery(filters)}`,
         // No OG image: the stream's preview is the newest published IMAGE anywhere in the
         // archive, which on this page would advertise a member's photograph on a block that
@@ -466,8 +468,10 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         page,
         pageCount,
         basePath,
+        itemBase: `${origin}/embed/${instance.id}`,
         origin,
-        seo,
+        // The feed is the stream's, so this page names none.
+        seo: { ...seo, feedUrl: '' },
         nonce,
         showDownload: s.player.showDownload,
         video: videoOpts,
@@ -1416,7 +1420,7 @@ function resolveView(
   const until = s.filters.byTime && qs.until && validDate(qs.until) ? qs.until : undefined;
   const q =
     s.filters.search && typeof qs.q === 'string' && qs.q.trim().length > 0
-      ? qs.q.trim().slice(0, MAX_Q)
+      ? cut(qs.q.trim(), MAX_Q)
       : undefined;
   const page = Math.min(MAX_PAGE, Math.max(1, Number.parseInt(qs.page ?? '1', 10) || 1));
   const channels = resolveChannelSelection(qs.c);

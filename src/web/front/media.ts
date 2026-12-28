@@ -5,6 +5,7 @@
  */
 
 import { playability, playableOf } from '../../media/video-playable.js';
+import { cut } from './cut.js';
 import { ARRIVAL_LIMIT_MINUTES, ARRIVAL_WORDS } from './arrive.js';
 import { GIF_WORDS } from './gifs.js';
 import { animationOf, tooLargeToPlay } from '../../media/animation.js';
@@ -89,7 +90,7 @@ export async function decorateItems(
       it.replyTo = parent && s.media[parent.type]
         ? {
             name: parent.senderDisplayName,
-            text: text.length > 80 ? `${text.slice(0, 79)}…` : text,
+            text: text.length > 80 ? `${cut(text, 79)}…` : text,
           }
         : null;
     }

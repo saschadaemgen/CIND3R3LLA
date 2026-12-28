@@ -22,6 +22,7 @@ import { filterUi, sortSelect, SORT_AGAIN, FILTER_CSS, FILTER_HEAD, FILTER_SCRIP
 import { ARRIVE_CSS, ARRIVE_SCRIPT } from './arrive.js';
 import { animatedPicture } from './gifs.js';
 import { viewAttr } from './full-view-kind.js';
+import { cut } from './cut.js';
 import { html, raw, type SafeHtml } from '../html.js';
 import { THEME_TOGGLE, THEME_TOGGLE_SCRIPT, THEME_VARS_CSS, themeBootScript } from '../theme.js';
 import { DEFAULT_EMBED_SETTINGS, type EmbedSettings } from '../../db/embeds.js';
@@ -115,6 +116,8 @@ export interface RenderContext {
   pageCount: number;
   /** `${origin}/embed/${id}` — base for links, media, canonical. */
   basePath: string;
+  /** Where a post's picture, own page and report lie, when the page itself lies elsewhere. */
+  itemBase?: string;
   origin: string;
   /** Fully-resolved SEO head (meta/OG/Twitter/feed/analytics/JSON-LD). */
   seo: SeoHead;
@@ -844,7 +847,7 @@ export function shareTitle(it: PublicItem): string {
   const base = it.textBody
     ? it.textBody.replace(/\s+/g, ' ').trim()
     : `${it.type} from ${it.senderDisplayName}`;
-  return base.length > 100 ? `${base.slice(0, 99)}…` : base;
+  return base.length > 100 ? `${cut(base, 99)}…` : base;
 }
 
 /**
@@ -1235,7 +1238,7 @@ export function renderChannelBlockPage(ctx: RenderContext): string {
   const items =
     ctx.items.length > 0
       ? html`<ul class="items">
-          ${renderCards(ctx.items, ctx.basePath, cardOptsFrom(ctx))}
+          ${renderCards(ctx.items, ctx.itemBase ?? ctx.basePath, cardOptsFrom(ctx))}
         </ul>`
       : html`<p class="empty">No announcements are published here yet.</p>`;
 
