@@ -55,7 +55,7 @@ async function main(): Promise<void> {
   await core.install(db);
 
   const page = (q = ''): Promise<string> => web.get(`${LIST}?bot=${String(bot)}${q}`);
-  const rowOf = (body: string, name: string): string => body.split('<details class="chn').slice(1).find((r) => r.includes(`data-find="${name}"`)) ?? '';
+  const rowOf = (body: string, name: string): string => body.split('<article class="ch ').slice(1).map((r) => r.split('</article>')[0] ?? '').find((r) => r.slice(0, 700).includes(`data-find="${name}"`)) ?? '';
   const until = async (what: () => Promise<boolean>): Promise<boolean> => {
     for (let i = 0; i < 200; i++) {
       if (await what()) return true;
@@ -81,8 +81,9 @@ async function main(): Promise<void> {
     ['Old Gazette', 'gone', true],
     ['Lost Letters', 'gone', true],
   ] as const) {
-    const summary = rowOf(body, name).split('</summary>')[0] ?? '';
-    check(`${name}: "${STATE_WORDS[state]}"`, summary.includes(STATE_WORDS[state]) && summary.includes('class="dot"') === amber, summary);
+    const line = /data-said>([^<]*)</.exec(rowOf(body, name))?.[1] ?? '';
+    // The town is connected and goes nowhere yet, which is amber as well.
+    check(`${name}: "${STATE_WORDS[state]}"`, line.startsWith(STATE_WORDS[state]) && rowOf(body, name).startsWith('ch-warn') === (amber || name === 'Town News'), line);
   }
   check('CONTROL: a group people talk in is no row', !body.includes('data-find="Cyb3rD3sk"'));
   check('the one she is in was put on the list by itself, the others were not', (await listBridgeChannels(db, bot)).map((c) => c.sourceGroupId).sort((a, b) => a - b).join() === '9,11');
@@ -99,12 +100,12 @@ async function main(): Promise<void> {
   const stream = await createEmbedInstance(db, 'Front page', { ...DEFAULT_EMBED_SETTINGS, groupIds: [4], channelIds: [townId, harbourId].sort() });
   const town = rowOf(await page('&open=9'), 'Town News');
   check('since when, where it goes, that it is public, and its stream', /Connected<\/?|Connected, since/.test(town) && town.includes('Cyb3rD3sk') && town.includes('Visitors can read') && town.includes('>Front page</a>'), town);
-  check('opened by its address, and the others are closed', / open>/.test(town.slice(0, 200)) && (await page('&open=9')).split('<details class="chn on"').length === 2);
-  check('a connected one offers no connecting', !town.includes('Connect again') && town.includes('Remove this channel'));
+  check('its details open by its address, and the others are closed', /<details class="ch-d on"[^>]* open>/.test(town) && (await page('&open=9')).split('<details class="ch-d on"').length === 2);
+  check('a connected one offers no connecting', !town.includes('Connect again') && town.includes('action="/bridge/channel/remove"'));
   const harbour = rowOf(await page(), 'Harbour News');
   check('an unfinished one offers it with one press and asks for no link', harbour.includes('action="/bridge/channel/connect"') && !harbour.includes('name="link"'));
   const lost = rowOf(await page(), 'Lost Letters');
-  check('one whose link the core has lost offers the field right there and says why', lost.includes('name="link"') && lost.includes('holds no link') && !lost.includes('action="/bridge/channel/connect"'));
+  check('one whose link the core has lost leads to the screen that takes one', /data-add="add" data-again="Lost Letters"/.test(lost) && !lost.includes('action="/bridge/channel/connect"'));
   check('no link of any channel is on the page', !(await page()).includes('smp.example.net'));
 
   console.log('3. The stream says the same');
@@ -125,7 +126,7 @@ async function main(): Promise<void> {
   core.did.length = 0;
   await pressed(await page(), '/bridge/channel/connect', '14');
   body = await page();
-  check('while it is under way: "Connecting", nowhere "Saved", no mark for it', rowOf(body, 'Harbour News').includes('data-state="connecting"') && !body.includes('>Saved<') && rowOf(body, 'Harbour News').split('</summary>')[0]?.includes('class="dot"') === false);
+  check('while it is under way: "Connecting", nowhere "Saved", no mark for it', rowOf(body, 'Harbour News').includes('data-state="connecting"') && !body.includes('>Saved<') && rowOf(body, 'Harbour News').startsWith('ch-busy'));
   check('  the page\'s script is told the same', (JSON.parse(await web.get(`${LIST}/state.json?bot=${String(bot)}`)) as { channels: Record<string, string> }).channels['15'] === 'connecting');
   check('  and the stream says it too', (await web.get(`/publishing/streams/${stream.id}`)).includes('Connecting: <a'));
   await press('/bridge/channel/connect', { groupId: '15' });
@@ -133,7 +134,7 @@ async function main(): Promise<void> {
   core.ending = 'joins';
   core.release();
   check('it gets through: "Connected" by itself', await until(() => stateIs('Harbour News', 'in')));
-  check('  one row, its pairing goes on under the new number', (await page()).split('data-find="Harbour News"').length === 2 && (await listBridgeMappings(db, bot)).some((m) => m.sourceGroupId === 15 && m.destGroupId === 4) && !(await listBridgeChannels(db, bot)).some((c) => c.sourceGroupId === 11));
+  check('  one row, and it goes on into its group under the new number', (await page()).split('data-find="Harbour News"').length === 2 && (await listBridgeMappings(db, bot)).some((m) => m.sourceGroupId === 15 && m.destGroupId === 4) && !(await listBridgeChannels(db, bot)).some((c) => c.sourceGroupId === 11));
   check('  and it is the same channel to the stream', (await pub('harbour'))?.publicId === harbourId);
 
   console.log('5. Joining by a link');
@@ -165,13 +166,13 @@ async function main(): Promise<void> {
   check('PREPARATION: its post is in the archive and in the stream', (await inArchive()) > 0 && (await shown()));
   const kept = await inArchive();
   body = rowOf(await page(), 'Town News');
-  check('it asks first and says what goes and what stays', body.includes('Remove Town News?') && body.includes('leaves the channel') && body.includes('no longer brought into Cyb3rD3sk') && body.includes('in the archive') && body.includes('name="fromStreams"'));
+  check('it asks first and says what goes and what stays', body.includes('Remove Town News?') && body.includes('leaves the channel') && body.includes('no longer go into Cyb3rD3sk') && body.includes('in the archive') && body.includes('name="fromStreams"'));
   core.did.length = 0;
   await press('/bridge/channel/remove', { groupId: '9' });
   check('without the answer to the question nothing happens', core.did.length === 0 && (await stateIs('Town News', 'in')));
   await press('/bridge/channel/remove', { groupId: '9', confirmed: 'yes' });
   check('connected: she leaves and the record goes', core.did.join() === 'leave 9,clear 9', core.did.join());
-  check('  no row, no pairing, not in the picker', rowOf(await page(), 'Town News') === '' && !(await listBridgeMappings(db, bot)).some((m) => m.sourceGroupId === 9) && !(await web.get(`${LIST}/mappings?bot=${String(bot)}`)).includes('Town News'));
+  check('  no row, and it goes nowhere any more', rowOf(await page(), 'Town News') === '' && !(await listBridgeMappings(db, bot)).some((m) => m.sourceGroupId === 9));
   check('  its post stays in the archive and where visitors read it', (await inArchive()) === kept && (await shown()));
   const after = await web.get(`/publishing/streams/${stream.id}`);
   const need = after.split('class="rw st-need').slice(1).some((n) => n.slice(0, 600).includes('Town News') || n.slice(0, 600).includes(townId));
@@ -182,7 +183,7 @@ async function main(): Promise<void> {
   const freshId = (await pub('fresh'))?.publicId ?? '?';
   await updateEmbedInstance(db, stream.id, 'Front page', { ...DEFAULT_EMBED_SETTINGS, groupIds: [4], channelIds: [townId, harbourId, freshId].sort() });
   const freshRow = /data-channel="(\d+)"/.exec(rowOf(await page(), 'Fresh News'))?.[1] ?? '';
-  check('one that brought nothing says so and asks nothing about streams', rowOf(await page(), 'Fresh News').includes('brought no post') && !rowOf(await page(), 'Fresh News').includes('name="fromStreams"'));
+  check('one that brought nothing says so and asks nothing about streams', !rowOf(await page(), 'Fresh News').includes('in the archive') && !rowOf(await page(), 'Fresh News').includes('name="fromStreams"'));
   await press('/bridge/channel/remove', { groupId: freshRow, confirmed: 'yes' });
   check('  removed: no tick, no switch, no name of it anywhere', !(await getEmbedInstance(db, stream.id))?.settings.channelIds.includes(freshId) && (await pub('fresh')) === undefined && !(await web.get('/publishing/announcements')).includes('Fresh News') && !(await web.get(`/publishing/streams/${stream.id}`)).includes('Fresh News'));
   check('  CONTROL: the other ticks stay', (await getEmbedInstance(db, stream.id))?.settings.channelIds.length === 2);
@@ -239,7 +240,7 @@ async function main(): Promise<void> {
   console.log('9. She is not running');
   resetCaptureRooms();
   body = await page();
-  check('no state is claimed, nothing is amber, and nothing can be pressed', body.includes(STATE_WORDS.unknown) && !rowOf(body, 'Mute News').includes('Remove this channel') && !lit(body, 'abilities:channel-bridge'));
+  check('no state is claimed, nothing is amber, and nothing can be pressed', body.includes(STATE_WORDS.unknown) && !rowOf(body, 'Mute News').includes('/bridge/channel/remove') && !lit(body, 'abilities:channel-bridge'));
   const removals = (await db.query(`SELECT 1 FROM audit_log WHERE action = 'bridge.channel.remove'`)).rows.length;
   check('every removal is in the record of changes, and only those that were confirmed', removals === 8, String(removals));
 

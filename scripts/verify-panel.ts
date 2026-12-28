@@ -298,10 +298,13 @@ async function main(): Promise<void> {
   each(
     'every page is made of sections',
     addresses,
-    (a) => (sections.some((s) => s.href === a.href) ? null : a.href),
+    // The Channel Bridge shows its channels and nothing else, without a band (CCB-S6-049).
+    (a) => (sections.some((s) => s.href === a.href) || a.href === '/abilities/channel-bridge' ? null : a.href),
   );
   // Home's first section is about everything at once; every other one says whom it holds for.
-  const scoped = sections.filter((s) => !(s.href === '/home' && s.el.attrs['id'] === 'needs-you'));
+  // A step of a full screen says it in the words under the screen's head.
+  const inScreens = new Set(addresses.flatMap((a) => all(mainOf(a.href) as El, (e) => 'data-add-screen' in e.attrs).flatMap((s) => all(s, (e) => e.tag === 'section'))));
+  const scoped = sections.filter((s) => !(s.href === '/home' && s.el.attrs['id'] === 'needs-you') && !inScreens.has(s.el));
   each('every section says whether it holds for this bot or for all bots', scoped, (s) => {
     const scope = first(s.el, (e) => hasClass(e, 'sc'));
     return scope && text(scope).length > 2 ? null : `${s.href} "${s.title}"`;
@@ -518,9 +521,11 @@ async function main(): Promise<void> {
     const [path, id] = (link?.attrs['href'] ?? '').split('#');
     return link && !(fetched.get(page)?.body ?? '').includes(`id="${name}"`) && (fetched.get(path ?? '')?.body ?? '').includes(`id="${id ?? ''}"`) ? null : `${page}#${name}`;
   });
+  // Its groups are unknown since the rooms were reset above, and it then offers a row more.
+  const bridgeNow = (await get('/abilities/channel-bridge')).body;
   each('every hit leads to a page that is served, and to a row or section that is there', settings.filter((_, i) => i % 7 === 0), (e) => {
     const [path, id] = e.href.split('#') as [string, string | undefined];
-    const body = fetched.get(path)?.body;
+    const body = path === '/abilities/channel-bridge' ? bridgeNow : fetched.get(path)?.body;
     if (body === undefined) return null; // a page reached through a list; asserted below
     return id === undefined || body.includes(`id="${id}"`) ? null : e.href;
   });
@@ -600,10 +605,11 @@ async function main(): Promise<void> {
   // The two parts whose times the operator set himself (CCB-S6-047). Their exact values are read in
   // a browser by verify:motion-browser; here they may not leave their part of the file.
   const ownTimes = [/\/\* ── Page changes ─[\s\S]*?(?=\/\* ── Widths ─)/, /\/\* ── Asking before something is done [\s\S]*?(?=\/\* The save bar)/];
-  check('the two parts with times of their own are there', ownTimes.every((p) => p.test(panelCss)));
+  const channelTimes = /\/\* ── The channels, with times of their own ─[\s\S]*$/;
+  check('the parts with times of their own are there', ownTimes.every((p) => p.test(panelCss)) && channelTimes.test(readFileSync(resolve('assets/pages/bridge-knowledge.css'), 'utf8')));
   for (const file of sources) {
     let source = readFileSync(resolve(file), 'utf8');
-    for (const part of ownTimes) source = source.replace(part, '');
+    for (const part of [...ownTimes, channelTimes]) source = source.replace(part, '');
     source = source.replace(/\/\*[\s\S]*?\*\//g, '');
     for (const m of source.matchAll(/(?:transition|animation)(?:-duration)?:\s*([^;}]+)/g)) {
       const value = m[1] as string;

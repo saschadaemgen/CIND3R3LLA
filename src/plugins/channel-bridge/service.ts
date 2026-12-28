@@ -323,8 +323,8 @@ export class NothingBroughtError extends Error {}
  */
 export async function bringNow(deps: BridgeDeps, mappingId: number, postId: number | null): Promise<void> {
   const mapping = await getBridgeMapping(deps.db, mappingId);
-  if (mapping === null) throw new NothingBroughtError('That pairing no longer exists.');
-  if (!mapping.enabled) throw new NothingBroughtError('That pairing is switched off. Switch it on first.');
+  if (mapping === null) throw new NothingBroughtError('That channel no longer goes into that group.');
+  if (!mapping.enabled) throw new NothingBroughtError('That group is switched off for this channel. Switch it on first.');
   if (!deps.isEnabledFor(mapping.botProfileId)) throw new NothingBroughtError('The Channel Bridge is switched off for this bot.');
   const port = deps.port();
   if (port === null) throw new NothingBroughtError('She is not running, so nothing can be sent now.');
@@ -335,6 +335,10 @@ export async function bringNow(deps: BridgeDeps, mappingId: number, postId: numb
   // The post gets its place in the streams with it, as after every look.
   await archiveCarriedPosts(deps);
 }
+
+/** A post from before the group was switched on, which was left out then (migration 102). */
+export const leftOut = (m: BridgeMapping, p: { postedAt: Date }): boolean =>
+  m.startsAfter !== null && p.postedAt.getTime() <= m.startsAfter.getTime();
 
 /**
  * The posts one pairing still has to bring, each with how often THIS pairing announced it.
@@ -348,12 +352,57 @@ export async function postsForPairing(
   mapping: BridgeMapping,
   siblings: readonly BridgeMapping[],
 ): Promise<BridgePostRow[]> {
-  const posts = await pendingBridgePosts(db, mapping.botProfileId, mapping.sourceGroupId);
+  const posts = (await pendingBridgePosts(db, mapping.botProfileId, mapping.sourceGroupId)).filter((p) => !leftOut(mapping, p));
   if (siblings.length === 0) return posts;
   const counts = await announcementsPerPairing(db, posts.map((p) => p.id));
   return posts
     .map((p) => ({ ...p, repeatsDone: counts.get(`${String(mapping.id)}:${String(p.id)}`) ?? 0 }))
     .filter((p) => p.repeatsDone < repeatsOf(mapping));
+}
+
+/**
+ * Ends the posts that were left out here and that no other group is left for, each with its record: a
+ * post that nothing will ever bring must not go on being counted as waiting.
+ */
+async function endLeftOut(db: Queryable, mapping: BridgeMapping, siblings: readonly BridgeMapping[], now: Date): Promise<void> {
+  if (mapping.startsAfter === null) return;
+  const out = (await pendingBridgePosts(db, mapping.botProfileId, mapping.sourceGroupId)).filter((p) => leftOut(mapping, p));
+  if (out.length === 0) return;
+  const counts = await announcementsPerPairing(db, out.map((p) => p.id));
+  for (const p of out) {
+    const wanted = siblings.some(
+      (m) =>
+        !leftOut(m, p) &&
+        (counts.get(`${String(m.id)}:${String(p.id)}`) ?? 0) < repeatsOf(m) &&
+        now.getTime() - p.postedAt.getTime() <= m.maxAgeHours * 3_600_000,
+    );
+    if (!wanted) await resolveBridgePost(db, p.id, p.repeatsDone > 0 ? 'completed' : 'left-out', p.repeatsDone === 0, mapping.id);
+  }
+}
+
+/** Right after a group was switched on without them, so that no page goes on calling them waiting. */
+export async function settleLeftOut(db: Queryable, mappingId: number): Promise<void> {
+  await inTurn(async () => {
+    const mapping = await getBridgeMapping(db, mappingId);
+    if (mapping === null) return;
+    const siblings = (await listBridgeMappings(db, mapping.botProfileId)).filter(
+      (m) => m.id !== mapping.id && m.enabled && m.sourceGroupId === mapping.sourceGroupId,
+    );
+    await endLeftOut(db, mapping, siblings, new Date());
+  });
+}
+
+/**
+ * The posts from before that would go into a group as soon as it is switched on, newest first. What is
+ * too old for it, was dismissed, or was left out already is none of them.
+ */
+export async function olderPosts(db: Queryable, mapping: BridgeMapping, now = new Date()): Promise<BridgePostRow[]> {
+  const siblings = (await listBridgeMappings(db, mapping.botProfileId)).filter(
+    (m) => m.id !== mapping.id && m.enabled && m.sourceGroupId === mapping.sourceGroupId,
+  );
+  return (await postsForPairing(db, mapping, siblings)).filter(
+    (p) => p.dismissedAt === null && now.getTime() - p.postedAt.getTime() <= mapping.maxAgeHours * 3_600_000,
+  );
 }
 
 async function tickOneMapping(
@@ -368,6 +417,7 @@ async function tickOneMapping(
   const siblings = (await listBridgeMappings(deps.db, mapping.botProfileId)).filter(
     (m) => m.id !== mapping.id && m.enabled && m.sourceGroupId === mapping.sourceGroupId,
   );
+  await endLeftOut(deps.db, mapping, siblings, now);
   const since = await memberMessagesSince(deps.db, mapping.destGroupId, mapping.lastSentAt);
   const waiting = await postsForPairing(deps.db, mapping, siblings);
   const posts = typeof asked === 'number' ? waiting.filter((p) => p.id === asked) : waiting;
@@ -376,7 +426,7 @@ async function tickOneMapping(
   for (const r of plan.resolutions) {
     // Too old for this pairing is not the end of the post while another one may still bring it.
     const post = posts.find((p) => p.id === r.postId);
-    if (r.resolution === 'aged-out' && post && siblings.some((m) => now.getTime() - post.postedAt.getTime() <= m.maxAgeHours * 3_600_000)) continue;
+    if (r.resolution === 'aged-out' && post && siblings.some((m) => !leftOut(m, post) && now.getTime() - post.postedAt.getTime() <= m.maxAgeHours * 3_600_000)) continue;
     const suppressed = r.suppressed && ((await getBridgePost(deps.db, r.postId))?.repeatsDone ?? 0) === 0;
     await resolveBridgePost(deps.db, r.postId, r.resolution, suppressed, mapping.id);
   }
@@ -452,6 +502,7 @@ async function tickOneMapping(
   }
 
   const outcome = afterAnnouncement(mapping, plan.announce);
+  const shown = [plan.announce.full, ...plan.announce.summarized];
   if (siblings.length === 0) await applyAnnouncementOutcome(deps.db, outcome);
   else {
     // The post is finished once every pairing of its channel has finished with it.
@@ -463,7 +514,7 @@ async function tickOneMapping(
         return {
           postId: o.postId,
           repeatsDone: [mapping, ...siblings].reduce((n, m) => n + of(m), 0),
-          completed: o.completed && siblings.every((m) => of(m) >= repeatsOf(m)),
+          completed: o.completed && siblings.every((m) => of(m) >= repeatsOf(m) || shown.some((p) => p.id === o.postId && leftOut(m, p))),
         };
       }),
     );

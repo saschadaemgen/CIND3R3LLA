@@ -297,7 +297,8 @@ async function main(): Promise<void> {
   const busy = await new Visitor(door.base, { 'x-forwarded-for': '192.0.2.88' }).signIn();
   for (let i = 0; i < 8; i++) await busy.ask('/home');
   await busy.send('/logout', {});
-  check('nor does it use the limit up for signing in again', (await busy.tryPassword(PASSWORD)).status === 302);
+  const again = await busy.tryPassword(PASSWORD);
+  check('nor does it use the limit up for signing in again', again.status === 302, String(again.status));
   check('a limit is on as shipped', DEFAULT_SECURITY.rateLimit.globalPerMinute > 0);
   await door.security.save(DEFAULT_SECURITY, 'check');
 

@@ -103,7 +103,7 @@ async function main(): Promise<void> {
       const r = await run<{ n: number; low: string[] }>(LOW_CONTRAST);
       texts += r.n;
       if (r.low.length > 0) low.push(`${path}: ${r.low.slice(0, 3).join(', ')}`);
-      const levels = await run<string[]>(`[...document.querySelectorAll('.sec')].flatMap((s) => {
+      const levels = await run<string[]>(`[...document.querySelectorAll('.sec')].filter((s) => !s.closest('[data-add-screen]')).flatMap((s) => {
         const band = s.querySelector('.bn, .cv-grp > summary'); const h = s.querySelector('.bh'); if (!band || !h) return [s.id + ' has no band'];
         const cs = getComputedStyle(h), bs = getComputedStyle(band), out = [];
         if (cs.fontSize !== '20px' || !cs.fontFamily.includes('Space Grotesk') || cs.textTransform !== 'none') out.push('heading');
@@ -202,6 +202,8 @@ async function main(): Promise<void> {
       for (const e of document.querySelectorAll('main button, main a.bt, main a.tb, main label.bt, main summary.tb, .side-out')) {
         if (!e.checkVisibility({ visibilityProperty: true }) || e.matches('.qx')) continue; n++;
         const s = getComputedStyle(e), q = e.getBoundingClientRect();
+        // The one filled button of a page, which adds something (CCB-S6-049): the frame and the fill are the accent.
+        if (e.matches('.solid')) { if (s.borderTopWidth !== '1px' || q.height < 43.5 || rgb(s.backgroundColor) !== rgb(s.borderTopColor) || rgb(s.color) !== 'rgb(10,10,11)' || document.querySelectorAll('.ph .solid').length !== 1 || !e.closest('.ph')) out.push(e.textContent.trim().slice(0, 24) + ' is not the one filled button of its page'); continue; }
         if (s.borderTopWidth !== '1px' || s.borderLeftWidth !== '1px' || s.borderTopLeftRadius !== '0px' || q.height < 43.5) out.push(e.textContent.trim().slice(0, 24) + ' ' + s.borderTopWidth + ' ' + q.height);
         else if (rgb(s.borderTopColor) !== rgb(s.color)) out.push(e.textContent.trim().slice(0, 24) + ' frame and text differ');
         else if (!['rgb(235,76,140)', 'rgb(228,228,231)', 'rgb(255,107,107)', 'rgb(156,156,163)'].includes(rgb(s.color)) ) out.push(e.textContent.trim().slice(0, 24) + ' ' + s.color);
@@ -213,20 +215,20 @@ async function main(): Promise<void> {
   }
   check(`one shape for every button, none for a field (${String(count)} buttons)`, shapes.length === 0 && count > 200, shapes.slice(0, 6).join(' | '));
   await still(false);
-  await go('/abilities/channel-bridge');
-  await run(`[...document.querySelectorAll('.sec .bt')].find((x) => /Join/.test(x.textContent)).scrollIntoView({ block: 'center' })`);
+  await go('/abilities/channel-bridge/diagnostics');
+  await run(`[...document.querySelectorAll('.sec .bt')].find((x) => /Read the list/.test(x.textContent)).scrollIntoView({ block: 'center' })`);
   await sleep(100);
-  const at = await run<{ x: number; y: number }>(`(() => { const q = [...document.querySelectorAll('.sec .bt')].find((x) => /Join/.test(x.textContent)).getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; })()`);
+  const at = await run<{ x: number; y: number }>(`(() => { const q = [...document.querySelectorAll('.sec .bt')].find((x) => /Read the list/.test(x.textContent)).getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; })()`);
   await b.mouse('mouseMoved', at.x, at.y);
   await sleep(40);
-  const FILL = `(() => { const e = [...document.querySelectorAll('.sec .bt')].find((x) => /Join/.test(x.textContent)); const an = e.getAnimations({ subtree: true }); an.forEach((a) => { a.pause(); a.currentTime = 280; }); const half = getComputedStyle(e, '::before').transform; an.forEach((a) => a.finish()); return { moves: an.length, half, full: getComputedStyle(e, '::before').transform, text: getComputedStyle(e).color, width: e.getBoundingClientRect().width }; })()`;
+  const FILL = `(() => { const e = [...document.querySelectorAll('.sec .bt')].find((x) => /Read the list/.test(x.textContent)); const an = e.getAnimations({ subtree: true }); an.forEach((a) => { a.pause(); a.currentTime = 280; }); const half = getComputedStyle(e, '::before').transform; an.forEach((a) => a.finish()); return { moves: an.length, half, full: getComputedStyle(e, '::before').transform, text: getComputedStyle(e).color, width: e.getBoundingClientRect().width }; })()`;
   const fill = await run<{ moves: number; half: string; full: string; text: string; width: number }>(FILL);
   const shift = Number(/matrix\(1, 0, 0, 1, (-?[\d.]+)/.exec(fill.half)?.[1] ?? 'NaN');
   check('under the mouse the colour comes in from the left', shift < 0 && shift > -fill.width, `${fill.half} of ${String(Math.round(fill.width))} px`);
   check('until it is full, and the text is dark', /^(none|matrix\(1, 0, 0, 1, 0, 0\))$/.test(fill.full) && fill.text === 'rgb(10, 10, 11)', `${fill.full} ${fill.text}`);
   await b.mouse('mouseMoved', 5, 5);
-  await run(`document.querySelector('input[name=link]').focus()`);
   await b.key('Tab', 'Tab', 9);
+  await run(`[...document.querySelectorAll('.sec .bt')].find((x) => /Read the list/.test(x.textContent)).focus()`);
   await sleep(40);
   const keyed = await run<{ full: string; text: string; outline: string }>(`(() => { const e = document.activeElement; e.getAnimations({ subtree: true }).forEach((a) => a.finish()); return { full: getComputedStyle(e, '::before').transform, text: getComputedStyle(e).color, outline: getComputedStyle(e).outlineStyle }; })()`);
   check('by keyboard it is the same, with a line around it', /^(none|matrix\(1, 0, 0, 1, 0, 0\))$/.test(keyed.full) && keyed.text === 'rgb(10, 10, 11)' && keyed.outline === 'solid', JSON.stringify(keyed));

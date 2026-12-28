@@ -47,6 +47,12 @@ export interface AdminBrowser {
   save(action: string, page: string, change: Record<string, string | null>): Promise<number>;
   /** Sends fields of its own, as a page's script does. */
   send(action: string, fields: Record<string, string>): Promise<number>;
+  /** The same with the script's own header, which is answered with what became of it. */
+  ask(action: string, fields: Record<string, string | string[]>): Promise<Record<string, unknown>>;
+  /** Sends a form without a script and gives the page it ends on. */
+  post(action: string, fields: Record<string, string>): Promise<string>;
+  /** Where an address leads. */
+  where(url: string): Promise<string>;
 }
 
 export async function signIn(app: FastifyInstance, username: string, password: string): Promise<AdminBrowser> {
@@ -82,6 +88,21 @@ export async function signIn(app: FastifyInstance, username: string, password: s
       return post(action, body.toString());
     },
     send: (action, fields) => post(action, new URLSearchParams(fields).toString()),
+    async ask(action, fields) {
+      const body = new URLSearchParams();
+      for (const [k, v] of Object.entries(fields)) for (const one of Array.isArray(v) ? v : [v]) body.append(k, one);
+      const r = await app.inject({ method: 'POST', url: action, headers: { cookie, 'content-type': 'application/x-www-form-urlencoded', 'x-panel-ask': '1' }, payload: body.toString() });
+      if (r.statusCode >= 400) throw new Error(`${action} answered ${String(r.statusCode)}: ${r.body.slice(0, 200)}`);
+      return r.json();
+    },
+    async post(action, fields) {
+      const r = await app.inject({ method: 'POST', url: action, headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams(fields).toString() });
+      const to = r.headers['location'];
+      return typeof to === 'string' ? (await app.inject({ url: to.split('#')[0] ?? to, headers: { cookie } })).body : r.body;
+    },
+    async where(url) {
+      return String((await app.inject({ url, headers: { cookie } })).headers['location'] ?? url);
+    },
   };
 }
 

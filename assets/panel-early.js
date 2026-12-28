@@ -94,7 +94,7 @@
     var out = [];
     Array.prototype.forEach.call(layer.children, function (part) {
       if (part.matches('.nts, .sv') || (betweenTabs && part.matches('.ph, .tabs'))) return;
-      var holders = part.matches('.sec') ? [part] : null;
+      var holders = part.matches('.sec, .chs') ? [part] : null;
       if (!holders) {
         out.push(part);
         return;

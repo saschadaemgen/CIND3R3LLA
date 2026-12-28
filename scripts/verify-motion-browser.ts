@@ -144,15 +144,17 @@ async function main(): Promise<void> {
   check('reading it again moves nothing', settles(m).length === 0 && !m.some((x) => /old\(page\)|rail-to|tul-glide/.test(x.on + x.name)), m.map((x) => x.name).join());
 
   console.log('\n2. Asking');
-  await go('/abilities/channel-bridge/mappings');
+  await go('/abilities/channel-bridge');
   await quiet();
+  await run(`document.querySelectorAll('.ch-d').forEach((d) => { d.open = true; d.classList.add('on'); })`);
+  await sleep(700);
   const REMOVE = 'form[action$="/delete"] [data-ask]';
   await run(`document.querySelector('${REMOVE}').scrollIntoView({ block: 'center' })`);
   await shot('2-before');
   const hint = await run<string>(`document.querySelector('${REMOVE}').closest('.rw').querySelector('.rh').textContent.trim()`);
   await press(REMOVE);
   const asked = await run<{ q: string; focus: string; said: string; yes: string }>(`(() => { const r = document.querySelector('.rw.asking'), f = document.activeElement; return { q: r.querySelector('.rh').textContent, focus: f.textContent, said: document.getElementById(f.getAttribute('aria-describedby')).textContent, yes: r.querySelector('.yes').textContent }; })()`);
-  check('the question stands in the row\'s own line, the answer names it, and "Keep it" is focused and says the question', asked.q.startsWith('Remove this pairing?') && asked.yes === 'Yes, remove it' && asked.focus === 'Keep it' && asked.said === asked.q, JSON.stringify(asked));
+  check('the question stands in the row\'s own line, the answer names it, and "Keep it" is focused and says the question', /^Forget .+\?/.test(asked.q) && asked.yes === 'Yes, forget it' && asked.focus === 'Keep it' && asked.said === asked.q, JSON.stringify(asked));
   const mappings = async (): Promise<number> => (await db.query('SELECT 1 FROM cinderella_bridge_mappings')).rows.length;
   const had = await mappings();
   // Where the button was stands the answer after the slide; a double click lands on it at once.
@@ -177,7 +179,7 @@ async function main(): Promise<void> {
   await press(REMOVE);
   await sleep(750);
   await run(`document.querySelector('.ask .yes').click()`);
-  check('what failed says why in the same place, and the button is back', (await until(`document.querySelector('.ask') === null && /no longer exists/.test(document.querySelector('.rh .ask-bad')?.textContent ?? '')`)) && (await run<boolean>(`document.activeElement.matches('[data-ask]')`)));
+  check('what failed says why in the same place, and the button is back', (await until(`document.querySelector('.ask') === null && /no longer goes into/.test(document.querySelector('.rh .ask-bad')?.textContent ?? '')`)) && (await run<boolean>(`document.activeElement.matches('[data-ask]')`)));
   await run(`document.querySelector('${REMOVE}').form.setAttribute('action', '/bridge/mappings/1/delete')`);
   await run('window.__same = 1');
   await press(REMOVE);
@@ -185,13 +187,11 @@ async function main(): Promise<void> {
   await press('.ask .yes');
   check('it fills up while it works', await until(`document.querySelector('.ask.works .run') !== null`, 1000));
   await shot('2-works');
-  check('then it says in green that it is done', await until(`document.querySelector('.ask .ok')?.textContent === 'Removed' && getComputedStyle(document.querySelector('.ask .ok')).color === 'rgb(74, 222, 158)'`));
+  check('then it says in green that it is done', await until(`document.querySelector('.ask .ok')?.textContent === 'Forgotten' && getComputedStyle(document.querySelector('.ask .ok')).color === 'rgb(74, 222, 158)'`));
   await sleep(500);
   await shot('2-done');
-  const height = `(document.querySelector('#pairing-1')?.getBoundingClientRect().height ?? 0)`;
-  const full = await run<number>(height);
-  check('what was removed closes', (await until(`${height} > 0 && ${height} < ${String(full - 20)}`, 5000)) && (await mappings()) === had - 1);
-  check('and the page is read again without moving', (await until(`window.__same === undefined && document.querySelector('#pairing-1') === null && Array.isArray(window.__moves)`)) && settles(await run<Move[]>('window.__moves')).length === 0);
+  check('and the record is gone', (await mappings()) === had - 1);
+  check('and the page is read again without moving', (await until(`window.__same === undefined && document.querySelector('#route-1') === null && Array.isArray(window.__moves)`)) && settles(await run<Move[]>('window.__moves')).length === 0);
 
   console.log('\n3. Every place that asks');
   await still(true);

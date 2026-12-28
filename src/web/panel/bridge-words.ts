@@ -1,6 +1,6 @@
 /**
- * What a channel pairing's rhythm means, and when a waiting post comes, in words (CCB-S6-042).
- * One place, because the Channel Bridge and a stream's page say it about the same pairing.
+ * How a channel's posts go into a group, and when a waiting one comes, in words (CCB-S6-042).
+ * One place, because the Channel Bridge and a stream's page say it about the same channel and group.
  */
 
 import { AT_ONCE, repeatsOf, type BridgeCadence, type NextTurn } from '../../plugins/channel-bridge/cadence.js';
@@ -16,6 +16,12 @@ export function rhythmWords(m: BridgeCadence): string {
   const clock = m.intervalMinutes === null ? null : `every ${count(m.intervalMinutes, 'minute', 'minutes')}`;
   const busy = m.messageCount === null ? null : `after ${count(m.messageCount, 'message', 'messages')} from members`;
   return `${[clock, busy].filter((x) => x !== null).join(' or ')}${clock && busy ? ', whichever comes first' : ''}, and ${times}`;
+}
+
+/** What the row of a group says while its switch is on and nothing is in the way. */
+export function arrivesWords(m: BridgeCadence): string {
+  if (m.intervalMinutes === AT_ONCE) return 'New posts arrive here within about a minute.';
+  return `New posts arrive here ${rhythmWords(m).replace(/, and each post once$/, '')}.`;
 }
 
 /** "in about 20 minutes, at 22:30 CET, or after 12 more messages from members" */

@@ -19,18 +19,19 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { botAdder } from './ai-onboarding.js';
 import { hostedIdentity, runtimeAdminAvailable, type HostedIdentity } from '../../bot/runtime/admin-actions.js';
 import { listSettingOverridesForBot } from '../../db/interaction-overrides.js';
 import { botIdentity, type BotIdentityFacts } from '../../profiles/bot-identity.js';
 import { listBotOnboardingProfiles, type BotOnboardingProfile } from '../../profiles/bot-onboarding.js';
+import { addButton, addScreen } from '../panel/add.js';
 import { html, page, type SafeHtml } from '../html.js';
 import { resolveSelectedBot } from '../selected-bot.js';
 import type { ViewContext } from '../server.js';
 import { status } from '../status.js';
-import { linkButton, pageHead, row, section, tag, textLink, truncate } from './ui.js';
+import { pageHead, row, section, tag, textLink, truncate } from './ui.js';
 
 const HERE = '/system/bots';
-const NEW_BOT = `/engine/bot-setup?new=1&returnTo=${encodeURIComponent(HERE)}`;
 
 /**
  * Why NO bot runs, when SimpleX is not up in this service: still starting, failed, or simply
@@ -160,27 +161,27 @@ export function registerBots(app: FastifyInstance, ctx: ViewContext): void {
       ),
     );
 
+    const adder = botAdder(csrf, HERE);
     reply.type('text/html');
     return page({
       title: 'Bots',
       active: 'system:bots',
       csrfToken: csrf,
-      body: html`${pageHead('system:bots')}
+      head: html`<script src="/assets/admin-setup-wizard.js" defer></script>`,
+      body: html`${pageHead('system:bots', { add: addButton(adder) })}
       ${section({
         title: profiles.length === 1 ? '1 bot' : `${String(profiles.length)} bots`,
         id: 'bots',
         scope: 'all',
         purpose:
           'The bot you are editing is the one the other pages show and change. Choosing another is remembered for this sign-in only, and changes nothing about any bot.',
-        aside: linkButton(NEW_BOT, 'New bot'),
         rows:
           profiles.length === 0
             ? [
                 row({
                   id: 'bot-none',
                   label: 'No bot yet',
-                  hint: 'Nothing is stored. Create the first bot to get started.',
-                  control: linkButton(NEW_BOT, 'New bot'),
+                  hint: 'Nothing is stored. Add the first bot at the top right to get started.',
                 }),
               ]
             : profiles.map((profile, index) =>
@@ -191,7 +192,7 @@ export function registerBots(app: FastifyInstance, ctx: ViewContext): void {
                   csrf,
                 ),
               ),
-      })}`,
+      })}${addScreen(adder)}`,
     });
   });
 }

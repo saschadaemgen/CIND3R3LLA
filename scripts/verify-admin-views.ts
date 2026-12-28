@@ -393,9 +393,9 @@ async function main(): Promise<void> {
     headers: authed,
   });
   const embedLoc = createRes.headers.location ?? '';
-  const embedId = /\/publishing\/streams\/([A-Za-z0-9_-]+)/.exec(String(embedLoc))?.[1] ?? '';
+  const embedId = /\/publishing\/streams\?[^#]*#stream-([A-Za-z0-9_-]+)/.exec(String(embedLoc))?.[1] ?? '';
   check(
-    'embed instance created (redirects to editor)',
+    'embed instance created (back to the list, at its row)',
     createRes.statusCode === 302 && embedId !== '',
   );
 

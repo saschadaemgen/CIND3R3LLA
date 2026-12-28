@@ -4978,3 +4978,27 @@ gives null where it is not certain; none overrides a consent intent or an outrig
   `section` and `SelectOption` take one. What a stream draws around a channel's sign is `SIGN` in
   `web/front/sources.ts`.
 - **Checks.** `verify:asks`; `verify:motion-browser` in a real Chrome.
+
+## A channel goes into a group by a switch, and adding something (CCB-S6-049, D-313)
+
+- **`web/views/bridge-channels.ts`** draws the page: `channelRowsOf` (the channels and their state, as before),
+  `channelViews` (under each its groups, what each row says, and the posts that wait), `channelArticle`. The
+  routes are in `bridge.ts`: `/bridge/switch`, `/bridge/look` (what a link is), `/bridge/add` (join, with the groups).
+  `/bridge/mappings/create` and `/toggle` are gone; `/cadence`, `/delete` and `/now` stay.
+- **`plugins/channel-bridge/link.ts`** (pure): the kind of a link, the refusal in words, and `linkKeyOf`, by which a
+  channel is known again. **`service.ts`**: `leftOut`, `olderPosts`, `settleLeftOut`. **`membership.ts`**: `noteJoinedChannels`
+  also starts the groups that waited for a joining (`cinderella_bridge_kept_routes`), and `forgetChannel` keeps where
+  a channel went.
+- **`JoinHooks.onPrepared`** runs when a channel's record is made and before anything is sent. What belongs to the
+  record is written there: a join can be through before the page has its answer.
+- **`assets/admin-channels.js`** switches in place: it sends the form, reads the page and takes over the channel part by
+  part, never the switch that was pressed. It leads through the steps of "Add a channel".
+- **`web/panel/add.ts`** with "The full screen that adds something" in `assets/panel.js`: `Adder`, `addButton`, `addScreen`,
+  `addPage`. Used by the Channel Bridge, Streams, the three pages of Music, Knowledge, Crypto Prices, the Book, Bot
+  setup and Bots.
+- **`assets/panel-did.js`** runs before a page is drawn. `remember` writes down how the page stood and every thing on it;
+  `show` puts it back, finds what is new or says something else (numbers do not count, a time goes on by
+  itself), opens the group it is in, slides it in, lights it and writes the word beside it.
+- **Any plain form in the page is sent from where it stands** ("Any other step" in `assets/panel.js`), with the
+  header the asking steps already use. `data-plain` leaves one to the browser: a preview that is a page.
+- **Checks.** `verify:channel-switch` (offline), `verify:channel-manage-browser` and `verify:adds-browser` in a real Chrome.

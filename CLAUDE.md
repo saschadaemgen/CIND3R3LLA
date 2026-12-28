@@ -820,7 +820,8 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **101**, which membership was a channel (D-311), so the next is 102;
+  (the highest on disk is currently **102**, a channel goes into a group by a switch (D-313), so the next is 103;
+  101, which membership was a channel (D-311);
   100, a channel's picture and link (D-309);
   099, what a reply replies to and what the program worked out (D-305);
   098, a channel post at once (D-303: `interval_minutes` may be
@@ -1084,6 +1085,13 @@ through the real panel over `scripts/lib/channel-core.ts`, which answers as the 
 **Whether a bot is in a channel is asked of `channelState` and nowhere else.**
 `npm run verify:channel-manage-browser` presses the rows in a REAL Chrome; it needs Chrome and Node 22 and is
 not in the offline set),
+`verify:channel-switch` (CCB-S6-049, D-313: the switch between a channel and a group, posts from before asked about, a link
+read before joining, the groups of a removed channel offered again; about ten seconds. **A post from before never goes
+out unasked: whatever switches a group on asks `olderPosts` first.** `npm run verify:adds-browser` goes through every
+place that adds something in a REAL Chrome and fails where the new thing is out of sight, or the full screen out of the
+middle; `ADDS_ONLY=desktop:adds` runs a part; it needs Chrome and Node 22 and is not in the offline set. **What adds one
+more of something is an `Adder` (`web/panel/add.ts`) and never a form in the page. A row, a table's row or a section of a
+list has an `id` that stays the same, or `panel-did.js` cannot tell what is new**),
 `verify:asks` (CCB-S6-047, D-312): every step that asks, collected from the pages, with and without a
 script; no window of the browser's own anywhere in the panel; the pictures of channels and groups behind the
 sign-in. **A step that needs a question gets a `Question` (`web/panel/ask.ts`), never a script of its own,

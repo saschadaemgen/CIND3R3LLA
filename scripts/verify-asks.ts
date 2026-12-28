@@ -170,19 +170,19 @@ async function main(): Promise<void> {
     if (n < atLeast) without.push(`${url} ${String(n)}`);
   }
   check('they stand in every list of channels and groups', without.length === 0, without.join(' | '));
-  check('and in the pickers', /data-letter="[^"]+"/.test((await get('/abilities/channel-bridge/mappings')).body) && /data-letter/.test((await get('/moderation/access')).body));
+  check('and in the pickers', /data-letter="[^"]+"/.test((await get('/abilities/channel-bridge/log')).body) && /data-letter/.test((await get('/moderation/access')).body));
 
   console.log('\n4. The answer to the script');
-  const mapping = all.find((a) => a.action.includes('/bridge/mappings/') && a.yes === 'Yes, remove it');
+  const mapping = all.find((a) => a.action.includes('/bridge/mappings/') && a.yes === 'Yes, forget it');
   const id = /mappings\/(\d+)/.exec(mapping?.action ?? '')?.[1] ?? '0';
   const there = async (): Promise<number> => (await db.query('SELECT 1 FROM cinderella_bridge_mappings WHERE id = $1', [Number(id)])).rows.length;
   const unasked = await post(`/bridge/mappings/${id}/delete`, [], { 'x-panel-ask': '1' });
   check('one that was not asked is refused, and says why', /not answered/.test((unasked.json() as { refused: string }).refused) && (await there()) === 1, unasked.body);
   const yes = await post(`/bridge/mappings/${id}/delete`, [['confirmed', 'yes']], { 'x-panel-ask': '1' });
   const told = yes.json() as { to: string; refused: string | null };
-  check('one that was is done, and tells where the page is now', yes.statusCode === 200 && told.refused === null && told.to.startsWith('/abilities/channel-bridge/mappings') && (await there()) === 0, yes.body);
+  check('one that was is done, and tells where the page is now', yes.statusCode === 200 && told.refused === null && told.to.startsWith('/abilities/channel-bridge?') && (await there()) === 0, yes.body);
   const again = await post(`/bridge/mappings/${id}/delete`, [['confirmed', 'yes']], { 'x-panel-ask': '1' });
-  check('a second time it says why not', /no longer exists/.test((again.json() as { refused: string }).refused), again.body);
+  check('a second time it says why not', /no longer goes into that group/.test((again.json() as { refused: string }).refused), again.body);
   const lead = await post('/console/select-bot', [['botProfileId', String(botIds[0])], ['returnTo', '/home']]);
   check('any other form is still led to its page', lead.statusCode === 302);
 

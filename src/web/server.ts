@@ -139,6 +139,8 @@ function isSensitive(method: string, path: string): boolean {
   if (!isMutating(method)) return false;
   if (path === '/logout') return false;
   if (path.startsWith('/webauthn/')) return false;
+  // Reads what a pasted link is and changes nothing. It is a POST so that the link is in no address.
+  if (path === '/bridge/look') return false;
   return true;
 }
 

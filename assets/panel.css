@@ -1450,7 +1450,7 @@ details.on > summary .chd {
   stroke: currentColor;
 }
 /* What leads to another page and stands where a control stands: the same button, with an arrow. */
-a.bt:not([aria-current])::after,
+a.bt:not([aria-current], [data-add])::after,
 a.tb:not([aria-current])::after {
   content: '';
   flex: none;
@@ -1999,6 +1999,374 @@ img.face {
   white-space: nowrap;
 }
 
+/* ── Adding something (CCB-S6-049) ─────────────────────────────────────── */
+
+/* What adds stands at the right of the page's head and is filled: there is one of it on a page. */
+.bt.solid {
+  background: var(--ac);
+  color: var(--bg);
+}
+.bt.solid::before {
+  background: #fff;
+}
+.ph {
+  position: relative;
+}
+.ph .add {
+  position: absolute;
+  right: var(--px);
+  bottom: 24px;
+}
+.ph:has(.add) > :is(h1, p) {
+  max-width: min(760px, calc(100% - 250px));
+}
+html.fs-open {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+/* The full screen. It unfolds from the button that was pressed and folds back into it. What is in it
+   stands exactly in its middle, across and down, and moves there while a part of it grows: so what
+   has nothing to say takes no room, and what comes, comes by growing. Taller than the screen, it
+   scrolls, and the space above and below stays the same. */
+.fs {
+  --px: 0px;
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+  background: #0d0d10;
+  clip-path: var(--unfold, inset(0 0 100% 0));
+  visibility: hidden;
+  transition:
+    clip-path 860ms var(--ez),
+    visibility 0s 860ms;
+}
+.fs.on {
+  clip-path: inset(0);
+  visibility: visible;
+  transition: clip-path 860ms var(--ez);
+}
+.fs-in {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100%;
+  max-width: 824px;
+  margin: 0 auto;
+  padding: 88px 32px;
+}
+.fs-wide .fs-in {
+  max-width: 1044px;
+}
+.fs-own {
+  --px: 0px;
+  max-width: 760px;
+  margin: 24px 32px 56px !important;
+}
+.fs-own.fs-wide {
+  max-width: 980px;
+}
+.fs-x {
+  position: fixed;
+  right: 28px;
+  top: 24px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: #0d0d10;
+  color: #fff;
+  transition:
+    background-color 400ms,
+    color 400ms;
+}
+.fs-x:hover {
+  background: #fff;
+  color: var(--bg);
+}
+.fs-x svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.fs .pg {
+  display: none;
+}
+.fs .pg.on {
+  display: block;
+}
+.fs h2:focus {
+  outline: 0;
+}
+.fs .pg > h2 {
+  margin: 0 0 12px;
+  color: #fff;
+  text-align: center;
+  font-family: var(--display);
+  font-size: 44px;
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+:is(.fs, .fs-own) .lead {
+  margin: 0 0 34px;
+  color: var(--fg-2);
+  font-size: 17px;
+  line-height: 26px;
+  text-align: center;
+  text-wrap: balance;
+}
+.fs .pg > .lead:last-child {
+  margin-bottom: 0;
+}
+.fs .mid > .lead {
+  margin-bottom: 0;
+}
+.fs .lead:empty {
+  display: none;
+}
+/* What clips a part that grows would cut a line outside the button. */
+.fs .do .bt:focus-visible {
+  outline-offset: -5px;
+}
+:is(.fs, .fs-own) h3 {
+  margin: 26px 0 14px;
+  text-align: center;
+  color: #fff;
+  font-family: var(--display);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+}
+:is(.fs, .fs-own) form {
+  margin: 0;
+}
+.errw {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--mv) var(--ez);
+}
+.errw:has(.err:not(:empty)) {
+  grid-template-rows: 1fr;
+}
+:is(.fs, .fs-own) .err {
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--red);
+  text-align: center;
+  text-wrap: balance;
+}
+:is(.fs, .fs-own) .err:not(:empty) {
+  padding-top: 14px;
+}
+:is(.fs, .fs-own) .err.err-calm {
+  color: var(--mute);
+}
+:is(.fs, .fs-own) .do {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+  padding: 34px 0 1px;
+}
+:is(.fs, .fs-own) .do .bt {
+  min-height: 56px;
+  padding: 0 28px;
+  font-size: 16px;
+}
+/* The one field a screen is about. */
+.app .big,
+.fs .big {
+  width: 100%;
+  height: 68px;
+  padding: 0 22px;
+  border: 0;
+  border-bottom: 2px solid var(--line);
+  border-radius: 0;
+  background: #17171b;
+  color: #fff;
+  font: 500 18px/1 Inter, system-ui, sans-serif;
+  text-align: center;
+  outline: 0;
+  transition: border-color 500ms;
+}
+.app .big:focus,
+.fs .big:focus {
+  border-color: var(--ac);
+}
+/* Fields under each other, each with its words above it. */
+:is(.fs, .fs-own) .rw {
+  gap: 10px 32px;
+  padding: 18px 0;
+}
+:is(.fs, .fs-own) .rw:hover {
+  background: none;
+}
+:is(.fs, .fs-own) .rl {
+  max-width: none;
+}
+:is(.fs, .fs-own) .rw:not(:has(.sw)) > .rl {
+  flex-basis: 100%;
+  align-items: center;
+  text-align: center;
+}
+:is(.fs, .fs-own) .rw:last-of-type {
+  border-bottom: 0;
+}
+:is(.fs, .fs-own) .rc {
+  max-width: 100%;
+}
+:is(.fs, .fs-own) .rw:not(:has(.sw)) > .rc {
+  flex: 1 1 100%;
+  width: 100%;
+  justify-content: center;
+}
+:is(.fs, .fs-own) .rw:not(:has(.sw)) > .rc > .fw:not(.fw-num) {
+  flex: 1 1 100%;
+  width: 100%;
+  max-width: none;
+}
+:is(.fs, .fs-own) .bn {
+  padding: 0 0 8px;
+  border-top: 0;
+  background: none;
+}
+:is(.fs, .fs-own) .bh {
+  color: #fff;
+}
+:is(.fs, .fs-own) .bnm {
+  flex-basis: 100%;
+  max-width: none;
+  text-align: center;
+}
+/* Whom a part holds for is said in the words under the head of the screen. */
+:is(.fs, .fs-own) .bx {
+  display: none;
+}
+:is(.fs, .fs-own) :is(input.fd:not([type='file']), select.fd) {
+  text-align: center;
+  text-align-last: center;
+}
+:is(.fs, .fs-own) .stp {
+  justify-content: center;
+  padding-top: 0;
+}
+.fs-lbl {
+  margin: 14px 0 0 !important;
+  text-align: center;
+}
+:is(.fs, .fs-own) .cb,
+:is(.fs, .fs-own) .sa {
+  max-width: none;
+  padding-left: 0;
+  padding-right: 0;
+  text-align: center;
+  text-wrap: balance;
+}
+:is(.fs, .fs-own) .cb p {
+  max-width: none;
+}
+/* A part that comes when there is something to say in it. */
+.unf {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.unf > * {
+  min-height: 0;
+  /* The ring around a picture is outside its box. */
+  overflow: clip;
+  overflow-clip-margin: 3px;
+}
+.js .fs .unf {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 860ms var(--ez),
+    opacity 700ms,
+    visibility 0s 860ms;
+}
+.js .fs .unf.on {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 860ms var(--ez),
+    opacity 900ms 160ms;
+}
+/* A group to choose: its picture, its name, its switch. */
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 68px;
+  border-top: 1px solid var(--rule-2);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pick > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ── What was just done (CCB-S6-049) ───────────────────────────────────── */
+
+/* It lights up once, softly, where it stands. assets/panel-did.js finds it. */
+.lit {
+  animation: lit 2600ms cubic-bezier(0.3, 0, 0.3, 1);
+}
+@keyframes lit {
+  0%,
+  40% {
+    background-color: color-mix(in srgb, var(--ac) 16%, var(--bg));
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+/* The word about it, beside it. */
+.said {
+  display: block;
+  color: #4ade9e;
+}
+.said-bad {
+  color: var(--amber-fg);
+}
+.said-free {
+  padding: 10px var(--px);
+}
+.t .said-tr > td {
+  padding-top: 0;
+}
+.t tr:has(+ .said-tr) > td {
+  border-bottom-color: transparent;
+}
+.chg.kept {
+  color: #4ade9e;
+}
+/* A button at work fills from the left and is not pressed twice. */
+.bt.works {
+  pointer-events: none;
+}
+.bt.works > .run {
+  background: color-mix(in srgb, var(--c) 45%, transparent);
+}
+.bt.solid.works > .run {
+  background: rgba(255, 255, 255, 0.55);
+}
+
 /* The save bar: every changed setting of the page, counted, saved together. */
 .sv {
   position: sticky;
@@ -2022,6 +2390,11 @@ img.face {
 .sv-note [data-save-go],
 .sv-note [data-save-discard] {
   display: none;
+}
+/* Leaving with something unsaved asks here, in the place of the two buttons. */
+.sv .ask-b {
+  flex-wrap: wrap;
+  max-width: calc(100vw - 2 * var(--px));
 }
 .sve {
   flex: 1 1 100%;
@@ -2247,6 +2620,23 @@ img.face {
     gap: 4px;
     padding: 0 8px;
   }
+  .ph .add {
+    position: static;
+    margin-top: 12px;
+  }
+  .ph:has(.add) > :is(h1, p) {
+    max-width: none;
+  }
+  .fs-in {
+    padding: 84px 18px;
+  }
+  .fs-own {
+    margin: 20px 16px 40px !important;
+  }
+  .fs-x {
+    right: 14px;
+    top: 14px;
+  }
   .sr {
     padding-left: 16px;
     padding-right: 16px;
@@ -2282,7 +2672,10 @@ img.face {
 .tl {
     grid-template-columns: minmax(0, 1fr);
   }
-.ph h1 {
+.fs .pg > h2 {
+    font-size: 32px;
+  }
+  .ph h1 {
     font-size: 26px;
     line-height: 32px;
   }

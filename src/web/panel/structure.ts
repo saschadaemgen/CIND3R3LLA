@@ -167,7 +167,6 @@ export const GROUPS: PanelGroup[] = [
       ),
       p('abilities', 'channel-bridge', 'Channel Bridge', 'Brings posts from a SimpleX channel into a group.', [
         ['channels', 'Channels', '/abilities/channel-bridge'],
-        ['mappings', 'Which channel goes where', '/abilities/channel-bridge/mappings'],
         ['log', 'What was brought over', '/abilities/channel-bridge/log'],
         ['diagnostics', 'Diagnostics', '/abilities/channel-bridge/diagnostics'],
       ]),
@@ -372,7 +371,8 @@ export const LEGACY_ADDRESSES: [from: string, to: string][] = [
   ['/music/assignments', '/abilities/music/assignments'],
   ['/music/storage', '/abilities/music/storage'],
   ['/bridge', '/abilities/channel-bridge'],
-  ['/bridge/mappings', '/abilities/channel-bridge/mappings'],
+  ['/bridge/mappings', '/abilities/channel-bridge'],
+  ['/abilities/channel-bridge/mappings', '/abilities/channel-bridge'],
   ['/bridge/log', '/abilities/channel-bridge/log'],
   ['/bridge/diagnostics', '/abilities/channel-bridge/diagnostics'],
   ['/bridge/publishing', '/publishing/announcements'],

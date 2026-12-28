@@ -49,8 +49,8 @@ async function main(): Promise<void> {
 
   console.log('\n1. Neutral setup terminology');
   check("the panel's structure calls the page Bot setup", /p\('engine', 'bot-setup', 'Bot setup',/.test(structure));
-  check('the way in is called New bot', view.includes("'New bot'"));
-  check('and the button that sends the form says what it does', view.includes('Create the bot'));
+  check('the way in is called Add a bot', view.includes("label: 'Add a bot'"));
+  check('and the button that sends the form says what it does', view.includes('>Add this bot</button>'));
   check('setup source has no product name', !view.includes('CIND3R3LLA') && !bots.includes('CIND3R3LLA'));
   check('setup source has no hardcoded bot name', !view.includes('Cinderella') && !bots.includes('Cinderella'));
   check('new bot name starts empty', view.includes("displayName: ''"));
@@ -81,13 +81,13 @@ async function main(): Promise<void> {
   check('the wizard provides Continue', view.includes('data-setup-next'));
   check(
     'the wizard provides Cancel, as a link that needs no script',
-    /<a class="tb" href="\$\{cancelHref\}">Cancel<\/a>/.test(view),
+    /<a class="bt b2" href="\$\{cancelHref\}">Cancel<\/a>/.test(view),
   );
   check('there is one way to send the form, not two', !view.includes('Save and exit'));
   check(
     'the wizard is a form in the page, not a dialog a script has to open',
     // A tag, not the word: the source explains in a comment what the dialog used to be.
-    !/<dialog[\s][^>]*>|<dialog>\s*\n/.test(view) && /<form method="post" action="\/ai\/onboarding" class="wz bleed" data-setup-form>/.test(view),
+    !/<dialog[\s][^>]*>|<dialog>\s*\n/.test(view) && /<form method="post" action="\/ai\/onboarding" class="wz bleed" data-setup-form data-done="Added">/.test(view),
   );
   check(
     'the list of bots lives on System, Bots, with the button that chooses one',

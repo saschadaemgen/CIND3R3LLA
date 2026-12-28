@@ -1061,3 +1061,10 @@ Measured on 7.2.0 on the host, with throwaway profiles and a channel of our own.
 - `viaGroupLinkUri` is empty until the connect has reached the first server. `createdAt` is when the record
   was prepared.
 - A record that was left stays until it is deleted, and still holds the link.
+
+## What a short link says of itself, and a channel before it is joined (CCB-S6-049, D-313)
+
+- A short link is `https://<server>/<letter>#<key>` or `simplex:/<letter>#<key>?h=<servers>`. The letter is the kind: `c` a
+  channel, `g` a group, `a` an address, `i` an invitation, `r` a relay (from the source of simplexmq). The key alone
+  names the channel; server name and `h` may differ. A long link (`/contact#/?...`) does not say what it is for.
+- `/_connect plan` answers with `groupSLinkData_.groupProfile`: `displayName` and `image`, a data address. No record is made.

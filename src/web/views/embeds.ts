@@ -34,6 +34,7 @@ import {
   type EmbedSettings,
 } from '../../db/embeds.js';
 import { ARCHIVE_TYPES, countPublished, listStreamSources, publishedLastmod, selectionFilters } from '../../db/public-archive.js';
+import { addButton, addPage, addScreen, type Adder } from '../panel/add.js';
 import { html, page, type SafeHtml } from '../html.js';
 import { readFaces } from '../panel/faces.js';
 import { wasAsked } from '../panel/ask.js';
@@ -810,7 +811,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
 
   /* ── the list ────────────────────────────────────────────────────────── */
 
-  app.get<{ Querystring: { saved?: string; error?: string } }>(LIST, async (req, reply) => {
+  app.get<{ Querystring: { saved?: string; ok?: string; error?: string; add?: string } }>(LIST, async (req, reply) => {
     const instances = await listEmbedInstances(ctx.db);
     const csrf = req.session?.csrfToken ?? '';
     const { rooms, decisions } = captureRoomState();
@@ -855,6 +856,29 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       }),
     ];
 
+    const adder: Adder = {
+      id: 'new',
+      label: 'Add a stream',
+      lead: 'It has an address of its own at once and shows every group, with the shipped look, until you choose otherwise under its settings. It never shows more than what members agreed to publish.',
+      page: 'publishing:streams',
+      at: LIST,
+      action: '/embeds',
+      csrf,
+      save: 'Add this stream',
+      rows: [
+        row({
+          label: 'Name',
+          id: 'new-name',
+          hint: "The title of the stream's public page, and what it is called in this panel. It can be changed later.",
+          control: field.text('name', '', { required: true, maxlength: 80 }),
+        }),
+      ],
+    };
+    if (req.query.add !== undefined) {
+      reply.type('text/html');
+      return page({ title: adder.label, active: 'publishing:streams', csrfToken: csrf, body: addPage(adder, req.query.error) });
+    }
+
     const today = await databaseToday(ctx);
     const rows: SafeHtml[] = [];
     for (const i of instances) {
@@ -893,24 +917,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       rows:
         rows.length > 0
           ? rows
-          : [row({ label: 'No stream yet', id: 'streams-none', hint: 'Create the first one below.' })],
-    });
-
-    const create = section({
-      title: 'New stream',
-      id: 'new',
-      scope: 'All streams',
-      purpose:
-        'A new stream has an address of its own at once and shows every group, with the shipped look, until you choose otherwise on its page. It never shows more than what members agreed to publish.',
-      form: { action: '/embeds', csrf, action_only: true, save: 'Create the stream' },
-      rows: [
-        row({
-          label: 'Name',
-          id: 'new-name',
-          hint: "The title of the stream's public page, and what it is called in this panel. It can be changed later.",
-          control: field.text('name', '', { required: true, maxlength: 80 }),
-        }),
-      ],
+          : [row({ label: 'No stream yet', id: 'streams-none', hint: 'Add the first one at the top right.' })],
     });
 
     reply.type('text/html');
@@ -921,14 +928,15 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       body: html`${pageHead('publishing:streams', {
         purpose:
           'The public streams. Open one for its look, what it shows, what visitors can do, search engines, and the snippet for a website.',
-      })}${flash(req.query)}${list}${create}`,
+        add: addButton(adder),
+      })}${flash(req.query)}${list}${addScreen(adder)}`,
     });
   });
 
   app.post('/embeds', async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 80) : '';
-    if (!name) return reply.redirect(`${LIST}?error=${encodeURIComponent('A stream needs a name.')}#new`);
+    if (!name) return reply.redirect(`${LIST}?add=1&error=${encodeURIComponent('A stream needs a name.')}`);
     const instance = await createEmbedInstance(ctx.db, name);
     await writeAudit(
       ctx.db,
@@ -939,7 +947,8 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
         name,
       },
     );
-    return reply.redirect(pageOf(instance.id));
+    // Back to the list, where it is seen among the others with the way to its settings.
+    return reply.redirect(`${LIST}?ok=${encodeURIComponent('Added. It shows every group until you choose otherwise under Settings.')}#stream-${instance.id}`);
   });
 
   /* ── one stream ──────────────────────────────────────────────────────── */
@@ -980,7 +989,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       const h = await holds(ctx, s);
       const use = useOf(instance, await databaseToday(ctx));
       // The step that was just pressed, as the redirect names it. Only its shape is trusted.
-      const done = /^(carry|publish|resume|move):[\w:.-]{1,80}$/.test(req.query.done ?? '') ? req.query.done : undefined;
+      const done = /^(carry|carry-next|publish|resume|resume-next|move):[\w:.-]{1,80}$/.test(req.query.done ?? '') ? req.query.done : undefined;
 
       const said = req.query.problem
         ? notice('warn', 'That step was not done', req.query.problem.slice(0, 500))

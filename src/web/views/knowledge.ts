@@ -27,6 +27,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { addButton, addPage, addScreen, type Adder } from '../panel/add.js';
 import { html, page, type SafeHtml } from '../html.js';
 import { fmtTime } from '../panel/clock.js';
 import type { ViewContext } from '../server.js';
@@ -230,7 +231,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
 
   /* ── Documents ───────────────────────────────────────────────────────────── */
 
-  app.get<{ Querystring: { saved?: string; error?: string; note?: string; bot?: string } }>(
+  app.get<{ Querystring: { saved?: string; error?: string; note?: string; bot?: string; add?: string } }>(
     PAGE,
     async (req, reply) => {
       const csrf = req.session?.csrfToken ?? '';
@@ -277,13 +278,15 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
           ></textarea
         ></span>`,
       };
-      const add = section({
-        title: 'Add a document',
+      const adder: Adder = {
         id: 'add',
-        purpose:
-          'Put a text in, and she can answer from it once it is read in and given to a bot below. A document is stored once, for all bots.',
-        scope: 'all',
-        form: { action: '/ai/knowledge/upload', csrf, action_only: true, save: 'Add the document' },
+        label: 'Add a document',
+        lead: 'Put a text in, and she can answer from it once it is read in and given to a bot. A document is stored once, for all bots.',
+        page: 'abilities:knowledge',
+        at: PAGE,
+        action: '/ai/knowledge/upload',
+        csrf,
+        save: 'Add this document',
         body: html`<div data-document-upload>
           <input type="hidden" name="fileName" data-document-name value="" />
           ${row({
@@ -322,10 +325,20 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
           })}
           <div class="cb mut"><p>
             Reading a document in happens in the background and can take minutes for a long one. It
-            appears in the list below at once, and she can find it when it says ready.
+            appears in the list at once, and she can find it when it says ready.
           </p></div>
         </div>`,
-      });
+      };
+      if (req.query.add !== undefined) {
+        reply.type('text/html');
+        return page({
+          title: adder.label,
+          active: 'abilities:knowledge',
+          csrfToken: csrf,
+          head: html`<script src="/assets/admin-document-upload.js" defer></script>`,
+          body: addPage(adder, req.query.error),
+        });
+      }
 
       /* Who may answer from which document: the one thing here that is a bot's own. */
       const given = section({
@@ -333,7 +346,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
         id: 'documents',
         purpose:
           documents.length === 0
-            ? 'No document is stored yet. Until one is added above and given to a bot here, she finds nothing and answers as she always has.'
+            ? 'No document is stored yet. Until one is added at the top right and given to a bot here, she finds nothing and answers as she always has.'
             : 'Every stored document, and whether this bot may answer from it. She finds a document only when it is ready and was given to the bot that is asked.',
         scope: 'bot',
         botName,
@@ -612,7 +625,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
         title: 'Knowledge',
         active: 'abilities:knowledge',
         csrfToken: csrf,
-        body: html`${pageHead('abilities:knowledge', { tab: 'documents', ...(tabQuery ? { tabQuery } : {}) })}
+        body: html`${pageHead('abilities:knowledge', { tab: 'documents', ...(tabQuery ? { tabQuery } : {}), add: addButton(adder) })}
         ${said(req.query)}
         ${abilityLine(
           botName,
@@ -629,7 +642,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
               }),
         )}
         ${staleNotice}
-        ${add}${given}${stored}${looking}${cutting}${how}`,
+        ${given}${stored}${looking}${cutting}${how}${addScreen(adder)}`,
         // THE SCRIPT THE FORM IS WRITTEN FOR. Its absence was the defect: scripts are
         // included per page through `head`, this page never asked for one, and the form
         // carried a hook nothing implemented. `verify:knowledge` refuses any page whose
@@ -841,6 +854,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
   const back = (q = ''): string => `${PAGE}${q}`;
   const fail = (message: string): string =>
     back(`?error=${encodeURIComponent(message)}`);
+  const failAdding = (message: string): string => back(`?add=1&error=${encodeURIComponent(message)}`);
 
   app.post<{ Body: Record<string, unknown> }>(
     '/ai/knowledge/upload',
@@ -864,7 +878,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
         // and what to do, and it reads correctly whether he chose nothing, chose a file the
         // browser could not read, or has JavaScript switched off.
         return reply.redirect(
-          fail(
+          failAdding(
             'No document text arrived, so nothing was stored. If you chose a file, your ' +
               'browser did not read it into the text box: paste the document into that box ' +
               'directly, which is the field this page sends.',
@@ -877,7 +891,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
       const contentType = filename ? contentTypeFor(filename) : 'text/markdown';
       if (contentType === null) {
         return reply.redirect(
-          fail(
+          failAdding(
             `"${filename}" is not a format this accepts. Markdown and plain text only: ` +
               `${Object.keys(ACCEPTED_TYPES).join(', ')}. PDF is deliberately not accepted.`,
           ),
@@ -887,7 +901,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
       const byteLength = Buffer.byteLength(text, 'utf8');
       if (byteLength > MAX_DOCUMENT_BYTES) {
         return reply.redirect(
-          fail(
+          failAdding(
             `That document is ${fmtBytes(byteLength)}, over the ` +
               `${fmtBytes(MAX_DOCUMENT_BYTES)} limit. Nothing was stored.`,
           ),
@@ -899,7 +913,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
       // reading a dump of it later.
       if (text.includes('\u0000')) {
         return reply.redirect(
-          fail('That document contains binary data rather than text, so it was not stored.'),
+          failAdding('That document contains binary data rather than text, so it was not stored.'),
         );
       }
 
@@ -925,12 +939,12 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
           back(
             '?note=' +
               encodeURIComponent(
-                'Stored. It is being read in. Once it says ready below, give it to a bot there and she can answer from it.',
+                'Added. It is being read in. Once it says ready, give it to a bot here and she can answer from it.',
               ),
           ),
         );
       } catch (error) {
-        return reply.redirect(fail(failureText('changing the knowledge base', error)));
+        return reply.redirect(failAdding(failureText('changing the knowledge base', error)));
       }
     },
   );

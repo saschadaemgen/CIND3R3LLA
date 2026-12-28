@@ -162,14 +162,14 @@ export function reportBarHtml(count: number): string {
  * The bot indicator in the top bar.
  *
  * A `<details>` holding a form with ONE SUBMIT BUTTON PER BOT (CCB-S5-036, D-194): pressing a
- * bot's name is the submit, and nothing here needs a script. "New bot" is a link and not a
+ * bot's name is the submit, and nothing here needs a script. "Add a bot" is a link and not a
  * button, so it cannot be a mis-press of choosing a bot.
  */
 export function renderBotSwitcher(sw: BotSwitcher | undefined, csrfToken: string): SafeHtml {
   if (!sw || sw.bots.length === 0) {
     return html`<div class="bs bs-none" data-bot-switcher="none">
       <span class="bsl"><span class="bsk">Editing bot</span><strong>none yet</strong></span>
-      <a class="tb" href="/engine/bot-setup?new=1">New bot</a>
+      <a class="tb" href="/engine/bot-setup?new=1">Add a bot</a>
     </div>`;
   }
 
@@ -218,7 +218,7 @@ export function renderBotSwitcher(sw: BotSwitcher | undefined, csrfToken: string
           : ''}
         <div class="bsa">
           <a class="tb" href="/system/bots">All bots</a>
-          <a class="tb" href="${newBotHref}">New bot</a>
+          <a class="tb" href="${newBotHref}">Add a bot</a>
         </div>
       </div>
     </div>
@@ -366,6 +366,7 @@ export function page(options: PageOptions): string {
         <link rel="stylesheet" href="/assets/app.css" />
         <link rel="stylesheet" href="${ACCENT_MARKER}" data-accent />
         <script src="/assets/panel-early.js"></script>
+        ${chrome ? html`<script src="/assets/panel-did.js"></script>` : ''}
         ${chrome ? html`<link rel="expect" href="#page-end" blocking="render" />` : ''}
         <script src="/assets/htmx.min.js" defer></script>
         ${chrome

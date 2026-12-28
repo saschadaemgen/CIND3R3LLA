@@ -83,14 +83,14 @@ export function refuseMapping(
 export function refusalText(refusal: MappingRefusal): string {
   switch (refusal.reason) {
     case 'source-not-channel':
-      return 'The source must be a channel. Ordinary groups never feed the bridge; that is what makes a loop impossible to configure.';
+      return 'Only the posts of a channel are brought over, and this is a group. That is what makes a loop impossible.';
     case 'dest-is-channel':
-      return 'The destination must be an ordinary group, not a channel. A channel that receives bridged posts could feed another mapping, and that is a loop.';
+      return 'It is a channel and not a group. A channel that took in posts could pass them on, and that is a loop.';
     case 'source-equals-dest':
-      return 'A mapping cannot feed a group from itself.';
+      return 'It is the channel itself.';
     case 'dest-feeds-a-mapping':
-      return 'That destination is already the SOURCE of another mapping, so posting into it would be re-bridged. Remove the other mapping first if this is really wanted.';
+      return 'Posts are brought from it into another group already, so what goes in would go out again: a loop.';
     case 'source-receives-from-a-mapping':
-      return 'That source is already the DESTINATION of another mapping, so it would re-bridge what the bridge itself delivered.';
+      return 'Posts are brought into this channel already, so it would pass on what was brought: a loop.';
   }
 }

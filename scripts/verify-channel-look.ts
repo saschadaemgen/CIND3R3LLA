@@ -152,7 +152,7 @@ async function main(): Promise<void> {
   const top = async (): Promise<string> => { const b = await admin.get(settingsPage); return b.slice(0, b.indexOf('class="cb st-toc"')); };
   await setChannelPublication(db, harbourKey, { publish: false }, 'check');
   let head = await top();
-  check('a channel that is not public and not carried: both, with both buttons', head.includes('Harbour is not in the stream yet') && head.includes('it is not carried into a group, and it is not public') && head.includes(`value="publish:${harbour}@top"`) && head.includes(`value="carry:${harbour}@${String(bot)}:${String(DEMO)}@top"`) && head.includes('Carry it into Real demo name'));
+  check('a channel that is not public and not carried: both, with both buttons', head.includes('Harbour is not in the stream yet') && head.includes('it goes into no group, and it is not public') && head.includes(`value="publish:${harbour}@top"`) && head.includes(`value="carry:${harbour}@${String(bot)}:${String(DEMO)}@top"`) && head.includes('Switch Real demo name on'));
   const token = /name="_csrf" value="([a-f0-9]{64})"/.exec(await admin.get(settingsPage))?.[1] ?? '';
   await admin.send(`/embeds/${one}`, { _csrf: token, part: 'step', step: `publish:${harbour}@top` });
   await admin.send(`/embeds/${one}`, { _csrf: token, part: 'step', step: `carry:${harbour}@${String(bot)}:${String(DEMO)}@top` });

@@ -74,6 +74,17 @@ export function fmtClock(at: Date, now = new Date()): string {
   return p.day === parts(now).day ? p.time.slice(0, 5) : `${p.day} ${p.time.slice(0, 5)}`;
 }
 
+/** `today at 22:30`, `yesterday at 22:30`, else the day and the time: for something that just was. */
+export function fmtNear(value: Date | string, now = new Date()): string {
+  const at = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(at.getTime())) return String(value);
+  const p = parts(at);
+  const time = p.time.slice(0, 5);
+  if (p.day === parts(now).day) return `today at ${time}`;
+  if (p.day === parts(new Date(now.getTime() - 86_400_000)).day) return `yesterday at ${time}`;
+  return `${p.day} at ${time}`;
+}
+
 /** The day, `2026-12-27`. */
 export function fmtDay(value: Date | string): string {
   const at = value instanceof Date ? value : new Date(value);

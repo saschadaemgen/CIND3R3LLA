@@ -54,97 +54,395 @@
   user-select: all;
 }
 
-/* A waiting post, and under it each group it goes to: when, and the way to not wait. */
-.bk-to {
-  flex: 1 1 100%;
+/* ── The channels, with times of their own ─ (CCB-S6-049) ─
+   A channel: its picture, its name and its state, and under it every group with a line to
+   it. The line lights up in the accent while the switch is on. The times are the operator's own. */
+.app .chs {
+  padding: 12px 0 60px;
+}
+.chs .none {
+  margin: 0;
+  padding: 40px var(--px);
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.chw > div {
+  min-height: 0;
+}
+.ch {
+  --in: 76px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-bottom: 1px solid var(--rule);
+  scroll-margin-top: 80px;
+  transition: background-color 700ms;
+}
+.ch.asking {
+  background: color-mix(in srgb, var(--red) 7%, transparent);
+}
+.ch-h {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 24px;
-  padding-left: 16px;
-  border-left: 2px solid var(--rule-2);
-  color: var(--fg-3);
+  gap: 20px;
+  padding: 26px var(--px) 18px;
 }
-.bk-to strong {
-  color: var(--fg);
-  font-weight: 600;
+.ch-h > .face {
+  width: 56px;
+  height: 56px;
+  font-size: 24px;
 }
-
-/* A channel of the list: its row, and what it opens to (CCB-S6-046). */
-.chn > summary {
-  cursor: pointer;
-  flex-wrap: nowrap;
+.ch-t {
+  flex: 1;
+  min-width: 0;
 }
-.chn > summary > .rl {
-  flex: 1 1 auto;
+.ch-n {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
-.chn > summary > .chv {
-  margin-left: auto;
+.ch-s {
+  display: flex;
+  gap: 9px;
+  color: var(--mute);
 }
-.chn > .dzc > div {
-  background: #0c0c0e;
+.ch-s > i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--line);
+  transition: background-color 700ms;
 }
-.ch-warn {
+.ch-ok .ch-s > i {
+  background: #4ade9e;
+}
+.ch-busy .ch-s > i {
+  background: var(--ac);
+  animation: ch-beat 1400ms var(--calm) infinite alternate;
+}
+@keyframes ch-beat {
+  from {
+    opacity: 0.25;
+  }
+}
+.ch-warn .ch-s > i {
+  background: var(--amber);
+}
+.ch-warn .ch-w,
+.gl2.ch-warn {
   color: var(--amber-fg);
 }
-.ch-busy {
-  color: var(--ac);
-}
-.ch-acts {
+.ch-x {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 16px;
-  padding: 16px var(--px) 20px;
-  border-bottom: 1px solid var(--rule);
-}
-.ch-acts p {
-  margin: 0;
-  max-width: 640px;
-}
-.ch-act {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-self: center;
   gap: 12px;
-  width: 100%;
+  padding: 8px var(--px) 0 0;
+}
+.ch-x form {
   margin: 0;
 }
-.ch-act > form {
+.go,
+.ch-d {
+  grid-column: 1 / -1;
+}
+.go:not(:empty) {
+  margin-bottom: 10px;
+}
+/* A group. Its line comes down from the channel and turns to its picture, 32 px below its top; a second
+   piece goes on to the groups below it. So the pieces meet however tall a row is. The grey line is always
+   there, the lit one is drawn over it from above, as far as the last group that is switched on. */
+.app form.gr {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px 16px;
+  min-height: 64px;
+  margin: 0;
+  padding: 8px var(--px) 8px calc(var(--px) + var(--in));
+}
+.gr::before,
+.gr::after,
+.gr > .thru::before,
+.gr > .thru::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--px) + 27px);
+  top: 0;
+  width: 34px;
+  height: 33px;
+  border: solid #3a3a40;
+  border-width: 0 0 2px 2px;
+  pointer-events: none;
+}
+.gr:first-child::before,
+.gr:first-child::after {
+  top: -20px;
+  height: 53px;
+}
+.gr > .thru::before,
+.gr > .thru::after {
+  top: 33px;
+  bottom: 0;
+  width: 0;
+  height: auto;
+  border-bottom-width: 0;
+}
+.gr > .thru {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.gr:last-child > .thru {
+  display: none;
+}
+.gr::after,
+.gr > .thru::after {
+  z-index: 1;
+  border-color: var(--ac);
+  clip-path: inset(0 0 100% 0);
+  transition: clip-path 900ms var(--ez);
+}
+.gr:has(input[name='on']:checked)::after,
+.gr:has(~ .gr input[name='on']:checked) > .thru::after {
+  clip-path: inset(0);
+}
+/* Of a group that is off, the way down to the next one stays lit, without the turn to its picture. */
+.gr:has(~ .gr input[name='on']:checked):not(:has(input[name='on']:checked))::after {
+  clip-path: inset(0 32px 0 0);
+}
+.gr > .face {
+  width: 40px;
+  height: 40px;
+  margin-top: 4px;
+  font-size: 18px;
+}
+.gt {
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: 48px;
+  cursor: pointer;
+}
+.gt b {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.gl2 {
+  display: block;
+  color: var(--mute);
+}
+.gn2:empty {
+  display: none;
+}
+.gn2 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.gr .sw,
+.gn2 {
+  flex: none;
+  margin-top: 2px;
+}
+/* Everything else about it, closed. */
+.ch-d > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 0 14px calc(var(--px) + var(--in));
+  padding: 0 4px 0 0;
+  color: var(--fg-3);
+  font-weight: 600;
+}
+.ch-d > summary:hover {
+  color: var(--fg);
+}
+.ch-d > summary .chv {
   margin: 0;
 }
-.ch-act > .fw {
-  width: 100%;
-  max-width: 380px;
+.ch-d > .dzc > div {
+  background: #0c0c0e;
 }
-/* A way to another page, at the end of what is said. */
-.chn dd a {
+.ch-d .kv {
+  border-top: 1px solid var(--rule);
+}
+.ch-d dd a {
   color: var(--fg-3);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.chn dd a:hover {
+.ch-d dd a:hover {
   color: var(--fg);
 }
-.ch-rm {
+.ch-b {
+  padding-top: 26px;
+}
+.ch-bh {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 14px;
+  align-items: center;
+  gap: 12px;
   margin: 0;
+  padding: 0 var(--px);
+  font-family: var(--display);
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 700;
 }
-.ch-also {
+.ch-bp {
+  margin: 4px 0 0;
+  padding: 0 var(--px) 12px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--mute);
+}
+.ch-bh:has(+ .rw) {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* The screen that adds one: what was found behind the link, and the two that are being joined. */
+.fnd {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  max-width: 640px;
-  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 30px 0 8px;
 }
-.ch-also > input {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 1px 0 0;
-  accent-color: var(--ac);
+.fs-own .fnd {
+  display: none;
+}
+.fnd > .face {
+  width: 72px;
+  height: 72px;
+  font-size: 26px;
+}
+.fnd b {
+  display: block;
+  color: #fff;
+  font-family: var(--display);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.fnd > span:last-child {
+  min-width: 0;
+  max-width: 420px;
+  color: var(--mute);
+}
+.pick .face {
+  width: 44px;
+  height: 44px;
+}
+.fs-n {
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule-2);
+  color: var(--mute);
+  text-align: center;
+}
+.link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 0 34px;
+}
+.link .face {
+  width: 116px;
+  height: 116px;
+  font-size: 46px;
+}
+.wire {
+  position: relative;
+  width: min(240px, 34vw);
+  height: 2px;
+  margin: 0 18px;
+  overflow: hidden;
+  background: #2f2f36;
+}
+.wire::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: var(--ac);
+  animation: wire-runs 1500ms cubic-bezier(0.5, 0, 0.5, 1) infinite;
+}
+@keyframes wire-runs {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(260%);
+  }
+}
+.link.ok .wire::before {
+  width: 100%;
+  background: #4ade9e;
+  animation: none;
+  transition:
+    background-color 600ms,
+    width 700ms;
+}
+.link.off .wire {
+  height: 0;
+  border-top: 2px dashed var(--amber);
+  background: none;
+}
+.link.off .wire::before {
+  content: none;
+}
+@media (max-width: 979px) {
+  .ch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ch-x {
+    order: 3;
+    justify-content: flex-start;
+    padding: 0 var(--px) 10px calc(var(--px) + var(--in));
+  }
+  .ch-d {
+    order: 4;
+  }
+  .link .face {
+    width: 80px;
+    height: 80px;
+    font-size: 32px;
+  }
+}
+@media (max-width: 640px) {
+  /* What is offered in a group's row stands under its words. */
+  .gr:has(.gn2:not(:empty)) {
+    flex-wrap: wrap;
+  }
+  .gr:has(.gn2:not(:empty)) .gt {
+    flex: 1 1 calc(100% - 140px);
+  }
+  .gr .gn2 {
+    order: 5;
+    flex: 1 1 100%;
+    padding-left: 56px;
+  }
+}
+/* A question in a group's row takes the whole of it. */
+.gr-asks .gt {
+  flex: 1 1 300px;
+}
+.gr-asks {
+  flex-wrap: wrap;
+}
+.gr-asks .gn2 {
+  order: 5;
+  flex: 1 1 100%;
+  padding-left: 56px;
 }

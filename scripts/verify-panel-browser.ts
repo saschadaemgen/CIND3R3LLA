@@ -256,8 +256,19 @@ async function main(): Promise<void> {
       const clicked = b.click(home.x, home.y).catch(() => undefined);
       asked = await poll;
       await Promise.race([clicked, sleep(1500)]);
+      check('a link asks in the save bar, and no window of the browser opens', !asked && (await b.run<boolean>(b.page, `/Leave this page\\?/.test(document.querySelector('[data-save-text]').textContent) && document.activeElement.textContent === 'Stay'`)));
+      await b.run(b.page, `document.activeElement.click()`);
+      await sleep(1200);
+      // Closing the tab, or an address typed by hand, is the browser's to ask about.
+      const typed = b.run(b.page, `location.href = '/home'`).catch(() => undefined);
+      let own = false;
+      for (let i = 0; i < 30 && !own; i++) {
+        await sleep(100);
+        own = await b.send('Page.handleJavaScriptDialog', { accept: false }, b.page).then((x) => x['error'] === undefined, () => false);
+      }
+      await Promise.race([typed, sleep(1500)]);
       await sleep(400);
-      check('it asks', asked);
+      check('leaving any other way still brings up the browser\'s own question', own);
       check('and "stay" stays, with the change still there', (await b.run<string>(b.page, `location.pathname + '|' + document.querySelector('input[name=fileTimeoutMinutes]').value`)) === '/system/settings|11');
       await b.run(b.page, `document.querySelector('[data-save-discard]').click()`);
       await sleep(900);

@@ -70,7 +70,7 @@ function attr(tag: string, name: string): string | null {
 export function entriesOf(markup: string, where: string, href: string): SearchEntry[] {
   const out: SearchEntry[] = [];
   const main = markup.slice(Math.max(0, markup.indexOf('data-page-layer')));
-  const re = /<(section|div|details|form)\b[^>]*\bdata-(?:section|find)="[^"]*"[^>]*>/g;
+  const re = /<(section|div|details|form|article)\b[^>]*\bdata-(?:section|find)="[^"]*"[^>]*>/g;
   let section = '';
   let m: RegExpExecArray | null;
   while ((m = re.exec(main)) !== null) {

@@ -23,6 +23,7 @@ import { stat, rm, readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { fmtTime } from '../panel/clock.js';
 import type { ViewContext } from '../server.js';
+import { addButton, addPage, addScreen, type Adder } from '../panel/add.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
 import { wasAsked } from '../panel/ask.js';
 import {
@@ -338,6 +339,8 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
   /* ── LIBRARY ─────────────────────────────────────────────────────────────── */
 
   interface LibraryQuery {
+  /** Adding, as a page of its own. */
+  add?: string;
     bot?: string;
     saved?: string;
     ok?: string;
@@ -442,23 +445,19 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         })
       : '';
 
-    const upload = section({
-      title: 'Add tracks',
+    const adder: Adder = {
       id: 'add',
-      scope: 'all',
-      purpose: html`Title, artist, album, genre and often the cover are read from the file itself. Up to
+      label: 'Add tracks',
+      page: 'abilities:music',
+      at: LIBRARY,
+      lead: html`Title, artist, album, genre and often the cover are read from the file itself. Up to
         ${mb(TRACK_MAX_BYTES)} for each file. A track in the library is not played yet: she plays only what is in a
-        playlist that a bot was given. So after adding, tick the track under <a href="#tracks">Tracks</a> and put it
-        into a playlist (<a href="${PLAYLISTS}">Playlists</a>), then give that playlist to a bot under
-        <a href="${ASSIGNMENTS}">Who plays what</a>.`,
-      form: {
-        action: '/music/tracks/upload',
-        csrf,
-        id: 'mus-upload',
-        action_only: true,
-        save: 'Add to the library',
-        hidden: { imageData: '', fileName: '', coverData: '', returnTo: `${LIBRARY}#tracks` },
-      },
+        playlist that a bot was given.`,
+      action: '/music/tracks/upload',
+      csrf,
+      formId: 'mus-upload',
+      save: 'Add to the library',
+      hidden: { imageData: '', fileName: '', coverData: '', returnTo: `${LIBRARY}#tracks` },
       rows: [
         row({
           label: 'Files',
@@ -493,7 +492,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
           },
         }),
       ],
-      advanced: [
+      more: [
         row({
           label: 'Title',
           id: 'add-title',
@@ -526,7 +525,11 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
           free: true,
         }),
       ],
-    });
+    };
+    if (q.add !== undefined) {
+      reply.type('text/html');
+      return page({ title: adder.label, active: 'abilities:music', csrfToken: csrf, head: script, body: addPage(adder, q.error) });
+    }
 
     const filterBar = html`<form method="get" action="${LIBRARY}" class="ab-filter">
       <span class="fw ab-grow"
@@ -642,7 +645,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
       body: html`${justAdded}
         <div class="cb">${filterBar}</div>
         ${data.tracks.length === 0
-          ? html`<div class="cb mut">The library is empty. Add the first track above.</div>`
+          ? html`<div class="cb mut">The library is empty. Add the first track at the top right.</div>`
           : shown.length === 0
             ? html`<div class="cb mut">No track fits this search. <a href="${LIBRARY}#tracks">Show all</a></div>`
             : html`${table(['', 'Track', 'In playlists', 'Public slideshow', ''], trackRows, 600)}
@@ -654,7 +657,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
                   <input type="hidden" name="returnTo" value="${returnHere}" />
                   ${data.playlists.length === 0
                     ? html`<span class="mut"
-                        >To put ticked tracks into a playlist, <a href="${PLAYLISTS}#new">create a playlist</a> first.</span
+                        >To put ticked tracks into a playlist, <a href="${PLAYLISTS}?add=1">create a playlist</a> first.</span
                       >`
                     : html`<label class="ab-bl" for="mus-bulk-pl">Put the ticked tracks into</label>
                         <span class="fw"
@@ -684,7 +687,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
       csrfToken: csrf,
       botSwitcher: { ...selection, returnTo: LIBRARY },
       head: script,
-      body: html`${pageHead('abilities:music', { tab: 'library' })}${addedCount > 0 ? '' : flash(q)}${island}${state}${upload}${tracksSection}`,
+      body: html`${pageHead('abilities:music', { tab: 'library', add: addButton(adder) })}${addedCount > 0 ? '' : flash(q)}${island}${state}${tracksSection}${addScreen(adder)}`,
     });
   });
 
@@ -887,7 +890,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
 
   /* ── PLAYLISTS ───────────────────────────────────────────────────────────── */
 
-  app.get<{ Querystring: { bot?: string; saved?: string; ok?: string; error?: string } }>(PLAYLISTS, async (req, reply) => {
+  app.get<{ Querystring: { bot?: string; saved?: string; ok?: string; error?: string; add?: string } }>(PLAYLISTS, async (req, reply) => {
     const csrf = req.session?.csrfToken ?? '';
     const { selection } = await botFor(req);
     const data = await sectionData();
@@ -931,16 +934,20 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         <a href="${ASSIGNMENTS}">Who plays what</a>.`,
       body:
         data.playlists.length === 0
-          ? html`<div class="cb mut">There is no playlist yet. Create the first one below.</div>`
+          ? html`<div class="cb mut">There is no playlist yet. Add the first one at the top right.</div>`
           : table(['Playlist', 'Tracks', 'Length', 'Played by', ''], rows, 640),
     });
 
-    const create = section({
-      title: 'New playlist',
+    const adder: Adder = {
       id: 'new',
-      scope: 'all',
-      purpose: 'Starts empty. Tracks are added on its own page, or by ticking them in the library.',
-      form: { action: '/music/playlists/create', csrf, action_only: true, save: 'Create the playlist', hidden: { returnTo: `${PLAYLISTS}#playlists` } },
+      label: 'Add a playlist',
+      lead: 'It starts empty. Tracks are added on its own page, or by ticking them in the library.',
+      page: 'abilities:music',
+      at: PLAYLISTS,
+      action: '/music/playlists/create',
+      csrf,
+      save: 'Add this playlist',
+      hidden: { returnTo: `${PLAYLISTS}#playlists` },
       rows: [
         row({
           label: 'Name',
@@ -949,7 +956,11 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
           control: field.text('name', '', { maxlength: 120, required: true, placeholder: 'Evening set' }),
         }),
       ],
-    });
+    };
+    if (req.query.add !== undefined) {
+      reply.type('text/html');
+      return page({ title: adder.label, active: 'abilities:music', csrfToken: csrf, body: addPage(adder, req.query.error) });
+    }
 
     reply.type('text/html');
     return page({
@@ -958,7 +969,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
       csrfToken: csrf,
       botSwitcher: { ...selection, returnTo: PLAYLISTS },
       head: script,
-      body: html`${pageHead('abilities:music', { tab: 'playlists' })}${flash(req.query)}${list}${create}`,
+      body: html`${pageHead('abilities:music', { tab: 'playlists', add: addButton(adder) })}${flash(req.query)}${list}${addScreen(adder)}`,
     });
   });
 
@@ -1065,7 +1076,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         purpose: 'Every track of the library that is not in this playlist yet. Tick the ones to add; they go to the end.',
         body:
           data.tracks.length === 0
-            ? html`<div class="cb mut">The library is empty. <a href="${LIBRARY}#add">Add a track</a> first.</div>`
+            ? html`<div class="cb mut">The library is empty. <a href="${LIBRARY}?add=1">Add a track</a> first.</div>`
             : others.length === 0
               ? html`<div class="cb mut">Every track of the library is in this playlist.</div>`
               : html`<form method="post" action="/music/playlists/add-tracks">
@@ -1150,7 +1161,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
 
   /* ── WHO PLAYS WHAT ──────────────────────────────────────────────────────── */
 
-  app.get<{ Querystring: { bot?: string; saved?: string; ok?: string; error?: string } }>(ASSIGNMENTS, async (req, reply) => {
+  app.get<{ Querystring: { bot?: string; saved?: string; ok?: string; error?: string; add?: string } }>(ASSIGNMENTS, async (req, reply) => {
     const csrf = req.session?.csrfToken ?? '';
     const { profiles, selection } = await botFor(req);
     const data = await sectionData();
@@ -1232,7 +1243,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
             csrf,
             label: 'Take the playlist away',
             tone: 'danger',
-            fields: { returnTo: `${ASSIGNMENTS}#give` },
+            fields: { returnTo: ASSIGNMENTS },
             confirm: {
               ask: `Take ${a.playlist} away from ${a.bot}? The playlist and its tracks stay.`,
               yes: 'Yes, take it away',
@@ -1246,28 +1257,30 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
       profiles.length === 0
         ? html`There is no bot yet. <a href="/engine/bot-setup?new=1">Create a bot</a> first.`
         : data.playlists.length === 0
-          ? html`There is no playlist yet. <a href="${PLAYLISTS}#new">Create a playlist</a> first.`
+          ? html`There is no playlist yet. <a href="${PLAYLISTS}?add=1">Create a playlist</a> first.`
           : null;
 
-    const give = section({
-      title: 'Give a playlist to a bot',
+    const adder: Adder = {
       id: 'give',
-      scope: 'The bot you choose',
-      purpose:
+      label: 'Give a playlist',
+      page: 'abilities:music',
+      at: ASSIGNMENTS,
+      action: '/music/assign',
+      csrf,
+      save: 'Give the playlist',
+      done: 'Given',
+      hidden: { returnTo: ASSIGNMENTS },
+      blocked: cannotGive,
+      lead:
         'A bot finds and plays only tracks of a playlist it was given. It starts with playing only when a member asks; a rhythm is a second step, set on the playlist once it is given.',
-      ...(cannotGive === null
-        ? { form: { action: '/music/assign', csrf, action_only: true, save: 'Give the playlist', hidden: { returnTo: ASSIGNMENTS } } }
-        : {}),
       rows: [
         row({
           label: 'Bot',
           id: 'give-bot',
-          ...(cannotGive !== null ? { blocked: cannotGive } : {}),
           control: field.select(
             'botProfileId',
             String(selection.selectedId ?? profiles[0]?.id ?? ''),
             profiles.map((b) => [String(b.id), b.displayName] as const),
-            { disabled: cannotGive !== null },
           ),
         }),
         row({
@@ -1277,11 +1290,14 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
             'playlistId',
             String(data.playlists[0]?.id ?? ''),
             data.playlists.map((p) => [String(p.id), `${p.name} (${String(p.trackIds.length)} tracks)`] as const),
-            { disabled: cannotGive !== null },
           ),
         }),
       ],
-    });
+    };
+    if (req.query.add !== undefined) {
+      reply.type('text/html');
+      return page({ title: adder.label, active: 'abilities:music', csrfToken: csrf, body: addPage(adder, req.query.error) });
+    }
 
     const how = section({
       title: 'How playing by herself works',
@@ -1318,15 +1334,15 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
       csrfToken: csrf,
       botSwitcher: { ...selection, returnTo: ASSIGNMENTS },
       head: script,
-      body: html`${pageHead('abilities:music', { tab: 'assignments' })}${flash(req.query)}
+      body: html`${pageHead('abilities:music', { tab: 'assignments', add: addButton(adder) })}${flash(req.query)}
       ${blocks.length === 0
         ? notice(
             'plain',
             'No bot was given a playlist yet',
-            'That is not a fault: she answers questions about music and plays nothing until a playlist is given below.',
+            'That is not a fault: she answers questions about music and plays nothing until one is given at the top right.',
           )
         : blocks}
-      ${give}${how}`,
+      ${how}${addScreen(adder)}`,
     });
   });
 
@@ -1438,7 +1454,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         'The genres are everything she can say about genre: she cannot name one this list does not show. The plays are counted from the record of plays each time, so deleting a track leaves nothing of it behind.',
       body:
         data.tracks.length === 0
-          ? html`<div class="cb mut">The library is empty. <a href="${LIBRARY}#add">Add a track</a>.</div>`
+          ? html`<div class="cb mut">The library is empty. <a href="${LIBRARY}?add=1">Add a track</a>.</div>`
           : html`${table(
                 ['Genre', 'Tracks'],
                 genres.map(([g, n]) => html`<tr><td class="${g === '(no genre)' ? 'mut' : ''}">${g === '(no genre)' ? 'no genre' : g}</td><td>${String(n)}</td></tr>`),
@@ -1582,16 +1598,16 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         ? (kindRaw as TrackKind)
         : 'music';
       if (fileData === '') {
-        return reply.redirect(refused(`${LIBRARY}#add`, 'No file arrived. Choose one first.'));
+        return reply.redirect(refused(`${LIBRARY}?add=1`, 'No file arrived. Choose one first.'));
       }
       let bytes: Buffer;
       try {
         bytes = Buffer.from(fileData, 'base64');
       } catch {
-        return reply.redirect(refused(`${LIBRARY}#add`, 'The upload was not readable.'));
+        return reply.redirect(refused(`${LIBRARY}?add=1`, 'The upload was not readable.'));
       }
       if (bytes.length === 0 || bytes.length > TRACK_MAX_BYTES) {
-        return reply.redirect(refused(`${LIBRARY}#add`, `The file must be between 1 byte and ${mb(TRACK_MAX_BYTES)}.`));
+        return reply.redirect(refused(`${LIBRARY}?add=1`, `The file must be between 1 byte and ${mb(TRACK_MAX_BYTES)}.`));
       }
       // The fields the operator EDITED on the form win over the tag; the tag
       // fills only what was left empty.
@@ -1605,7 +1621,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
         log.error(`music: upload failed: ${message}`);
         status.error(`Music: upload failed: ${message}`);
         if (wantsJson) return reply.code(400).send({ ok: false, error: message.slice(0, 200) });
-        return reply.redirect(refused(`${LIBRARY}#add`, `Upload failed: ${message.slice(0, 200)}`));
+        return reply.redirect(refused(`${LIBRARY}?add=1`, `Upload failed: ${message.slice(0, 200)}`));
       };
       try {
         // Released for the public slideshow in the same step, when the form says so. A
@@ -1761,16 +1777,16 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
 
   app.post<{ Body: Record<string, unknown> }>('/music/playlists/create', async (req, reply) => {
     const name = bodyString(req.body, 'name').trim();
-    if (name === '') return answered(req, reply, false, 'A playlist needs a name.') ?? reply.redirect(refused(`${PLAYLISTS}#new`, 'A playlist needs a name.'));
+    if (name === '') return answered(req, reply, false, 'A playlist needs a name.') ?? reply.redirect(refused(`${PLAYLISTS}?add=1`, 'A playlist needs a name.'));
     try {
       const id = await createPlaylist(db, name);
       await writeAudit(db, req.session?.username ?? 'unknown', 'music.playlist.create', `playlist:${String(id)}`, { name });
       if (bodyString(req.body, 'ajax') === '1') return reply.send({ ok: true, id });
-      // On the new playlist's own page, where its tracks are added.
-      return reply.redirect(said(playlistPage(id), `Created "${name}". Add its tracks below.`));
+      // Back to the list, where it is seen among the others with the way to its own page.
+      return reply.redirect(said(`${PLAYLISTS}#playlist-${String(id)}`, `Added "${name}". Open it to put tracks in.`));
     } catch {
       const msg = `A playlist called "${name}" already exists.`;
-      return answered(req, reply, false, msg) ?? reply.redirect(refused(`${PLAYLISTS}#new`, msg));
+      return answered(req, reply, false, msg) ?? reply.redirect(refused(`${PLAYLISTS}?add=1`, msg));
     }
   });
 
@@ -1886,7 +1902,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
   app.post<{ Body: Record<string, unknown> }>('/music/assign', async (req, reply) => {
     const botProfileId = bodyInt(req.body, 'botProfileId');
     const playlistId = bodyInt(req.body, 'playlistId');
-    if (botProfileId === null || playlistId === null) return answered(req, reply, false, 'Pick a bot and a playlist.') ?? reply.redirect(refused(`${ASSIGNMENTS}#give`, 'Pick a bot and a playlist.'));
+    if (botProfileId === null || playlistId === null) return answered(req, reply, false, 'Pick a bot and a playlist.') ?? reply.redirect(refused(`${ASSIGNMENTS}?add=1`, 'Pick a bot and a playlist.'));
     const id = await assignPlaylist(db, botProfileId, playlistId);
     await writeAudit(db, req.session?.username ?? 'unknown', 'music.assign', `assignment:${String(id)}`, { botProfileId, playlistId });
     if (bodyString(req.body, 'ajax') === '1') return reply.send({ ok: true, id });
@@ -1939,7 +1955,7 @@ export function registerMusic(app: FastifyInstance, ctx: ViewContext): void {
       if (a === null) return answered(req, reply, false, 'No such assignment.') ?? reply.redirect(refused(ASSIGNMENTS, 'This bot no longer has that playlist.'));
       await removeAssignment(db, id);
       await writeAudit(db, req.session?.username ?? 'unknown', 'music.assignment.delete', `assignment:${String(id)}`, {});
-      return answered(req, reply, true) ?? reply.redirect(`${ASSIGNMENTS}?bot=${String(a.botProfileId)}&saved=1#give`);
+      return answered(req, reply, true) ?? reply.redirect(`${ASSIGNMENTS}?bot=${String(a.botProfileId)}&saved=1`);
     },
   );
 

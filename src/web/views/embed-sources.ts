@@ -146,9 +146,15 @@ export function channelsAtTop(
       if (c.carried.length === 0) {
         const into = destinations(c, rooms);
         const to = into.find((d) => s.groupIds.includes(d.id)) ?? into[0];
-        missing.push(c.paused.length > 0 ? 'carrying it into a group is switched off' : 'it is not carried into a group');
-        if (c.paused.length > 0) steps.push(topButton(`resume:${id}`, 'Switch carrying on'));
-        else if (to) steps.push(topButton(`carry:${id}@${to.value}`, `Carry it into ${to.name}`));
+        missing.push('it goes into no group');
+        const older = c.older === 1 ? '1 older post' : `${String(c.older)} older posts`;
+        const on = (what: string, at: string, label: string): void => {
+          // Posts from before never go out unasked: their number stands on the button, and a second one leaves them out.
+          steps.push(topButton(`${what}:${id}${at}`, c.older > 0 ? `${label}, with ${older}` : label));
+          if (c.older > 0) steps.push(topButton(`${what}-next:${id}${at}`, `${label}, from the next post on`));
+        };
+        if (c.paused[0]) on('resume', '', `Switch ${rooms.find((r) => r.records.some((x) => x.groupId === c.paused[0]?.destGroupId))?.displayName ?? 'its group'} on`);
+        else if (to) on('carry', `@${to.value}`, `Switch ${to.name} on`);
       }
     }
     if (!c.published && c.asGroup.length === 0 && (c.joined === 'in' || c.joined === 'unknown' || c.posts > 0)) {

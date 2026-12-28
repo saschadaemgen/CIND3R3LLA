@@ -306,7 +306,7 @@ async function main(): Promise<void> {
   check('it asks for every field', ['name="id"', 'name="text"', 'name="tier"', 'name="lane"', 'name="appliesWhen"', 'name="ord"', 'name="nameable"', 'name="critical"', 'name="enabled"', 'name="confirm"'].every((f) => form.body.includes(f)));
   check('it explains that later carries more weight', form.body.includes('Later carries more weight'));
   check('it names the families in use', form.body.includes('ceiling.'));
-  check('and the Book links to it', (await app.inject({ method: 'GET', url: '/character/book', headers: { cookie } })).body.includes('<a class="bt b2 bt-s" href="/character/book/new" data-index="Enact a law">Enact a new law</a>'));
+  check('and the Book links to it', (await app.inject({ method: 'GET', url: '/character/book', headers: { cookie } })).body.includes('<a class="bt b1 solid add" href="/character/book/new" data-add="new">'));
 
   const post = (payload: string): Parameters<typeof app.inject>[0] => ({
     method: 'POST',
@@ -368,7 +368,7 @@ async function main(): Promise<void> {
   const confirmed = await app.inject(post(body({ tier: 'constitutional', confirm: 'identity.swearing' })));
   check(
     'and enacted with it',
-    String(confirmed.headers['location'] ?? '') === '/character/book/law/identity.swearing?saved=1',
+    String(confirmed.headers['location'] ?? '') === '/character/book?saved=1#law-identity.swearing',
     String(confirmed.headers['location'] ?? ''),
   );
   const enacted = (await listPromptRules(db)).find((r) => r.id === 'identity.swearing');

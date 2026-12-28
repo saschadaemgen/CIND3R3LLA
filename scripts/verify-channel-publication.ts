@@ -235,15 +235,16 @@ async function main(): Promise<void> {
        VALUES (${String(BOT)}, ${String(CHANNEL_GROUP)}, 'TownCrier', '${LINK}'),
               (${String(BOT)}, ${String(OTHER_CHANNEL_GROUP)}, 'NoLinkChannel', NULL)`,
     );
-    const mapping = await insertBridgeMapping(db, {
-      botProfileId: BOT,
-      sourceGroupId: CHANNEL_GROUP,
-      destGroupId: DEST_GROUP,
-      intervalMinutes: 60,
-      messageCount: null,
-      maxAgeHours: 24,
-      maxRepeats: 3,
-    });
+    // Raw as well: the table has fewer columns here than the code of today writes.
+    const mapping = Number(
+      (
+        await db.query<{ id: string }>(
+          `INSERT INTO cinderella_bridge_mappings (bot_profile_id, source_group_id, dest_group_id, interval_minutes, max_age_hours, max_repeats)
+           VALUES ($1, $2, $3, 60, 24, 3) RETURNING id`,
+          [BOT, CHANNEL_GROUP, DEST_GROUP],
+        )
+      ).rows[0]?.id,
+    );
 
     // Three legacy announcements. Two still have their forward row; the third's
     // was cascaded away when its mapping went, which is the unrecoverable case.
@@ -897,7 +898,8 @@ async function operateConsole(db: Queryable, channelKey: string, botId: number):
   for (const [from, to] of [
     ['/bridge/publishing', ANNOUNCEMENTS],
     ['/bridge', '/abilities/channel-bridge'],
-    ['/bridge/mappings', '/abilities/channel-bridge/mappings'],
+    ['/bridge/mappings', '/abilities/channel-bridge'],
+    ['/abilities/channel-bridge/mappings', '/abilities/channel-bridge'],
     ['/bridge/log', '/abilities/channel-bridge/log'],
     ['/bridge/diagnostics', '/abilities/channel-bridge/diagnostics'],
   ] as const) {
@@ -936,9 +938,8 @@ async function operateConsole(db: Queryable, channelKey: string, botId: number):
   // "CIND3R3LLA's alone" tests the ESCAPING and not the sentence, which is the D-111 shape.
   check(
     'the page names the bot whose bridge this is',
-    // On the CHANNELS page now, and asserted without an apostrophe for the reason the
-    // comment above already gives.
-    says(channelsPage.body, 'Channels of this bot') && says(channelsPage.body, 'This bot: CIND3R3LLA'),
+    // In the top bar, as on every page: the page itself is its channels and nothing else (CCB-S6-049).
+    /class="bsk">Editing bot<\/span>\s*<strong class="bsn">CIND3R3LLA</.test(channelsPage.body),
   );
   // The scope panel is gone (CCB-S6-035): every section states whom it holds for. What it
   // said about publication is now said by the section that holds the switch.

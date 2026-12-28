@@ -118,6 +118,8 @@ export class ChannelCore {
 
   /** Links of channels somebody runs, by name; anything else is no channel. */
   known: Record<string, string> = {};
+  /** The picture behind a link, as the core gives it. */
+  pictures: Record<string, string> = {};
 
   private plan(user: number, link: string): unknown {
     this.did.push('plan');
@@ -126,7 +128,7 @@ export class ChannelCore {
     const name = this.known[link];
     if (name === undefined) return [{ type: 'contactAddress', contactAddressPlan: { type: 'ok' } }, {}];
     return [
-      { type: 'groupLink', groupLinkPlan: { type: 'ok', groupSLinkInfo_: { direct: false, groupRelays: ['r'] }, groupSLinkData_: { groupProfile: { displayName: name } } } },
+      { type: 'groupLink', groupLinkPlan: { type: 'ok', groupSLinkInfo_: { direct: false, groupRelays: ['r'] }, groupSLinkData_: { groupProfile: { displayName: name, ...(this.pictures[link] ? { image: this.pictures[link] } : {}) } } } },
       { connFullLink: `full:${link}`, connShortLink: link },
     ];
   }

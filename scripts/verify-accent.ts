@@ -105,14 +105,15 @@ async function main(): Promise<void> {
   check('what she left can be seen and not chosen', options.filter(([, , m]) => m?.disabled).map(([v]) => v).sort().join() === '1,777' && options.filter(([, , m]) => !m?.disabled).length === 2);
   check('a stored one she left stays, so saving beside it loses nothing', groupSelectOptions(list, 1).find(([v]) => v === '1')?.[2]?.disabled === false);
 
-  const mappings = parse((await get(`/abilities/channel-bridge/mappings?bot=${String(bot)}`)).body).root;
-  const select = first(mappings, (e) => e.tag === 'select' && e.attrs['name'] === 'destGroupId') as El;
-  const offered = all(select, (e) => e.tag === 'option').map((o) => ({ value: o.attrs['value'], off: 'disabled' in o.attrs, says: text(o) }));
-  check('"Which channel goes where" offers exactly that', offered.filter((o) => !o.off).map((o) => o.value).join() === ',6,4' && offered.filter((o) => o.off).length === 2, offered.map((o) => `${o.says}${o.off ? ' (off)' : ''}`).join(' | '));
-  check('under a heading that says why', /No longer in these groups, cannot be chosen/.test(first(select, (e) => e.tag === 'optgroup')?.attrs['label'] ?? ''));
+  const bridge = parse((await get(`/abilities/channel-bridge?bot=${String(bot)}`)).body).root;
+  const channel = first(bridge, (e) => e.attrs['id'] === 'channel-902') as El;
+  const switches = all(channel, (e) => e.tag === 'form' && 'data-switch' in e.attrs);
+  check('under a channel stands a switch for exactly those', switches.map((f) => /-into-(\d+)$/.exec(f.attrs['id'] ?? '')?.[1]).join() === '6,4', switches.map((f) => f.attrs['id']).join());
+  const cannot = all(channel, (e) => /^channel-902-not-\d+$/.test(e.attrs['id'] ?? ''));
+  check('one she left stands under Details without a switch, and says why', cannot.map((e) => e.attrs['id']).join() === 'channel-902-not-1' && all(cannot[0] as El, (e) => e.tag === 'input').length === 0 && /no longer in it/.test(text(cannot[0] as El)), cannot.map((e) => text(e)).join(' | '));
   const rows = async (): Promise<number> => Number((await db.query<{ n: string }>('SELECT count(*) AS n FROM cinderella_bridge_mappings')).rows[0]?.n);
   const before = await rows();
-  const pair = (dest: string) => post('/bridge/mappings/create', { botProfileId: String(bot), sourceGroupId: '902', destGroupId: dest, intervalMinutes: '60' });
+  const pair = (dest: string) => post('/bridge/switch', { botProfileId: String(bot), sourceGroupId: '902', destGroupId: dest, on: 'on', older: 'leave' });
   const refused = answerOf(cookie, (await pair('1')).headers['location']);
   check('one she left is refused when it is sent anyway, and nothing is written', /not in that group any more/.test(refused) && (await rows()) === before, refused.slice(0, 120));
   check('one she is in is accepted', String((await pair('6')).headers['location']).includes('saved=1') && (await rows()) === before + 1);
@@ -134,7 +135,7 @@ async function main(): Promise<void> {
   const access = parse((await get('/moderation/access')).body).root;
   const add = first(access, (e) => e.tag === 'select' && e.attrs['name'] === 'simplexGroupId');
   check('Who may use her: a list of names in place of a number to type', add !== null && /Cyb3rD3sk/.test(text(add)) && all(add, (e) => e.tag === 'option' && 'disabled' in e.attrs).length === 2);
-  check('no row anywhere is called by a bare number', ![mappings, music, approvals, access, log].some((d) => all(d, (e) => (e.tag === 'option' || hasClass(e, 'rn')) && /^group \d+$/i.test(text(e))).length > 0));
+  check('no row anywhere is called by a bare number', ![bridge, music, approvals, access, log].some((d) => all(d, (e) => (e.tag === 'option' || hasClass(e, 'rn')) && /^group \d+$/i.test(text(e))).length > 0));
   const { rooms } = captureRoomState();
   check('each bot for itself: 5 is the other bot\'s group', refuseLeftGroup(rooms, bot, 5) !== null && refuseLeftGroup(rooms, other, 5) === null);
   resetCaptureRooms();

@@ -16,6 +16,7 @@
  */
 
 import { PGlite } from '@electric-sql/pglite';
+import { linkRefusal } from '../src/plugins/channel-bridge/link.js';
 import { vector } from '@electric-sql/pglite-pgvector';
 import * as argon2 from 'argon2';
 
@@ -458,12 +459,12 @@ async function main(): Promise<void> {
     !says(bridgePage, '7.0.0'),
   );
   check(
-    '  while still offering the Join control',
-    says(bridgePage, 'Join the channel'),
+    '  while offering to add one',
+    says(bridgePage, 'Add this channel') && bridgePage.includes('action="/bridge/add"'),
   );
   check(
     'POSITIVE CONTROL: the group-link refusal is still offered, since it does real work',
-    says(bridgePage, 'Join the channel'),
+    /link of a group/.test(linkRefusal('https://smp.example.net/g#abc') ?? '') && bridgePage.includes('data-link-said'),
   );
 
   await app.close();

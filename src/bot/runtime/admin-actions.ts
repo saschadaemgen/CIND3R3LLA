@@ -491,10 +491,18 @@ export interface ChannelJoinResult {
   note: string | null;
 }
 
+/** The two forms of a channel's link. Never shown, never logged. */
+export interface HeldLink {
+  connFullLink: string;
+  connShortLink?: string | undefined;
+}
+
 /** What the caller wants to do when a join it started has ended without getting through. */
 export interface JoinHooks {
   /** Reports the failure and returns the sentence the page shows. */
   onFailed?: (err: unknown) => string;
+  /** The record is made and nothing was sent yet: what belongs to it has to be written down now. */
+  onPrepared?: (record: { groupId: number; replaced: number | null; link: HeldLink }) => Promise<void>;
 }
 
 export class NotAChannelLinkError extends Error {
@@ -535,9 +543,12 @@ async function startConnecting(
   { host, simplexUserId }: ReadyBot,
   botProfileId: number,
   groupId: number,
+  replaced: number | null,
+  link: HeldLink,
   hooks: JoinHooks,
 ): Promise<void> {
   const record = { botProfileId, groupId };
+  await hooks.onPrepared?.({ groupId, replaced, link });
   attemptStarted(record);
   await host.runtime.refreshOwnership();
   await refreshRoomsNow();
@@ -589,7 +600,7 @@ async function startOver(
   forgetAttempt({ botProfileId, groupId: g.groupId });
   await host.runtime.deleteGroupRecord(simplexUserId, g.groupId);
   log.info('runtime: a channel join is started over', { botProfileId, before: g.groupId, groupId });
-  await startConnecting(ready, botProfileId, groupId, hooks);
+  await startConnecting(ready, botProfileId, groupId, g.groupId, link, hooks);
   return { started: true, groupId, replaced: g.groupId, note: null };
 }
 
@@ -604,19 +615,17 @@ const nothingStarted = (groupId: number | null, note: string): ChannelJoinResult
 const neverIn = (g: HeldGroup | undefined): HeldGroup | null =>
   g?.preparedGroup !== undefined && String(g.membership.memberStatus) === 'unknown' ? g : null;
 
-/**
- * Joins one bot to a channel by its link: asks the core what the link is, prepares a record and
- * starts connecting it. Every command carries the user id and goes through the scheduler (D-171).
- */
-export async function connectBotToChannel(
-  botProfileId: number,
-  link: string,
-  hooks: JoinHooks = {},
-  /** A record of the same channel that is over, and goes as soon as the new one is there. */
-  replaces: number | null = null,
-): Promise<ChannelJoinResult> {
-  const ready = requireReadyBot('no channel can be joined', botProfileId);
-  const { host, bot, simplexUserId, displayName } = ready;
+type Planned = Awaited<ReturnType<ReturnType<typeof chatOf>['apiConnectPlan']>>;
+type GroupAnswer = Extract<Planned[0], { type: 'groupLink' }>['groupLinkPlan'];
+type OpenAnswer = Extract<GroupAnswer, { type: 'ok' }>;
+
+/** A link the core knows as a channel's: one that can be joined, or one it holds a record of. */
+type ChannelPlan =
+  | { open: OpenAnswer; prepared: Planned[1]; name: string; image: string | undefined }
+  | { open: null; held: HeldGroup | undefined; name: string };
+
+/** Asks the core what a link is, and refuses everything that is no channel. Joins nothing. */
+async function planChannel({ bot, simplexUserId }: ReadyBot, botProfileId: number, link: string): Promise<ChannelPlan> {
   const trimmed = link.trim();
   if (trimmed === '') throw new RuntimeActionUnavailableError('A channel link is required.');
 
@@ -655,21 +664,7 @@ export async function connectBotToChannel(
         : answer.type === 'connectingProhibit'
           ? answer.groupInfo_
           : undefined;
-    const name = g?.groupProfile.displayName ?? 'that channel';
-    const id = g?.groupId ?? null;
-    if (membershipIsCurrent(g?.membership.memberStatus)) {
-      return nothingStarted(id, `"${displayName}" is already in "${name}", so nothing was joined and nothing needed to be.`);
-    }
-    if (id !== null && attemptRunning({ botProfileId, groupId: id })) {
-      return nothingStarted(id, `"${displayName}" is already connecting to "${name}". Its row says when it is done.`);
-    }
-    const held = neverIn(g);
-    if (held !== null) return startOver(ready, botProfileId, held, hooks);
-    return nothingStarted(
-      id,
-      `"${displayName}" already holds a record of "${name}" and is not in it, so nothing was joined. ` +
-        'Open its row below: it says what can be done.',
-    );
+    return { open: null, held: g, name: g?.groupProfile.displayName ?? 'that channel' };
   }
   if (answer.type === 'noRelays' || answer.type === 'updateRequired') {
     throw new RuntimeActionUnavailableError(
@@ -684,13 +679,100 @@ export async function connectBotToChannel(
   // A channel IS a group with relays, which is what tells them apart. The refusal names the group,
   // so he can tell what he pasted from what he meant, and says where a group is joined.
   const relays = answer.groupSLinkInfo_?.groupRelays ?? [];
-  const named = answer.groupSLinkData_?.groupProfile.displayName;
+  const profile = answer.groupSLinkData_?.groupProfile;
   if (relays.length === 0) {
     throw new NotAChannelLinkError(
-      `That is a group link${named ? ` for "${named}"` : ''}, not a channel link, so ` +
+      `That is a group link${profile ? ` for "${profile.displayName}"` : ''}, not a channel link, so ` +
         `nothing was joined. The channel bridge only joins channels. A group is joined ` +
         `by invitation, under Engine, Bot setup.`,
-      named ?? null,
+      profile?.displayName ?? null,
+    );
+  }
+  return { open: answer, prepared, name: profile?.displayName ?? 'A channel', image: profile?.image };
+}
+
+/** What a channel is before anything is joined (CCB-S6-049). The link in it is never shown or logged. */
+export interface ChannelSeen {
+  name: string;
+  /** Its picture as the core gives it, not cleaned. */
+  image: string | undefined;
+  /** The long link, which its key is made of. */
+  fullLink: string | null;
+  shortLink: string | null;
+  state: 'new' | 'in' | 'connecting';
+  groupId: number | null;
+}
+
+/** Reads name and picture of a channel off its link. Nothing is joined and no record is made. */
+export async function lookAtChannel(botProfileId: number, link: string): Promise<ChannelSeen> {
+  const ready = requireReadyBot('no link can be read', botProfileId);
+  const plan = await planChannel(ready, botProfileId, link);
+  if (plan.open !== null) {
+    return {
+      name: plan.name,
+      image: plan.image,
+      fullLink: plan.prepared.connFullLink || null,
+      shortLink: plan.prepared.connShortLink ?? null,
+      state: 'new',
+      groupId: null,
+    };
+  }
+  const g = plan.held;
+  if (g !== undefined && !isChannelRecord(g)) {
+    throw new NotAChannelLinkError(`That is the link of the group "${plan.name}". A channel link has /c# in it.`, plan.name);
+  }
+  const groupId = g?.groupId ?? null;
+  return {
+    name: plan.name,
+    image: g?.groupProfile.image,
+    fullLink: g?.viaGroupLinkUri ?? g?.preparedGroup?.connLinkToConnect.connFullLink ?? null,
+    shortLink: g === undefined ? null : heldChannelLink(g),
+    state: membershipIsCurrent(g?.membership.memberStatus)
+      ? 'in'
+      : groupId !== null && attemptRunning({ botProfileId, groupId })
+        ? 'connecting'
+        : 'new',
+    groupId,
+  };
+}
+
+/** The links the core holds of a channel's records, for whoever has to know it again after they are gone. */
+export async function heldLinks(botProfileId: number, groupIds: readonly number[]): Promise<string[]> {
+  const { host, simplexUserId } = requireReadyBot('a channel cannot be read', botProfileId);
+  return (await host.runtime.listGroups(simplexUserId))
+    .filter((g) => groupIds.includes(g.groupId))
+    .flatMap((g) => heldChannelLink(g) ?? []);
+}
+
+/**
+ * Joins one bot to a channel by its link: asks the core what the link is, prepares a record and
+ * starts connecting it. Every command carries the user id and goes through the scheduler (D-171).
+ */
+export async function connectBotToChannel(
+  botProfileId: number,
+  link: string,
+  hooks: JoinHooks = {},
+  /** A record of the same channel that is over, and goes as soon as the new one is there. */
+  replaces: number | null = null,
+): Promise<ChannelJoinResult> {
+  const ready = requireReadyBot('no channel can be joined', botProfileId);
+  const { host, simplexUserId, displayName } = ready;
+  const plan = await planChannel(ready, botProfileId, link);
+  if (plan.open === null) {
+    const { held: g, name } = plan;
+    const id = g?.groupId ?? null;
+    if (membershipIsCurrent(g?.membership.memberStatus)) {
+      return nothingStarted(id, `"${displayName}" is already in "${name}", so nothing was joined and nothing needed to be.`);
+    }
+    if (id !== null && attemptRunning({ botProfileId, groupId: id })) {
+      return nothingStarted(id, `"${displayName}" is already connecting to "${name}". Its row says when it is done.`);
+    }
+    const never = neverIn(g);
+    if (never !== null) return startOver(ready, botProfileId, never, hooks);
+    return nothingStarted(
+      id,
+      `"${displayName}" already holds a record of "${name}" and is not in it, so nothing was joined. ` +
+        'Its row in the list says what can be done.',
     );
   }
 
@@ -702,13 +784,13 @@ export async function connectBotToChannel(
   // joins as an ordinary group, reports success, and nothing ever arrives.
   const groupId = await host.runtime.prepareGroupFromLink(
     simplexUserId,
-    prepared,
-    answer.groupSLinkData_,
-    answer.groupSLinkInfo_?.direct ?? false,
+    plan.prepared,
+    plan.open.groupSLinkData_,
+    plan.open.groupSLinkInfo_?.direct ?? false,
   );
   // Before anything reads the rooms: a record that goes while they are read fails that reading.
   if (replaces !== null) await host.runtime.deleteGroupRecord(simplexUserId, replaces);
-  await startConnecting(ready, botProfileId, groupId, hooks);
+  await startConnecting(ready, botProfileId, groupId, replaces, plan.prepared, hooks);
   return { started: true, groupId, replaced: replaces, note: null };
 }
 

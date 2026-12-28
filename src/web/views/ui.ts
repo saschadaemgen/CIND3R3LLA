@@ -96,6 +96,8 @@ export interface PageHeadOptions {
   tabQuery?: string;
   /** A way back, shown above the title, for a page reached from a list. */
   back?: { href: string; label: string };
+  /** The one button that adds something, at the right of the head (`panel/add.ts`). */
+  add?: SafeHtml | null;
 }
 
 /** The head of a page of the structure: its group, its name, what it is for, its tabs. */
@@ -124,7 +126,7 @@ export function pageHead(pageId: string, opts: PageHeadOptions = {}): SafeHtml {
   return html`<div class="ph">
       ${kicker}
       <h1>${title}</h1>
-      ${purpose ? html`<p>${purpose}</p>` : ''}
+      ${purpose ? html`<p>${purpose}</p>` : ''}${opts.add ?? ''}
     </div>
     ${tabs}`;
 }

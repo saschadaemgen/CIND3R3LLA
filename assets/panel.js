@@ -101,6 +101,11 @@
     var id = decodeURIComponent(location.hash.replace(/^#/, ''));
     if (!id || id === 'menu') return;
     var target = document.getElementById(id);
+    var screen = target && target.closest('[data-add-screen]');
+    if (screen) {
+      openScreen(screen);
+      return;
+    }
     if (!target) {
       // Something that stood here and has moved: the page says where to.
       var moved = document.querySelector('a[data-moved="' + CSS.escape(id) + '"]');
@@ -143,7 +148,6 @@
     var link = event.target.closest ? event.target.closest('a[href*="#"]') : null;
     if (link && link.hash.length > 1 && link.href === location.href) reveal();
   });
-  if (location.hash) reveal();
 
   /* ── The menu on a narrow screen ───────────────────────────────────────── */
 
@@ -259,6 +263,8 @@
       return { el: line, row: tr, own: under };
     }
     var row = button.closest('.rw');
+    var channel = row ? null : button.closest('.ch');
+    if (channel) return { el: channel.querySelector('.ch-w'), row: channel, own: null };
     var text = row ? row.querySelector('.rl') : null;
     if (text) {
       var own = null;
@@ -341,24 +347,27 @@
   }
 
   /** Something typed or changed and not sent yet, which reading the page again would lose. */
-  function unsent() {
+  function unsent(except) {
     if (dirtyControls().length > 0) return true;
-    return all('main form:not([data-save]) :is(input, textarea)').some(function (el) {
-      if (el.type === 'hidden' || el.disabled) return false;
+    return all('main form:not([data-save], [data-switch]) :is(input, textarea)').some(function (el) {
+      if (el.type === 'hidden' || el.disabled || (except && el.form === except) || el.closest('[data-add-screen]')) return false;
       return el.type === 'checkbox' || el.type === 'radio' ? el.checked !== el.defaultChecked : el.type === 'file' ? el.files.length > 0 : el.value !== el.defaultValue;
     });
   }
 
   /** The page as it is now: every other place that shows what was changed is true again. */
-  function readAgain(to) {
+  function readAgain(to, did, except) {
     var url = new URL(to || location.href, location.href);
     if (url.pathname !== location.pathname) {
-      location.assign(url.href);
+      leaveFor(function () {
+        location.assign(url.href);
+      });
       return;
     }
     waitingRead = function () {
-      if (asking || unsent()) return;
+      if (asking || unsent(except)) return;
       waitingRead = null;
+      if (window.PanelDid) window.PanelDid.remember(did || {});
       ['saved', 'ok', 'notice', 'note', 'error', 'problem'].forEach(function (name) {
         url.searchParams.delete(name);
       });
@@ -568,7 +577,7 @@
             closeAway(button.closest(gone), function () {
               readAgain(answer.to);
             });
-          } else readAgain(answer.to);
+          } else readAgain(answer.to, { at: button });
         },
         Math.min(5000, Math.max(1900, say.length * 45)),
       );
@@ -720,6 +729,8 @@
       throw new Error('This change needs your passkey again, and the passkey script did not load.');
     }
     await window.CinderellaAuth.stepUp();
+    // It holds for a while. When it no longer does, the server says so and it is asked again.
+    document.body.dataset.stepupRequired = '0';
   }
 
   async function postForm(form) {
@@ -758,13 +769,18 @@
     if (refused) throw new Error(sectionName(form) + ': ' + decodeURIComponent(refused));
   }
 
-  async function saveAll() {
+  async function saveAll(then) {
     if (saving) return;
     var dirty = dirtyControls();
     if (dirty.length === 0) return;
     var dirtyForms = [];
     dirty.forEach(function (el) {
       if (el.form && dirtyForms.indexOf(el.form) === -1) dirtyForms.push(el.form);
+    });
+    var rows = [];
+    dirty.forEach(function (el) {
+      var row = rowOf(el);
+      if (row && row.id && rows.indexOf(row.id) === -1) rows.push(row.id);
     });
     saving = true;
     var go = bar ? bar.querySelector('[data-save-go]') : null;
@@ -786,11 +802,19 @@
       } catch (e) {
         /* private mode: the page reloads without the line */
       }
+      if (typeof then === 'function') {
+        then();
+        return;
+      }
+      if (window.PanelDid) window.PanelDid.remember({ kept: rows });
       location.reload();
     } catch (err) {
       saving = false;
       if (go) go.disabled = false;
       var left = dirtyControls().length;
+      // Beside the first setting that is still not kept, and not only in the bar.
+      var first = dirtyControls()[0];
+      if (first && window.PanelDid && rowOf(first)) window.PanelDid.word(rowOf(first), 'Not saved. ' + (err && err.message ? err.message : 'The request failed.'), true);
       showBar(
         left === 1 ? '1 unsaved change' : left + ' unsaved changes',
         'Not saved. ' + (err && err.message ? err.message : 'The request failed.') + (saved > 0 ? ' ' + saved + ' other change(s) were saved.' : ''),
@@ -836,7 +860,11 @@
     });
 
     var goButton = bar.querySelector('[data-save-go]');
-    if (goButton) goButton.addEventListener('click', saveAll);
+    if (goButton) {
+      goButton.addEventListener('click', function () {
+        void saveAll();
+      });
+    }
     var discard = bar.querySelector('[data-save-discard]');
     if (discard) {
       discard.addEventListener('click', function () {
@@ -862,10 +890,362 @@
     }
 
     window.addEventListener('beforeunload', function (event) {
-      if (saving || dirtyControls().length === 0) return;
+      if (saving || goingAnyway || dirtyControls().length === 0) return;
       event.preventDefault();
       event.returnValue = '';
     });
+  }
+
+  /* ── Leaving with something unsaved (CCB-S6-049) ───────────────────────────
+
+     The bar asks, in the place of its two buttons. Closing the tab is the browser's to ask about:
+     no page can put a question of its own in the place of that one. */
+
+  var goingAnyway = false;
+  var leaving = null;
+
+  function leaveFor(go) {
+    if (!bar || saving || goingAnyway || dirtyControls().length === 0) {
+      go();
+      return;
+    }
+    if (leaving) leaving.stay(false);
+    var label = bar.querySelector('[data-save-text]');
+    var buttons = [bar.querySelector('[data-save-discard]'), bar.querySelector('[data-save-go]')];
+    var before = document.activeElement;
+    var box = document.createElement('span');
+    box.className = 'ask';
+    box.innerHTML = '<span class="ask-v"><span class="ask-t"><span class="ask-a"></span><span class="ask-b" role="group"></span></span></span>';
+    var view = box.firstChild;
+    var track = view.firstChild;
+    var a = track.children[0];
+    var b = track.children[1];
+    buttons[0].before(box);
+    buttons.forEach(function (x) {
+      a.appendChild(x);
+    });
+    var make = function (text, cls, run) {
+      var x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'bt ' + cls;
+      x.textContent = text;
+      x.addEventListener('click', run);
+      b.appendChild(x);
+      return x;
+    };
+    var over = false;
+    var fit = function (open) {
+      view.style.width = (open ? b : a).offsetWidth + 'px';
+      track.style.transform = open ? 'translateX(' + (a.offsetLeft - b.offsetLeft) + 'px)' : '';
+    };
+    var stay = function (focus) {
+      if (over) return;
+      over = true;
+      leaving = null;
+      box.classList.remove('q');
+      fit(false);
+      words(label, [document.createTextNode('')], '');
+      refresh();
+      later(SLIDE, function () {
+        buttons.forEach(function (x) {
+          box.before(x);
+        });
+        box.remove();
+      });
+      if (focus && before && before.isConnected) before.focus({ preventScroll: true });
+    };
+    leaving = { stay: stay };
+    var n = dirtyControls().length;
+    make('Save and go', 'b1', function () {
+      stay(false);
+      void saveAll(go);
+    });
+    make('Leave without saving', 'b2', function () {
+      goingAnyway = true;
+      go();
+    });
+    var no = make('Stay', 'b2', function () {
+      stay(true);
+    });
+    b.setAttribute('aria-label', 'Leave this page?');
+    showBar('', '');
+    view.style.width = a.offsetWidth + 'px';
+    void view.offsetWidth;
+    box.classList.add('q');
+    fit(true);
+    words(label, textNode((n === 1 ? '1 change is' : n + ' changes are') + ' not saved. Leave this page?'), 'q');
+    if (!label.id) label.id = 'leave-line';
+    no.setAttribute('aria-describedby', label.id);
+    no.focus({ preventScroll: true });
+  }
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && leaving) leaving.stay(true);
+  });
+  document.addEventListener(
+    'click',
+    function (event) {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!link || link.hasAttribute('data-add') || (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
+      var url = new URL(link.href, location.href);
+      if (url.origin !== location.origin || (url.pathname === location.pathname && url.search === location.search)) return;
+      if (dirtyControls().length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      leaveFor(function () {
+        location.assign(url.href);
+      });
+    },
+    true,
+  );
+
+  /* ── The full screen that adds something (CCB-S6-049) ──────────────────────
+
+     The markup is src/web/panel/add.ts. It unfolds from its button and folds back into it. */
+
+  var screen = null;
+  var FOLD = 860;
+
+  function screenOf(id) {
+    return document.querySelector('[data-add-screen]#' + CSS.escape(id));
+  }
+  function unfoldFrom(el, button) {
+    var r = button ? button.getBoundingClientRect() : null;
+    // A button that was scrolled out of the window folds into the window's edge.
+    var box = r && r.bottom > 0 && r.top < innerHeight ? [r.top, innerWidth - r.right, innerHeight - r.bottom, r.left] : [0, 0, innerHeight, 0];
+    el.style.setProperty('--unfold', 'inset(' + box.map(function (n) { return Math.max(0, n) + 'px'; }).join(' ') + ')');
+  }
+  function settleIn(parts) {
+    if (reduced) return;
+    Array.prototype.forEach.call(parts, function (part, i) {
+      part.style.setProperty('--n', String(Math.min(i, 9)));
+      part.classList.remove('in');
+      void part.offsetWidth;
+      part.classList.add('in');
+      part.addEventListener('animationend', function done(event) {
+        if (event.target !== part) return;
+        part.classList.remove('in');
+        part.removeEventListener('animationend', done);
+      });
+    });
+  }
+
+  function openScreen(el, button) {
+    if (screen) return;
+    var from = button || document.querySelector('[data-add="' + CSS.escape(el.id) + '"]');
+    document.body.appendChild(el);
+    el.hidden = false;
+    unfoldFrom(el, from);
+    var app = document.querySelector('[data-app]');
+    void el.offsetWidth;
+    el.classList.add('on');
+    if (app) app.inert = true;
+    // The page keeps room for its scrollbar. That room goes, or the middle would not be the window's,
+    // and the page behind gets it back so that it does not move.
+    var room = innerWidth - document.documentElement.clientWidth;
+    document.documentElement.classList.add('fs-open');
+    document.body.style.paddingRight = room + 'px';
+    screen = { el: el, from: from, app: app };
+    el.dispatchEvent(new CustomEvent('panel:open', { bubbles: true, detail: { from: from } }));
+    var page = el.querySelector('.pg.on');
+    var form = page && page.querySelector('form');
+    settleIn(form ? Array.prototype.slice.call(page.children, 0, -1).concat(Array.prototype.slice.call(form.children)) : page ? page.children : []);
+    var first = el.querySelector('.pg.on :is(input:not([type=hidden], [type=checkbox]), select, textarea)') || el.querySelector('.fs-x');
+    setTimeout(
+      function () {
+        if (screen && screen.el === el && !el.contains(document.activeElement)) first.focus({ preventScroll: true });
+      },
+      reduced ? 0 : 420,
+    );
+  }
+
+  /** Folds it back. Resolves when it is gone. */
+  function closeScreen() {
+    if (!screen) return Promise.resolve();
+    var was = screen;
+    screen = null;
+    unfoldFrom(was.el, was.from);
+    was.el.classList.remove('on');
+    if (was.app) was.app.inert = false;
+    document.documentElement.classList.remove('fs-open');
+    document.body.style.paddingRight = '';
+    if (was.from) was.from.focus({ preventScroll: true });
+    was.el.dispatchEvent(new Event('panel:close', { bubbles: true }));
+    return new Promise(function (ok) {
+      setTimeout(
+        function () {
+          was.el.hidden = true;
+          ok();
+        },
+        reduced ? 0 : FOLD,
+      );
+    });
+  }
+
+  document.addEventListener('click', function (event) {
+    var target = event.target instanceof Element ? event.target : null;
+    var opener = target && target.closest('[data-add]');
+    if (opener) {
+      var el = screenOf(opener.getAttribute('data-add'));
+      if (!el || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      openScreen(el, opener);
+      return;
+    }
+    if (target && target.closest('[data-add-close]') && screen) {
+      event.preventDefault();
+      void closeScreen();
+    }
+  });
+  document.addEventListener('keydown', function (event) {
+    if (!screen) return;
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      void closeScreen();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    var stops = all('a[href], button, input:not([type=hidden]), select, textarea, summary', screen.el).filter(function (x) {
+      return !x.disabled && !x.closest('[inert]') && x.getClientRects().length > 0 && getComputedStyle(x).visibility !== 'hidden';
+    });
+    if (stops.length === 0) return;
+    var edge = event.shiftKey ? stops[0] : stops[stops.length - 1];
+    if (document.activeElement === edge || !screen.el.contains(document.activeElement)) {
+      event.preventDefault();
+      (event.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
+    }
+  });
+
+  /* ── Any other step: sent from where it stands (CCB-S6-049) ────────────────
+
+     A plain form used to lead to a new page, which began at its top. It is sent from here now, its
+     answer stands beside it, and the page is read again in the same place (assets/panel-did.js). */
+
+  function atWork(button, on) {
+    if (!button) return;
+    button.classList.toggle('works', on);
+    if (on) {
+      if (!button.querySelector('.run')) {
+        var run = document.createElement('span');
+        run.className = 'run';
+        button.appendChild(run);
+        void run.offsetWidth;
+      }
+      button.setAttribute('aria-busy', 'true');
+    } else button.removeAttribute('aria-busy');
+  }
+
+  /** What a refusal is said in: the screen's own line, or beside what was pressed. */
+  function refuse(form, button, why) {
+    var line = form.querySelector('[data-add-error]');
+    if (line) line.textContent = why;
+    else if (window.PanelDid) window.PanelDid.bringIntoSight(window.PanelDid.word(button || form, why, true));
+    announce(why);
+  }
+
+  async function press(form, button) {
+    if (form.dataset.busy) return;
+    form.dataset.busy = '1';
+    var data = new FormData(form);
+    if (button && button.name) data.append(button.name, button.value);
+    var line = form.querySelector('[data-add-error]');
+    if (line) line.textContent = '';
+    atWork(button, true);
+    var answer;
+    try {
+      answer = await sendAsked((button && button.getAttribute('formaction')) || form.getAttribute('action') || location.pathname, new URLSearchParams(data).toString());
+    } catch (err) {
+      refuse(form, button, err && err.message ? err.message : 'It could not be done.');
+      return;
+    } finally {
+      delete form.dataset.busy;
+      atWork(button, false);
+    }
+    if (!answer.to) {
+      // Nothing was said about it: the page as it is now says the most.
+      location.reload();
+      return;
+    }
+    var say = answer.said || form.getAttribute('data-done') || 'Done';
+    announce(say);
+    var inScreen = screen && screen.el.contains(form);
+    var from = inScreen ? screen.from : button || form;
+    if (inScreen) await closeScreen();
+    var elsewhere = new URL(answer.to, location.href).pathname !== location.pathname;
+    if (!elsewhere && unsent(form) && window.PanelDid) {
+      window.PanelDid.word(from, say + (/[.!?]$/.test(say) ? '' : '.') + ' The rest of this page shows it once your other changes are saved or discarded.');
+    }
+    readAgain(answer.to, { at: inScreen ? null : from, say: say }, form);
+  }
+
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    var button = event.submitter;
+    if (event.defaultPrevented || !(form instanceof HTMLFormElement) || form.target) return;
+    if (form.hasAttribute('data-save')) return;
+    if (form.hasAttribute('data-plain') || (button && button.hasAttribute('data-plain'))) {
+      if (document.body.dataset.stepupRequired !== '1') return;
+      // Sent with the button that was pressed, or a preview would arrive as something else.
+      event.preventDefault();
+      stepUpIfNeeded(false).then(
+        function () {
+          form.requestSubmit(button || undefined);
+        },
+        function (err) {
+          refuse(form, button, (err && err.message ? err.message : 'The passkey was not given') + '. Nothing was sent.');
+        },
+      );
+      return;
+    }
+    if (form.method === 'post' && form.closest('main, [data-add-screen]')) {
+      event.preventDefault();
+      void press(form, button);
+      return;
+    }
+    // Another bot, a search, a filter: it leaves the page.
+    if (dirtyControls().length > 0) {
+      event.preventDefault();
+      leaveFor(function () {
+        goingAnyway = true;
+        form.requestSubmit(button || undefined);
+      });
+    }
+  });
+  /** auth.js asks for the passkey before a form is sent; what is sent from here asks for itself. */
+  function mine(root) {
+    all('form[method=post]', root).forEach(function (form) {
+      if (form.closest('main, [data-add-screen]')) form.dataset.stepupDone = '1';
+    });
+  }
+  mine(document);
+  document.addEventListener('panel:new', function (event) {
+    mine(event.target);
+  });
+
+  /** For the pages' own scripts. */
+  window.Panel = {
+    send: sendAsked,
+    words: words,
+    readAgain: readAgain,
+    openScreen: openScreen,
+    closeScreen: closeScreen,
+    settleIn: settleIn,
+    announce: announce,
+    leaveFor: leaveFor,
+    unsent: unsent,
+  };
+  if (window.PanelDid && window.PanelDid.left) {
+    announce(window.PanelDid.left);
+    if (bar) {
+      bar.dataset.note = '1';
+      bar.classList.add('sv-note');
+      showBar(window.PanelDid.left, '');
+      setTimeout(function () {
+        delete bar.dataset.note;
+        bar.classList.remove('sv-note');
+        refresh();
+      }, 4000);
+    }
   }
 
   /* ── The accent colour, shown while it is being chosen (System, Settings, Look) ── */
@@ -1140,4 +1520,7 @@
     setMenu(false);
     all('details.bs[data-dz]').forEach(closeDz);
   });
+
+  // Last, because it may open a full screen.
+  if (location.hash) reveal();
 })();

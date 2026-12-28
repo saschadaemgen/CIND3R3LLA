@@ -32,7 +32,7 @@ export interface Faces {
 }
 
 /** The first character as a person reads it: a letter, a digit, or a whole emoji. */
-function letterOf(name: string): string {
+export function letterOf(name: string): string {
   const read = [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(name.trim())].map((s) => s.segment);
   return (read.find((c) => /[\p{L}\p{N}]/u.test(c)) ?? read[0] ?? '?').toUpperCase();
 }

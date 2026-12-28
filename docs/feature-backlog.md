@@ -2302,3 +2302,13 @@ has the same problem in the other direction (it suggests video channels).
 - **A picker's open list** shows names alone. The picture stands beside what is chosen, because a browser's list
   carries no pictures.
 - **Pages that name a group in passing** (Approvals, Messages, Moderation, Welcome) do not show its picture yet.
+
+## Channels by a switch, and one way of adding (CCB-S6-049, D-313): what it leaves
+
+- [ ] **Three places still set something new up in the page**: Who may use her (a list, a group, a person, a
+  member: four on one page), Security (a passkey), and putting tracks into one playlist. They already stay where
+  they were pressed, light up and say it beside them; the full screen is what is missing.
+- **While a channel is being joined its picture is a letter in the list.** The picture is kept once the bot is in.
+- **Two older posts of one minute.** "Start with the next post" leaves out everything up to the newest post that was
+  counted. One written before that and delivered after it is left out as well.
+- **The way back on a phone** leaves the page and does not close the full screen.

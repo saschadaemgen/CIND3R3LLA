@@ -15,6 +15,7 @@ import { channelState, STATE_WORDS, type ChannelState } from '../../capture/chan
 import { channelsByKey, type Holder } from '../../plugins/channel-bridge/membership.js';
 import {
   insertBridgeMapping,
+  leaveOutUntil,
   listBridgeChannels,
   listBridgeMappings,
   setBridgeMappingEnabled,
@@ -26,6 +27,7 @@ import {
   setChannelPublication,
 } from '../../plugins/channel-bridge/publication.js';
 import { refuseMapping, refusalText } from '../../plugins/channel-bridge/loop.js';
+import { settleLeftOut } from '../../plugins/channel-bridge/service.js';
 import { NEW_PAIRING } from '../../plugins/channel-bridge/cadence.js';
 import { rhythmWords } from '../panel/bridge-words.js';
 import { html, raw, SafeHtml } from '../html.js';
@@ -56,6 +58,8 @@ export interface ChannelChoice {
   announced: number;
   /** Posts received that no group has heard yet. */
   waiting: number;
+  /** Of these, how many would go into a group as soon as one is switched on. */
+  older: number;
 }
 
 /** Every group id the bots or the bridge know to be a channel. */
@@ -81,13 +85,16 @@ export async function channelChoices(
     listBridgeChannels(db, onlyBot),
     listChannelPublications(db),
     listBridgeMappings(db),
-    db.query<{ channel_key: string; n: number }>(
-      `SELECT c.channel_key, count(DISTINCT coalesce(p.shared_msg_id, p.id::text))::int AS n
+    db.query<{ channel_key: string; n: number; older: number }>(
+      `SELECT c.channel_key, count(DISTINCT coalesce(p.shared_msg_id, p.id::text))::int AS n,
+              (count(DISTINCT coalesce(p.shared_msg_id, p.id::text))
+                 FILTER (WHERE p.dismissed_at IS NULL AND p.posted_at > now() - make_interval(hours => $1)))::int AS older
          FROM cinderella_bridge_posts p
          JOIN cinderella_bridge_channels c
            ON c.bot_profile_id = p.bot_profile_id AND c.source_group_id = p.source_group_id
         WHERE p.deleted_at IS NULL AND p.repeats_done = 0 AND p.resolution IS NULL
         GROUP BY c.channel_key`,
+      [NEW_PAIRING.maxAgeHours],
     ),
   ]);
   const records = rooms
@@ -127,6 +134,7 @@ export async function channelChoices(
       posts: pub?.posts ?? 0,
       announced: pub?.archived ?? 0,
       waiting: waiting.rows.find((w) => w.channel_key === key)?.n ?? 0,
+      older: waiting.rows.find((w) => w.channel_key === key)?.older ?? 0,
     });
   }
   // A stored tick no bot holds a channel for stays visible until the operator removes it.
@@ -150,6 +158,7 @@ export async function channelChoices(
       posts: pub?.posts ?? 0,
       announced: pub?.archived ?? 0,
       waiting: 0,
+      older: 0,
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
@@ -168,6 +177,16 @@ export const STEPS_FORM = 'stream-steps';
 const stepButton = (value: string, label: string): SafeHtml =>
   html`<button type="submit" form="${STEPS_FORM}" name="step" value="${value}" class="bt b2">${symbolFor(label)}${label}</button>`;
 const count = (n: number, one: string, many: string): string => `${String(n)} ${n === 1 ? one : many}`;
+
+/**
+ * Switching a group on, here as on the bridge's own page: where posts from before would go out with it,
+ * their number stands on the button, and a second one leaves them out.
+ */
+const switchOn = (what: 'carry' | 'resume', id: string, older: number, label: string): SafeHtml =>
+  older === 0
+    ? stepButton(`${what}:${id}`, label)
+    : html`${stepButton(`${what}:${id}`, `${label}, with ${count(older, 'older post', 'older posts')}`)}
+        ${stepButton(`${what}-next:${id}`, `${label}, from the next post on`)}`;
 
 /**
  * One thing a chosen channel still needs, with the step that settles it on the spot.
@@ -263,7 +282,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
   const groupName = (groupId: number): string =>
     f.rooms.find((r) => r.records.some((rec) => rec.groupId === groupId))?.displayName ?? `a group whose name was not kept (group ${String(groupId)})`;
   // What the step that was just pressed made true, read off the channel as it is NOW.
-  const pressed = f.done !== undefined && f.done.slice(f.done.indexOf(':') + 1) === id ? f.done.slice(0, f.done.indexOf(':')) : null;
+  const pressed = f.done !== undefined && f.done.slice(f.done.indexOf(':') + 1) === id ? f.done.slice(0, f.done.indexOf(':')).replace(/-next$/, '') : null;
   const first = c.carried[0];
   const done: SafeHtml[] = [];
   if (pressed === 'publish' && c.published) {
@@ -272,7 +291,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
         at('done'),
         `Done: ${c.name} is public now`,
         `Anybody can read every post of it that a group has heard or will hear, in this stream and in the announcements alone.${
-          c.carried.length === 0 ? ' Nothing appears until it is also carried into a group.' : ''
+          c.carried.length === 0 ? ' Nothing appears until it also goes into a group.' : ''
         }`,
       ),
     );
@@ -280,7 +299,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
     done.push(
       doneLine(
         at('done'),
-        pressed === 'carry' ? `Done: ${c.name} is carried into ${groupName(first.destGroupId)} now` : `Done: carrying ${c.name} is switched on again`,
+        `Done: ${c.name} goes into ${groupName(first.destGroupId)} now`,
         `She announces its posts in the chat of ${groupName(first.destGroupId)}, ${rhythmWords(first)}. A post stands in this stream once it was announced there${
           c.published ? '.' : ', and once the channel is public.'
         }`,
@@ -339,28 +358,28 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
         needs.push(
           need(
             at('carry'),
-            'Not carried into a group: carrying is switched off',
-            `Carrying means that she announces this channel's posts in the chat of ${groupName(c.paused[0].destGroupId)}, ${rhythmWords(c.paused[0])}. That is switched off, and a post reaches the stream only once a group has heard it.`,
-            stepButton(`resume:${id}`, 'Switch carrying on'),
+            `It goes nowhere: ${groupName(c.paused[0].destGroupId)} is switched off for it`,
+            `Switched on, she announces this channel's posts in the chat of ${groupName(c.paused[0].destGroupId)}, ${rhythmWords(c.paused[0])}. A post reaches the stream only once a group has heard it.`,
+            switchOn('resume', id, c.older, 'Switch it on'),
           ),
         );
       } else if (into.length === 0) {
         needs.push(
           need(
             at('carry'),
-            'Not carried into a group yet',
-            'A post reaches the stream once a group has heard it, and the bot is in no group it could carry this channel into.',
+            'It goes into no group yet',
+            'A post reaches the stream once a group has heard it, and the bot is in no group this channel could go into.',
           ),
         );
       } else {
         needs.push(
           need(
             at('carry'),
-            'Not carried into a group yet',
-            html`Carrying means that she announces this channel's posts in the chat of the group you choose, where
+            'It goes into no group yet',
+            html`Switched on, she announces this channel's posts in the chat of the group you choose, where
               its members read them: ${rhythmWords(NEW_PAIRING)}, and none older than
               ${String(NEW_PAIRING.maxAgeHours)} hours. This can be changed afterwards under
-              <a href="/abilities/channel-bridge/mappings">Channel Bridge, Which channel goes where</a>. A post reaches
+              <a href="${channelHref(c)}">Channel Bridge, ${c.name}</a>. A post reaches
               this stream once a group has heard it.${c.waiting > 0
                 ? ` ${count(c.waiting, 'post is', 'posts are')} waiting.`
                 : ''}
@@ -369,7 +388,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
                 : 'This makes nothing public.'}`,
             html`<div class="rc rc-free st-carry">
               <span class="fw"
-                ><select class="fd" name="into:${id}" form="${STEPS_FORM}" aria-label="Group to carry ${c.name} into">
+                ><select class="fd" name="into:${id}" form="${STEPS_FORM}" aria-label="Group ${c.name} goes into">
                   ${into.map(
                     (d) =>
                       html`<option value="${d.value}" data-face="${f.faces.mark([d.id], d.name).src ?? ''}" data-letter="${f.faces.mark([d.id], d.name).letter}" ${d === chosen ? raw('selected') : ''}>
@@ -378,7 +397,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
                   )}
                 </select></span
               >
-              ${stepButton(`carry:${id}`, 'Carry it into this group')}
+              ${switchOn('carry', id, c.older, 'Switch this group on')}
             </div>`,
           ),
         );
@@ -412,7 +431,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
         : html`${count(c.posts, 'post', 'posts')} in this stream${c.anonymised ? ', without the name of the channel' : ''}.
           ${c.posts === 0 ? 'The first one appears after the next announcement in the group.' : ''} How often it is
           announced is set under
-          <a href="/abilities/channel-bridge/mappings">Channel Bridge, Which channel goes where</a>, whether it is public
+          <a href="${channelHref(c)}">Channel Bridge, ${c.name}, Details</a>, whether it is public
           under <a href="/publishing/announcements">Announcements block</a>.`;
   } else if (c.joined === 'unfinished' || c.joined === 'gone') {
     state = html`Not chosen. ${STATE_WORDS[c.joined]}, so it could show nothing new. Connect it again under
@@ -421,12 +440,12 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
     state = html`Not chosen. ${STATE_WORDS.connecting}: ${BRIDGE} says when it is done.`;
   } else {
     const missing = [
-      ...(c.carried.length > 0 ? [] : ['to be carried into a group']),
+      ...(c.carried.length > 0 ? [] : ['to go into a group']),
       ...(c.published ? [] : ['to be made public']),
     ];
     state =
       missing.length === 0
-        ? 'Not chosen. It is carried into a group and public, so its posts would stand in this stream as soon as it is chosen and saved.'
+        ? 'Not chosen. It goes into a group and is public, so its posts would stand in this stream as soon as it is chosen and saved.'
         : `Not chosen. Before its posts can appear it still needs ${missing.join(' and ')}. Choose it and save: each step is then offered right here.`;
   }
 
@@ -554,7 +573,7 @@ export async function moveToChannels(
   return { settings: { ...settings, groupIds, channelIds: [...new Set([...settings.channelIds, id])].sort() } };
 }
 
-/** Carry, switch carrying on, or make public. Returns why nothing was done, or null. */
+/** Switches a group on for a channel, or makes it public. Returns why nothing was done, or null. */
 export async function channelStep(
   db: Queryable,
   rooms: readonly Room[],
@@ -564,7 +583,9 @@ export async function channelStep(
   actor: string,
 ): Promise<string | null> {
   const at = stepName.indexOf(':');
-  const what = stepName.slice(0, at);
+  // `-next` leaves out the posts from before.
+  const what = stepName.slice(0, at).replace(/-next$/, '');
+  const fromNext = stepName.slice(0, at).endsWith('-next') ? new Date() : null;
   let id = stepName.slice(at + 1);
   if (id.startsWith('new:')) id = (await channelTicks(db, rooms, [id]))[0] ?? '';
   const c = (await channelChoices(db, rooms, instance.settings, () => true)).find((x) => x.publicId === id);
@@ -582,10 +603,12 @@ export async function channelStep(
   }
   if (what === 'resume') {
     for (const m of c.paused) {
+      if (fromNext !== null) await leaveOutUntil(db, m.id, fromNext);
       await setBridgeMappingEnabled(db, m.id, true);
+      if (fromNext !== null) await settleLeftOut(db, m.id);
       await writeAudit(db, actor, 'bridge.mapping.toggle', `mapping:${String(m.id)}`, { enabled: true });
     }
-    return c.paused.length > 0 ? null : `Carrying "${c.name}" was not switched off.`;
+    return c.paused.length > 0 ? null : `"${c.name}" goes into its group already.`;
   }
   if (what === 'carry') {
     const to = typeof into === 'string' ? /^(\d{1,15}):(\d{1,15})$/.exec(into) : null;
@@ -596,11 +619,13 @@ export async function channelStep(
     const live = rooms.flatMap((r) => r.records).filter((r) => r.current);
     const source =
       holders.find((h) => live.some((r) => r.botProfileId === h.botProfileId && r.groupId === h.groupId)) ?? holders[0];
-    if (!to || !source) return 'No group was chosen, so nothing is carried.';
+    if (!to || !source) return 'No group was chosen, so nothing was switched on.';
     if (c.carried.some((m) => m.botProfileId === botProfileId && m.destGroupId === destGroupId)) return null;
     const off = c.paused.find((m) => m.botProfileId === botProfileId && m.destGroupId === destGroupId);
     if (off) {
+      if (fromNext !== null) await leaveOutUntil(db, off.id, fromNext);
       await setBridgeMappingEnabled(db, off.id, true);
+      if (fromNext !== null) await settleLeftOut(db, off.id);
       await writeAudit(db, actor, 'bridge.mapping.toggle', `mapping:${String(off.id)}`, { enabled: true });
       return null;
     }
@@ -612,14 +637,16 @@ export async function channelStep(
     );
     if (refusal !== null) return refusalText(refusal);
     if (!destinations(c, rooms).some((d) => d.value === into)) {
-      return 'The bot is not in that group, so nothing is carried into it.';
+      return 'The bot is not in that group, so nothing can go into it.';
     }
     const mapping = await insertBridgeMapping(db, {
       botProfileId,
       sourceGroupId: source.groupId,
       destGroupId,
       ...NEW_PAIRING,
+      startsAfter: fromNext,
     });
+    if (fromNext !== null) await settleLeftOut(db, mapping);
     await writeAudit(db, actor, 'bridge.mapping.create', `mapping:${String(mapping)}`, {
       botProfileId,
       sourceGroupId: source.groupId,

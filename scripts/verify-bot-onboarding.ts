@@ -300,7 +300,7 @@ async function main(): Promise<void> {
 
   check('setup page renders', page.statusCode === 200);
   check('the page is called Bot setup', /<h1[^>]*>\s*Bot setup\s*<\/h1>/.test(page.body));
-  check('the way to a new bot is visible', /<a class="bt b2" href="\/engine\/bot-setup\?new=1">New bot<\/a>/.test(page.body));
+  check('the way to a new bot is visible', /<a class="bt b1 solid add" href="\/engine\/bot-setup\?new=1" data-add="new-bot">/.test(page.body));
   check(
     'the page says which bot it is setting up',
     page.body.includes('This bot: ') && page.body.includes('You are setting up'),
@@ -328,6 +328,8 @@ async function main(): Promise<void> {
     url: '/engine/bot-setup?new=1',
     headers: { cookie: session },
   });
+  // What adds a bot stands in the page unseen, in the full screen; it is no part of what sets this one up.
+  const seen = page.body.split('data-add-screen')[0] ?? '';
   const createWizards = (wizardPage.body.match(/value="create-profile"/g) ?? []).length;
   const renderedSteps = (wizardPage.body.match(/data-setup-step="/g) ?? []).length;
   check(
@@ -335,8 +337,8 @@ async function main(): Promise<void> {
     wizardPage.statusCode === 200 &&
       createWizards === 1 &&
       renderedSteps === 4 &&
-      !page.body.includes('data-setup-step="') &&
-      !page.body.includes('value="create-profile"'),
+      !seen.includes('data-setup-step="') &&
+      !seen.includes('value="create-profile"'),
   );
   const editForms = (page.body.match(/value="update-profile"/g) ?? []).length;
   check(

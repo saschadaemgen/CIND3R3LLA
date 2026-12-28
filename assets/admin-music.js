@@ -192,11 +192,20 @@
     }).then(function () {
       if (failed.length === 0) {
         // The page says what is still to do: a track in the library is not played yet.
-        window.location.assign('/abilities/music?added=' + added + '#tracks');
+        submit.disabled = false;
+        say('');
+        var said = added === 1 ? 'Added' : added + ' tracks added';
+        var to = '/abilities/music?added=' + added + '#tracks';
+        if (!window.Panel) window.location.assign(to);
+        else {
+          window.Panel.closeScreen().then(function () {
+            window.Panel.readAgain(to, { say: said }, form);
+          });
+        }
         return;
       }
       submit.disabled = false;
-      say(added + ' added. Not added: ' + failed.join('; ') + '. Reload the page to see what arrived.', true);
+      say(added + ' added. Not added: ' + failed.join('; ') + (added > 0 ? '. What arrived is in the list behind this.' : '.'), true);
     }).catch(function (err) {
       submit.disabled = false;
       say(err && err.message ? err.message : 'Nothing was sent.', true);

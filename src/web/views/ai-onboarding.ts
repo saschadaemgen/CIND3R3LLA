@@ -74,6 +74,7 @@ import { botIdentity, type BotIdentityFacts } from '../../profiles/bot-identity.
 import { listSettingOverridesForBot } from '../../db/interaction-overrides.js';
 import { resolveSelectedBot } from '../selected-bot.js';
 import { serviceDown } from './bots.js';
+import { addButton, addPage, addScreen, type Adder } from '../panel/add.js';
 import { escapeHtml, html, page, raw, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
 import {
@@ -81,7 +82,6 @@ import {
   factList,
   field,
   fmtDate,
-  linkButton,
   notice,
   pageHead,
   row,
@@ -411,7 +411,7 @@ function wizardStep(
  * constant that compiles in the mode browsers use (D-164); and a button the script has
  * switched off looks switched off, because the panel styles `:disabled`.
  */
-function wizard(csrf: string, input: BotCreationInput, returnTo: string, cancelHref: string): SafeHtml {
+function wizard(csrf: string, input: BotCreationInput, returnTo: string, cancelHref: string | null): SafeHtml {
   const name = wizardStep(0, 'What it is called, what wakes it, and the key its record is filed under.', {
     rows: [
     row({
@@ -532,7 +532,7 @@ function wizard(csrf: string, input: BotCreationInput, returnTo: string, cancelH
     true,
   );
 
-  return html`<form method="post" action="/ai/onboarding" class="wz bleed" data-setup-form>
+  return html`<form method="post" action="/ai/onboarding" class="wz bleed" data-setup-form data-done="Added">
     <input type="hidden" name="_csrf" value="${csrf}" />
     <input type="hidden" name="action" value="create-profile" />
     ${returnTo !== '' ? html`<input type="hidden" name="returnTo" value="${returnTo}" />` : ''}
@@ -548,14 +548,34 @@ function wizard(csrf: string, input: BotCreationInput, returnTo: string, cancelH
       Nothing is sent to SimpleX yet: a bot that is started with the service gets its SimpleX profile at
       the next start of the service, and its contact address when you ask for one on this page afterwards.
     </p>
-    <div class="sa">
+    <div class="errw"><p class="err" role="alert" data-add-error></p></div>
+    <div class="do">
       <button type="button" class="bt b2 wz-js" data-setup-back hidden>Back</button>
-      <button type="button" class="bt b1 wz-js" data-setup-next>Continue</button>
-      <button type="submit" class="bt b1" data-setup-finish>${symbolFor('Create the bot')}Create the bot</button>
-      <a class="tb" href="${cancelHref}">Cancel</a>
-      <span class="mut sm wz-js" data-setup-step-label aria-live="polite"></span>
+      <button type="button" class="bt b1 solid wz-js" data-setup-next>Continue</button>
+      <button type="submit" class="bt b1 solid" data-setup-finish>Add this bot</button>
+      ${cancelHref === null
+        ? html`<button type="button" class="bt b2" data-add-close>Cancel</button>`
+        : html`<a class="bt b2" href="${cancelHref}">Cancel</a>`}
     </div>
+    <p class="fs-lbl mut sm wz-js" data-setup-step-label aria-live="polite"></p>
   </form>`;
+}
+
+/** The one screen that adds a bot, on Bot setup and on System, Bots. */
+export function botAdder(csrf: string, returnTo: string, input: BotCreationInput = defaults(), cancelHref: string | null = null): Adder {
+  return {
+    id: 'new-bot',
+    label: 'Add a bot',
+    lead: 'Four steps. Only the first asks for something you must fill in; everything can be changed afterwards.',
+    page: 'engine:bot-setup',
+    at: '/engine/bot-setup',
+    own: `/engine/bot-setup?new=1${returnTo === '' ? '' : `&returnTo=${encodeURIComponent(returnTo)}`}`,
+    action: '/ai/onboarding',
+    csrf,
+    save: 'Add this bot',
+    form: wizard(csrf, input, returnTo, cancelHref),
+    wide: true,
+  };
 }
 
 /* ── One bot: where it stands ──────────────────────────────────────────── */
@@ -1424,24 +1444,14 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
       input.slug = text(req.query.slug).slice(0, 63);
       const cancel = returnTo !== '' ? returnTo : selected === undefined ? '/system/bots' : '/engine/bot-setup';
       return page({
-        title: 'New bot',
+        title: 'Add a bot',
         active: 'engine:bot-setup',
         csrfToken: csrf,
         head: scripts,
-        body: html`${pageHead('engine:bot-setup', {
-          title: 'New bot',
-          purpose:
-            'Create a bot in four steps. Only the first asks for something you must fill in; everything can be changed afterwards.',
-          ...(selected === undefined ? {} : { back: { href: '/engine/bot-setup', label: 'Bot setup' } }),
-        })}
-        ${req.query.error
-          ? notice(
-              'warn',
-              'The bot was not created',
-              `${req.query.error} Nothing was stored. A character you had written has to be entered again.`,
-            )
-          : ''}
-        ${wizard(csrf, input, returnTo, cancel)}`,
+        body: addPage(
+          botAdder(csrf, returnTo, input, cancel),
+          req.query.error ? `${req.query.error} Nothing was stored. A character you had written has to be entered again.` : undefined,
+        ),
       });
     }
 
@@ -1474,18 +1484,18 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
       body: html`${pageHead('engine:bot-setup', {
         purpose:
           'Create a bot, step by step, and bring the one you are editing into a group: its contact address, its contact requests, its group invitations, its name and its picture.',
+        add: addButton(botAdder(csrf, '')),
       })}
       ${req.query.error ? notice('warn', 'That did not work', req.query.error) : ''}
       ${req.query.saved ? notice('ok', savedMessage(req.query.saved)) : ''}
       <div class="sa">
-        ${linkButton('/engine/bot-setup?new=1', 'New bot')}
         ${textLink('/system/bots', profiles.length === 1 ? 'All bots (1)' : `All bots (${String(profiles.length)})`)}
         <span class="mut">You are setting up ${selected.displayName}. Another bot is chosen in the bar at the top.</span>
       </div>
       ${statusSection(selected, hosted, identity)} ${addressSection(selected, csrf, hosted)}
       ${requestsSection(selected, requests, csrf)} ${invitationsSection(selected, invitations, csrf)}
       ${nameSection(selected, csrf)} ${wordsSection(selected, csrf)} ${pictureSection(selected, csrf)}
-      ${endSection(selected, csrf)} ${detailsSection(selected, hosted)}`,
+      ${endSection(selected, csrf)} ${detailsSection(selected, hosted)}${addScreen(botAdder(csrf, ''))}`,
     });
   });
 
@@ -1782,8 +1792,14 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
   app.get<{ Params: { id: string } }>('/ai/onboarding/:id/avatar', async (req, reply) => {
     const profileId = optionalPositiveInteger(req.params.id);
     const profile = (await listBotOnboardingProfiles(ctx.db)).find((p) => p.id === profileId);
-    if (!profile?.avatarPath) return reply.code(404).send('No avatar for that bot.');
     try {
+      if (profile && !profile.avatarPath && ctx.cfg.avatarPath) {
+        // One without a picture of its own wears the deployment's.
+        const image = await loadAvatarDataUri(ctx.cfg.avatarPath);
+        const at = image?.indexOf(',') ?? -1;
+        if (image && at > 0) return await reply.type('image/jpeg').send(Buffer.from(image.slice(at + 1), 'base64'));
+      }
+      if (!profile?.avatarPath) return await reply.code(404).send('No avatar for that bot.');
       // Addressed by bot id, resolved through the guard, and never taken from a query
       // parameter: the same rule the media console follows (CCB-S3-013 §4).
       return await reply
@@ -1797,7 +1813,7 @@ export function registerAiOnboarding(app: FastifyInstance, ctx: ViewContext): vo
       // Configured and unreadable is a fault, not an absence (CCB-S3-023). The boot path
       // raises this to the dashboard; here it is enough that the console says so rather than
       // rendering a broken image and leaving the operator to guess.
-      log.warn(`Bot avatar ${profile.avatarPath} could not be served: ${errorMessage(err)}`);
+      log.warn(`Bot avatar ${profile?.avatarPath ?? ctx.cfg.avatarPath} could not be served: ${errorMessage(err)}`);
       return reply.code(404).send('That image could not be read.');
     }
   });

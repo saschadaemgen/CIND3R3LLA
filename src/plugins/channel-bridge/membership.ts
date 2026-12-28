@@ -12,9 +12,15 @@ import { channelKeyFor } from './origin.js';
 import { listChannelPublications, setChannelPublication } from './publication.js';
 import {
   deleteBridgeChannel,
+  dropWaitingRoutes,
+  insertBridgeMapping,
+  keepRoutes,
   listBridgeChannels,
+  listBridgeMappings,
   renumberBridgeChannel,
+  setBridgeMappingEnabled,
   upsertBridgeChannel,
+  waitingRoutes,
   type BridgeChannel,
 } from './store.js';
 
@@ -103,6 +109,28 @@ export async function noteJoinedChannels(db: Queryable, botProfileId: number, gr
     });
     for (const old of before) await renumberBridgeChannel(db, botProfileId, old.sourceGroupId, g.groupId);
   }
+  await startWaitingRoutes(db, botProfileId, new Set(inNow.map((g) => g.groupId)));
+}
+
+/**
+ * The groups chosen while a channel was being joined, now that the bot is in it (CCB-S6-049). What the
+ * channel had said before that is left out: SimpleX may hand a new member the latest posts, and nobody
+ * asked for those.
+ */
+async function startWaitingRoutes(db: Queryable, botProfileId: number, inNow: ReadonlySet<number>): Promise<void> {
+  const due = (await waitingRoutes(db, botProfileId)).filter((r) => inNow.has(r.sourceGroupId));
+  if (due.length === 0) return;
+  const there = await listBridgeMappings(db, botProfileId);
+  for (const r of due) {
+    const m = there.find((x) => x.sourceGroupId === r.sourceGroupId && x.destGroupId === r.destGroupId);
+    if (m) {
+      if (m.enabled !== r.enabled) await setBridgeMappingEnabled(db, m.id, r.enabled);
+      continue;
+    }
+    const id = await insertBridgeMapping(db, { ...r, botProfileId, startsAfter: r.at });
+    if (!r.enabled) await setBridgeMappingEnabled(db, id, false);
+  }
+  for (const id of new Set(due.map((r) => r.sourceGroupId))) await dropWaitingRoutes(db, botProfileId, id);
 }
 
 /**
@@ -135,6 +163,8 @@ export async function forgetChannel(
   o: {
     botProfileId: number;
     key: string;
+    /** What its short link is known by, so that adding it again finds the groups it went into. */
+    linkKey: string | null;
     groupIds: readonly number[];
     heldByAnother: boolean;
     fromStreams: boolean;
@@ -142,6 +172,13 @@ export async function forgetChannel(
     actor: string;
   },
 ): Promise<Forgotten> {
+  const gone = new Set(o.groupIds);
+  const went = [
+    ...(await listBridgeMappings(db, o.botProfileId)).filter((m) => gone.has(m.sourceGroupId)),
+    ...(await waitingRoutes(db, o.botProfileId)).filter((r) => gone.has(r.sourceGroupId)),
+  ];
+  for (const groupId of o.groupIds) await dropWaitingRoutes(db, o.botProfileId, groupId);
+  await keepRoutes(db, o.botProfileId, { key: o.key, linkKey: o.linkKey }, went.map((r) => ({ ...r, sourceGroupId: null })));
   let pairings = 0;
   for (const groupId of o.groupIds) pairings += (await deleteBridgeChannel(db, o.botProfileId, groupId)).mappings;
 

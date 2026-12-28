@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 311 decisions</strong> — newest first. Highest allocated: <strong>D-312</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 312 decisions</strong> — newest first. Highest allocated: <strong>D-313</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-313 | A channel goes into a group by a switch, and adding something is a screen of its own | IMPLEMENTED |
 | D-312 | The panel changes pages calmly, asks in the button's place, and shows whose channel it is | IMPLEMENTED |
 | D-311 | A channel says its state, is connected again with one press, and is removed without a trace | IMPLEMENTED |
 | D-310 | What reaches a header, a page, the network and a reader of files is decided in one place each | IMPLEMENTED |
@@ -339,6 +340,38 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-313 - A channel goes into a group by a switch, and adding something is a screen of its own
+
+**Status: IMPLEMENTED** (CCB-S6-049, migration 102). The operator set up two pairings, saw the page look as
+before, and did it again: what he had made stood above the form, out of sight, and looked exactly like it.
+
+- **The page shows what is there.** Each channel with its picture, its name and its state, under it every
+  group the bot is in with one switch. "Which channel goes where" is gone; its address leads here. The word
+  "pairing" is gone from the panel, and stays in the code for the row of the table.
+- **A switch that is off keeps its rhythm and its record.** Deleting them is a step of its own under Details.
+- **A post from before never goes out unasked.** `/bridge/switch` answers the first press with the number of
+  posts that would go, and does nothing; the second press brings them or leaves them out. Left out is a time
+  on the mapping (`starts_after`), so the same post can still go into another group, and a post no group is left
+  for ends with a record of its own reason (`left-out`). **Rejected:** dismissing the posts, which would take
+  them from the other groups as well.
+- **What a channel had said before the bot came is left out** when it is added. SimpleX may hand a new member
+  the latest posts. The screen says so in one line.
+- **The link is read before anything is joined.** Its kind stands in it as a letter (`/c#`, `/g#`, `/a#`), so a wrong
+  one is refused at once and without the network; name and picture of a right one come from the core's plan.
+- **The groups of a channel that is not on the list are kept in a table of their own**: those chosen while it is
+  being joined, and those it went into before it was removed. The mapping cannot hold them, because it needs the
+  channel's record. The channel is known there by a hash of its short link, because the long one can differ.
+- **Adding is one part for the whole panel** (`web/panel/add.ts`): one filled button in the page's head, a full
+  screen that unfolds from it, and `?add=1` as a page of its own without a script. Everything in it stands in
+  the middle of the window, across and down. **Rejected:** a panel at the side, because then what is there and
+  what is being set up stand beside each other again.
+- **After any step the page is read again and stands where it stood.** What was not there before is found by
+  comparing the page with itself, slides in and lights up once, with the word about it beside it. **Rejected:**
+  every route saying what it changed: 90 routes would have to, and the next one would forget.
+- **Leaving with something unsaved asks in the save bar.** Closing the tab is the browser's to ask about.
+
 ---
 
 ### D-312 - The panel changes pages calmly, asks in the button's place, and shows whose channel it is

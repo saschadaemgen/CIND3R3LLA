@@ -2126,3 +2126,13 @@ person would have been written to.
   answer. The sign-in, the token and the passkey are the protection.
 - `/media/source/<hash>` gives the picture of any channel or group, public or not, to a signed-in session only.
   The hash is of the record's key and says nothing about it.
+
+## Reading a pasted link, and what is kept of a removed channel (CCB-S6-049, D-313)
+
+- `/bridge/look` asks the core what a link is and joins nothing. The link is in the body, with the session and
+  the token checked, and in no address and no log line. The name that comes back is somebody else's text and is
+  set as text; the picture is drawn anew as a small JPEG without metadata before a browser gets it.
+- Of a removed channel are kept: a hash of its link, the numbers of the groups it went into, and their rhythm.
+  No name and no link. The hash cannot be turned back into the link, which would let anybody in.
+- A plain form of the panel is sent by its script now. The session, the token and the passkey are asked for on the
+  server as before; without a script the same forms go the plain way.

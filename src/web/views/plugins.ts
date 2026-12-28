@@ -26,6 +26,7 @@
  */
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { addButton, addPage, addScreen, type Adder } from '../panel/add.js';
 import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
@@ -531,7 +532,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
 
   /* ── Crypto Prices ───────────────────────────────────────────────────── */
 
-  app.get<{ Querystring: { saved?: string; error?: string; pins?: string; bot?: string } }>(
+  app.get<{ Querystring: { saved?: string; error?: string; pins?: string; bot?: string; add?: string } }>(
     '/abilities/crypto-prices',
     async (req, reply) => {
       const csrf = req.session?.csrfToken ?? '';
@@ -664,7 +665,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
             : table(
                 ['Symbol', 'Coin', 'Chain and contract', 'Its name at each provider', 'How it came about', 'Last used', ''],
                 mappings.map(
-                  (m) => html`<tr>
+                  (m) => html`<tr id="coin-${String(m.id)}">
                     <td><strong>${m.symbol}</strong> ${m.locked ? tag('locked') : ''}</td>
                     <td>${m.displayName}</td>
                     <td class="mut sm ab-brk">${m.chain ?? 'none'}${m.contract ? html`<br />${m.contract}` : ''}</td>
@@ -706,13 +707,18 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
               ),
       });
 
-      const addPin = section({
-        title: 'Pin a coin yourself',
+      const adder: Adder = {
         id: 'pin',
-        scope: 'all',
-        purpose:
+        label: 'Add a coin',
+        page: 'abilities:crypto-prices',
+        at: '/abilities/crypto-prices',
+        lead:
           'Says which coin a symbol means, or replaces what a symbol is pinned to now. Fill in what identifies the coin: its name at a provider, or its chain and contract.',
-        form: { action, csrf, hidden: { section: 'mapping-add' }, action_only: true, save: 'Pin this coin' },
+        action,
+        csrf,
+        hidden: { section: 'mapping-add' },
+        save: 'Pin this coin',
+        done: 'Pinned',
         rows: [
           row({
             label: 'Symbol',
@@ -751,7 +757,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
             control: field.toggle('locked', true, { value: 'on' }),
           }),
         ],
-        advanced: [
+        more: [
           row({
             label: 'Decimal places',
             id: 'pin-decimals',
@@ -759,7 +765,11 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
             control: field.number('decimals', 8, { min: 0, max: 18, unit: 'places' }),
           }),
         ],
-      });
+      };
+      if (req.query.add !== undefined) {
+        reply.type('text/html');
+        return page({ title: adder.label, active: 'abilities:crypto-prices', csrfToken: csrf, body: addPage(adder, req.query.error) });
+      }
 
       const providerRows: SafeHtml[] = [];
       const providerAdvanced: SafeHtml[] = [];
@@ -904,7 +914,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
         active: 'abilities:crypto-prices',
         csrfToken: csrf,
         botSwitcher: { ...selection, returnTo: '/abilities/crypto-prices' },
-        body: html`${pageHead('abilities:crypto-prices')}${flash(req.query)}${state}${answering}${meaning}${pinned}${addPin}${sources}${answers}`,
+        body: html`${pageHead('abilities:crypto-prices', { add: addButton(adder) })}${flash(req.query)}${state}${answering}${meaning}${pinned}${sources}${answers}${addScreen(adder)}`,
       });
     },
   );
@@ -986,7 +996,7 @@ export function registerPlugins(app: FastifyInstance, ctx: ViewContext): void {
       return reply.redirect(`${pageAt}?saved=1${anchor}`);
     } catch (err) {
       const message = failureText('saving an ability', err);
-      return reply.redirect(`${pageAt}?error=${encodeURIComponent(message)}`);
+      return reply.redirect(`${pageAt}?${section === 'mapping-add' ? 'add=1&' : ''}error=${encodeURIComponent(message)}`);
     }
   });
 

@@ -311,7 +311,7 @@ async function main(): Promise<void> {
   page = await admin.get(at);
   let lines = part(page, 'Channels in this stream');
   check('every step button belongs to the steps form, which says it is a step and carries the token', stepButtons(page).length >= 2 && stepButtons(page).every((b) => b.includes('form="stream-steps"')) && stepsForm(page).includes(`action="${url}"`) && stepsForm(page).includes('name="part" value="step"') && /name="_csrf" value="[a-f0-9]{64}"/.test(stepsForm(page)) && page.indexOf('id="stream-steps"') > page.indexOf(`action="${url}"`));
-  check('ticked: both missing steps are said and offered on the spot', lines.includes('Not carried into a group yet') && lines.includes(`value="carry:${crier}"`) && lines.includes('Not public yet') && lines.includes(`value="publish:${crier}"`));
+  check('ticked: both missing steps are said and offered on the spot', lines.includes('It goes into no group yet') && lines.includes(`value="carry:${crier}"`) && lines.includes('Not public yet') && lines.includes(`value="publish:${crier}"`));
   check('nothing was made public or carried by ticking', (await n('SELECT count(*) AS n FROM cinderella_bridge_mappings')) === 0 && (await n('SELECT count(*) AS n FROM cinderella_bridge_channel_publication WHERE channel_key = $1 AND publish', [crierKey])) === 0);
   check('the bridge is off for this bot, and that is said', lines.includes('switched off for this bot'));
   await db.query(`INSERT INTO cinderella_plugin_overrides (bot_profile_id, plugin_id, setting_key, value) VALUES ($1, 'channel-bridge', 'enabled', 'true'::jsonb)`, [bot]);
@@ -321,7 +321,7 @@ async function main(): Promise<void> {
   check('carried into the group of this stream by one press, and what else was typed is saved', maps.length === 1 && maps[0]?.sourceGroupId === CRIER && maps[0].destGroupId === DEMO && (await getEmbedInstance(db, fresh.id))?.name === 'Renamed on the way');
   page = await admin.get(at);
   lines = part(page, 'Channels in this stream');
-  check('that step is gone, the other stays, and carrying made nothing public', !lines.includes('Not carried') && lines.includes('Not public yet') && (await n('SELECT count(*) AS n FROM cinderella_bridge_channel_publication WHERE channel_key = $1 AND publish', [crierKey])) === 0);
+  check('that step is gone, the other stays, and carrying made nothing public', !lines.includes('It goes into no group') && lines.includes('Not public yet') && (await n('SELECT count(*) AS n FROM cinderella_bridge_channel_publication WHERE channel_key = $1 AND publish', [crierKey])) === 0);
   // As the page's own button sends it: the steps form alone, with nothing of the settings.
   const untouched = JSON.stringify(await stored());
   await admin.send(url, { _csrf: /name="_csrf" value="([a-f0-9]{64})"/.exec(page)?.[1] ?? '', part: 'step', step: `publish:${crier}` });
@@ -336,7 +336,7 @@ async function main(): Promise<void> {
   check('a channel can never be the group to carry into', (await listBridgeMappings(db)).length === 1);
   await db.query('UPDATE cinderella_bridge_mappings SET enabled = FALSE');
   page = await admin.get(at);
-  check('switched off carrying is said', part(page, 'Channels in this stream').includes('carrying is switched off'));
+  check('a group that is switched off is said, by its name', /It goes nowhere: [^<]+ is switched off for it/.test(part(page, 'Channels in this stream')) && !/pairing|goes where/i.test(page));
   await admin.save(url, page, { step: `resume:${crier}` });
   check('and switched on again here', (await listBridgeMappings(db))[0]?.enabled === true);
   page = await admin.get(at);

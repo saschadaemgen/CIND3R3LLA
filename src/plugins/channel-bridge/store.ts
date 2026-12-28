@@ -42,6 +42,8 @@ export interface BridgeMapping {
   maxRepeats: number;
   lastSentAt: Date | null;
   createdAt: Date;
+  /** A post from then or before does not go into this group (migration 102). Null: nothing is left out. */
+  startsAfter: Date | null;
 }
 
 // 'swept' is the retention tombstone (CCB-S5-064, migration 077): the file is gone, the
@@ -55,7 +57,7 @@ export interface BridgePostRow extends PendingPost {
   itemId: number;
   deletedAt: Date | null;
   firstSeenAt: Date;
-  resolution: PostResolution | 'loop-refused' | null;
+  resolution: PostResolution | 'loop-refused' | 'left-out' | null;
   mediaPath: string | null;
   mediaMime: string | null;
   mediaSize: number | null;
@@ -77,7 +79,7 @@ export interface BridgeForward {
   messageId: number | null;
 }
 
-export type SuppressionReason = 'aged-out' | 'dismissed' | 'loop-refused';
+export type SuppressionReason = 'aged-out' | 'dismissed' | 'loop-refused' | 'left-out';
 
 /* ── channels ─────────────────────────────────────────────────────────────── */
 
@@ -234,6 +236,7 @@ export async function renumberBridgeChannel(
 ): Promise<void> {
   if (from === to) return;
   const ids = [botProfileId, from, to];
+  await db.query('UPDATE cinderella_bridge_kept_routes SET source_group_id = $3 WHERE bot_profile_id = $1 AND source_group_id = $2', ids);
   await db.query(
     `INSERT INTO cinderella_bridge_channels
        (bot_profile_id, source_group_id, channel_name, link, channel_key, first_seen_at, last_post_at)
@@ -275,6 +278,7 @@ interface MappingRow {
   max_repeats: number;
   last_sent_at: string | Date | null;
   created_at: string | Date;
+  starts_after: string | Date | null;
 }
 
 function mapMapping(r: MappingRow): BridgeMapping {
@@ -290,6 +294,7 @@ function mapMapping(r: MappingRow): BridgeMapping {
     maxRepeats: r.max_repeats,
     lastSentAt: r.last_sent_at === null ? null : new Date(r.last_sent_at),
     createdAt: new Date(r.created_at),
+    startsAfter: r.starts_after ? new Date(r.starts_after) : null,
   };
 }
 
@@ -301,6 +306,7 @@ export interface NewMapping {
   messageCount: number | null;
   maxAgeHours: number;
   maxRepeats: number;
+  startsAfter?: Date | null;
 }
 
 /**
@@ -313,8 +319,8 @@ export async function insertBridgeMapping(db: Queryable, m: NewMapping): Promise
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO cinderella_bridge_mappings
        (bot_profile_id, source_group_id, dest_group_id,
-        interval_minutes, message_count, max_age_hours, max_repeats)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
+        interval_minutes, message_count, max_age_hours, max_repeats, starts_after)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING id`,
     [
       m.botProfileId,
@@ -324,6 +330,7 @@ export async function insertBridgeMapping(db: Queryable, m: NewMapping): Promise
       m.messageCount,
       m.maxAgeHours,
       m.maxRepeats,
+      m.startsAfter ?? null,
     ],
   );
   return Number(rows[0]?.id);
@@ -363,6 +370,14 @@ export async function setBridgeMappingEnabled(
   return result.rowCount === 1;
 }
 
+/** Leaves out every post from then or before, for this group alone. Never moves back. */
+export async function leaveOutUntil(db: Queryable, id: number, until: Date): Promise<void> {
+  await db.query(
+    `UPDATE cinderella_bridge_mappings SET starts_after = GREATEST(starts_after, $2), updated_at = now() WHERE id = $1`,
+    [id, until],
+  );
+}
+
 export async function updateBridgeMappingCadence(
   db: Queryable,
   id: number,
@@ -393,6 +408,118 @@ export async function setMappingLastSent(db: Queryable, id: number, at: Date): P
     `UPDATE cinderella_bridge_mappings SET last_sent_at = $2, updated_at = now() WHERE id = $1`,
     [id, at],
   );
+}
+
+/* ── the groups of a channel that is not on the list (migration 102) ──────── */
+
+export interface KeptRoute {
+  destGroupId: number;
+  enabled: boolean;
+  /** Set while the channel is being joined: the number of the record it is joined on. */
+  sourceGroupId: number | null;
+  intervalMinutes: number | null;
+  messageCount: number | null;
+  maxAgeHours: number;
+  maxRepeats: number;
+  at: Date;
+}
+
+interface KeptRow extends Omit<MappingRow, 'source_group_id' | 'id' | 'last_sent_at' | 'created_at' | 'starts_after'> {
+  source_group_id: string | number | null;
+  at: string | Date;
+}
+
+const mapKept = (r: KeptRow): KeptRoute => ({
+  destGroupId: Number(r.dest_group_id),
+  enabled: r.enabled,
+  sourceGroupId: r.source_group_id === null ? null : Number(r.source_group_id),
+  intervalMinutes: r.interval_minutes,
+  messageCount: r.message_count,
+  maxAgeHours: r.max_age_hours,
+  maxRepeats: r.max_repeats,
+  at: new Date(r.at),
+});
+
+/** How a channel is known that has no record yet: by its key, by its short link, or by both. */
+export interface ChannelIdentity {
+  key: string;
+  linkKey: string | null;
+}
+
+/** Where a channel went before it was removed, or goes once it is joined. */
+export async function keptRoutes(db: Queryable, botProfileId: number, c: ChannelIdentity): Promise<KeptRoute[]> {
+  const { rows } = await db.query<KeptRow>(
+    `SELECT * FROM cinderella_bridge_kept_routes
+      WHERE bot_profile_id = $1 AND (channel_key = $2 OR (link_key IS NOT NULL AND link_key = $3))
+      ORDER BY dest_group_id, at DESC`,
+    [botProfileId, c.key, c.linkKey],
+  );
+  return rows.map(mapKept).filter((r, i, all) => all.findIndex((x) => x.destGroupId === r.destGroupId) === i);
+}
+
+/** Every group that waits for a joining of this bot. */
+export async function waitingRoutes(db: Queryable, botProfileId: number): Promise<(KeptRoute & { sourceGroupId: number })[]> {
+  const { rows } = await db.query<KeptRow>(
+    'SELECT * FROM cinderella_bridge_kept_routes WHERE bot_profile_id = $1 AND source_group_id IS NOT NULL ORDER BY dest_group_id',
+    [botProfileId],
+  );
+  return rows.map(mapKept) as (KeptRoute & { sourceGroupId: number })[];
+}
+
+/** Puts these in the place of whatever was kept of the channel. */
+export async function keepRoutes(
+  db: Queryable,
+  botProfileId: number,
+  c: ChannelIdentity,
+  routes: readonly Omit<KeptRoute, 'at'>[],
+): Promise<void> {
+  await db.query(
+    `DELETE FROM cinderella_bridge_kept_routes
+      WHERE bot_profile_id = $1 AND (channel_key = $2 OR (link_key IS NOT NULL AND link_key = $3))`,
+    [botProfileId, c.key, c.linkKey],
+  );
+  for (const r of routes) {
+    await db.query(
+      `INSERT INTO cinderella_bridge_kept_routes
+         (bot_profile_id, channel_key, link_key, source_group_id, dest_group_id, enabled,
+          interval_minutes, message_count, max_age_hours, max_repeats)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (bot_profile_id, channel_key, dest_group_id) DO NOTHING`,
+      [botProfileId, c.key, c.linkKey, r.sourceGroupId, r.destGroupId, r.enabled, r.intervalMinutes, r.messageCount, r.maxAgeHours, r.maxRepeats],
+    );
+  }
+}
+
+/** Switches a group of a channel that is still being joined. */
+export async function setWaitingRoute(
+  db: Queryable,
+  o: { botProfileId: number; sourceGroupId: number; destGroupId: number; enabled: boolean } & Pick<KeptRoute, 'intervalMinutes' | 'messageCount' | 'maxAgeHours' | 'maxRepeats'>,
+): Promise<void> {
+  await db.query(
+    `INSERT INTO cinderella_bridge_kept_routes
+       (bot_profile_id, channel_key, source_group_id, dest_group_id, enabled,
+        interval_minutes, message_count, max_age_hours, max_repeats)
+     VALUES ($1, COALESCE((SELECT channel_key FROM cinderella_bridge_kept_routes
+                            WHERE bot_profile_id = $1 AND source_group_id = $3 LIMIT 1), $2),
+             $3, $4, $5, $6, $7, $8, $9)
+     ON CONFLICT (bot_profile_id, channel_key, dest_group_id) DO UPDATE
+       SET enabled = EXCLUDED.enabled, source_group_id = EXCLUDED.source_group_id`,
+    [
+      o.botProfileId,
+      `joining:${String(o.sourceGroupId)}`,
+      o.sourceGroupId,
+      o.destGroupId,
+      o.enabled,
+      o.intervalMinutes,
+      o.messageCount,
+      o.maxAgeHours,
+      o.maxRepeats,
+    ],
+  );
+}
+
+export async function dropWaitingRoutes(db: Queryable, botProfileId: number, sourceGroupId: number): Promise<void> {
+  await db.query('DELETE FROM cinderella_bridge_kept_routes WHERE bot_profile_id = $1 AND source_group_id = $2', [botProfileId, sourceGroupId]);
 }
 
 /* ── posts ────────────────────────────────────────────────────────────────── */
@@ -575,7 +702,7 @@ export async function getBridgePost(db: Queryable, id: number): Promise<BridgePo
 export async function resolveBridgePost(
   db: Queryable,
   postId: number,
-  resolution: PostResolution | 'loop-refused',
+  resolution: PostResolution | 'loop-refused' | 'left-out',
   suppressed: boolean,
   mappingId: number | null,
 ): Promise<void> {

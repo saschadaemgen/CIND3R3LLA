@@ -87,6 +87,7 @@ import {
 import { resolveSelectedBot } from '../selected-bot.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
 import { previewIdentityFor, previewPersonality } from '../preview-personality.js';
+import { addButton, addPage, addScreen, type Adder } from '../panel/add.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
 import {
@@ -975,6 +976,182 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
     };
   };
 
+  /**
+   * Enacting a law (CCB-S4-051, D-153).
+   *
+   * Every field is ASKED FOR rather than defaulted, because each one is a decision the
+   * operator would otherwise discover later: an id he cannot change, a place that decides
+   * which replies are given it, a position that decides how much weight it carries against
+   * the model's trained habits. So none of them is under an "Advanced" here.
+   */
+  const lawAdder = (csrf: string, q: Record<string, string | undefined>, rules: PromptRuleSet, chapters: Awaited<ReturnType<typeof listRecitalChapters>>): Adder => {
+    const families = ruleFamilies(chapters);
+    const highest = rules.reduce((n, r) => Math.max(n, r.ord), 0);
+    // What the form was holding when a preview or a refusal sent the operator back to it.
+    const held = {
+      lane: (PROMPT_RULE_LANES as readonly string[]).includes(q['lane'] ?? '') ? (q['lane'] as string) : PROMPT_RULE_LANES[0],
+      appliesWhen: (PROMPT_RULE_CONDITIONS as readonly string[]).includes(q['appliesWhen'] ?? '')
+        ? (q['appliesWhen'] as string)
+        : 'always',
+      tier: (PROMPT_RULE_TIERS as readonly string[]).includes(q['tier'] ?? '') ? (q['tier'] as string) : 'standard',
+      ord: Number.isSafeInteger(Number.parseInt(q['ord'] ?? '', 10)) ? Number.parseInt(q['ord'] ?? '', 10) : highest + 1,
+      nameable: q['nameable'] === '1',
+      critical: q['critical'] === '1',
+      enabled: q['enabled'] !== '0',
+    };
+    return {
+      id: 'new',
+      label: 'Add a law',
+      lead: 'Written into the Book and into what she is told. Preview it first: that shows the text she would be given, and writes nothing.',
+      page: 'character:book',
+      at: BOOK,
+      own: `${BOOK}/new`,
+      action: '/book/new',
+      csrf,
+      save: 'Enact it for all bots',
+      done: 'Written to the Book',
+      wide: true,
+      body: html`          ${section({
+          title: 'What it says',
+          id: 'says',
+          purpose: 'One instruction, in the second person, as she will read it.',
+          scope: 'all',
+          rows: [
+            row({
+              label: 'The law',
+              id: 'new-text',
+              hint: 'The exact text she is given and, if she may quote it, the exact text a member is quoted.',
+              control: field.area('text', q['text'] ?? '', { rows: 5, mono: true }),
+            }),
+          ],
+        })}
+        ${section({
+          title: 'What it is called',
+          id: 'called',
+          purpose: 'The id is permanent. It outlives every rewording and every move, and the history refers to it.',
+          scope: 'all',
+          rows: [
+            row({
+              label: 'Id',
+              id: 'new-id',
+              hint: html`Lowercase, with dots. The part before the first dot is the family, and the family decides
+                which chapter of the Recital reads this law out. A law in no family would be in what she is told
+                and readable by nobody who asks about that part of the Book, so it is refused. Families in use:
+                ${families.map((f: string) => html`<code>${f}</code> `)}`,
+              control: field.text('id', q['id'] ?? '', { placeholder: 'ceiling.no-slurs', mono: true }),
+            }),
+          ],
+        })}
+        ${section({
+          title: 'Where and when it applies',
+          id: 'applies',
+          purpose: 'Which replies are given this law, in which situation, and where it stands among the others.',
+          scope: 'all',
+          rows: [
+            row({
+              label: 'Applies to',
+              id: 'new-lane',
+              hint: 'The kind of reply that is given this law. "Every reply" is every text she writes; "Replies in her own voice" are conversation, a retort and the line before a search; the rest name one kind.',
+              control: field.select(
+                'lane',
+                held.lane,
+                PROMPT_RULE_LANES.map((l: string) => [l, placeLabel(l)] as const),
+              ),
+            }),
+            row({
+              label: 'Applies when',
+              id: 'new-applies-when',
+              hint: 'From a fixed list, never free text: the code that builds her text knows exactly these situations. "Always" unless the law only makes sense in one of them.',
+              control: field.select(
+                'appliesWhen',
+                held.appliesWhen,
+                PROMPT_RULE_CONDITIONS.map((c: string) => [c, whenLabel(c)] as const),
+              ),
+            }),
+            row({
+              label: 'Position',
+              id: 'new-ord',
+              hint: html`<strong>Later carries more weight.</strong> She is given the laws in rising order, and a law
+                meant to overrule what the model does by habit has to stand near the end. The highest position in
+                use is ${String(highest)}, so ${String(highest + 1)} puts this law last.`,
+              control: field.number('ord', held.ord),
+            }),
+          ],
+        })}
+        ${section({
+          title: 'What kind of law',
+          id: 'kind',
+          purpose: 'How hard it is to change later, whether she may quote it, and whether its absence is an alarm.',
+          scope: 'all',
+          rows: [
+            row({
+              label: 'Kind',
+              id: 'new-tier',
+              hint: 'Standard, unless this is a boundary no setting may relax. A constitutional law holds for every bot the same, and enacting one is as weighty as changing one: it asks for the id to be typed again below.',
+              control: field.select(
+                'tier',
+                held.tier,
+                PROMPT_RULE_TIERS.map((t) => [t, TIERS[t]] as const),
+              ),
+            }),
+            row({
+              label: 'She may quote it to a member',
+              id: 'new-nameable',
+              hint: 'On, if the law explains her behaviour to somebody affected by it. Off, if its exact wording would be a lever. Off is how it starts, because a law nobody decided about should not be quotable.',
+              control: field.toggle('nameable', held.nameable, { label: 'She may quote it to a member' }),
+            }),
+            row({
+              label: 'Critical',
+              id: 'new-critical',
+              hint: 'On: its absence is loud. Switching it off later is said at the top of the Book, the check verify:prompt-identity fails, and it cannot be switched off for one bot. For anything her safety rests on.',
+              control: field.toggle('critical', held.critical, { label: 'Critical' }),
+            }),
+            row({
+              label: 'In force from now',
+              id: 'new-enabled',
+              hint: 'Off: the law is written into the Book and she is not given it until it is switched on.',
+              control: field.toggle('enabled', held.enabled, { label: 'In force from now' }),
+            }),
+          ],
+        })}
+        ${section({
+          title: 'Before it is written',
+          id: 'enact',
+          purpose: 'Preview first: it shows the text she would be given, and writes nothing.',
+          scope: 'all',
+          rows: [
+            row({
+              label: 'Type the id again, for a constitutional law only',
+              id: 'new-confirm',
+              hint: 'Left empty for any other kind. A constitutional law is enacted only when this is exactly its id.',
+              control: html`<span class="fw"
+                ><input
+                  class="fd font-mono"
+                  type="text"
+                  name="confirm"
+                  autocomplete="off"
+                  aria-label="Type the id again, for a constitutional law only"
+              /></span>`,
+            }),
+          ],
+          })}`,
+      buttons: html`<button type="submit" name="action" value="save" class="bt b1 solid">Enact it for all bots</button>
+        <button type="submit" name="action" value="preview" class="bt b2" data-plain>Preview what she would be told</button>`,
+    };
+  };
+
+  /** The same as a page of its own: without a script, and where a preview leads back to. */
+  app.get<{ Querystring: Record<string, string> }>(`${BOOK}/new`, async (req, reply) => {
+    const adder = lawAdder(req.session?.csrfToken ?? '', req.query, await listPromptRules(ctx.db), await listRecitalChapters(ctx.db));
+    reply.type('text/html');
+    return page({
+      title: 'Add a law | The Book of Eli',
+      active: 'character:book',
+      csrfToken: req.session?.csrfToken ?? '',
+      body: addPage(adder, req.query['error']),
+    });
+  });
+
   /** The Book: read it, search it, and go to one law. */
   app.get<{ Querystring: { view?: string; q?: string; saved?: string; error?: string } }>(
     BOOK,
@@ -987,6 +1164,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
       const view = byKind ? requested : 'lanes';
       const query = req.query.q ?? '';
       const drifted = driftedRules(rules, shipped);
+      const adder = lawAdder(csrf, {}, rules, await listRecitalChapters(ctx.db));
 
       const blocks = byKind
         ? [bookByMode(rules, view as AiReplyMode, shipped, query)]
@@ -1007,9 +1185,6 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
         id: 'about',
         purpose: epigraph(rules.length),
         scope: 'all',
-        // `data-index`: the search reads the page behind this link too, so "Enact a law" and its
-        // fields are found from the top bar.
-        aside: html`<a class="bt b2 bt-s" href="${BOOK}/new" data-index="Enact a law">Enact a new law</a>`,
         body: html`${factList([
           ['Laws', count(rules.length, 'Every bot is given these, each where it applies.')],
           [
@@ -1102,188 +1277,13 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
         active: 'character:book',
         csrfToken: csrf,
         body: html`
-          ${pageHead('character:book', { tab: 'laws' })}
+          ${pageHead('character:book', { tab: 'laws', add: addButton(adder) })}
           ${said(req.query, 'Written to the Book, and recorded in the history.')} ${alarm(rules)} ${about} ${find}
-          ${laws}
+          ${laws}${addScreen(adder)}
         `,
       });
     },
   );
-
-  /**
-   * Enacting a law (CCB-S4-051, D-153).
-   *
-   * Every field is ASKED FOR rather than defaulted, because each one is a decision the
-   * operator would otherwise discover later: an id he cannot change, a place that decides
-   * which replies are given it, a position that decides how much weight it carries against
-   * the model's trained habits. So none of them is under an "Advanced" here.
-   */
-  app.get<{ Querystring: Record<string, string> }>(`${BOOK}/new`, async (req, reply) => {
-    const csrf = req.session?.csrfToken ?? '';
-    const rules = await listPromptRules(ctx.db);
-    const chapters = await listRecitalChapters(ctx.db);
-    const families = ruleFamilies(chapters);
-    const highest = rules.reduce((n, r) => Math.max(n, r.ord), 0);
-    const q = req.query;
-    // What the form was holding when a preview or a refusal sent the operator back to it.
-    const held = {
-      lane: (PROMPT_RULE_LANES as readonly string[]).includes(q['lane'] ?? '') ? (q['lane'] as string) : PROMPT_RULE_LANES[0],
-      appliesWhen: (PROMPT_RULE_CONDITIONS as readonly string[]).includes(q['appliesWhen'] ?? '')
-        ? (q['appliesWhen'] as string)
-        : 'always',
-      tier: (PROMPT_RULE_TIERS as readonly string[]).includes(q['tier'] ?? '') ? (q['tier'] as string) : 'standard',
-      ord: Number.isSafeInteger(Number.parseInt(q['ord'] ?? '', 10)) ? Number.parseInt(q['ord'] ?? '', 10) : highest + 1,
-      nameable: q['nameable'] === '1',
-      critical: q['critical'] === '1',
-      enabled: q['enabled'] !== '0',
-    };
-    reply.type('text/html');
-
-    return page({
-      title: 'Enact a law | The Book of Eli',
-      active: 'character:book',
-      csrfToken: csrf,
-      body: html`
-        ${pageHead('character:book', {
-          title: 'Enact a law',
-          purpose: 'A new law, written into the Book and into what she is told.',
-          back: { href: BOOK, label: 'The Book of Eli' },
-        })}
-        ${q['error'] ? notice('warn', 'Not enacted', q['error']) : null}
-        <form method="post" action="/book/new" class="bleed">
-          <input type="hidden" name="_csrf" value="${csrf}" />
-          ${section({
-            title: 'What it says',
-            id: 'says',
-            purpose: 'One instruction, in the second person, as she will read it.',
-            scope: 'all',
-            rows: [
-              row({
-                label: 'The law',
-                id: 'new-text',
-                hint: 'The exact text she is given and, if she may quote it, the exact text a member is quoted.',
-                control: field.area('text', q['text'] ?? '', { rows: 5, mono: true }),
-              }),
-            ],
-          })}
-          ${section({
-            title: 'What it is called',
-            id: 'called',
-            purpose: 'The id is permanent. It outlives every rewording and every move, and the history refers to it.',
-            scope: 'all',
-            rows: [
-              row({
-                label: 'Id',
-                id: 'new-id',
-                hint: html`Lowercase, with dots. The part before the first dot is the family, and the family decides
-                  which chapter of the Recital reads this law out. A law in no family would be in what she is told
-                  and readable by nobody who asks about that part of the Book, so it is refused. Families in use:
-                  ${families.map((f: string) => html`<code>${f}</code> `)}`,
-                control: field.text('id', q['id'] ?? '', { placeholder: 'ceiling.no-slurs', mono: true }),
-              }),
-            ],
-          })}
-          ${section({
-            title: 'Where and when it applies',
-            id: 'applies',
-            purpose: 'Which replies are given this law, in which situation, and where it stands among the others.',
-            scope: 'all',
-            rows: [
-              row({
-                label: 'Applies to',
-                id: 'new-lane',
-                hint: 'The kind of reply that is given this law. "Every reply" is every text she writes; "Replies in her own voice" are conversation, a retort and the line before a search; the rest name one kind.',
-                control: field.select(
-                  'lane',
-                  held.lane,
-                  PROMPT_RULE_LANES.map((l: string) => [l, placeLabel(l)] as const),
-                ),
-              }),
-              row({
-                label: 'Applies when',
-                id: 'new-applies-when',
-                hint: 'From a fixed list, never free text: the code that builds her text knows exactly these situations. "Always" unless the law only makes sense in one of them.',
-                control: field.select(
-                  'appliesWhen',
-                  held.appliesWhen,
-                  PROMPT_RULE_CONDITIONS.map((c: string) => [c, whenLabel(c)] as const),
-                ),
-              }),
-              row({
-                label: 'Position',
-                id: 'new-ord',
-                hint: html`<strong>Later carries more weight.</strong> She is given the laws in rising order, and a law
-                  meant to overrule what the model does by habit has to stand near the end. The highest position in
-                  use is ${String(highest)}, so ${String(highest + 1)} puts this law last.`,
-                control: field.number('ord', held.ord),
-              }),
-            ],
-          })}
-          ${section({
-            title: 'What kind of law',
-            id: 'kind',
-            purpose: 'How hard it is to change later, whether she may quote it, and whether its absence is an alarm.',
-            scope: 'all',
-            rows: [
-              row({
-                label: 'Kind',
-                id: 'new-tier',
-                hint: 'Standard, unless this is a boundary no setting may relax. A constitutional law holds for every bot the same, and enacting one is as weighty as changing one: it asks for the id to be typed again below.',
-                control: field.select(
-                  'tier',
-                  held.tier,
-                  PROMPT_RULE_TIERS.map((t) => [t, TIERS[t]] as const),
-                ),
-              }),
-              row({
-                label: 'She may quote it to a member',
-                id: 'new-nameable',
-                hint: 'On, if the law explains her behaviour to somebody affected by it. Off, if its exact wording would be a lever. Off is how it starts, because a law nobody decided about should not be quotable.',
-                control: field.toggle('nameable', held.nameable, { label: 'She may quote it to a member' }),
-              }),
-              row({
-                label: 'Critical',
-                id: 'new-critical',
-                hint: 'On: its absence is loud. Switching it off later is said at the top of the Book, the check verify:prompt-identity fails, and it cannot be switched off for one bot. For anything her safety rests on.',
-                control: field.toggle('critical', held.critical, { label: 'Critical' }),
-              }),
-              row({
-                label: 'In force from now',
-                id: 'new-enabled',
-                hint: 'Off: the law is written into the Book and she is not given it until it is switched on.',
-                control: field.toggle('enabled', held.enabled, { label: 'In force from now' }),
-              }),
-            ],
-          })}
-          ${section({
-            title: 'Enact',
-            id: 'enact',
-            purpose: 'Preview first: it shows the text she would be given, and writes nothing.',
-            scope: 'all',
-            rows: [
-              row({
-                label: 'Type the id again, for a constitutional law only',
-                id: 'new-confirm',
-                hint: 'Left empty for any other kind. A constitutional law is enacted only when this is exactly its id.',
-                control: html`<span class="fw"
-                  ><input
-                    class="fd font-mono"
-                    type="text"
-                    name="confirm"
-                    autocomplete="off"
-                    aria-label="Type the id again, for a constitutional law only"
-                /></span>`,
-              }),
-            ],
-            body: html`<div class="sa">
-              <button type="submit" name="action" value="preview" class="bt b2">Preview what she would be told</button>
-              <button type="submit" name="action" value="save" class="bt b1">${symbolFor('Enact it for all bots')}Enact it for all bots</button>
-            </div>`,
-          })}
-        </form>
-      `,
-    });
-  });
 
   app.post<{ Body: Record<string, unknown> }>('/book/new', async (req, reply) => {
     const csrf = req.session?.csrfToken ?? '';
@@ -1362,7 +1362,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
           ${pageHead('character:book', {
             title: 'Before it is enacted',
             purpose: `What she would be told with "${id}" in the Book.`,
-            back: { href: back(''), label: 'Enact a law' },
+            back: { href: back(''), label: 'Add a law' },
           })}
           ${notice(
             'plain',
@@ -1389,7 +1389,8 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
       return reply.redirect(back(failureText('writing a law', err)));
     }
     invalidatePromptRules();
-    return reply.redirect(`${lawHref(id)}?saved=1`);
+    // Back to the Book, where it stands among the others. Its group opens for it.
+    return reply.redirect(`${BOOK}?saved=1#law-${encodeURIComponent(id)}`);
   });
 
   /** One law: what it says, the two ways to change it, and its history beneath. */

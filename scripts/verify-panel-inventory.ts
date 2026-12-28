@@ -50,6 +50,8 @@ function check(label: string, ok: boolean, detail = ''): void {
  */
 const SWITCH = 'It was a button carrying "on" or "off" as a hidden value; it is a switch now, saved with the bar. Same address, same field, same values.';
 
+const ROUTE_SWITCH = 'Ordered (CCB-S6-049, D-313): a channel goes into a group by one switch, which sends to /bridge/switch and makes the connection or switches it on and off. The rhythm that this form took is set under Details, at /bridge/mappings/:id/cadence with the same fields.';
+
 const ALL_BOTS = 'Everything in this section holds for all bots, and the section says so. The form used to send the bot being edited along, and the handler dropped it: a bot has no value of its own for any of these.';
 const STATE = 'Offered in a state the preview is not in: a rhythm that is set, a track with a cover, a video that was built. The form is on the page of the track or of the assignment (src/web/views/music.ts).';
 
@@ -78,7 +80,8 @@ export const EXCEPTIONS: { kind: 'field' | 'form' | 'route' | 'option' | 'type';
   { kind: 'route', what: 'script: POST /music/tracks/:id/encode/delete {} (admin-music.js)', why: STATE },
   { kind: 'type', what: 'POST /approvals/groups/:id needsApproval', why: SWITCH },
   { kind: 'type', what: 'POST /bridge/in-stream value', why: SWITCH },
-  { kind: 'type', what: 'POST /bridge/mappings/:id/toggle enabled', why: SWITCH },
+  ...['POST /bridge/mappings/create', 'POST /bridge/mappings/:id/toggle'].flatMap((what) => (['route', 'form'] as const).map((kind) => ({ kind, what, why: ROUTE_SWITCH }))),
+  { kind: 'form', what: 'POST /bridge/connect', why: 'Joining by a link is "Add a channel" now, and sends to /bridge/add with the link and the groups its posts go into. The old address still takes a link.' },
   { kind: 'type', what: 'POST /bridge/publication/publish publish', why: SWITCH },
   { kind: 'type', what: 'POST /bridge/publication/anonymise anonymise', why: 'It was a button; it is a choice of two now, "With its name" and "Without its name". Same address, field and values.' },
   { kind: 'type', what: 'POST /bridge/mappings/:id/delete confirm', why: 'The tick box before removing is a question now, which appears when the button is pressed. The handler still refuses without the field.' },

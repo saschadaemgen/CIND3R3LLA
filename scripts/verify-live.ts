@@ -206,7 +206,7 @@ async function main(): Promise<void> {
 
   console.log('\n5. The bridge');
   const old: BridgeMappingState = { intervalMinutes: 60, messageCount: 30, maxAgeHours: 24, maxRepeats: 3, lastSentAt: new Date(NOW - 40 * 60_000), createdAt: new Date(0) };
-  check('a new pairing: at once, and once', NEW_PAIRING.intervalMinutes === 0 && NEW_PAIRING.messageCount === null && NEW_PAIRING.maxRepeats === 1);
+  check('a group switched on anew: at once, and once', NEW_PAIRING.intervalMinutes === 0 && NEW_PAIRING.messageCount === null && NEW_PAIRING.maxRepeats === 1);
   check('at once is due at every look', dueBy({ ...NEW_PAIRING, lastSentAt: new Date(NOW), createdAt: new Date(NOW) }, new Date(NOW), 0) === 'interval');
   inZone('Europe/Berlin', () => {
     const say = (m: BridgeMappingState, messages: number): string => turnWords(nextTurn(m, new Date(NOW), messages), new Date(NOW));
@@ -243,15 +243,15 @@ async function main(): Promise<void> {
   const post = async (url: string, fields: Record<string, string>): Promise<string> =>
     answerOf(again, (await app.inject({ method: 'POST', url, headers: { cookie: again, 'x-csrf-token': csrf, 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams(fields).toString() })).headers['location']);
   const existing = (await listBridgeMappings(db))[0];
-  check('the pairing that was there keeps its values', existing?.intervalMinutes === 60 && existing.maxRepeats === 3, JSON.stringify(existing));
-  const made = await post('/bridge/mappings/create', { botProfileId: String(bot), sourceGroupId: '902', destGroupId: '6', when: 'at-once', intervalMinutes: '60', messageCount: '30', maxRepeats: '1' });
+  check('what was set before keeps its values', existing?.intervalMinutes === 60 && existing.maxRepeats === 3, JSON.stringify(existing));
+  const made = await post('/bridge/switch', { botProfileId: String(bot), sourceGroupId: '902', destGroupId: '6', on: 'on', older: 'leave' });
   const fresh = (await listBridgeMappings(db)).find((m) => m.sourceGroupId === 902);
-  check('the form makes one at once, and the numbers of a rhythm do not count', made.includes('saved=1') && fresh?.intervalMinutes === 0 && fresh.messageCount === null && fresh.maxRepeats === 1, made);
+  check('the switch makes one that goes in at once', made.includes('saved=1') && fresh?.intervalMinutes === 0 && fresh.messageCount === null && fresh.maxRepeats === 1, made);
   const second = await insertBridgeMapping(db, { botProfileId: bot, sourceGroupId: 902, destGroupId: 4, ...NEW_PAIRING });
   await db.query(`UPDATE cinderella_bridge_posts SET resolution = 'completed', resolved_at = now() WHERE resolution IS NULL`);
   const p1 = await insertBridgePost(db, { botProfileId: bot, sourceGroupId: 902, sharedMsgId: 'live-1', itemId: 9101, text: 'The ferry runs again.', postedAt: new Date() });
-  const show = async (): Promise<string> => text(first(parse(await zoned(`/abilities/channel-bridge/mappings?bot=${String(bot)}`)).root, (e) => e.attrs['id'] === 'waiting') as never);
-  check('the page says when it comes, for each group', ((await show()).match(/at the next look, within about a minute/g) ?? []).length === 2, (await show()).slice(-220));
+  const show = async (): Promise<string> => text(first(parse(await zoned(`/abilities/channel-bridge?bot=${String(bot)}`)).root, (e) => e.attrs['id'] === 'channel-902') as never);
+  check('the page says when it comes, for each group', ((await show()).match(/Into [^:]+: at the next look, within about a minute/g) ?? []).length === 2 && ((await show()).match(/1 post waits for this group and goes in at the next look/g) ?? []).length === 2, (await show()).slice(-220));
   await runBridgeTick(deps);
   check('two groups each hear it once', sentTo.map((x) => x.group).sort().join() === '4,6', JSON.stringify(sentTo));
   await runBridgeTick(deps);
@@ -259,32 +259,32 @@ async function main(): Promise<void> {
   check('and no more than once', sentTo.length === 2 && after === 'completed', String(after));
 
   await post(`/bridge/mappings/${String(second)}/cadence`, { when: 'rhythm', intervalMinutes: '60', messageCount: '', maxAgeHours: '24', maxRepeats: '2' });
-  await post(`/bridge/mappings/${String(fresh?.id)}/toggle`, { enabled: '' });
+  await post('/bridge/switch', { botProfileId: String(bot), sourceGroupId: '902', destGroupId: '6' });
   const p2 = await insertBridgePost(db, { botProfileId: bot, sourceGroupId: 902, sharedMsgId: 'live-2', itemId: 9102, text: 'The market moves.', postedAt: new Date() });
   await insertBridgePost(db, { botProfileId: bot, sourceGroupId: 902, sharedMsgId: 'live-3', itemId: 9103, text: 'The well is open.', postedAt: new Date() });
   const said = await show();
   check('a rhythm says its time, in the browser\'s zone', /in about (59|60) minutes, at \d\d:\d\d CES?T/.test(said), said.slice(-300));
-  check('a pairing that is off says so', /not while this pairing is switched off/.test(said));
+  check('a group that is off says so, and keeps its rhythm', /Its posts do not go here/.test(said) && /Switched off\. With the switch it comes back as it was/.test(said));
   sentTo.length = 0;
   await runBridgeTick(deps);
   check('nothing goes before its turn', sentTo.length === 0);
   setBridgeJobDeps(null);
   check('"Bring it now" while she is not running says so', /She is not running/.test(await post(`/bridge/mappings/${String(second)}/now`, { postId: String(p2.id) })));
   setBridgeJobDeps(() => deps);
-  const root = parse(await zoned(`/abilities/channel-bridge/mappings?bot=${String(bot)}`)).root;
-  const buttons = all(root, (e) => e.tag === 'form' && e.attrs['action'] === `/bridge/mappings/${String(second)}/now`);
-  check('it stands beside each waiting post and once for the pairing', buttons.length === 3, String(buttons.length));
+  const root = parse(await zoned(`/abilities/channel-bridge?bot=${String(bot)}`)).root;
+  const buttons = all(root, (e) => (e.tag === 'form' && e.attrs['action'] === `/bridge/mappings/${String(second)}/now`) || e.attrs['formaction'] === `/bridge/mappings/${String(second)}/now`);
+  check('it stands beside each waiting post and once in the group\'s own row', buttons.length === 3, String(buttons.length));
   const brought = await post(`/bridge/mappings/${String(second)}/now`, { postId: String(p2.id) });
   check('one post is brought, alone', /Brought/.test(brought) && sentTo.length === 1 && sentTo[0]?.text.startsWith('The market moves.') === true && !sentTo[0].text.includes('well'), JSON.stringify(sentTo));
   await post(`/bridge/mappings/${String(second)}/now`, {});
-  check('and for a pairing everything that waits', sentTo.length === 2 && sentTo[1]?.text.includes('The well is open.') === true, sentTo[1]?.text);
-  check('a pairing that is off is refused', /switched off/.test(await post(`/bridge/mappings/${String(fresh?.id)}/now`, {})));
+  check('and for a group everything that waits', sentTo.length === 2 && sentTo[1]?.text.includes('The well is open.') === true, sentTo[1]?.text);
+  check('a group that is off is refused', /switched off/.test(await post(`/bridge/mappings/${String(fresh?.id)}/now`, {})));
   sentTo.length = 0;
   await Promise.all([post(`/bridge/mappings/${String(second)}/now`, {}), post(`/bridge/mappings/${String(second)}/now`, {}), post(`/bridge/mappings/${String(second)}/now`, {})]);
   check('pressed three times at once it is brought once', sentTo.length === 1, String(sentTo.length));
   const stream = (await db.query<{ id: string }>(`SELECT id FROM embed_instances ORDER BY created_at`)).rows;
   const offers = await Promise.all(stream.map(async (s) => text(parse(await zoned(`/publishing/streams/${s.id}`)).root)));
-  check('no page promises an hour for a new pairing', offers.every((o) => !/every\s+60 minutes or 30 messages/.test(o)));
+  check('no page promises an hour for a group switched on anew', offers.every((o) => !/every\s+60 minutes or 30 messages/.test(o)));
 
   await app.close();
   console.log(failures === 0 ? '\nLive menu, times and bridge: PASSED\n' : `\nLive menu, times and bridge: ${String(failures)} FAILED\n`);
