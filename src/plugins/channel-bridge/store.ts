@@ -222,6 +222,45 @@ export async function deleteBridgeChannel(
   };
 }
 
+/**
+ * A channel's record under the number the core gives it now (CCB-S6-046): its key, its pairings and
+ * its posts move, and the old record goes. What the new number already holds stays as it is there.
+ */
+export async function renumberBridgeChannel(
+  db: Queryable,
+  botProfileId: number,
+  from: number,
+  to: number,
+): Promise<void> {
+  if (from === to) return;
+  const ids = [botProfileId, from, to];
+  await db.query(
+    `INSERT INTO cinderella_bridge_channels
+       (bot_profile_id, source_group_id, channel_name, link, channel_key, first_seen_at, last_post_at)
+     SELECT bot_profile_id, $3, channel_name, link, channel_key, first_seen_at, last_post_at
+       FROM cinderella_bridge_channels WHERE bot_profile_id = $1 AND source_group_id = $2
+     ON CONFLICT (bot_profile_id, source_group_id) DO UPDATE
+       SET last_post_at = GREATEST(cinderella_bridge_channels.last_post_at, EXCLUDED.last_post_at)`,
+    ids,
+  );
+  await db.query(
+    `UPDATE cinderella_bridge_mappings m SET source_group_id = $3
+      WHERE bot_profile_id = $1 AND source_group_id = $2
+        AND NOT EXISTS (SELECT 1 FROM cinderella_bridge_mappings x
+                         WHERE x.bot_profile_id = $1 AND x.source_group_id = $3 AND x.dest_group_id = m.dest_group_id)`,
+    ids,
+  );
+  await db.query(
+    `UPDATE cinderella_bridge_posts p SET source_group_id = $3
+      WHERE bot_profile_id = $1 AND source_group_id = $2
+        AND NOT EXISTS (SELECT 1 FROM cinderella_bridge_posts x
+                         WHERE x.bot_profile_id = $1 AND x.source_group_id = $3
+                           AND (x.shared_msg_id = p.shared_msg_id OR x.item_id = p.item_id))`,
+    ids,
+  );
+  await db.query('DELETE FROM cinderella_bridge_channels WHERE bot_profile_id = $1 AND source_group_id = $2', [botProfileId, from]);
+}
+
 /* ── mappings ─────────────────────────────────────────────────────────────── */
 
 interface MappingRow {

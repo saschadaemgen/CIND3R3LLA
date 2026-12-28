@@ -41,6 +41,8 @@ import type { BridgeDeps } from './plugins/channel-bridge/service.js';
 import { CHANNEL_BRIDGE_ID } from './plugins/channel-bridge/plugin.js';
 import { CAPTURE_ID } from './plugins/capture/plugin.js';
 import { noteListedSources } from './plugins/channel-bridge/looks.js';
+import { noteJoinedChannels } from './plugins/channel-bridge/membership.js';
+import { isChannelRecord } from './capture/rooms.js';
 import { refreshCaptureRooms, setRoomRefresher, shouldCapture } from './capture/room-service.js';
 import { setGroupSizeSource } from './capture/group-size.js';
 import { watchArrivals } from './plugins/welcome/trigger.js';
@@ -1359,6 +1361,7 @@ async function reconcileMemberships(host: RuntimeHost, how: MembershipHow): Prom
           groupName: g.localDisplayName,
           change: 'joined',
           how,
+          channel: isChannelRecord(g),
         });
         log.info('membership: a bot is in a room that was not recorded', {
           bot: bot.config.displayName,
@@ -1473,7 +1476,15 @@ async function refreshRooms(host: RuntimeHost, plugins: PluginService): Promise<
       listGroups: async (simplexUserId) => {
         const groups = await host.runtime.listGroups(simplexUserId);
         const bot = host.bots.find((b) => b.simplexUserId === simplexUserId);
-        if (bot) await noteListedSources(getPool(), bot.config.botProfileId, groups);
+        if (bot) {
+          await noteListedSources(getPool(), bot.config.botProfileId, groups);
+          try {
+            await noteJoinedChannels(getPool(), bot.config.botProfileId, groups);
+          } catch (err) {
+            // The room index must not wait for it. "Read the list again" does the same by hand.
+            status.error(`The list of channels could not be brought up to date: ${describeChatError(err)}`);
+          }
+        }
         return groups;
       },
       listMembers: (simplexUserId, groupId) => host.runtime.listMembers(simplexUserId, groupId),

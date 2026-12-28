@@ -25,7 +25,8 @@
 
 import { readFile } from 'node:fs/promises';
 import { preparedGroupIdOf, setSendVia } from '../src/bot/runtime/core.js';
-import { connectBotToChannel, setRuntimeAdminHandle } from '../src/bot/runtime/admin-actions.js';
+import { connectBotToChannel, joinTiming, NotAChannelLinkError, setRuntimeAdminHandle } from '../src/bot/runtime/admin-actions.js';
+import { forgetAttempt } from '../src/capture/channel-state.js';
 import { plainServerError, unreachableServer } from '../src/bot/runtime/chat-error.js';
 import { setLogLevel } from '../src/log.js';
 
@@ -50,51 +51,69 @@ const NO_ANSWER = {
 
 async function secondServer(): Promise<void> {
   setLogLevel('error');
-  console.log('\n6b. A join that fails leaves nothing behind, and says so to a person (CCB-S6-028)');
-  const link = 'https://smp.example.net/g#example';
-  const group = (memberStatus: string, preparedGroup?: unknown): unknown => ({ groupId: 11, groupProfile: { displayName: 'News' }, membership: { memberStatus }, ...(preparedGroup ? { preparedGroup } : {}) });
+  joinTiming.lookMs = 1;
+  joinTiming.answerMs = 30;
+  console.log('\n6b. A join is started, watched, and said plainly when it fails (CCB-S6-028, CCB-S6-046)');
+  const link = 'https://smp.example.net/c#example';
+  const held = { connLinkToConnect: { connFullLink: 'f', connShortLink: 's' } };
+  const group = (memberStatus: string, preparedGroup?: unknown): unknown => ({ groupId: 11, useRelays: true, groupProfile: { displayName: 'News' }, membership: { memberStatus }, ...(preparedGroup ? { preparedGroup } : {}) });
   const fresh = { type: 'groupLink', groupLinkPlan: { type: 'ok', groupSLinkInfo_: { direct: false, groupRelays: ['r'] }, groupSLinkData_: { groupProfile: { displayName: 'News' } } } };
-  const held = (g: unknown, type = 'connectingProhibit'): unknown => ({ type: 'groupLink', groupLinkPlan: type === 'known' ? { type, groupInfo: g } : { type, groupInfo_: g } });
-  const run = async (plans: unknown[], fails: boolean): Promise<{ did: string[]; note: string | null; error: unknown }> => {
+  const answers = (g: unknown, type: 'known' | 'connectingProhibit'): unknown => ({ type: 'groupLink', groupLinkPlan: type === 'known' ? { type, groupInfo: g } : { type, groupInfo_: g } });
+  const run = async (plan: unknown, fails: boolean): Promise<{ did: string[]; note: string | null; error: unknown; failed: unknown }> => {
     const did: string[] = [];
+    let status = 'unknown';
+    let failed: unknown = null;
     const bot = { config: { botProfileId: 1, displayName: 'Cinderella' }, simplexUserId: 1, runScheduled: (_l: string, fn: () => unknown) => Promise.resolve(fn()) };
     setRuntimeAdminHandle({
       bots: [bot],
-      chat: { apiConnectPlan: () => (did.push('plan'), Promise.resolve([plans.length > 1 ? plans.shift() : plans[0], { connFullLink: 'f', connShortLink: 's' }])) },
+      chat: { apiConnectPlan: () => (did.push('plan'), Promise.resolve([plan, { connFullLink: 'f', connShortLink: 's' }])) },
       runtime: {
         state: 'ready',
+        listGroups: () => Promise.resolve([{ groupId: 12, membership: { memberStatus: status } }]),
         prepareGroupFromLink: () => (did.push('prepare 12'), Promise.resolve(12)),
-        connectPreparedGroup: (_u: number, id: number) => (did.push(`connect ${String(id)}`), fails ? Promise.reject(new Error('The core rejected it', { cause: Object.assign(new Error('see chatError property'), { chatError: NO_ANSWER }) })) : Promise.resolve()),
+        connectPreparedGroup: (_u: number, id: number) => {
+          did.push(`connect ${String(id)}`);
+          if (fails) return Promise.reject(new Error('The core rejected it', { cause: Object.assign(new Error('see chatError property'), { chatError: NO_ANSWER }) }));
+          status = 'connected';
+          return Promise.resolve();
+        },
         deleteGroupRecord: (_u: number, id: number) => (did.push(`clear ${String(id)}`), Promise.resolve()),
         refreshOwnership: () => Promise.resolve(),
       },
     } as never);
     try {
-      const r = await connectBotToChannel(1, link);
-      return { did, note: r.note, error: null };
+      const r = await connectBotToChannel(1, link, { onFailed: (err) => ((failed = err), 'said') });
+      await new Promise((done) => setTimeout(done, 20));
+      return { did, note: r.note, error: null, failed };
     } catch (error) {
-      return { did, note: null, error };
+      return { did, note: null, error, failed };
     } finally {
       setRuntimeAdminHandle(null);
+      forgetAttempt({ botProfileId: 1, groupId: 12 });
     }
   };
-  let r = await run([fresh], true);
-  check('the server does not answer: the record this press made is cleared again', r.did.join() === 'plan,prepare 12,connect 12,clear 12', r.did.join());
-  const said = plainServerError(r.error) ?? '';
+  let r = await run(fresh, true);
+  check('the server does not answer: the record stays, because it holds the link for the next press', r.did.join() === 'plan,prepare 12,connect 12' && r.failed !== null, r.did.join());
+  const said = plainServerError(r.failed) ?? '';
   check('  the page names the server and says that nothing was joined', said.includes('smp5.example.net') && said.includes('nothing was joined') && said.includes('Try again'), said);
   check('  and shows no JSON, no key and no onion address', !/[{}"]|smp:\/\/|onion|exampleKey/.test(said), said);
-  r = await run([held(group('unknown', { connLinkToConnect: {} })), fresh], false);
-  check('a record left by an earlier failed press is cleared, and the join starts over by itself', r.did.join() === 'plan,clear 11,plan,prepare 12,connect 12' && r.note === null && r.error === null, r.did.join());
-  r = await run([fresh], false);
-  check('CONTROL: a join that works clears nothing', r.did.join() === 'plan,prepare 12,connect 12', r.did.join());
-  for (const [what, plan] of [
-    ['a channel she is in', held(group('connected', { connLinkToConnect: {} }), 'known')],
-    ['a join that is under way', held(group('accepted', { connLinkToConnect: {} }))],
-    ['a record that was not made from a link', held(group('unknown'))],
-  ] as const) {
-    r = await run([plan], false);
-    check(`CONTROL: ${what} is never cleared`, r.did.join() === 'plan' && r.note !== null, r.did.join());
+  // The real core says `known` for a channel's short link. CCB-S6-028 looked for the other word alone.
+  for (const type of ['known', 'connectingProhibit'] as const) {
+    r = await run(answers(group('unknown', held), type), false);
+    check(`a record left by an earlier press (${type}): a new one is made, the old one goes, and the join starts over`, r.did.join() === 'plan,prepare 12,clear 11,connect 12' && r.note === null && r.error === null, r.did.join());
   }
+  r = await run(fresh, false);
+  check('CONTROL: a join that works clears nothing and reports no failure', r.did.join() === 'plan,prepare 12,connect 12' && r.failed === null, r.did.join());
+  for (const [what, plan] of [
+    ['a channel she is in', answers(group('connected', held), 'known')],
+    ['a join the channel has already accepted', answers(group('accepted', held), 'connectingProhibit')],
+    ['a record that was not made from a link', answers(group('unknown'), 'connectingProhibit')],
+  ] as const) {
+    r = await run(plan, false);
+    check(`CONTROL: ${what} is never cleared by a pasted link`, r.did.join() === 'plan' && r.note !== null, r.did.join());
+  }
+  r = await run({ type: 'contactAddress', contactAddressPlan: { type: 'ok' } }, false);
+  check('the link of a person is refused, and nobody is written to', r.did.join() === 'plan' && r.error instanceof NotAChannelLinkError);
   check('through a second server it is the far one that is named', unreachableServer({ chatError: { agentError: { type: 'PROXY', proxyServer: 'near.example', relayServer: 'smp://k@smp5.example.net', proxyErr: {} } } }) === 'smp5.example.net');
   check('CONTROL: another error is not called a server that did not answer', plainServerError({ chatError: { type: 'error', errorType: { type: 'invalidConnReq' } } }) === null);
 
@@ -198,7 +217,7 @@ async function main(): Promise<void> {
 
   console.log('\n5. The caller does not nest the scheduler (CCB-S5-015)');
   const actions = await readFile('src/bot/runtime/admin-actions.ts', 'utf8');
-  const joinBlock = actions.slice(actions.indexOf('A CHANNEL JOINS THROUGH THE PREPARED-GROUP PATH'), actions.indexOf('A prepared link is what'));
+  const joinBlock = actions.slice(actions.indexOf('A CHANNEL JOINS THROUGH THE PREPARED-GROUP PATH'), actions.indexOf('"Connect again" on a channel'));
   check(
     'neither step is wrapped in runScheduled, which would deadlock',
     !joinBlock.includes("runScheduled('channel:prepare'") &&
@@ -206,8 +225,9 @@ async function main(): Promise<void> {
   );
   check(
     '  and the id passed to connect is the one prepare returned',
-    joinBlock.includes('const preparedGroupId = await host.runtime.prepareGroupFromLink') &&
-      joinBlock.includes('connectPreparedGroup(simplexUserId, preparedGroupId)'),
+    joinBlock.includes('const groupId = await host.runtime.prepareGroupFromLink') &&
+      joinBlock.includes('startConnecting(ready, botProfileId, groupId, hooks)') &&
+      actions.includes('connectPreparedGroup(simplexUserId, groupId)'),
   );
   check(
     '  MUTATION: it is not taken from the plan or from listGroups',
@@ -216,7 +236,7 @@ async function main(): Promise<void> {
 
   check(
     '  and every argument comes from the plan, not from the pasted text',
-    joinBlock.includes('prepared,') && joinBlock.includes('plan.groupLinkPlan.groupSLinkData_'),
+    joinBlock.includes('prepared,') && joinBlock.includes('answer.groupSLinkData_'),
   );
   check(
     '  including direct, read from the link rather than assumed (D-200)',
@@ -270,29 +290,14 @@ async function main(): Promise<void> {
   // The operator pressed Join on a channel the core already held as a BROKEN record and was
   // told "Saved." - the same word a real join produces - so he concluded nothing had
   // happened. Nothing had, and the dead record was why. Three states, three answers.
+  // Since CCB-S6-046 a started join is not "Saved" either: the row says "Connecting" until she is in.
+  const from = bridge.indexOf("'/bridge/connect', async");
+  const connect = bridge.slice(from, bridge.indexOf('app.post', from));
+  check('a press on Join never leads to "Saved"', connect.includes('afterJoin(') && !connect.includes('saved=1'));
   check(
-    'the already-known branch returns a note rather than a bare false',
-    actions.includes('return { plan: planText, connected: false, note };'),
-  );
-  check(
-    '  and it names what to do when the existing record is NOT current',
-    actions.includes('clear it under Publishing, Archive, Rooms and bots') &&
-      actions.includes('membershipIsCurrent(knownStatus)'),
-  );
-  check(
-    '  POSITIVE CONTROL: a real join still carries no note, so "Saved." stays reachable',
-    actions.includes('connected: true, note: null'),
-  );
-  check(
-    'the route renders the note instead of saved=1',
-    bridge.includes('if (result.note !== null)') &&
-      bridge.includes('notice=${encodeURIComponent(result.note)}'),
-  );
-  check(
-    '  and the page has a THIRD banner for it, distinct from saved and error',
-    // Re-pinned likewise: a plain notice, where a refusal is amber and "Saved" is the third
-    // kind, so the three states are still three different things on the page.
-    bridge.includes("q.notice ? notice('plain', q.notice)") &&
+    '  why nothing was started is a plain notice, a refusal amber, and "Saved" a third kind',
+    bridge.includes('notice=${encodeURIComponent(result.note)}') &&
+      bridge.includes("q.notice ? notice('plain', q.notice)") &&
       bridge.includes("q.error ? notice('warn', 'Not done', q.error)") &&
       bridge.includes("notice('ok', 'Saved')"),
   );

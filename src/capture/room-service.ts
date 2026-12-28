@@ -26,6 +26,7 @@ import {
   captureGate,
   conflictsOf,
   decideCapture,
+  heldChannelLink,
   isChannelRecord,
   roomsOf,
   type CaptureAssignment,
@@ -180,11 +181,13 @@ export interface RoomSource {
       localDisplayName: string;
       /** The group's SHARED profile. Its `displayName` is what the group is called (D-193). */
       groupProfile?:
-        | { displayName?: string; publicGroup?: { groupType?: unknown } | undefined }
+        | { displayName?: string; publicGroup?: { groupType?: unknown; groupLink?: string | undefined } | undefined }
         | undefined;
       useRelays?: boolean | undefined;
       viaGroupLinkUri?: string | undefined;
       updatedAt?: string | undefined;
+      createdAt?: string | undefined;
+      preparedGroup?: { connLinkToConnect?: { connShortLink?: string | undefined } | undefined } | undefined;
       membership?: { memberStatus?: string } | undefined;
     }[]
   >;
@@ -227,6 +230,8 @@ export async function refreshCaptureRooms(
           current: membershipIsCurrent(g.membership?.memberStatus),
           channel: isChannelRecord(g),
           link: g.viaGroupLinkUri ?? null,
+          linkHeld: heldChannelLink(g) !== null,
+          ...(g.createdAt === undefined ? {} : { startedAt: g.createdAt }),
         });
       }
     }

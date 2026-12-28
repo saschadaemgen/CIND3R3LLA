@@ -25,13 +25,13 @@ export interface MembershipEvent {
 
 export async function recordMembershipChange(
   db: Queryable,
-  ev: Omit<MembershipEvent, 'at'>,
+  ev: Omit<MembershipEvent, 'at'> & { channel?: boolean },
 ): Promise<void> {
   await db.query(
     `INSERT INTO cinderella_bot_group_memberships
-       (bot_profile_id, simplex_user_id, group_id, group_name, change, how)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
-    [ev.botProfileId, ev.simplexUserId, ev.groupId, ev.groupName, ev.change, ev.how],
+       (bot_profile_id, simplex_user_id, group_id, group_name, change, how, channel)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [ev.botProfileId, ev.simplexUserId, ev.groupId, ev.groupName, ev.change, ev.how, ev.channel === true],
   );
 }
 

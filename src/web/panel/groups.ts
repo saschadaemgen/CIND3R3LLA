@@ -81,16 +81,19 @@ export async function groupsOf(db: Queryable, botProfileId: number | null): Prom
   const known = records.some(({ rec }) => mine(rec.botProfileId));
   const days = await lastMessageDays(db);
   const history = (
-    await db.query<{ bot: string | number; id: string | number; name: string }>(
-      `SELECT DISTINCT ON (bot_profile_id, group_id) bot_profile_id AS bot, group_id AS id, group_name AS name
+    await db.query<{ bot: string | number; id: string | number; name: string; channel: boolean }>(
+      `SELECT DISTINCT ON (bot_profile_id, group_id) bot_profile_id AS bot, group_id AS id, group_name AS name,
+              bool_or(channel) OVER (PARTITION BY bot_profile_id, group_id) AS channel
          FROM cinderella_bot_group_memberships ORDER BY bot_profile_id, group_id, at DESC, id DESC`,
     )
-  ).rows.map((r) => ({ bot: Number(r.bot), id: Number(r.id), name: r.name }));
+  ).rows.map((r) => ({ bot: Number(r.bot), id: Number(r.id), name: r.name, channel: r.channel }));
   const bridged = new Set(
     (await db.query<{ id: string | number }>('SELECT source_group_id AS id FROM cinderella_bridge_channels')).rows.map((r) => Number(r.id)),
   );
   const channel = new Set([
     ...bridged,
+    // One that was removed is known by the history alone.
+    ...history.filter((h) => h.channel).map((h) => h.id),
     ...records.filter(({ room, rec }) => isChannelRoom(room) || rec.channel === true).map(({ rec }) => rec.groupId),
   ]);
 

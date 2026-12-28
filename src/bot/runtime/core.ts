@@ -704,6 +704,7 @@ export class MultiProfileRuntime {
         'The core rejected the prepare command (/_prepare group <userId> <connFullLink> ' +
           '<connShortLink> direct=<on|off> <groupShortLinkData>): ' +
           describeChatError(err),
+        { cause: err },
       );
     }
     const groupId = preparedGroupIdOf(response);

@@ -177,6 +177,8 @@
     "verify:music-encode": "tsx scripts/verify-music-encode.ts",
     "verify:member-data": "tsx scripts/verify-member-data.ts",
     "verify:channel-join": "tsx scripts/verify-channel-join.ts",
+    "verify:channel-manage": "tsx scripts/verify-channel-manage.ts",
+    "verify:channel-manage-browser": "tsx scripts/verify-channel-manage-browser.ts",
     "verify:capture-rooms": "tsx scripts/verify-capture-rooms.ts",
     "verify:capture-console": "tsx scripts/verify-capture-console.ts",
     "verify:chat-errors": "tsx scripts/verify-chat-error-surfaced.ts",

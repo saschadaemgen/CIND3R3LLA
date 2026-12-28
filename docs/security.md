@@ -2109,3 +2109,10 @@ rules, the recorded answers of production's model, and the worst that model coul
   for a question to the database, 2 MB for a body except on the routes that take a file.
 - **Not covered:** an operator who is signed in can still set an address list or a page policy that shuts
   the panel to themself. Both pages say so.
+
+## A channel's link while it is joined again (CCB-S6-046, D-311)
+
+The link the core holds of a channel is used on the server and never leaves it: no page, no address and no
+log line carries it, and the page says only that it is held. A pasted link goes in the body of a form. The
+link of a person or of a group, pasted where a channel's belongs, starts nothing; before, the link of a
+person would have been written to.

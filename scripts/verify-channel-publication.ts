@@ -938,7 +938,7 @@ async function operateConsole(db: Queryable, channelKey: string, botId: number):
     'the page names the bot whose bridge this is',
     // On the CHANNELS page now, and asserted without an apostrophe for the reason the
     // comment above already gives.
-    says(channelsPage.body, 'Channels this bot is in') && says(channelsPage.body, 'This bot: CIND3R3LLA'),
+    says(channelsPage.body, 'Channels of this bot') && says(channelsPage.body, 'This bot: CIND3R3LLA'),
   );
   // The scope panel is gone (CCB-S6-035): every section states whom it holds for. What it
   // said about publication is now said by the section that holds the switch.

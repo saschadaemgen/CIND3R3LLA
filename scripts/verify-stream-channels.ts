@@ -367,7 +367,7 @@ async function main(): Promise<void> {
   await db.query('DELETE FROM cinderella_bridge_channels WHERE source_group_id IN ($1, 99)', [CRIER]);
   const left = await createEmbedInstance(db, 'Left', { ...base, groupIds: [DEMO], channelIds: [crier] });
   page = await admin.get(`/publishing/streams/${left.id}`);
-  check('a ticked channel no bot knows any more stays ticked and is named', part(page, 'Channels in this stream').includes('No bot is in this channel any more') && part(page, 'Channels in this stream').includes('TownCrier'));
+  check('a ticked channel no bot knows any more stays ticked and is named', part(page, 'Channels in this stream').includes('No bot is in it any more') && part(page, 'Channels in this stream').includes('TownCrier'));
   const publishing = await admin.get('/publishing/announcements');
   check('the publishing page names the stream and no longer says text only', publishing.includes(`href="/publishing/streams/${left.id}"`) && !publishing.includes('Text only, for now') && publishing.includes('there the ticks decide'));
   check('the files are where the archive keeps them', existsSync(stage.mediaRoot));

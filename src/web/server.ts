@@ -290,7 +290,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const lit: string[] = [];
       if (waiting > 0) lit.push('publishing:approvals');
       if (reports > 0) lit.push('publishing:reports');
-      if (cfg?.backupStatusPath) lit.push(...(await waitingPages(cfg.backupStatusPath)));
+      lit.push(...(await waitingPages(db, cfg?.backupStatusPath)));
       for (const id of new Set([...lit, ...lit.map((page) => page.split(':')[0] as string)])) {
         out = out.replace(`data-wd="${id}"`, `data-wd="${id}" data-on`);
       }

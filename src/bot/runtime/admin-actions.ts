@@ -37,13 +37,13 @@
  */
 
 import { util } from 'simplex-chat';
-import type { T } from '@simplex-chat/types';
 import { log } from '../../log.js';
 import type { Queryable } from '../../db/pool.js';
 import { applyProfileUpdate, type HostedBot, type RuntimeHost } from './host.js';
-import { describeChatError } from './chat-error.js';
+import { describeChatError, plainServerError } from './chat-error.js';
 import { membershipIsCurrent, refreshRoomsNow } from '../../capture/room-service.js';
-import { isChannelRecord } from '../../capture/rooms.js';
+import { heldChannelLink, isChannelRecord } from '../../capture/rooms.js';
+import { attemptEnded, attemptRunning, attemptStarted, forgetAttempt } from '../../capture/channel-state.js';
 import { flushAvatarToGroups } from '../avatar.js';
 
 /** The live runtime, when one is running. Absent in harnesses and scripts. */
@@ -481,35 +481,22 @@ export async function applyBotFaceNow(
 /* ── the channel bridge's two actions (CCB-S5-032, D-187) ───────────────────── */
 
 export interface ChannelJoinResult {
-  /** What the core's plan said about the link before anything was done. */
-  plan: string;
-  /** True when a connect command was actually issued (not already joined). */
-  connected: boolean;
-  /**
-   * WHAT HAPPENED, IN A SENTENCE THE OPERATOR CAN ACT ON (CCB-S5-040, D-202).
-   *
-   * Null only when a join was actually issued. Otherwise this says why not, because the
-   * page previously rendered `connected: false` as "Saved." - the same word a real join
-   * produces. The operator pressed Join on a channel the core already held as a BROKEN
-   * record, was told "Saved", and reasonably concluded nothing had happened. Nothing had.
-   */
+  /** A connect command is on its way. NOT that the bot is in the channel: `channelState` says that. */
+  started: boolean;
+  /** The record it runs on, or the one that is there already. */
+  groupId: number | null;
+  /** The record this one takes the place of, whose pairings belong to the new one. */
+  replaced: number | null;
+  /** Why nothing was started, in a sentence the operator can act on (D-202). Null when it was. */
   note: string | null;
 }
 
-/**
- * Connect one bot to a channel (or group) link from the console.
- *
- * The address-creation shape: ask first (`apiConnectPlan`), act second
- * (`apiConnect`), both with the EXPLICIT user id and both through the scheduler
- * (D-171: naming a user makes a command refusable, not unmisroutable, and
- * `apiConnectActiveUser` - which names nobody - is exactly the silent
- * cross-profile execution class this file exists to avoid).
- *
- * Membership arrives via events after the command answers; the caller is told
- * so rather than promised a joined group. `refreshOwnership` runs here because
- * only boot calls it otherwise, and a group the ownership index has never seen
- * is unroutable until restart - the D-171 misrouting shape one step later.
- */
+/** What the caller wants to do when a join it started has ended without getting through. */
+export interface JoinHooks {
+  /** Reports the failure and returns the sentence the page shows. */
+  onFailed?: (err: unknown) => string;
+}
+
 export class NotAChannelLinkError extends Error {
   /** What the core says the link is for, when it says. */
   readonly groupName: string | null;
@@ -520,213 +507,261 @@ export class NotAChannelLinkError extends Error {
   }
 }
 
-/** The group id of a record that was prepared from this link and never became a membership. */
-function unfinishedJoin(plan: T.ConnectionPlan): number | null {
-  if (plan.type !== 'groupLink' || plan.groupLinkPlan.type !== 'connectingProhibit') return null;
-  const g = plan.groupLinkPlan.groupInfo_;
-  return g?.preparedGroup !== undefined && String(g.membership.memberStatus) === 'unknown' ? g.groupId : null;
+/** The core has taken the request. A channel then answers within seconds; after this it will not. */
+export const joinTiming = { answerMs: 120_000, lookMs: 2_000 };
+
+export class ChannelSilentError extends Error {
+  constructor() {
+    super(
+      'The SimpleX servers took the request, but the channel did not answer within two minutes. ' +
+        'Try again in a few minutes. If it keeps failing, ask whoever runs the channel whether its link still works.',
+    );
+    this.name = 'ChannelSilentError';
+  }
 }
 
+type ReadyBot = ReturnType<typeof requireReadyBot>;
+type HeldGroup = Awaited<ReturnType<RuntimeHost['runtime']['listGroups']>>[number];
+
+/**
+ * Connects a prepared record and watches it until the bot is IN the channel or it is clear that it
+ * will not be (CCB-S6-046). The page is not held up by it: `channelState` says "Connecting" from
+ * here on, and each end of it rebuilds the room index, which is what every page reads.
+ *
+ * A record whose join failed STAYS, unlike before: it holds the link, and with it "Connect again"
+ * is one press.
+ */
+async function startConnecting(
+  { host, simplexUserId }: ReadyBot,
+  botProfileId: number,
+  groupId: number,
+  hooks: JoinHooks,
+): Promise<void> {
+  const record = { botProfileId, groupId };
+  attemptStarted(record);
+  await host.runtime.refreshOwnership();
+  await refreshRoomsNow();
+  void (async () => {
+    try {
+      await host.runtime.connectPreparedGroup(simplexUserId, groupId);
+      const until = Date.now() + joinTiming.answerMs;
+      for (;;) {
+        // Removed or cleared while it was under way: nothing is left to watch.
+        if (!attemptRunning(record)) return;
+        const g = (await host.runtime.listGroups(simplexUserId)).find((x) => x.groupId === groupId);
+        if (membershipIsCurrent(g?.membership?.memberStatus)) break;
+        if (Date.now() >= until) throw new ChannelSilentError();
+        await new Promise<void>((done) => {
+          setTimeout(done, joinTiming.lookMs).unref();
+        });
+      }
+      await refreshRoomsNow();
+      attemptEnded(record, null);
+      log.info('runtime: a bot is in a channel', record);
+    } catch (err) {
+      if (!attemptRunning(record)) return;
+      const said = hooks.onFailed?.(err) ?? plainServerError(err) ?? 'It did not get through.';
+      attemptEnded(record, said);
+      log.warn('runtime: a channel join did not get through', { ...record, error: describeChatError(err) });
+      await refreshRoomsNow();
+    }
+  })();
+}
+
+/**
+ * Starts over from a record the core still holds, with the link in it.
+ *
+ * NOT by connecting the same record once more: a try that got as far as the servers has already
+ * written the channel's owner into it, and the core then refuses every further one with a UNIQUE
+ * constraint (measured on 7.2.0 with a channel of our own, CCB-S6-046). The new record is prepared
+ * BEFORE the old one goes, and nothing here needs the network, so the link is never lost.
+ */
+async function startOver(
+  ready: ReadyBot,
+  botProfileId: number,
+  g: HeldGroup,
+  hooks: JoinHooks,
+): Promise<ChannelJoinResult> {
+  const { host, simplexUserId } = ready;
+  const link = g.preparedGroup?.connLinkToConnect;
+  if (!link) throw new RuntimeActionUnavailableError('The chat program no longer holds the link of this channel.');
+  const groupId = await host.runtime.prepareGroupFromLink(simplexUserId, link, { groupProfile: g.groupProfile }, false);
+  forgetAttempt({ botProfileId, groupId: g.groupId });
+  await host.runtime.deleteGroupRecord(simplexUserId, g.groupId);
+  log.info('runtime: a channel join is started over', { botProfileId, before: g.groupId, groupId });
+  await startConnecting(ready, botProfileId, groupId, hooks);
+  return { started: true, groupId, replaced: g.groupId, note: null };
+}
+
+const nothingStarted = (groupId: number | null, note: string): ChannelJoinResult => ({
+  started: false,
+  groupId,
+  replaced: null,
+  note,
+});
+
+/** A record made from a link whose join never got through, or null for any other. */
+const neverIn = (g: HeldGroup | undefined): HeldGroup | null =>
+  g?.preparedGroup !== undefined && String(g.membership.memberStatus) === 'unknown' ? g : null;
+
+/**
+ * Joins one bot to a channel by its link: asks the core what the link is, prepares a record and
+ * starts connecting it. Every command carries the user id and goes through the scheduler (D-171).
+ */
 export async function connectBotToChannel(
   botProfileId: number,
   link: string,
+  hooks: JoinHooks = {},
+  /** A record of the same channel that is over, and goes as soon as the new one is there. */
+  replaces: number | null = null,
 ): Promise<ChannelJoinResult> {
-  const { host, bot, simplexUserId, displayName } = requireReadyBot(
-    'no channel can be joined',
-    botProfileId,
-  );
+  const ready = requireReadyBot('no channel can be joined', botProfileId);
+  const { host, bot, simplexUserId, displayName } = ready;
   const trimmed = link.trim();
   if (trimmed === '') throw new RuntimeActionUnavailableError('A channel link is required.');
 
-  const ask = (): ReturnType<RuntimeHost['chat']['apiConnectPlan']> =>
-    bot.runScheduled('channel:plan', () => chatOf().apiConnectPlan(simplexUserId, trimmed));
-  let [plan, prepared] = await ask();
-  // ── A JOIN THAT NEVER GOT THROUGH IS STARTED OVER (CCB-S6-028) ─────────
-  //
-  // The core prepares a record before it connects, and an attempt that failed in between left
-  // it standing: every further press then answered that a record exists. Cleared here, and
-  // only when it is exactly that: prepared from a link, and never once a member. The archive
-  // is in PostgreSQL and is not touched.
-  const leftover = unfinishedJoin(plan);
-  if (leftover !== null) {
-    log.info('runtime: clearing a channel record whose join never got through', { botProfileId, groupId: leftover });
-    await host.runtime.deleteGroupRecord(simplexUserId, leftover);
-    [plan, prepared] = await ask();
-  }
-  const planText = JSON.stringify(plan).slice(0, 200);
+  const [plan, prepared] = await bot.runScheduled('channel:plan', () =>
+    chatOf().apiConnectPlan(simplexUserId, trimmed),
+  );
 
   // ── THE PLAN IS READ BY TAG, NOT BY SUBSTRING (D-188) ─────────────────
   //
-  // This asked whether a 200-character truncation of stringified JSON CONTAINED
-  // "known" or "connecting". Three things were wrong with that, all of them the
-  // masking CCB-S3-023 forbids:
-  //
-  //   1. `ConnectionPlan` has an `error` variant, `{type:'error', chatError}`, and it
-  //      arrives inside a SUCCESSFUL `connectionPlan` response - so the SDK returns it
-  //      happily. It contains neither substring, so the core saying "I cannot plan this
-  //      link" fell through to the connect below and the operator was told `connected:
-  //      true`. The core's stated refusal was discarded, unlogged.
-  //   2. The link comes back from `apiConnectPlan` carrying the group's own DISPLAY
-  //      NAME. A channel called "connecting" would make Join answer "nothing to do"
-  //      forever, and the name is not ours to control.
-  //   3. `noRelays` and `updateRequired` are real refusals that also fell through.
-  //
-  // Read by tag. `groupLink` is the shape a channel plans as (a channel IS a group
-  // with relays; there is no channel variant), so its inner plan is what decides.
+  // `ConnectionPlan` has an `error` variant that arrives inside a SUCCESSFUL response, and the
+  // names in a plan are not ours: a channel may be called "connecting".
   if (plan.type === 'error') {
+    const detail = { chatError: plan.chatError };
+    log.warn('runtime: the core could not read a channel link', { botProfileId, error: describeChatError(detail) });
     throw new RuntimeActionUnavailableError(
-      `The core could not plan that link, so nothing was joined: ${describeChatError({
-        chatError: plan.chatError,
-      })}`,
+      plainServerError(detail) ?? 'The chat program could not read that link, so nothing was joined. Check that it was copied whole.',
     );
   }
-  if (plan.type === 'groupLink') {
-    const inner = plan.groupLinkPlan.type;
-    if (inner === 'known' || inner === 'ownLink' || inner === 'connectingConfirmReconnect' || inner === 'connectingProhibit') {
-      // ── ALREADY HELD IS AN ANSWER, NOT A SILENCE (CCB-S5-040, D-202) ──────
-      //
-      // Joining again would error or fork, so nothing is issued - but "nothing issued" was
-      // reported to the page as `connected: false` and rendered as "Saved.", which is what
-      // a SUCCESSFUL join says. The distinction that matters to the operator is not
-      // known-versus-new, it is whether the record he already has is WORKING. A dead record
-      // blocks a fresh join and looks identical to a completed one from this page.
-      const known =
-        inner === 'known'
-          ? plan.groupLinkPlan.groupInfo
-          : inner === 'ownLink'
-            ? plan.groupLinkPlan.groupInfo
-            : inner === 'connectingProhibit'
-              ? plan.groupLinkPlan.groupInfo_
-              : undefined;
-      const knownName = known?.groupProfile?.displayName ?? 'that channel';
-      const knownStatus = known?.membership?.memberStatus;
-      const knownId = known?.groupId;
-      const where = knownId === undefined ? '' : ` (group ${String(knownId)})`;
-      const note = membershipIsCurrent(knownStatus)
-        ? `"${displayName}" is already subscribed to "${knownName}"${where}, ` +
-          `so nothing was joined and nothing needed to be.`
-        : `"${displayName}" already holds a record of "${knownName}"${where} and ` +
-          `its membership is not current (${String(knownStatus ?? 'unknown')}), so nothing was ` +
-          `joined. That record is what blocks a fresh attempt: clear it under Publishing, Archive, Rooms and bots, ` +
-          `then press Join again.`;
-      return { plan: planText, connected: false, note };
-    }
-    // ── IT SAYS CHANNEL, SO IT JOINS A CHANNEL (CCB-S5-033, D-191) ─────────
-    //
-    // This control sits on the Channel Bridge page and its own label says it joins a
-    // channel. It joined an ordinary GROUP without ceremony, and the bot then captured
-    // and answered there: a link pasted by accident put her into a room nobody had
-    // decided she should be in, and the only way out was the operator's own SimpleX
-    // client. A control that accepts more than it claims is wrong on its own terms,
-    // independently of whether channel joining works at all.
-    //
-    // A channel IS a group with relays, which is what tells them apart here:
-    // `groupRelays` is non-empty for a channel and empty for a plain group. The refusal
-    // NAMES what was pasted, because "that is not a channel link" against a link the
-    // operator cannot read is not actionable.
-    if (inner === 'ok') {
-      const relays = plan.groupLinkPlan.groupSLinkInfo_?.groupRelays ?? [];
-      const named = plan.groupLinkPlan.groupSLinkData_?.groupProfile?.displayName;
-
-      // ── A CHANNEL JOINS THROUGH THE PREPARED-GROUP PATH (CCB-S5-038, D-197) ──
-      //
-      // `apiConnect` is the wrong command for a channel link and the core says so by name:
-      // "channel links must be connected via APIConnectPreparedGroup". That command is not in
-      // the SDK at 6.5.4 or at 7.0.0, but it IS in the core, as `/_prepare group` followed by
-      // `/_connect group #<id>`.
-      //
-      // TWO STEPS, AND THE ID CROSSES BETWEEN THEM ONLY ONE WAY. `prepareGroupFromLink`
-      // returns the id the core just created, and that value is passed straight to
-      // `connectPreparedGroup`. It is never taken from the PLAN above, whose `ok` variant
-      // carries no group at all, and never from `apiListGroups`, whose ordering promises
-      // nothing. A wrong id here joins a different real group and the console cannot undo it.
-      if (relays.length > 0) {
-        // NOT wrapped in `runScheduled` (CCB-S5-015, D-167). Both of these schedule
-        // INTERNALLY, and scheduling from inside a critical section waits for the section
-        // that is waiting for it: the re-entry guard would throw, or without it the command
-        // would hang for the full 60 s timeout. Two sequential scheduled calls, never nested,
-        // which is the same shape the plan and join above already use.
-        // EVERY ARGUMENT COMES FROM THE PLAN (D-198, D-200). `prepared` is the resolved
-        // `CreatedConnLink`, which serialises as two tokens; `groupSLinkData_` is the
-        // channel's profile data; and `direct` says whether the link names an ordinary
-        // group or a relay-served channel. None can be derived from `trimmed`, which is
-        // why the pasted link is not passed at all.
-        //
-        // `direct` is read here rather than defaulted to `false`. This block only runs when
-        // `relays.length > 0`, so `direct` is false in practice, but the core's own default
-        // for the flag is TRUE and getting it wrong is silent: it joins as a direct group,
-        // reports success, and nothing ever arrives (D-200). A value that describes the
-        // link is read from the link.
-        const preparedGroupId = await host.runtime.prepareGroupFromLink(
-          simplexUserId,
-          prepared,
-          plan.groupLinkPlan.groupSLinkData_,
-          plan.groupLinkPlan.groupSLinkInfo_?.direct ?? false,
-        );
-        try {
-          await host.runtime.connectPreparedGroup(simplexUserId, preparedGroupId);
-        } catch (err) {
-          // Nothing stays behind: the record this very press made goes with the failure.
-          await host.runtime.deleteGroupRecord(simplexUserId, preparedGroupId).catch((e: unknown) => {
-            log.warn('runtime: the record of a failed channel join could not be cleared', {
-              preparedGroupId,
-              error: describeChatError(e),
-            });
-          });
-          throw err;
-        }
-        await host.runtime.refreshOwnership();
-        log.info('runtime: joined a channel through the prepared-group path', {
-          botProfileId,
-          preparedGroupId,
-          channel: named ?? 'unnamed',
-        });
-        return { plan: planText, connected: true, note: null };
-      }
-
-      // ── A GROUP LINK IS REFUSED OUTRIGHT, NOT CONFIRMED (CCB-S5-040, D-198) ──
-      //
-      // This shipped as "refuse or require confirmation" and the confirmation was the
-      // wrong half. On the Channel Bridge page a group link is a mistake EVERY time:
-      // there is no case where the operator means to join an ordinary group from the
-      // bridge, so a confirmation does not add a decision, it adds a click - and it
-      // offers that click at the exact moment he has already demonstrated he is confused
-      // about what he pasted. The one time it happened it put the bot into a group it
-      // then captured and answered in, with no way out from the console at all.
-      //
-      // So: refuse, NAME the group so he can tell what he pasted from what he meant, and
-      // say where a group is actually joined. There is no override.
-      if (relays.length === 0) {
-        throw new NotAChannelLinkError(
-          `That is a group link${named ? ` for "${named}"` : ''}, not a channel link, so ` +
-            `nothing was joined. The channel bridge only joins channels. A group is joined ` +
-            `by invitation, under Engine, Bot setup.`,
-          named ?? null,
-        );
-      }
-    }
-    if (inner === 'noRelays' || inner === 'updateRequired') {
-      throw new RuntimeActionUnavailableError(
-        inner === 'noRelays'
-          ? 'That channel link names no relays, so this bot cannot receive its posts. Nothing was joined.'
-          : 'That channel link needs a newer SimpleX core than this deployment runs. Nothing was joined.',
-      );
-    }
+  if (plan.type !== 'groupLink') {
+    throw new NotAChannelLinkError(
+      'That is the link of a person or an invitation, not of a channel, so nothing was joined.',
+      null,
+    );
   }
+  const answer = plan.groupLinkPlan;
 
-  // A prepared link is what `apiConnect` sends. Without one the command collapses to
-  // "/_connect <userId>", which is byte-identical to the CREATE-AN-INVITATION-LINK
-  // command: a join would silently become an address creation. Refused by name instead.
-  if (prepared === undefined || prepared === null) {
+  // ── ALREADY HELD IS AN ANSWER, NOT A SILENCE (D-202) ──────────────────
+  //
+  // A record that never became a membership comes back as `known` for a channel's short link and as
+  // `connectingProhibit` for a full one. CCB-S6-028 looked for the second alone, so the press of
+  // 2026-12-27 was refused although the way round the unreachable server was there by then.
+  if (answer.type !== 'ok' && answer.type !== 'noRelays' && answer.type !== 'updateRequired') {
+    const g =
+      answer.type === 'known' || answer.type === 'ownLink'
+        ? answer.groupInfo
+        : answer.type === 'connectingProhibit'
+          ? answer.groupInfo_
+          : undefined;
+    const name = g?.groupProfile.displayName ?? 'that channel';
+    const id = g?.groupId ?? null;
+    if (membershipIsCurrent(g?.membership.memberStatus)) {
+      return nothingStarted(id, `"${displayName}" is already in "${name}", so nothing was joined and nothing needed to be.`);
+    }
+    if (id !== null && attemptRunning({ botProfileId, groupId: id })) {
+      return nothingStarted(id, `"${displayName}" is already connecting to "${name}". Its row says when it is done.`);
+    }
+    const held = neverIn(g);
+    if (held !== null) return startOver(ready, botProfileId, held, hooks);
+    return nothingStarted(
+      id,
+      `"${displayName}" already holds a record of "${name}" and is not in it, so nothing was joined. ` +
+        'Open its row below: it says what can be done.',
+    );
+  }
+  if (answer.type === 'noRelays' || answer.type === 'updateRequired') {
     throw new RuntimeActionUnavailableError(
-      'The core planned that link but returned nothing to connect with, so nothing was joined.',
+      answer.type === 'noRelays'
+        ? 'That channel link names no relays, so this bot cannot receive its posts. Nothing was joined.'
+        : 'That channel link needs a newer SimpleX core than this deployment runs. Nothing was joined.',
     );
   }
 
-  await bot.runScheduled('channel:join', () => chatOf().apiConnect(simplexUserId, false, prepared));
-  // Two sequential scheduled calls plus a refresh, never nested (CCB-S5-015).
-  await host.runtime.refreshOwnership();
-  return { plan: planText, connected: true, note: null };
+  // ── A GROUP LINK IS REFUSED OUTRIGHT, NOT CONFIRMED (D-191, D-198) ────
+  //
+  // A channel IS a group with relays, which is what tells them apart. The refusal names the group,
+  // so he can tell what he pasted from what he meant, and says where a group is joined.
+  const relays = answer.groupSLinkInfo_?.groupRelays ?? [];
+  const named = answer.groupSLinkData_?.groupProfile.displayName;
+  if (relays.length === 0) {
+    throw new NotAChannelLinkError(
+      `That is a group link${named ? ` for "${named}"` : ''}, not a channel link, so ` +
+        `nothing was joined. The channel bridge only joins channels. A group is joined ` +
+        `by invitation, under Engine, Bot setup.`,
+      named ?? null,
+    );
+  }
+
+  // ── A CHANNEL JOINS THROUGH THE PREPARED-GROUP PATH (D-197, D-198, D-200) ──
+  //
+  // `apiConnect` refuses a channel link by name. Two scheduled commands, never nested (D-167): the
+  // id to connect is the one `prepareGroupFromLink` returned and comes from nowhere else, and every
+  // argument is the plan's. `direct` is read from the link: the core's own default is TRUE, which
+  // joins as an ordinary group, reports success, and nothing ever arrives.
+  const groupId = await host.runtime.prepareGroupFromLink(
+    simplexUserId,
+    prepared,
+    answer.groupSLinkData_,
+    answer.groupSLinkInfo_?.direct ?? false,
+  );
+  // Before anything reads the rooms: a record that goes while they are read fails that reading.
+  if (replaces !== null) await host.runtime.deleteGroupRecord(simplexUserId, replaces);
+  await startConnecting(ready, botProfileId, groupId, hooks);
+  return { started: true, groupId, replaced: replaces, note: null };
+}
+
+/** "Connect again" on a channel's row: with the link the core still holds. */
+export async function connectChannelAgain(
+  botProfileId: number,
+  groupId: number,
+  hooks: JoinHooks = {},
+): Promise<ChannelJoinResult> {
+  const ready = requireReadyBot('no channel can be joined', botProfileId);
+  const { host, simplexUserId, displayName } = ready;
+  const g = (await host.runtime.listGroups(simplexUserId)).find((x) => x.groupId === groupId);
+  if (g === undefined || !isChannelRecord(g)) {
+    throw new RuntimeActionUnavailableError('The chat program holds no record of that channel any more. Join it with its link.');
+  }
+  const name = g.groupProfile.displayName;
+  if (membershipIsCurrent(g.membership.memberStatus)) {
+    return nothingStarted(groupId, `"${displayName}" is in "${name}", so nothing had to be done.`);
+  }
+  if (attemptRunning({ botProfileId, groupId })) {
+    return nothingStarted(groupId, `"${displayName}" is already connecting to "${name}". Its row says when it is done.`);
+  }
+  if (g.preparedGroup?.connLinkToConnect.connShortLink) return startOver(ready, botProfileId, g, hooks);
+  const link = heldChannelLink(g);
+  if (link === null) {
+    throw new RuntimeActionUnavailableError('The chat program no longer holds the link of this channel. Paste it in the row.');
+  }
+  return connectBotToChannel(botProfileId, link, hooks, groupId);
+}
+
+/**
+ * Takes a bot out of a channel and clears what the core holds of it, whatever state it is in.
+ * Returns the records it was a member through, for the history.
+ */
+export async function removeBotFromChannel(botProfileId: number, groupIds: readonly number[]): Promise<BotGroupRecord[]> {
+  const { host, simplexUserId } = requireReadyBot('a channel cannot be removed', botProfileId);
+  // First, so that an attempt under way stops being watched and says nothing afterwards.
+  for (const groupId of groupIds) forgetAttempt({ botProfileId, groupId });
+  const left: BotGroupRecord[] = [];
+  try {
+    for (const groupId of groupIds) {
+      const record = (await listBotGroupRecords(botProfileId)).find((r) => r.groupId === groupId);
+      if (record === undefined) continue;
+      // 'accepted' is a join the channel's servers may already know of: they are told as well.
+      if (record.active || record.memberStatus === 'accepted') await host.runtime.leaveGroup(simplexUserId, groupId);
+      if (record.active) left.push(record);
+      await host.runtime.deleteGroupRecord(simplexUserId, groupId);
+      log.info('runtime: a bot was taken out of a channel on request', { botProfileId, groupId, wasIn: record.active });
+    }
+  } finally {
+    await refreshRoomsNow();
+  }
+  return left;
 }
 
 /* ── leaving a room, and clearing a record of one that ended (CCB-S5-034) ───── */
@@ -851,7 +886,8 @@ export async function discoverBotChannels(botProfileId: number): Promise<Discove
   const { host, simplexUserId } = requireReadyBot('no channels can be listed', botProfileId);
   const groups = await host.runtime.listGroups(simplexUserId);
   return groups
-    .filter(isChannelRecord)
+    // One she never got into is on the page from its record, and is no channel to bring over.
+    .filter((g) => isChannelRecord(g) && membershipIsCurrent(g.membership?.memberStatus))
     .map((g) => ({
       sourceGroupId: g.groupId,
       channelName: g.groupProfile.displayName || g.localDisplayName,

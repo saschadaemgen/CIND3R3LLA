@@ -70,3 +70,91 @@
   color: var(--fg);
   font-weight: 600;
 }
+
+/* A channel of the list: its row, and what it opens to (CCB-S6-046). */
+.chn > summary {
+  cursor: pointer;
+  flex-wrap: nowrap;
+}
+.chn > summary > .rl {
+  flex: 1 1 auto;
+}
+.chn > summary > .chv {
+  margin-left: auto;
+}
+.chn > .dzc > div {
+  background: #0c0c0e;
+}
+.ch-warn {
+  color: var(--amber-fg);
+}
+.ch-busy {
+  color: var(--ac);
+}
+.ch-acts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px var(--px) 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.ch-acts p {
+  margin: 0;
+  max-width: 640px;
+}
+.ch-act {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+}
+.ch-act > form {
+  margin: 0;
+}
+.ch-act > .fw {
+  width: 100%;
+  max-width: 380px;
+}
+/* A way to another page, at the end of what is said. */
+.chn dd a {
+  color: var(--fg-3);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.chn dd a:hover {
+  color: var(--fg);
+}
+.ch-rm {
+  width: 100%;
+}
+.ch-rms {
+  display: inline-block;
+  cursor: pointer;
+  list-style: none;
+}
+.ch-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 16px 0 0;
+  padding: 2px 0 2px 16px;
+  border-left: 2px solid var(--rule-2);
+}
+.ch-also {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 640px;
+  cursor: pointer;
+}
+.ch-also > input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--ac);
+}

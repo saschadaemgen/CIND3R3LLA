@@ -262,6 +262,8 @@ export async function crawl(o: CrawlOptions, into?: Inventory): Promise<Inventor
         if (type === 'hidden' && (name === 'section' || name === 'action' || name === 'op' || name === 'mode' || name === 'intent')) {
           discriminator += ` [${name}=${value}]`;
         }
+        // One name can stand on a page twice: what a person presses counts, not the hidden value beside it.
+        if (type === 'hidden' && fields[name]) continue;
         fields[name] = { name, type, values: [value], ...(options ? { options } : {}) };
       }
       const key = `${method} ${route}${discriminator}`;
@@ -273,7 +275,8 @@ export async function crawl(o: CrawlOptions, into?: Inventory): Promise<Inventor
         for (const b of buttons) if (!held.buttons.includes(b)) held.buttons.push(b);
         for (const [n, fe] of Object.entries(fields)) {
           const h = held.fields[n];
-          if (!h) held.fields[n] = fe;
+          // Nor may it depend on which page is walked first.
+          if (!h || (h.type === 'hidden' && fe.type !== 'hidden')) held.fields[n] = fe;
           else for (const v of fe.values) if (!h.values.includes(v)) h.values.push(v);
         }
       }

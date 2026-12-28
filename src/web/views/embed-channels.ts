@@ -10,8 +10,9 @@
 import type { Queryable } from '../../db/pool.js';
 import type { EmbedInstance, EmbedSettings } from '../../db/embeds.js';
 import { writeAudit } from '../../db/audit.js';
-import { isChannelRoom, type GroupRecord, type Room } from '../../capture/rooms.js';
-import { channelKeyFor } from '../../plugins/channel-bridge/origin.js';
+import { isChannelRoom, type Room } from '../../capture/rooms.js';
+import { channelState, STATE_WORDS, type ChannelState } from '../../capture/channel-state.js';
+import { channelsByKey, type Holder } from '../../plugins/channel-bridge/membership.js';
 import {
   insertBridgeMapping,
   listBridgeChannels,
@@ -28,12 +29,7 @@ import { refuseMapping, refusalText } from '../../plugins/channel-bridge/loop.js
 import { NEW_PAIRING } from '../../plugins/channel-bridge/cadence.js';
 import { rhythmWords } from '../panel/bridge-words.js';
 import { html, raw, SafeHtml } from '../html.js';
-import { field, row, section, tag, truncate, symbolFor } from './ui.js';
-
-interface Holder {
-  botProfileId: number;
-  groupId: number;
-}
+import { field, linkButton, row, section, tag, truncate, symbolFor } from './ui.js';
 
 export interface ChannelChoice {
   key: string;
@@ -45,11 +41,8 @@ export interface ChannelChoice {
   holders: Holder[];
   /** Ids of it that are stored among the GROUPS, where they show nothing. */
   asGroup: number[];
-  /**
-   * 'in': a bot is subscribed. 'unfinished': joining was started and never got through.
-   * 'gone': no bot is in it any more. 'unknown': the bots' groups have not been read.
-   */
-  joined: 'in' | 'unfinished' | 'gone' | 'unknown';
+  /** Of all bots that hold it, or of the one that was asked for. */
+  joined: ChannelState;
   /** False when the bridge is switched off for every bot that holds it. */
   bridgeOn: boolean;
   carried: BridgeMapping[];
@@ -58,15 +51,11 @@ export interface ChannelChoice {
   anonymised: boolean;
   /** Its posts in the archive, one row each. */
   posts: number;
+  /** Her announcements of it in the archive. */
+  announced: number;
   /** Posts received that no group has heard yet. */
   waiting: number;
 }
-
-const joinedOf = (records: readonly GroupRecord[], known: boolean): ChannelChoice['joined'] => {
-  if (!known) return 'unknown';
-  if (records.some((r) => r.current)) return 'in';
-  return records.some((r) => r.active) ? 'unfinished' : 'gone';
-};
 
 /** Every group id the bots or the bridge know to be a channel. */
 export function channelGroupIds(
@@ -84,9 +73,11 @@ export async function channelChoices(
   rooms: readonly Room[],
   settings: Pick<EmbedSettings, 'groupIds' | 'channelIds'>,
   bridgeOnFor: (botProfileId: number) => boolean,
+  /** Only what this bot holds. */
+  onlyBot?: number,
 ): Promise<ChannelChoice[]> {
   const [bridged, publications, mappings, waiting] = await Promise.all([
-    listBridgeChannels(db),
+    listBridgeChannels(db, onlyBot),
     listChannelPublications(db),
     listBridgeMappings(db),
     db.query<{ channel_key: string; n: number }>(
@@ -98,32 +89,13 @@ export async function channelChoices(
         GROUP BY c.channel_key`,
     ),
   ]);
-  const records = rooms.filter(isChannelRoom).flatMap((r) => r.records);
+  const records = rooms
+    .filter(isChannelRoom)
+    .flatMap((r) => r.records)
+    .filter((r) => onlyBot === undefined || r.botProfileId === onlyBot);
   const known = rooms.length > 0;
 
-  // Per channel: who holds it, and what it is called. The bridge's record first, because its key
-  // is the one the posts carry.
-  const byKey = new Map<string, { name: string; holders: Holder[]; bridged: boolean }>();
-  const add = (key: string, name: string, h: Holder, fromBridge: boolean): void => {
-    const e = byKey.get(key) ?? { name, holders: [], bridged: false };
-    if (!e.holders.some((x) => x.botProfileId === h.botProfileId && x.groupId === h.groupId)) e.holders.push(h);
-    e.bridged ||= fromBridge;
-    byKey.set(key, e);
-  };
-  for (const c of bridged) {
-    add(c.channelKey, c.channelName, { botProfileId: c.botProfileId, groupId: c.sourceGroupId }, true);
-  }
-  for (const r of records) {
-    const held = bridged.find((c) => c.botProfileId === r.botProfileId && c.sourceGroupId === r.groupId);
-    if (held) continue;
-    add(
-      channelKeyFor(r.link ?? null, r.botProfileId, r.groupId),
-      r.displayName,
-      { botProfileId: r.botProfileId, groupId: r.groupId },
-      false,
-    );
-  }
-
+  const byKey = channelsByKey(bridged, records);
   const out: ChannelChoice[] = [];
   for (const [key, e] of byKey) {
     const pub = publications.find((p) => p.channelKey === key);
@@ -145,13 +117,14 @@ export async function channelChoices(
       ticked: pub !== undefined && settings.channelIds.includes(pub.publicId),
       holders: e.holders,
       asGroup: e.holders.map((h) => h.groupId).filter((id) => settings.groupIds.includes(id)),
-      joined: joinedOf(here, known),
+      joined: channelState(here, known),
       bridgeOn: e.holders.some((h) => bridgeOnFor(h.botProfileId)),
       carried: own.filter((m) => m.enabled),
       paused: own.filter((m) => !m.enabled),
       published: pub?.publish === true,
       anonymised: pub?.anonymise === true,
       posts: pub?.posts ?? 0,
+      announced: pub?.archived ?? 0,
       waiting: waiting.rows.find((w) => w.channel_key === key)?.n ?? 0,
     });
   }
@@ -174,6 +147,7 @@ export async function channelChoices(
       published: pub?.publish === true,
       anonymised: pub?.anonymise === true,
       posts: pub?.posts ?? 0,
+      announced: pub?.archived ?? 0,
       waiting: 0,
     });
   }
@@ -269,6 +243,15 @@ export function channelsSentence(f: ChannelsFacts): string {
 
 const BRIDGE = html`<a href="/abilities/channel-bridge">Abilities, Channel Bridge</a>`;
 
+/** The channel's own row on the bridge's page, opened. */
+export function channelHref(c: ChannelChoice): string {
+  const h = c.holders[c.holders.length - 1];
+  return h === undefined
+    ? '/abilities/channel-bridge'
+    : `/abilities/channel-bridge?bot=${String(h.botProfileId)}&open=${String(h.groupId)}#channel-${String(h.groupId)}`;
+}
+const toChannel = (c: ChannelChoice): SafeHtml => linkButton(channelHref(c), 'Connect it again');
+
 /** The row of one channel, and under it what it still needs. */
 function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
   const id = c.publicId ?? c.value;
@@ -304,7 +287,9 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
   } else if (pressed === 'move' && c.asGroup.length === 0 && c.ticked) {
     done.push(doneLine(at('done'), `Done: ${c.name} is among the channels now`, 'It is chosen as a channel and no longer stored among the groups.'));
   }
-  const canCarry = c.holders.length > 0 && c.joined !== 'gone' && c.joined !== 'unfinished';
+  const canCarry = c.holders.length > 0 && (c.joined === 'in' || c.joined === 'unknown');
+  // Taken off the bridge's list on purpose: nothing is waiting for anybody.
+  const removed = c.holders.length === 0;
   const ids = c.holders.length > 0 ? `, id ${c.holders.map((h) => String(h.groupId)).join(', ')}` : '';
   let state: string | SafeHtml;
 
@@ -319,26 +304,22 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
       ),
     );
   } else if (c.ticked) {
-    if (c.holders.length === 0 || c.joined === 'gone') {
+    if (removed) {
+      // Said in the state below.
+    } else if (c.joined === 'gone') {
       needs.push(
         need(
           at('gone'),
-          'No bot is in this channel any more',
+          STATE_WORDS.gone,
           html`So nothing new arrives.
           ${c.posts > 0
             ? `What it brought stays in the stream (${count(c.posts, 'post', 'posts')}) until you switch it off here and save.`
-            : 'Switch it off here and save to remove it.'}
-          To follow it again, join it with its link under ${BRIDGE}.`,
+            : 'Switch it off here and save to remove it.'}`,
+          toChannel(c),
         ),
       );
     } else if (c.joined === 'unfinished') {
-      needs.push(
-        need(
-          at('join'),
-          'Joining this channel was started and never finished',
-          html`So no post arrives. Join it again with its link under ${BRIDGE}; the unfinished try is cleared by itself.`,
-        ),
-      );
+      needs.push(need(at('join'), STATE_WORDS.unfinished, 'So no post arrives. What stopped it and the way to try again are said beside the channel.', toChannel(c)));
     } else if (!c.bridgeOn) {
       needs.push(
         need(
@@ -402,7 +383,7 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
       }
     }
     // For a channel nobody is in and that brought nothing, being public changes nothing yet.
-    if (!c.published && (canCarry || c.posts > 0)) {
+    if (!c.published && !removed && (canCarry || c.posts > 0)) {
       const also =
         f.announcementsShown && f.openStreams.length > 0
           ? ` It also appears in the streams that show every group: ${f.openStreams.join(', ')}.`
@@ -417,20 +398,25 @@ function lines(c: ChannelChoice, f: ChannelsFacts): SafeHtml[] {
       );
     }
 
-    state =
-      needs.length > 0
+    state = removed
+      ? html`Chosen. No bot is in it any more, so nothing new arrives.
+        ${c.posts > 0 && c.published
+          ? `What it brought stays in the stream (${count(c.posts, 'post', 'posts')}) until you switch it off here and save.`
+          : 'It shows nothing here. Switch it off and save to take it off this list.'}`
+      : c.joined === 'connecting'
+      ? html`Chosen. ${STATE_WORDS.connecting}: ${BRIDGE} says when it is done.`
+      : needs.length > 0
         ? 'Chosen. What it still needs before its posts appear is said below.'
         : html`${count(c.posts, 'post', 'posts')} in this stream${c.anonymised ? ', without the name of the channel' : ''}.
           ${c.posts === 0 ? 'The first one appears after the next announcement in the group.' : ''} How often it is
           announced is set under
           <a href="/abilities/channel-bridge/mappings">Channel Bridge, Which channel goes where</a>, whether it is public
           under <a href="/publishing/announcements">Announcements block</a>.`;
-  } else if (c.joined === 'unfinished') {
-    state = html`Not chosen. Joining it was started and never finished, so it could show nothing yet: join it again
-      with its link under ${BRIDGE}.`;
-  } else if (c.joined === 'gone') {
-    state = html`Not chosen. No bot is in it any more, so it could show nothing new. To follow it again, join it
-      with its link under ${BRIDGE}.`;
+  } else if (c.joined === 'unfinished' || c.joined === 'gone') {
+    state = html`Not chosen. ${STATE_WORDS[c.joined]}, so it could show nothing new. Connect it again under
+      <a href="${channelHref(c)}">Channel Bridge, ${c.name}</a>.`;
+  } else if (c.joined === 'connecting') {
+    state = html`Not chosen. ${STATE_WORDS.connecting}: ${BRIDGE} says when it is done.`;
   } else {
     const missing = [
       ...(c.carried.length > 0 ? [] : ['to be carried into a group']),

@@ -2287,3 +2287,10 @@ has the same problem in the other direction (it suggests video channels).
   origin of their own first.
 - [ ] **An address list or a page policy can still shut the operator out.** Both pages warn; neither tries
   the new value before it holds.
+
+## Channels that can be managed (CCB-S6-046, D-311): what it leaves
+
+- **When a membership ended** is known only for a channel that was left from the panel. Being removed by the
+  owner, or a deleted channel, is seen at the next reading of the rooms and has no day.
+- **Why an attempt failed** is kept until the next restart.
+- **Two bots in one channel** each have a row of their own, on their own page.

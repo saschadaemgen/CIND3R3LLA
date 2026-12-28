@@ -14,6 +14,8 @@ import { countOpenReports } from '../../db/reports.js';
 import { readBackupStatus, type BackupStatusResult } from '../../backup/status.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { conflictsOf } from '../../capture/rooms.js';
+import { STATE_WORDS } from '../../capture/channel-state.js';
+import { channelsInTrouble } from '../../plugins/channel-bridge/membership.js';
 import { unknownScopeCount } from '../../capture/scope-diagnostics.js';
 import { recentMediaFailures } from '../../media/failures.js';
 import { status } from '../status.js';
@@ -61,14 +63,15 @@ export function backupProblem(backup: BackupStatusResult, now: number): string |
 }
 
 /**
- * The pages with something waiting that can be known without asking the database: for the dots in
- * the sidebar, which every page draws.
+ * The pages with something waiting, for the dots in the sidebar, which every page draws. One small
+ * question to the database (the bridge's list of channels); everything else is known here.
  */
-export async function waitingPages(backupStatusPath: string, now = Date.now()): Promise<string[]> {
+export async function waitingPages(db: Queryable, backupStatusPath: string | undefined, now = Date.now()): Promise<string[]> {
   const pages: string[] = [];
+  if ((await channelsInTrouble(db)).length > 0) pages.push('abilities:channel-bridge');
   if (conflictsOf(captureRoomState().decisions).length > 0) pages.push('publishing:archive');
   if (recentMediaFailures(1).length > 0) pages.push('publishing:media-safety');
-  if (backupProblem(await readBackupStatus(backupStatusPath), now) !== null) pages.push('system:backups');
+  if (backupStatusPath && backupProblem(await readBackupStatus(backupStatusPath), now) !== null) pages.push('system:backups');
   return pages;
 }
 
@@ -161,6 +164,17 @@ export async function readAttention(
       text: 'One was chosen for now so that nothing is recorded twice. Say which one it should be.',
       href: '/publishing/archive/rooms',
       action: 'Choose',
+    });
+  }
+  const channels = await channelsInTrouble(db);
+  if (channels.length > 0) {
+    const first = channels[0];
+    lines.push({
+      id: 'channels',
+      title: `${plural(channels.length, 'channel is', 'channels are')} not connected`,
+      text: `${channels.map((c) => `${c.name}: ${STATE_WORDS[c.state].replace(/^N/, 'n')}`).join('. ')}. Nothing new arrives from ${channels.length === 1 ? 'it' : 'them'}.`,
+      href: `/abilities/channel-bridge?bot=${String(first?.botProfileId ?? '')}#channels`,
+      action: 'Connect or remove',
     });
   }
   const unknownScopes = unknownScopeCount();

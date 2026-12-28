@@ -64,7 +64,9 @@
     else openDz(d);
   }
 
-  all('details[data-dz]').forEach(function (d) {
+  function bindDz(d) {
+    if (d.dzBound) return;
+    d.dzBound = true;
     if (d.open) d.classList.add('on');
     var summary = d.querySelector('summary');
     if (summary) {
@@ -78,6 +80,11 @@
     d.addEventListener('toggle', function () {
       if (d.open && !d.classList.contains('on')) d.classList.add('on');
     });
+  }
+  all('details[data-dz]').forEach(bindDz);
+  // A page's own script that puts new parts into it says so on the part around them.
+  document.addEventListener('panel:new', function (event) {
+    event.target.querySelectorAll('details[data-dz]').forEach(bindDz);
   });
 
   // A menu that hangs over the page closes when anything else is pressed.

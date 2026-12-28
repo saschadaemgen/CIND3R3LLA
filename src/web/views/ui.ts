@@ -66,7 +66,7 @@ const SYMBOL_OF: readonly (readonly [RegExp, SymbolName])[] = [
   [/^(add|create|join|give|enact|make the|write down|new)\b/i, 'plus'],
   [/^(save|approve|accept|set(?! up)|release|resolve)\b/i, 'check'],
   [/^(refuse|reject|dismiss)\b/i, 'cross'],
-  [/^(read|build|check|restore|start over|request)\b/i, 'reload'],
+  [/^(read|build|check|connect|restore|start over|request)\b/i, 'reload'],
   [/^(search|filter|show what)\b/i, 'search'],
   [/^(switch|stop)\b/i, 'power'],
   [/^(up|upload)\b/i, 'up'],

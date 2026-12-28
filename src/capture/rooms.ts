@@ -103,6 +103,18 @@ export interface GroupRecord {
   channel?: boolean;
   /** The link it was joined through, when the core kept it. Never shown and never logged. */
   link?: string | null;
+  /** The core still holds the short link a channel is joined with, so joining again needs no paste. */
+  linkHeld?: boolean;
+  /** When the core made this record, which is when joining was started. */
+  startedAt?: string;
+}
+
+/** The short link a channel is joined with, from the core's own record of it. Never shown, never logged. */
+export function heldChannelLink(g: {
+  preparedGroup?: { connLinkToConnect?: { connShortLink?: string | undefined } | undefined } | undefined;
+  groupProfile?: { publicGroup?: { groupLink?: string | undefined } | undefined } | undefined;
+}): string | null {
+  return g.preparedGroup?.connLinkToConnect?.connShortLink || g.groupProfile?.publicGroup?.groupLink || null;
 }
 
 /**

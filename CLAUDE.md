@@ -820,7 +820,8 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **100**, a channel's picture and link (D-309), so the next is 101;
+  (the highest on disk is currently **101**, which membership was a channel (D-311), so the next is 102;
+  100, a channel's picture and link (D-309);
   099, what a reply replies to and what the program worked out (D-305);
   098, a channel post at once (D-303: `interval_minutes` may be
   0); 097 the day a stream was last opened (D-300: one day per stream for the
@@ -1078,6 +1079,11 @@ where it may be, nothing of it unnamed, what is missing at the top of the page, 
 every other filter. Fifteen guards were removed one at a time, each turning it red.
 `npm run verify:channel-look-browser` presses the row in a REAL Chrome; it needs Chrome and Node 22 and is
 not in the offline set. **A name of a group reaches a visitor through `namedGroups` only**),
+`verify:channel-manage` (CCB-S6-046, D-311: a channel's state in words, connecting again, removing in every state,
+through the real panel over `scripts/lib/channel-core.ts`, which answers as the real core was MEASURED to.
+**Whether a bot is in a channel is asked of `channelState` and nowhere else.**
+`npm run verify:channel-manage-browser` presses the rows in a REAL Chrome; it needs Chrome and Node 22 and is
+not in the offline set),
 `verify:listen-along` (CCB-S6-005, D-269: one sound at a time driven through the very code the
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
 `verify:gifs` (CCB-S6-012, D-277: the published copy keeps every frame and its timing and no

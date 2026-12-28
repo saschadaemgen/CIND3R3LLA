@@ -4946,3 +4946,19 @@ gives null where it is not certain; none overrides a consent intent or an outrig
 - **Every half hour** the panel removes expired sessions, old failed sign-ins and pictures of bots and
   chapters that nothing uses (`startAdminServer`).
 - **Checks.** `verify:hardening`, on a real socket where Node or the visitor's address is the matter.
+
+## A channel's state and what can be done with it (CCB-S6-046, D-311)
+
+- **`capture/channel-state.ts`**: `channelState(records, known)` and `STATE_WORDS`, the only place that says
+  whether a bot is in a channel. Attempts under way are kept there, for this process.
+- **`bot/runtime/admin-actions.ts`**: `connectBotToChannel` (by link), `connectChannelAgain` (with the link the
+  core holds) and `removeBotFromChannel`. `startConnecting` watches a join and rebuilds the room index at
+  both of its ends; `joinTiming` holds its two times.
+- **`plugins/channel-bridge/membership.ts`**: `channelsByKey` (one entry a channel, whatever its records),
+  `noteJoinedChannels` (every reading of the rooms puts joined channels on the list and moves what hung on
+  an old number, `renumberBridgeChannel`), `forgetChannel`, and `channelsInTrouble` for the menu and Home.
+- **`web/views/bridge-channels.ts`** draws the rows; `assets/admin-channels.js` asks
+  `/abilities/channel-bridge/state.json` every two seconds while one is connecting. A page's script that puts
+  new parts into a page sends `panel:new` on the part around them, and `panel.js` gives them their slide.
+- **Checks.** `verify:channel-manage` over `scripts/lib/channel-core.ts`, a stand-in that answers as the real
+  core was measured to; `verify:channel-manage-browser` in a real Chrome.

@@ -10,10 +10,11 @@
 import type { EmbedSettings } from '../../db/embeds.js';
 import { SOURCE_NAME_MAX } from '../../db/embeds.js';
 import type { Room } from '../../capture/rooms.js';
+import { STATE_WORDS } from '../../capture/channel-state.js';
 import { html, raw, type SafeHtml } from '../html.js';
 import type { GroupChoice } from './embed-groups.js';
-import { destinations, STEPS_FORM, type ChannelChoice } from './embed-channels.js';
-import { field, notice, row, section, symbolFor, tag } from './ui.js';
+import { channelHref, destinations, STEPS_FORM, type ChannelChoice } from './embed-channels.js';
+import { field, linkButton, notice, row, section, symbolFor, tag } from './ui.js';
 
 const savedFor = (s: EmbedSettings, ids: readonly number[]): EmbedSettings['sources']['groups'][number] | undefined =>
   s.sources.groups.find((g) => g.ids.some((id) => ids.includes(id)));
@@ -112,7 +113,10 @@ export function channelsAtTop(
   rooms: readonly Room[],
   postsOf: ReadonlyMap<string, number>,
 ): SafeHtml {
-  const chosen = channels.filter((c) => c.ticked || c.asGroup.length > 0);
+  // One that was removed on purpose and brought nothing waits for nobody: its line below says so.
+  const chosen = channels.filter(
+    (c) => (c.ticked || c.asGroup.length > 0) && (c.holders.length > 0 || (postsOf.get(c.publicId ?? c.value) ?? 0) > 0),
+  );
   return html`${chosen.map((c) => {
     const id = c.publicId ?? c.value;
     const posts = postsOf.get(id) ?? 0;
@@ -121,8 +125,18 @@ export function channelsAtTop(
     if (c.asGroup.length > 0) {
       missing.push('it was ticked as a group');
       steps.push(topButton(`move:${c.value}`, 'Move it to the channels'));
-    } else if (c.joined === 'gone') missing.push('no bot is in it any more, so nothing new arrives');
-    else if (c.joined === 'unfinished') missing.push('joining it was never finished');
+    } else if (c.holders.length === 0) {
+      return notice(
+        'plain',
+        `${c.name}: ${String(posts)} ${posts === 1 ? 'post' : 'posts'} in this stream`,
+        'The channel was removed, so nothing new arrives. What it brought stays until it is switched off below.',
+      );
+    } else if (c.joined === 'connecting') {
+      return notice('plain', `${c.name}: ${STATE_WORDS.connecting.toLowerCase()}`, 'Channel Bridge says when it is done.');
+    } else if (c.joined === 'gone' || c.joined === 'unfinished') {
+      missing.push(STATE_WORDS[c.joined].replace(/^N/, 'n'));
+      steps.push(linkButton(channelHref(c), 'Connect it again'));
+    }
     else {
       if (!c.bridgeOn) missing.push('the Channel Bridge is switched off for its bot');
       if (c.carried.length === 0) {

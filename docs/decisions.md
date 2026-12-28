@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 309 decisions</strong> — newest first. Highest allocated: <strong>D-310</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 310 decisions</strong> — newest first. Highest allocated: <strong>D-311</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-311 | A channel says its state, is connected again with one press, and is removed without a trace | IMPLEMENTED |
 | D-310 | What reaches a header, a page, the network and a reader of files is decided in one place each | IMPLEMENTED |
 | D-309 | A channel's post looks like the channel, and visitors choose where posts come from | IMPLEMENTED |
 | D-308 | A post cannot take a page down, and a page that breaks says so | IMPLEMENTED |
@@ -337,6 +338,37 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-311 - A channel says its state, is connected again with one press, and is removed without a trace
+
+**Status: IMPLEMENTED** (CCB-S6-046, migration 101). A channel whose joining had never finished looked in
+the bridge's list like one that works, could not be opened, and could not be removed there.
+
+- **Why it had not joined.** On 2026-12-26 the SimpleX server its link stands on did not answer this
+  host, one of the three of D-293, six hours before the way round them was in place. The press of
+  2026-12-27 was refused by us without trying: the core answers `known` for a record that never became a
+  membership, and the clearing of CCB-S6-028 looked for `connectingProhibit` alone.
+- **One function says the state** (`capture/channel-state.ts`): Connected, Connecting, Not connected:
+  joining never finished, No longer in it. The bridge's list, the streams, the menu's mark and Home read
+  it. Connecting is known to this process only; after a restart such a join reads as unfinished until the
+  core says otherwise.
+- **A join is not done when the core takes it.** The page answers at once, the server watches the record
+  until the membership is there or for two minutes, and the row changes by itself.
+- **A failed record stays**, which takes back that point of D-293: it holds the link, so "Connect again"
+  needs no paste. It starts OVER from it and never connects the same record twice, because the core
+  refuses that once a try has reached the servers. The new record is made before the old one goes.
+- **What hung on the old number moves to the new one**: pairings, waiting posts, the last post. It took a
+  new pairing by hand before.
+- **Removing** leaves, clears the core's record, ends the pairings and takes the channel out of the picker.
+  Posts stay in the archive. A channel that brought some keeps its tick and its switch, or its posts would
+  vanish from the streams unasked; ticking the box takes the switch and the ticks away. One that brought
+  nothing keeps neither. **Rejected:** taking the only tick from a stream of every group while
+  announcements are shown there, because that stream would begin to show every public channel.
+- **Only a channel she is in is put on the bridge's list**, and that happens by itself.
+- **The history of memberships says which was a channel**, because a removed one turned up among the groups
+  she is no longer in.
+
 ---
 
 ### D-310 - What reaches a header, a page, the network and a reader of files is decided in one place each
@@ -807,7 +839,8 @@ one server hands a message to another (`smp-proxy`). She uses it for everything 
 - **Only sending changes.** She still receives on her own servers directly, and files are not
   affected. The core's fallback stays on: where a server cannot do this, it connects directly.
 - **It touches nothing else on the host**, which is why it was chosen over Tor and over IPv6.
-- **A join that fails leaves nothing behind**: the record that very press prepared is cleared again.
+- **A join that fails leaves nothing behind** (amended by D-311: the record stays, because it holds the link):
+  the record that very press prepared is cleared again.
   One left by an earlier press is cleared by the next one, and only when it was prepared from a link
   and never became a membership.
 - **The page names the server** that could not be reached and says what to do. No JSON, no key.

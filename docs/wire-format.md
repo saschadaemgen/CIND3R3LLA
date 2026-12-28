@@ -1044,3 +1044,20 @@ channels to show. The answer of `/view/:token` has three more fields: `channel` 
 A link preview is written by the sender's app and its `uri` may be anything. It is stored, searched and
 published only when it is `http:` or `https:`; a preview with another address leaves no link, and the
 message itself is unchanged.
+
+## Joining a channel, failing, and trying again (CCB-S6-046, D-311)
+
+Measured on 7.2.0 on the host, with throwaway profiles and a channel of our own.
+
+- `/_connect plan` on a channel's short link answers `known` while any record of it is there whose membership
+  is not over, one that never got through included. It says `ok` again once the membership is over (`left`).
+- `/_connect group #<id>` that fails before the first answer leaves the record untouched. One that fails
+  later has set `connLinkPreparedConnection` and written the channel's owner into the group, and every
+  further `/_connect` on that record fails with `UNIQUE constraint failed: group_members`. A new record,
+  prepared from `preparedGroup.connLinkToConnect` and the record's own `groupProfile`, connects. Preparing
+  needs no network.
+- An accepted join: the answer `startedConnectionToGroup`, the membership `unknown`, `accepted`,
+  `connected`, and `userJoinedGroup`, within about a second.
+- `viaGroupLinkUri` is empty until the connect has reached the first server. `createdAt` is when the record
+  was prepared.
+- A record that was left stays until it is deleted, and still holds the link.
