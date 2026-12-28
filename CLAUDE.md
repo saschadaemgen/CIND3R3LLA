@@ -820,7 +820,8 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **099**, what a reply replies to and what the program worked out (D-305), so the next is 100;
+  (the highest on disk is currently **100**, a channel's picture and link (D-309), so the next is 101;
+  099, what a reply replies to and what the program worked out (D-305);
   098, a channel post at once (D-303: `interval_minutes` may be
   0); 097 the day a stream was last opened (D-300: one day per stream for the
   operator's list, nothing about a visitor);
@@ -1069,6 +1070,14 @@ cleaned, the member number, and the page operated through its own form. **A new 
 instance takes the `StreamSelection` and is added here.** Twenty-two guards were removed one at a
 time, each turning it red. `npm run verify:stream-channels-browser` watches a post come into an
 open page in a REAL Chrome; it needs Chrome and Node 22 and is not in the offline set),
+`verify:channel-pages` (CCB-S6-043, D-308: every public page with a channel's posts opens, an emoji across
+every place where a text is cut. **A text on a public page is cut with `cut`, never with `slice`**: half an
+emoji in an address took three streams down for a night),
+`verify:channel-look` (CCB-S6-043, D-309: the channel's picture from the core to every view, its link only
+where it may be, nothing of it unnamed, what is missing at the top of the page, and choosing sources with
+every other filter. Fifteen guards were removed one at a time, each turning it red.
+`npm run verify:channel-look-browser` presses the row in a REAL Chrome; it needs Chrome and Node 22 and is
+not in the offline set. **A name of a group reaches a visitor through `namedGroups` only**),
 `verify:listen-along` (CCB-S6-005, D-269: one sound at a time driven through the very code the
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
 `verify:gifs` (CCB-S6-012, D-277: the published copy keeps every frame and its timing and no

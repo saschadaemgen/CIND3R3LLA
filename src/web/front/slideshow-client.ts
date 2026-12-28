@@ -225,6 +225,9 @@ export const SHOW_CSS = `.lb{--mv:560ms;--ez:cubic-bezier(.32,.72,0,1)}
 .cap.in::before{opacity:1}
 .cap-who{display:block;margin-bottom:.7em;font:600 13px/1 'JetBrains Mono',ui-monospace,monospace;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.8);opacity:0;transform:translateY(.6em);transition:opacity .5s ease,transform var(--mv) var(--ez)}
 .cap-who.bot{color:color-mix(in srgb,var(--accent) 62%,#fff)}
+.cap-who.of-channel{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;line-height:1.3}
+.cap-who img{width:40px;height:40px;border-radius:10px;object-fit:cover}
+.cap-who .chan{margin:0;letter-spacing:0;text-transform:none}
 .cap.in .cap-who{opacity:1;transform:none}
 .cap-text{display:block;font:600 max(19px,min(32px,2.7cqi))/1.26 'Source Sans 3','Segoe UI',system-ui,sans-serif;text-shadow:0 2px 18px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.8)}
 .cap.big .cap-text{font-size:max(26px,min(60px,4.7cqi));line-height:1.16}
@@ -576,10 +579,14 @@ function mostOf(it){return it.kind==='text'?60:30;}
 function reading(){if(!texts||!S.it)return 0;var n=Math.min(wordsOf(S.it).length,mostOf(S.it));return n?Math.min(10,1.5+0.27*n):0;}
 function capIn(){
   if(!showOn()||!texts||!S.it||cutting())return;
-  var it=S.it,w=wordsOf(it),most=mostOf(it);if(!w.length)return;
+  var it=S.it,w=wordsOf(it),most=mostOf(it);if(!w.length&&!it.channel)return;
   if(w.length>most){w=w.slice(0,most);w[most-1]+=' …';}
   cap.textContent='';cap.className='cap'+(it.kind==='text'?' big':'');
-  cap.appendChild(text('span','cap-who'+(it.bot?' bot':''),it.name));
+  var by=text('span','cap-who'+(it.bot?' bot':'')+(it.channel?' of-channel':''),'');
+  if(it.channel&&it.avatar){var pic=D.createElement('img');pic.src=it.avatar;pic.alt='';pic.width=40;pic.height=40;by.appendChild(pic);}
+  by.appendChild(D.createTextNode(it.name));if(it.channel)by.appendChild(mark(it.channel));
+  cap.appendChild(by);
+  if(!w.length){void cap.offsetWidth;cap.classList.add('in');capUp=true;return;}
   var t=text('span','cap-text','');w.forEach(function(x,n){var s=text('span','w',x);s.style.setProperty('--i',n);t.appendChild(s);t.appendChild(D.createTextNode(' '));});
   cap.appendChild(t);capFit();void cap.offsetWidth;cap.classList.add('in');capUp=true;
 }

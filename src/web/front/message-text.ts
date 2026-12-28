@@ -153,7 +153,11 @@ function footLine(line: readonly FormattedRun[]): Piece[] {
 
 /** What stands beside the name of a channel, so that nobody takes it for a member (CCB-S6-038). */
 export const CHANNEL_LABEL = { en: 'Channel', de: 'Kanal' } as const;
-export const CHANNEL_CSS = '.chan{border:1px solid currentColor;border-radius:4px;padding:0 6px;font-size:13px;line-height:18px;color:var(--muted)}';
+export const CHANNEL_CSS = `.chan{display:inline-flex;align-items:center;gap:5px;align-self:center;font-size:13px;font-weight:700;line-height:20px;color:var(--accent)}
+.chan svg{flex:none}
+.to-channel{color:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:3px}
+.to-channel:hover,.to-channel:focus-visible{text-decoration-color:var(--accent)}
+.from-group{font-size:13px;color:var(--muted)}`;
 
 /** The text of a post, in the order it is read. Empty for a post without text. */
 export function messageBlocks(it: Pick<PublicItem, 'textBody' | 'formatted' | 'footLines' | 'isBot'>): Block[] {

@@ -6,6 +6,7 @@
 
 import { playability, playableOf } from '../../media/video-playable.js';
 import { cut } from './cut.js';
+import { placeSources } from './sources.js';
 import { ARRIVAL_LIMIT_MINUTES, ARRIVAL_WORDS } from './arrive.js';
 import { GIF_WORDS } from './gifs.js';
 import { animationOf, tooLargeToPlay } from '../../media/animation.js';
@@ -95,6 +96,7 @@ export async function decorateItems(
         : null;
     }
   }
+  await placeSources(db, items, s);
   const cards = items.flatMap((it) =>
     it.video && it.type === 'link' && s.video.embed && s.video.providers.includes(it.video.provider) ? [it.video] : [],
   );

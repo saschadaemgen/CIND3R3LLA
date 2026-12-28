@@ -7,6 +7,7 @@
  */
 
 import { html, raw, type SafeHtml } from '../html.js';
+import { MEGAPHONE, sourceUrl, type StreamSource } from './sources.js';
 
 export const FILTER_STRINGS = {
   en: {
@@ -16,6 +17,7 @@ export const FILTER_STRINGS = {
     ever: 'All time', pick: 'Pick dates', from: 'From', to: 'To', apply: 'Apply',
     format: 'YYYY-MM-DD', bad: 'Write a date as YYYY-MM-DD.', clear: 'Clear',
     slideshow: 'Start slideshow', one: 'post', many: 'posts', none: 'Nothing matches these filters.',
+    sources: 'Groups and channels', more: 'Show all groups and channels',
     order: 'Order', newest: 'Newest', top: 'Top rated', period: 'Posts from', lately: 'This week',
   },
   de: {
@@ -25,6 +27,7 @@ export const FILTER_STRINGS = {
     ever: 'Immer', pick: 'Daten wählen', from: 'Von', to: 'Bis', apply: 'Anwenden',
     format: 'JJJJ-MM-TT', bad: 'Ein Datum als JJJJ-MM-TT schreiben.', clear: 'Zurücksetzen',
     slideshow: 'Diashow starten', one: 'Beitrag', many: 'Beiträge', none: 'Nichts passt zu diesen Filtern.',
+    sources: 'Gruppen und Kanäle', more: 'Alle Gruppen und Kanäle zeigen',
     order: 'Reihenfolge', newest: 'Neueste', top: 'Bestbewertet', period: 'Beiträge von', lately: 'Diese Woche',
   },
 } as const;
@@ -42,6 +45,9 @@ export interface FilterUi {
   sort: boolean;
   /** The kinds this instance allows, in the order they are offered. */
   kinds: readonly string[];
+  /** Where posts come from (CCB-S6-043). A row only from two on. */
+  sources: readonly StreamSource[];
+  basePath: string;
   /** Absent: the instance offers no slideshow. False: it does, but not with these filters. */
   slideshow?: boolean;
 }
@@ -67,10 +73,22 @@ export function sortSelect(lang: string, rated: string | undefined): SafeHtml {
   )}</select>`;
 }
 
+const face = (s: StreamSource, basePath: string): SafeHtml =>
+  html`${s.picture ? html`<img src="${sourceUrl(basePath, s.id)}" alt="" width="24" height="24" />` : null}${s.channel ? raw(MEGAPHONE) : null}${s.name}`;
+
+/** The same choice in the plain form, for a visitor without scripts. */
+export function sourceBoxes(lang: string, sources: readonly StreamSource[], chosen: readonly string[]): SafeHtml {
+  const t = FILTER_STRINGS[lang === 'de' ? 'de' : 'en'];
+  return html`<fieldset class="src-boxes"><legend>${t.sources}</legend>${sources.map(
+    (s) => html`<label><input type="checkbox" name="src" value="${s.id}" ${chosen.includes(s.id) ? raw('checked') : ''} />${s.channel ? raw(MEGAPHONE) : null}${s.name}</label>`,
+  )}</fieldset>`;
+}
+
 export function filterUi(ui: FilterUi): SafeHtml {
   const t = FILTER_STRINGS[ui.lang === 'de' ? 'de' : 'en'];
   const start = ui.slideshow === undefined ? null : showButton(ui.slideshow, t.slideshow);
-  if (!ui.search && !ui.byType && !ui.byTime && !ui.sort) return start ? html`<div class="show-row">${start}</div>` : html``;
+  const many = ui.sources.length > 1;
+  if (!ui.search && !ui.byType && !ui.byTime && !ui.sort && !many) return start ? html`<div class="show-row">${start}</div>` : html``;
   const tag = (group: string, value: string, label: string): SafeHtml =>
     html`<button type="button" class="tag" data-${raw(group)}="${value}" aria-pressed="false">${label}</button>`;
   const seg = (group: string, label: string, choices: readonly (readonly [string, string])[]): SafeHtml =>
@@ -90,6 +108,11 @@ export function filterUi(ui: FilterUi): SafeHtml {
         : null}
       <span class="find-count" role="status">${count}</span>
     </div>${start}</div>
+    ${many
+      ? html`<div class="src-row"><div class="src-tags" role="group" aria-label="${t.sources}">${tag('src', '', t.all)}${ui.sources.map(
+          (s) => html`<button type="button" class="tag" data-src="${s.id}" aria-pressed="false">${face(s, ui.basePath)}</button>`,
+        )}</div><button type="button" class="tag src-more" aria-expanded="false" aria-label="${t.more}" title="${t.more}" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button></div>`
+      : null}
     <div class="tags">
       ${ui.byType
         ? html`<div class="tag-group" role="group" aria-label="${t.kinds}">${tag('kind', '', t.all)}${ui.kinds.map((k) => tag('kind', k, t[k as 'text']))}</div>`
@@ -149,6 +172,23 @@ export const FILTER_CSS = `.filterui{display:none}
 .filterui button.tag[aria-pressed=true]{border-color:var(--accent);font-weight:700;background:var(--bg-dark)}
 .filterui button.tag[aria-pressed=true]::before{content:"";width:8px;height:8px;background:var(--accent)}
 .filterui button.clear{min-height:40px;margin:0;padding:0 8px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:15px;text-decoration:underline;cursor:pointer}
+/* One line high however many there are: it opens with a press, and a finger moves it. */
+.src-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.src-tags{display:flex;gap:8px;flex:1 1 auto;min-width:0;overflow:hidden}
+.src-tags .tag{flex:none;max-width:min(100%,320px)}
+.src-tags .tag img{flex:none;width:24px;height:24px;margin-left:-6px;border-radius:6px;object-fit:cover}
+.src-tags .tag[aria-pressed=true] img{margin-left:0}
+.src-tags .tag svg{flex:none;color:var(--accent)}
+.src-row.over:not(.open) .src-tags{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent)}
+.src-row.over.end:not(.open) .src-tags{-webkit-mask-image:none;mask-image:none}
+.src-row.open .src-tags{flex-wrap:wrap}
+.filterui button.src-more{flex:none;padding:0 10px}
+.src-row.open .src-more svg{transform:rotate(180deg)}
+@media (max-width:519px){.src-row:not(.open) .src-tags{overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}.src-row:not(.open) .src-tags::-webkit-scrollbar{display:none}}
+.src-boxes{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:0;border:0}
+.src-boxes legend{padding:0;color:var(--muted);font-size:14px}
+.src-boxes label{display:inline-flex;align-items:center;gap:6px;min-height:32px}
+form.filters .src-boxes input{min-height:0;width:18px;height:18px;margin:0;padding:0}
 .dates{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;padding:14px;border:1px solid var(--border);border-radius:3px}
 .dates label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--muted)}
 .dates input{min-height:40px;width:13ch;padding:0 10px;border:1px solid var(--border);border-radius:3px;background:transparent;color:var(--fg);font:500 15px 'JetBrains Mono',ui-monospace,monospace}
@@ -167,7 +207,7 @@ if(!ui)return giveUp();
 if(!window.cinderellaFilter)return giveUp();
 var q=ui.querySelector('.find-q'),count=ui.querySelector('.find-count'),panel=ui.querySelector('.dates'),nothing=ui.querySelector('.nothing');
 var params=new URLSearchParams(location.search);
-var s={q:params.get('q')||'',type:params.get('type')||'',since:params.get('since')||'',until:params.get('until')||'',sort:''};
+var s={q:params.get('q')||'',type:params.get('type')||'',since:params.get('since')||'',until:params.get('until')||'',sort:'',src:params.getAll('src').filter(Boolean)};
 var period=ui.querySelector('.period'),when=ui.querySelector('.when'),times=ui.querySelector('.times'),before=null;
 if(period){var m0=/^top-(today|week|all)$/.exec(params.get('sort')||'');if(m0)s.sort=m0[1];}
 function day(back){var d=new Date(Date.now()-back*86400000);return d.toISOString().slice(0,10);}
@@ -177,7 +217,21 @@ function paint(){
   var time=panel&&!panel.hidden?'pick':timeOf();
   Array.prototype.forEach.call(ui.querySelectorAll('[data-time]'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-time')===time));if(b.getAttribute('data-time')==='pick')b.setAttribute('aria-expanded',String(!!panel&&!panel.hidden));});
   press('sort',s.sort?'top':'');press('period',s.sort||'week');
-  ui.querySelector('.tags .clear').hidden=!(s.q||s.type||s.since||s.until);
+  Array.prototype.forEach.call(ui.querySelectorAll('[data-src]'),function(b){var id=b.getAttribute('data-src');b.setAttribute('aria-pressed',String(id?s.src.indexOf(id)>=0:!s.src.length));});
+  ui.querySelector('.tags .clear').hidden=!(s.q||s.type||s.since||s.until||s.src.length);
+}
+// ── Groups and channels (CCB-S6-043) ──
+var srcRow=ui.querySelector('.src-row'),srcTags=ui.querySelector('.src-tags'),srcMore=ui.querySelector('.src-more');
+function srcFit(){
+  if(!srcRow)return;var open=srcRow.classList.contains('open');
+  if(!open){var over=srcTags.scrollWidth>srcTags.clientWidth+2;srcMore.hidden=!over&&srcTags.scrollLeft===0;srcRow.classList.toggle('over',!srcMore.hidden);}
+  srcRow.classList.toggle('end',srcTags.scrollLeft+srcTags.clientWidth>=srcTags.scrollWidth-2);
+}
+if(srcRow){
+  srcMore.addEventListener('click',function(){var open=srcRow.classList.toggle('open');srcMore.setAttribute('aria-expanded',String(open));srcTags.scrollLeft=0;srcFit();});
+  srcTags.addEventListener('scroll',srcFit,{passive:true});addEventListener('resize',srcFit);
+  if(window.ResizeObserver)new ResizeObserver(srcFit).observe(srcTags);
+  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(srcFit);
 }
 // ── Newest or top rated (CCB-S6-031) ──
 var EASE={duration:560,easing:'cubic-bezier(.32,.72,0,1)'},still=!window.matchMedia||matchMedia('(prefers-reduced-motion: reduce)').matches||!ui.animate;
@@ -224,19 +278,22 @@ function sortBy(top){
 }
 function apply(){
   var p=new URLSearchParams(location.search);
-  ['q','type','since','until','sort','page','reported'].forEach(function(k){p.delete(k);});
+  ['q','type','since','until','sort','page','reported','src'].forEach(function(k){p.delete(k);});
   ['q','type','since','until'].forEach(function(k){if(s[k])p.set(k,s[k]);});
+  s.src.forEach(function(v){p.append('src',v);});
   if(s.sort)p.set('sort','top-'+s.sort);
   var text=p.toString(),query=text?'?'+text:'';
   try{history.replaceState(null,'',location.pathname+query);}catch(e){}
   paint();swap();window.cinderellaFilter(query);
 }
-function clear(all){before=null;s={q:'',type:'',since:'',until:'',sort:all?'':s.sort};if(q)q.value='';if(panel){panel.hidden=true;panel.reset();}apply();if(q)q.focus();}
+function clear(all){before=null;s={q:'',type:'',since:'',until:'',sort:all?'':s.sort,src:[]};if(q)q.value='';if(panel){panel.hidden=true;panel.reset();}apply();if(q)q.focus();}
 var timer=null;
 if(q){q.value=s.q;q.addEventListener('input',function(){clearTimeout(timer);timer=setTimeout(function(){var v=q.value.trim();if(v===s.q)return;s.q=v;apply();},300);});}
 ui.addEventListener('click',function(e){
   var b=e.target.closest&&e.target.closest('button');if(!b)return;
   if(b.classList.contains('clear'))return clear(nothing.contains(b));
+  if(b.classList.contains('src-more'))return;
+  if(b.hasAttribute('data-src')){var id=b.getAttribute('data-src'),at=s.src.indexOf(id);if(!id)s.src=[];else if(at>=0)s.src.splice(at,1);else s.src=s.src.filter(function(v){return ui.querySelector('[data-src="'+CSS.escape(v)+'"]');}).concat(id);return apply();}
   if(b.hasAttribute('data-kind')){s.type=b.getAttribute('data-kind');return apply();}
   if(b.hasAttribute('data-sort'))return sortBy(b.getAttribute('data-sort')==='top');
   if(b.hasAttribute('data-period')){if(s.sort===b.getAttribute('data-period'))return;s.sort=b.getAttribute('data-period');return apply();}
@@ -264,7 +321,7 @@ document.addEventListener('cinderella:filtered',function(e){
 });
 var old=document.querySelector('.empty');
 document.addEventListener('cinderella:filtered',function(){if(old&&old.parentNode){old.parentNode.removeChild(old);old=null;}});
-if(old&&(s.q||s.type||s.since||s.until||s.sort))old.hidden=true;
-paint();
+if(old&&(s.q||s.type||s.since||s.until||s.sort||s.src.length))old.hidden=true;
+paint();if(srcRow){var first=s.src.length&&srcTags.querySelector('[aria-pressed=true]');if(first)srcTags.scrollLeft=Math.max(0,first.offsetLeft-srcTags.offsetLeft-60);srcFit();}
 if(period){period.hidden=!s.sort;if(times)times.hidden=!!s.sort&&!s.since&&!s.until;marks();}
 })();`;

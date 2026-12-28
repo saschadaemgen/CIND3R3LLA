@@ -2269,3 +2269,12 @@ has the same problem in the other direction (it suggests video channels).
 - **A number she writes as a word is not checked**, except where it is the one that was asked for.
 - **The seasons are the northern ones.** The sentence says so; nobody can ask for the southern.
 - **The production model sometimes drops a Chinese sign into a German word.** Seen once in 40 answers.
+
+## A channel's look and choosing sources (CCB-S6-043, D-309): what it leaves
+
+- **The permalink page and the announcements page** keep the ordinary look, where members have no
+  picture; a channel's stands small beside its name there.
+- **An announcement of hers** in a stream that shows every group without a ticked channel is her message
+  and keeps her picture; only its tag among the sources is the channel's.
+- **A group that is renamed** keeps the name that was saved until the operator changes it.
+- **Search engines are not told** which group or channel a chosen view is of.

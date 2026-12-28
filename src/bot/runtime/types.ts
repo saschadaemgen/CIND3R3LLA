@@ -135,6 +135,8 @@ export const ROUTED_TAGS = [
   // command returning. `verify:runtime-host` checks both are real and both are here.
   'receivedGroupInvitation',
   'userJoinedGroup',
+  // A group or a channel has another picture or name (CCB-S6-043).
+  'groupUpdated',
   'newChatItems',
   'chatItemUpdated',
   'chatItemReaction',

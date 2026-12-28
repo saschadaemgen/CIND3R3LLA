@@ -83,6 +83,7 @@ import { gifVideoPath, hasGifVideo } from '../../media/gif-video.js';
 import { SILENCE_WAV } from './player.js';
 import { loadFont } from './fonts.js';
 import { cut } from './cut.js';
+import { chosenSources, offeredSources, pictureOfSource } from './sources.js';
 import {
   TEASER_SIZE,
   renderSeamlessCards,
@@ -160,6 +161,8 @@ interface EmbedQuery {
    * an array for several; `resolveView` normalises both and validates every element.
    */
   c?: string | string[];
+  /** The groups and channels a visitor chose (CCB-S6-043), by the ids of their tags. Repeatable. */
+  src?: string | string[];
   page?: string;
   /** Cursor pagination (CCB-S2-007). */
   cursor?: string;
@@ -321,9 +324,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     // endpoint returns; a cheap ids+hash query, not a re-render.
     const { hash: streamHash } = await listPublishedIds(ctx.db, enabledTypes, filters);
     const ogImageId = await latestPublishedImageId(ctx.db, enabledTypes, s);
-    // The channels that have actually published INTO THE STREAM, so the dropdown cannot
-    // offer an entry that selects an empty page (CCB-S5-043).
-    const channels = await listPublishedChannels(ctx.db, enabledTypes, 'stream', s);
+    const sources = view === 'teaser' ? [] : await offeredSources(ctx.db, s, enabledTypes);
 
     const seoCtx: SeoContext = {
       instance,
@@ -377,7 +378,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       windowCap: WINDOW_CAP,
       cursorPageSize: CURSOR_PAGE_SIZE,
       reported: req.query.reported === '1',
-      channels,
+      sources,
       scope: 'stream',
       lang: (req.query as { lang?: string }).lang === 'de' ? 'de' : 'en',
       kinds: filterKinds(s.media),
@@ -1167,6 +1168,19 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     },
   );
 
+  // The picture of a channel, or of a group visitors may choose (CCB-S6-043). Asked again on every
+  // request, so a channel that is switched off or loses its name loses the picture at once.
+  app.get<{ Params: { id: string; source: string } }>('/embed/:id/source/:source', async (req, reply) => {
+    const instance = await getEmbedInstance(ctx.db, req.params.id);
+    const picture = instance
+      ? await pictureOfSource(ctx.db, instance.settings, req.params.source, ctx.archive.get().categories.bridge)
+      : null;
+    reply.header('cache-control', 'no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    if (!picture) return reply.code(404).type('text/plain').send('Not found');
+    return reply.type('image/jpeg').send(picture);
+  });
+
   app.get<{ Params: { id: string } }>('/embed/:id/avatar', async (req, reply) => {
     const instance = await getEmbedInstance(ctx.db, req.params.id);
     const gone = (): unknown => reply.code(404).type('text/plain').send('Not found');
@@ -1424,6 +1438,7 @@ function resolveView(
       : undefined;
   const page = Math.min(MAX_PAGE, Math.max(1, Number.parseInt(qs.page ?? '1', 10) || 1));
   const channels = resolveChannelSelection(qs.c);
+  const from = chosenSources(s, qs.src);
   const rated = sortOffered(s) && typeof qs.sort === 'string' ? RATED_SORTS[qs.sort] : undefined;
   const filters: PublicFilters = {
     page,
@@ -1436,6 +1451,7 @@ function resolveView(
     ...(q ? { q } : {}),
     ...(rated ? { rated } : {}),
     ...(channels.length > 0 ? { channels } : {}),
+    ...(from ? { from } : {}),
   };
   return { enabledTypes, filters };
 }
@@ -1544,6 +1560,7 @@ function canonicalQuery(f: PublicFilters): string {
   // A channel-filtered view is a different set of content, so it is its own canonical URL
   // (CCB-S5-043). Dropping it here would point every channel's block at the unfiltered one.
   for (const c of f.channels ?? []) parts.push(`c=${encodeURIComponent(c)}`);
+  for (const c of f.from?.src ?? []) parts.push(`src=${encodeURIComponent(c)}`);
   // A sorted view holds the same posts in another order, so it points at the unsorted one.
   if (f.page > 1 && !f.rated) parts.push(`page=${f.page}`);
   return parts.length > 0 ? `?${parts.join('&')}` : '';

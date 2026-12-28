@@ -74,6 +74,11 @@ export interface PublicFilters {
    * too: what a visitor picks among them is `channels`.
    */
   channelPosts?: readonly string[];
+  /**
+   * The groups and channels a visitor chose (CCB-S6-043). It only narrows what the instance
+   * shows. Given and empty, nothing is shown: what was asked for is not one of its sources.
+   */
+  from?: { src: readonly string[]; groups: readonly number[]; channels: readonly string[] } | undefined;
   /** Best rated first, over the posts of this period (CCB-S6-031). Absent: newest first. */
   rated?: RatedPeriod;
   page: number;
@@ -215,6 +220,12 @@ export interface PublicItem {
   channel: { publicId: string; name: string | null } | null;
   /** True when this IS a channel's post and not her announcement of one (CCB-S6-038). */
   channelPost: boolean;
+  /** The archive's own number of the group. Never written into a page. */
+  groupId: number;
+  /** On a channel's post, set by `decorateItems`: its picture's address, and where its name leads. */
+  look?: { picture: boolean; link: string | null } | undefined;
+  /** The name of the group a post is from, where a stream has several and visitors may choose. */
+  fromGroup?: string | undefined;
   /**
    * The library track this post is (CCB-S6-004), or null. Cover and audio are served only
    * through the post, so they are public exactly when it is.
@@ -270,6 +281,7 @@ interface ItemRow {
   bridge_channel_public_id: string | null;
   bridge_channel_name: string | null;
   channel_post: boolean;
+  group_id: string | number;
   links: unknown;
   song: {
     id: number;
@@ -386,7 +398,7 @@ const ITEM_COLUMNS = `md5(concat_ws(':', m.text_body, m.media_path, m.media_deri
             (SELECT x.foot_lines FROM messages x WHERE x.id = m.id) AS foot_lines,
             (m.media_path IS NOT NULL AND m.media_strip_skipped IS NULL) AS has_media, m.media_mime, m.is_bot, m.reply_to_id,
             m.video_provider, m.video_id, m.video_start, m.video_title,
-            m.bridge_channel_public_id, m.bridge_channel_name, m.channel_post,
+            m.bridge_channel_public_id, m.bridge_channel_name, m.channel_post, m.group_id,
             COALESCE(
               (SELECT json_agg(json_build_object('url', l.url, 'title', l.title) ORDER BY l.id)
                FROM links l WHERE l.message_id = m.id),
@@ -442,6 +454,7 @@ function mapRow(r: ItemRow, rated: boolean): PublicItem {
         ? null
         : { publicId: r.bridge_channel_public_id, name: r.bridge_channel_name },
     channelPost: r.channel_post === true,
+    groupId: Number(r.group_id),
     song: r.song
       ? {
           trackId: Number(r.song.id),
@@ -530,6 +543,16 @@ function buildPublishedWhere(
   // public id arrives from a query string and from an operator-pasted snippet.
   if (f.channels !== undefined && f.channels.length > 0) {
     add('m.bridge_channel_public_id = ANY(?::text[])', [...f.channels]);
+  }
+  // The groups and channels a visitor chose. A channel that is shown without its name cannot be
+  // asked for: the view has no name for it, and the answer is the same as for one that is not here.
+  if (f.from) {
+    params.push([...f.from.groups], [...f.from.channels]);
+    const n = params.length;
+    where.push(
+      `((m.bridge_channel_public_id IS NULL AND m.group_id = ANY($${n - 1}::bigint[]))` +
+        ` OR (m.bridge_channel_public_id = ANY($${n}::text[]) AND m.bridge_channel_name IS NOT NULL))`,
+    );
   }
   // Visitor type filter (must itself be an enabled type; the caller validates).
   const songs = 'SELECT id FROM messages WHERE music_track_id IS NOT NULL';
@@ -1257,6 +1280,32 @@ export async function listPublishedChannels(
   // channel renamed mid-life has several, and one label has to win. NULL throughout means
   // anonymised, and `max` of all-NULL is NULL, so the anonymous case survives intact.
   return rows.map((r) => ({ publicId: r.pid, name: r.name, count: Number(r.n) }));
+}
+
+/**
+ * Where the posts of a stream come from: its groups, by the archive's number, and its channels
+ * that are shown with their name (CCB-S6-043). Read off what a visitor can see, so a source with
+ * nothing in the stream is not in here.
+ */
+export async function listStreamSources(
+  db: Queryable,
+  enabledTypes: readonly ArchiveType[],
+  of: StreamSelection,
+): Promise<{ groups: number[]; channels: { publicId: string; name: string }[] }> {
+  if (enabledTypes.length === 0) return { groups: [], channels: [] };
+  const params: unknown[] = [];
+  const { rows } = await db.query<{ gid: string | number | null; pid: string | null; name: string | null }>(
+    `SELECT CASE WHEN bridge_channel_public_id IS NULL THEN group_id END AS gid,
+            bridge_channel_public_id AS pid, max(bridge_channel_name) AS name
+       FROM published_message_index
+      WHERE ${inThisStream(of, params)} AND type IN (${enabledTypes.map((t) => `'${t}'`).join(', ')})
+      GROUP BY 1, 2`,
+    params,
+  );
+  return {
+    groups: rows.flatMap((r) => (r.gid === null ? [] : [Number(r.gid)])),
+    channels: rows.flatMap((r) => (r.pid !== null && r.name !== null ? [{ publicId: r.pid, name: r.name }] : [])),
+  };
 }
 
 /** The most recent published image, for OG/Twitter/`ItemList` preview imagery. */

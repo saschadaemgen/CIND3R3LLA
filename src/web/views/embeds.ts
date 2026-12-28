@@ -33,7 +33,7 @@ import {
   type EmbedInstance,
   type EmbedSettings,
 } from '../../db/embeds.js';
-import { ARCHIVE_TYPES, countPublished, publishedLastmod, selectionFilters } from '../../db/public-archive.js';
+import { ARCHIVE_TYPES, countPublished, listStreamSources, publishedLastmod, selectionFilters } from '../../db/public-archive.js';
 import { html, page, type SafeHtml } from '../html.js';
 import { SHARE_LABELS, SHARE_NETWORKS } from '../share.js';
 import { songLevels } from '../../plugins/music/levels.js';
@@ -57,7 +57,8 @@ import { fmtDay } from '../panel/clock.js';
 import { lastMessageDays } from '../panel/groups.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { FEWEST_IN_ROLE, groupSize, onlyRoom, SMALLEST_SHOWN } from '../../capture/group-size.js';
-import { groupChoices, groupsSection } from './embed-groups.js';
+import { groupChoices, groupsSection, type GroupChoice } from './embed-groups.js';
+import { channelsAtTop, sourcesFromForm, sourcesSection } from './embed-sources.js';
 import {
   channelChoices,
   channelGroupIds,
@@ -284,6 +285,7 @@ const CONTENTS: readonly (readonly [string, string])[] = [
   ['look', 'How it looks'],
   ['groups', 'Groups'],
   ['channels', 'Channels'],
+  ['sources', 'Choosing groups and channels'],
   ['kinds', 'Kinds of posts'],
   ['visitors', 'What visitors can do'],
   ['members', 'Number of members'],
@@ -801,6 +803,20 @@ function removeSection(instance: EmbedInstance, csrf: string): SafeHtml {
 }
 
 export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
+  /** Every group the page knows: those a bot is in, and those the stream shows posts of. */
+  const groupsOf = async (s: EmbedSettings, days?: ReadonlyMap<number, string>): Promise<{ stored: GroupChoice[]; named: GroupChoice[] }> => {
+    const { rooms, decisions } = captureRoomState();
+    const channels = channelGroupIds(rooms, await listBridgeChannels(ctx.db));
+    // The name a group had when a bot last joined it, for a stored id no bot holds now.
+    const names = await ctx.db.query<{ id: string | number; name: string }>(
+      'SELECT group_id AS id, group_name AS name FROM cinderella_bot_group_memberships ORDER BY at',
+    );
+    const last = new Map(names.rows.map((r) => [Number(r.id), r.name]));
+    const of = (ids: readonly number[]): GroupChoice[] => groupChoices(rooms, decisions, channels, ids, last, days);
+    const shown = s.groupIds.length > 0 ? s.groupIds : (await listStreamSources(ctx.db, ARCHIVE_TYPES, s)).groups;
+    return { stored: of(s.groupIds), named: of(shown) };
+  };
+
   /* ── the list ────────────────────────────────────────────────────────── */
 
   app.get<{ Querystring: { saved?: string; error?: string } }>(LIST, async (req, reply) => {
@@ -933,21 +949,9 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       const csrf = req.session?.csrfToken ?? '';
       const s = instance.settings;
       const origin = ctx.adminCfg.publicOrigin;
-      const { rooms, decisions } = captureRoomState();
-      const channels = channelGroupIds(rooms, await listBridgeChannels(ctx.db));
-      // The name a group had when a bot last joined it, for a stored id no bot holds now.
-      const names = await ctx.db.query<{ id: string | number; name: string }>(
-        'SELECT group_id AS id, group_name AS name FROM cinderella_bot_group_memberships ORDER BY at',
-      );
+      const { rooms } = captureRoomState();
       const days = await lastMessageDays(ctx.db);
-      const choices = groupChoices(
-        rooms,
-        decisions,
-        channels,
-        s.groupIds,
-        new Map(names.rows.map((r) => [Number(r.id), r.name])),
-        days,
-      );
+      const { stored: choices, named } = await groupsOf(s, days);
 
       // The stored switches and not the running cache: after a start it is empty, and answers "off".
       const overrides = await listAllPluginOverrides(ctx.db);
@@ -961,6 +965,13 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
         .filter((i) => i.id !== instance.id && i.settings.groupIds.length === 0 && i.settings.channelIds.length === 0)
         .map((i) => i.name);
 
+      // Counted as a visitor would find them, for the lines at the top.
+      const kinds = ARCHIVE_TYPES.filter((t) => s.media[t]);
+      const postsOf = new Map<string, number>();
+      for (const id of s.channelIds) {
+        postsOf.set(id, await countPublished(ctx.db, kinds, { page: 1, pageSize: 1, ...selectionFilters(s), channels: [id] }));
+      }
+
       const songs = await listPlayableTracks(ctx.db);
       const h = await holds(ctx, s);
       const use = useOf(instance, await databaseToday(ctx));
@@ -970,7 +981,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       const said = req.query.problem
         ? notice('warn', 'That step was not done', req.query.problem.slice(0, 500))
         : done
-          ? notice('ok', 'Done', 'What is true now is said beside the channel, under Channels in this stream.')
+          ? notice('ok', 'Done', 'What is true now is said right below, and beside the channel under Channels in this stream.')
           : req.query.saved
             ? notice('ok', 'Saved', 'Every website that shows this stream gets it the next time the stream is loaded.')
             : '';
@@ -1009,6 +1020,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
           openStreams,
           ...(done ? { done } : {}),
         })}${saveHere}
+        ${sourcesSection(s, named, channelList)}${saveHere}
         ${kindsSection(s)}${saveHere}
         ${visitorsSection(s)}${saveHere}
         ${await membersSection(s)}${saveHere}
@@ -1032,7 +1044,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
           snippet for a website.
           <a href="/embed/${instance.id}" target="_blank" rel="noopener">See it</a> as a visitor gets it, in a new tab:
           a change shows there once it is saved.`,
-      })}${said}${tiles}${contents}${settings}${websiteSection(instance, origin)}${steps}${removeSection(instance, csrf)}`;
+      })}${said}${channelsAtTop(s, channelList, rooms, postsOf)}${tiles}${contents}${settings}${websiteSection(instance, origin)}${steps}${removeSection(instance, csrf)}`;
 
       reply.type('text/html');
       return page({
@@ -1065,8 +1077,20 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
         ...settingsFromForm(body),
         channelIds: await channelTicks(ctx.db, rooms, [body['channels']].flat()),
       });
+      // The names as the page showed them, which was the stream as it is stored.
+      settings = normalizeEmbedSettings({
+        ...settings,
+        sources: sourcesFromForm(
+          body,
+          instance.settings.sources,
+          (await groupsOf(instance.settings)).named,
+          (await listChannelPublications(ctx.db)).map((p) => ({ publicId: p.publicId, name: p.channelName })),
+        ),
+      });
     }
-    const step = typeof body['step'] === 'string' ? body['step'] : '';
+    // From the top of the page it says so, and which group to carry into: `carry:<id>@<bot>:<group>@top`.
+    const [step = '', ...more] = typeof body['step'] === 'string' ? body['step'].split('@') : [];
+    const fromTop = more.at(-1) === 'top';
     let problem: string | null = null;
     let moved = false;
     if (step.startsWith('move:')) {
@@ -1091,16 +1115,16 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       if (song) void songLevels(ctx.db, ctx.cfg.musicRoot, song);
     }
     if (step !== '' && !step.startsWith('move:')) {
-      const into = body[`into:${step.slice(step.indexOf(':') + 1)}`];
+      const into = fromTop && more.length > 1 ? more[0] : body[`into:${step.slice(step.indexOf(':') + 1)}`];
       problem = await channelStep(ctx.db, rooms, { ...instance, name, settings }, step, into, actor);
     }
     if (problem !== null) {
-      return reply.redirect(`${pageOf(instance.id)}?problem=${encodeURIComponent(problem)}#channels`);
+      return reply.redirect(`${pageOf(instance.id)}?problem=${encodeURIComponent(problem)}${fromTop ? '' : '#channels'}`);
     }
     if (step === '') return reply.redirect(`${pageOf(instance.id)}?saved=1`);
     // Back to the channel the step was pressed on, which then says what is true now.
     const at = step.startsWith('move:') ? 'channels' : channelRowId(step.slice(step.indexOf(':') + 1));
-    return reply.redirect(`${pageOf(instance.id)}?saved=1&done=${encodeURIComponent(step)}#${at}`);
+    return reply.redirect(`${pageOf(instance.id)}?saved=1&done=${encodeURIComponent(step)}${fromTop ? '' : `#${at}`}`);
   });
 
   app.post<{ Params: { id: string } }>('/embeds/:id/delete', async (req, reply) => {

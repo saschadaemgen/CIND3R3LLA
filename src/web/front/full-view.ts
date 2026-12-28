@@ -33,7 +33,8 @@ import {
 import type { Queryable } from '../../db/pool.js';
 import { FONT_FACE_CSS } from './fonts.js';
 import { decorateItems } from './media.js';
-import { messageBlocks, shortText } from './message-text.js';
+import { CHANNEL_LABEL, messageBlocks, shortText } from './message-text.js';
+import { sourceUrl } from './sources.js';
 import { fmtTime, shareTitle } from './render.js';
 import { sharePanel } from './share-panel.js';
 import { VIEW_CSS, VIEW_SCRIPT, VIEW_WORDS } from './full-view-client.js';
@@ -61,6 +62,11 @@ export interface ViewItem {
   initial: string;
   avatar: string | null;
   bot: boolean;
+  /** The word "Channel" on a channel's post, and where its name leads when it leads anywhere. */
+  channel: string | null;
+  link: string | null;
+  /** The group it is from, where the stream says so. */
+  group: string | null;
   time: string;
   timeText: string;
   reactions: { r: string; n: number }[];
@@ -255,8 +261,13 @@ export async function buildViewItem(req: ViewRequest, token: string): Promise<Vi
       ? `${req.basePath}/avatar`
       : it.picture
         ? `${req.basePath}/picture/${it.picture}`
-        : null,
+        : it.look?.picture && it.channel
+          ? sourceUrl(req.basePath, it.channel.publicId)
+          : null,
     bot: it.isBot,
+    channel: it.channelPost ? CHANNEL_LABEL[req.lang] : null,
+    link: it.look?.link ?? null,
+    group: it.fromGroup ?? null,
     time: it.sentAt,
     timeText: fmtTime(it.sentAt),
     reactions: it.reactions.map((r) => ({ r: r.reaction === '❤' ? '❤\uFE0F' : r.reaction, n: r.total })),

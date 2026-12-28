@@ -65,6 +65,7 @@ import {
   type BridgePostRow,
 } from './store.js';
 import { archiveCarriedPosts, syncStreamPost, withdrawStreamPosts } from './stream-posts.js';
+import { noteChannelLook } from './looks.js';
 import { noteBridgeError, noteBridgeTick } from './bridge-log.js';
 import { describeChatError } from '../../bot/runtime/chat-error.js';
 
@@ -144,6 +145,7 @@ export async function intakeChannelPost(
     link: post.viaLink,
   });
   await touchChannelPostAt(deps.db, botProfileId, post.groupId, new Date(post.postedAt));
+  await noteChannelLook(deps.db, botProfileId, post);
 
   const inserted = await insertBridgePost(deps.db, {
     botProfileId,

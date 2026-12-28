@@ -1026,3 +1026,15 @@ No message between the website and the frames is new or changed.
 `chatItem.quotedItem.content` is the `MsgContent` of the message that is replied to, so its text comes
 with the reply. `chatDir` says who wrote it (`groupSnd` for one's own) and `itemId` is there only when the
 core still has the item. The parser takes `content.text` and nothing else of it.
+
+## A channel's face and link, and choosing sources (CCB-S6-043, D-309)
+
+`groupInfo.groupProfile.image` is the picture as a data address (JPEG, about 12 kB on the production
+core), for groups and channels alike. `groupProfile.publicGroup.groupLink` is the channel's own short link
+(`https://<server>/c#...`); `viaGroupLinkUri` is the long one a bot joined by (`simplex:/contact#/...`).
+`groupUpdated` brings `toGroup` with the new profile. Seen on the core: the values. Not yet seen: the
+event, for a channel whose owner changed the picture.
+
+`src=<id>`, repeatable, on `/embed/:id`, `/page`, `/state`, `/slideshow` and `/view/:token`: the groups and
+channels to show. The answer of `/view/:token` has three more fields: `channel` (the word, or null),
+`link` and `group`. No message between the website and the frames is new or changed.

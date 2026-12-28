@@ -121,6 +121,7 @@ function pageUrl(basePath: string, f: PublicFilters, page: number): string {
   // filter: without it, page 2 of a one-channel block is page 2 of every channel, and a
   // crawler would index that under the filtered URL's neighbour.
   for (const c of f.channels ?? []) parts.push(`c=${encodeURIComponent(c)}`);
+  for (const c of f.from?.src ?? []) parts.push(`src=${encodeURIComponent(c)}`);
   if (page > 1) parts.push(`page=${page}`);
   return parts.length > 0 ? `${basePath}?${parts.join('&')}` : basePath;
 }

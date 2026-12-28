@@ -279,6 +279,9 @@ export interface ChannelPost {
   isChannelGroup: boolean;
   /** The link this profile joined through, when the core retained it. */
   viaLink: string | null;
+  /** The channel's picture and its own link as they are now (CCB-S6-043). Absent: not told. */
+  channelPicture?: string | undefined;
+  channelLink?: string | undefined;
 }
 
 export function parseChannelPost(aChatItem: T.AChatItem): ChannelPost | null {
@@ -307,6 +310,8 @@ export function parseChannelPost(aChatItem: T.AChatItem): ChannelPost | null {
     // surface, covered by verify:bridge rather than assumed covered).
     isChannelGroup: isChannelRecord(groupInfo),
     viaLink: groupInfo.viaGroupLinkUri ?? null,
+    channelPicture: profile.image,
+    channelLink: profile.publicGroup?.groupLink,
   };
 }
 

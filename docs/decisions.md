@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 307 decisions</strong> — newest first. Highest allocated: <strong>D-308</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 308 decisions</strong> — newest first. Highest allocated: <strong>D-309</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-309 | A channel's post looks like the channel, and visitors choose where posts come from | IMPLEMENTED |
 | D-308 | A post cannot take a page down, and a page that breaks says so | IMPLEMENTED |
 | D-307 | A refusal belongs to one request, nothing is said a hundred times, and she knows the time | IMPLEMENTED |
 | D-306 | A page that carries the name that was asked for answers to a lower bar | IMPLEMENTED |
@@ -336,6 +337,30 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-309 - A channel's post looks like the channel, and visitors choose where posts come from
+
+**Status: IMPLEMENTED** (CCB-S6-043, migration 100). A channel's post had a letter, and the operator who
+had ticked a channel saw nothing and was not told why.
+
+- **The picture is the one the channel has in SimpleX**, read off the core at boot, with every change of
+  its profile (`groupUpdated`) and with every post. Kept as members' pictures are: drawn anew at 96
+  pixels, so nothing hidden is left. Keyed on the channel, so posts that were there already have it too.
+- **Told from a member by shape, sign and word**: a square with round corners where a member has a
+  circle, a megaphone and "Channel" in the stream's accent colour. The size is the same.
+- **"Visitors may open this channel" is off for every channel.** The link is the one in the channel's own
+  profile and not the one the bot joined by. It stands in the name and nowhere else.
+- **`channelLooks` is the one place that says whether a channel may show picture and link**: public, and
+  with its name. Asked on every read and on every request for the picture.
+- **The name of a group becomes public with the row of sources**, so a group is offered only under a name
+  that was saved while the operator saw it. One that came later is not offered until the page is saved
+  again, and its posts say nothing of it. Rejected: taking the names from the core as they are.
+- **A made-up source, an unnamed channel and one of another stream get one and the same empty answer.** The
+  address of a source is a random id. With the switch off the choice is not read at all.
+- **What a chosen channel still needs stands at the top of the stream's page** with the button beside it,
+  always and not only after saving, and once nothing is missing, how many of its posts a visitor finds.
+- The old list of channels in the form without scripts is gone from the stream; the announcements page
+  keeps it.
 
 ### D-308 - A post cannot take a page down, and a page that breaks says so
 

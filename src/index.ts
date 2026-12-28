@@ -40,6 +40,7 @@ import { registerBridgeIntake, bridgeMediaStore } from './plugins/channel-bridge
 import type { BridgeDeps } from './plugins/channel-bridge/service.js';
 import { CHANNEL_BRIDGE_ID } from './plugins/channel-bridge/plugin.js';
 import { CAPTURE_ID } from './plugins/capture/plugin.js';
+import { noteListedSources } from './plugins/channel-bridge/looks.js';
 import { refreshCaptureRooms, setRoomRefresher, shouldCapture } from './capture/room-service.js';
 import { setGroupSizeSource } from './capture/group-size.js';
 import { watchArrivals } from './plugins/welcome/trigger.js';
@@ -1418,6 +1419,10 @@ function watchMemberships(host: RuntimeHost, plugins: PluginService): void {
         await refreshRooms(host, plugins);
       })();
     });
+    // A new picture or name of a group or a channel (CCB-S6-043).
+    bot.events.on('groupUpdated', ({ toGroup }) => {
+      void noteListedSources(getPool(), bot.config.botProfileId, [toGroup]);
+    });
   }
 }
 
@@ -1465,7 +1470,12 @@ async function refreshRooms(host: RuntimeHost, plugins: PluginService): Promise<
         simplexUserId: b.simplexUserId,
         displayName: b.config.displayName,
       })),
-      listGroups: (simplexUserId) => host.runtime.listGroups(simplexUserId),
+      listGroups: async (simplexUserId) => {
+        const groups = await host.runtime.listGroups(simplexUserId);
+        const bot = host.bots.find((b) => b.simplexUserId === simplexUserId);
+        if (bot) await noteListedSources(getPool(), bot.config.botProfileId, groups);
+        return groups;
+      },
       listMembers: (simplexUserId, groupId) => host.runtime.listMembers(simplexUserId, groupId),
     },
     (botProfileId) => plugins.isEnabledFor(botProfileId, CAPTURE_ID),

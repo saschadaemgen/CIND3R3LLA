@@ -45,6 +45,10 @@ export interface ChannelPublication {
   channelName: string;
   publish: boolean;
   anonymise: boolean;
+  /** Visitors may open it: its name in a stream leads to `link` (CCB-S6-043). */
+  openLink: boolean;
+  /** The channel's own link, as a website can open it. Null while the core has named none. */
+  link: string | null;
   updatedAt: Date;
   updatedBy: string | null;
 }
@@ -84,6 +88,8 @@ interface Row {
   channel_name: string;
   publish: boolean;
   anonymise: boolean;
+  open_link: boolean;
+  channel_link: string | null;
   updated_at: string | Date;
   updated_by: string | null;
 }
@@ -95,6 +101,8 @@ function map(r: Row): ChannelPublication {
     channelName: r.channel_name,
     publish: r.publish,
     anonymise: r.anonymise,
+    openLink: r.open_link,
+    link: r.channel_link,
     updatedAt: new Date(r.updated_at),
     updatedBy: r.updated_by,
   };
@@ -159,18 +167,19 @@ export async function getChannelPublicationByPublicId(
 export async function setChannelPublication(
   db: Queryable,
   channelKey: string,
-  change: { publish?: boolean; anonymise?: boolean },
+  change: { publish?: boolean; anonymise?: boolean; openLink?: boolean },
   actor: string,
 ): Promise<ChannelPublication | null> {
   const { rows } = await db.query<Row>(
     `UPDATE cinderella_bridge_channel_publication
         SET publish   = COALESCE($2, publish),
             anonymise = COALESCE($3, anonymise),
+            open_link = COALESCE($4, open_link),
             updated_at = now(),
-            updated_by = $4
+            updated_by = $5
       WHERE channel_key = $1
       RETURNING *`,
-    [channelKey, change.publish ?? null, change.anonymise ?? null, actor],
+    [channelKey, change.publish ?? null, change.anonymise ?? null, change.openLink ?? null, actor],
   );
   return rows[0] === undefined ? null : map(rows[0]);
 }

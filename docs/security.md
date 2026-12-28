@@ -2070,3 +2070,21 @@ rules, the recorded answers of production's model, and the worst that model coul
 - **An offer's question is searched again only if it is not deleted**, and read from the archive under the
   same conditions. The rate limits and the pre-search gate hold as for any search.
 - **The text of a sum that reaches the prompt is rebuilt from its figures**, never the member's own words.
+
+## A channel's picture and link, and the names of groups (CCB-S6-043, D-309)
+
+- **The picture** is a new JPEG of 96 pixels from this origin; SVG is refused before it is drawn. It is
+  served only for a channel that is public, shown with its name and part of that stream, asked on every
+  request and never cached. No member's consent is touched: the channel is the operator's.
+- **The link** is on a page only while the operator's switch for that channel is on, as the target of its
+  name, with `noopener noreferrer nofollow`. Only `https:` is taken from the core. Not in the feed, the
+  sitemap, the live check or what search engines are told.
+- **A group's name and picture** are public only with "Visitors may choose groups and channels", under the
+  name saved there. Off, no route names a group. The archive's own numbers of groups are on no page.
+- **`src=` is no oracle**: made up, unnamed, of another stream or badly formed, the answer is the same.
+  It can only narrow what the stream shows.
+
+## An error on a public page (CCB-S6-043, D-308)
+
+- Logged by its route and never by its address, which holds what a visitor searched for, and on the
+  dashboard once an hour for each route. The visitor gets the bare error.

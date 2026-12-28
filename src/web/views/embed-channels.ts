@@ -243,7 +243,7 @@ function doneLine(id: string, title: string, text: string): SafeHtml {
 }
 
 /** The groups a bot can carry a channel into: those it is in that are no channels. */
-function destinations(c: ChannelChoice, rooms: readonly Room[]): { value: string; name: string; id: number }[] {
+export function destinations(c: ChannelChoice, rooms: readonly Room[]): { value: string; name: string; id: number }[] {
   return rooms
     .filter((r) => !isChannelRoom(r))
     .flatMap((r) =>

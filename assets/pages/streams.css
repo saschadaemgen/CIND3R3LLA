@@ -112,3 +112,10 @@
     flex: 1 1 100%;
   }
 }
+
+/* The steps a chosen channel still needs, at the top of the page. */
+.st-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -1321,6 +1321,22 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                   ),
                 }),
                 row({
+                  label: 'Visitors may open this channel',
+                  id: `${id}-open`,
+                  hint: 'On, the name of the channel in a stream leads to the channel, so that a visitor can join it in SimpleX. The link then stands on the public page, and nowhere else.',
+                  ...(p.anonymise
+                    ? { warn: 'It has no effect right now: the channel is shown without its name, and without its link.' }
+                    : p.link === null
+                      ? { warn: 'It has no effect right now: SimpleX has not told the bot a link of this channel yet.' }
+                      : {}),
+                  control: inForm(
+                    field.toggle('openLink', p.openLink, { value: 'on', label: `Visitors may open ${label}` }),
+                    '/bridge/publication/open',
+                    v.csrf,
+                    hidden,
+                  ),
+                }),
+                row({
                   label: 'In the records',
                   id: `${id}-key`,
                   wideText: true,
@@ -1848,7 +1864,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
   const applyPublication = async (
     body: unknown,
     actor: string,
-    field: 'publish' | 'anonymise',
+    field: 'publish' | 'anonymise' | 'openLink',
   ): Promise<string> => {
     const channelKey = bodyString(body, 'channelKey');
     const on = bodyString(body, field) === 'on';
@@ -1869,6 +1885,11 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
   app.post<{ Body: Record<string, unknown> }>('/bridge/publication/publish', async (req, reply) => {
     const actor = req.session?.username ?? 'unknown';
     return reply.redirect(back(ANNOUNCEMENTS, req, await applyPublication(req.body, actor, 'publish')));
+  });
+
+  app.post<{ Body: Record<string, unknown> }>('/bridge/publication/open', async (req, reply) => {
+    const actor = req.session?.username ?? 'unknown';
+    return reply.redirect(back(ANNOUNCEMENTS, req, await applyPublication(req.body, actor, 'openLink')));
   });
 
   app.post<{ Body: Record<string, unknown> }>(

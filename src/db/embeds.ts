@@ -59,6 +59,17 @@ export interface EmbedSettings {
    * new group id. EMPTY means none, so an instance stored before this field shows what it showed.
    */
   channelIds: string[];
+  /**
+   * "Visitors may choose groups and channels" (CCB-S6-043). Off by default, because with it the
+   * NAME of a group is public. So a group is offered only under a name the operator saved here:
+   * one that came later has none and is not offered. `id` is made here and is the only thing about
+   * a group that stands in an address. `channels` holds only names that differ from the real one.
+   */
+  sources: {
+    choose: boolean;
+    groups: { id: string; ids: number[]; name: string }[];
+    channels: Record<string, string>;
+  };
   filters: {
     byType: boolean;
     byTime: boolean;
@@ -187,6 +198,7 @@ export const DEFAULT_EMBED_SETTINGS: EmbedSettings = {
   groupSize: { show: false, roles: false },
   groupIds: [],
   channelIds: [],
+  sources: { choose: false, groups: [], channels: {} },
   filters: { byType: true, byTime: true, search: true, byRating: true },
   media: { text: true, image: true, video: true, voice: true, file: true, link: true },
   player: { showDownload: true },
@@ -429,6 +441,28 @@ function normalizeChannelIds(input: unknown): string[] {
   return [...new Set(ids)].sort();
 }
 
+/** The longest name of a source. */
+export const SOURCE_NAME_MAX = 60;
+
+function normalizeSources(input: unknown): EmbedSettings['sources'] {
+  const o = asRecord(input);
+  const name = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, SOURCE_NAME_MAX) : '');
+  const groups: EmbedSettings['sources']['groups'] = [];
+  for (const g of Array.isArray(o['groups']) ? (o['groups'] as unknown[]) : []) {
+    const e = asRecord(g);
+    const ids = normalizeGroupIds(e['ids']).filter((id) => !groups.some((x) => x.ids.includes(id)));
+    const said = name(e['name']);
+    if (ids.length === 0 || said === '') continue;
+    const id = normalizeChannelIds([e['id']])[0];
+    groups.push({ id: id !== undefined && !groups.some((x) => x.id === id) ? id : randomBytes(12).toString('base64url'), ids, name: said });
+  }
+  const channels: Record<string, string> = {};
+  for (const [id, v] of Object.entries(asRecord(o['channels']))) {
+    if (normalizeChannelIds([id]).length === 1 && name(v) !== '') channels[id] = name(v);
+  }
+  return { choose: bool(o['choose'], false), groups, channels };
+}
+
 function wholeNumber(v: unknown): number | null {
   const n = typeof v === 'string' && /^\d{1,15}$/.test(v.trim()) ? Number(v.trim()) : v;
   return typeof n === 'number' && Number.isSafeInteger(n) ? n : null;
@@ -477,6 +511,7 @@ export function normalizeEmbedSettings(input: unknown): EmbedSettings {
     groupSize: normalizeGroupSize(o['groupSize']),
     groupIds: normalizeGroupIds(o['groupIds']),
     channelIds: normalizeChannelIds(o['channelIds']),
+    sources: normalizeSources(o['sources']),
     filters: {
       byType: bool(filters['byType'], d.filters.byType),
       byTime: bool(filters['byTime'], d.filters.byTime),

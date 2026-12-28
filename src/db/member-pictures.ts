@@ -77,28 +77,40 @@ export async function releaseMemberPicture(
   await storePicture(db, memberId, dataUri);
 }
 
+/** The bytes of a profile picture as SimpleX carries it, and what tells it from another. */
+export function readPicture(dataUri: string | undefined): { bytes: Buffer; sha: string } | null {
+  const base64 =
+    dataUri !== undefined && dataUri.length <= MAX_URI ? DATA_URI.exec(dataUri)?.[1] : undefined;
+  if (base64 === undefined) return null;
+  return { bytes: Buffer.from(base64, 'base64'), sha: createHash('sha256').update(base64).digest('hex') };
+}
+
+/** Drawn anew and small, so that nothing but the picture itself is left. */
+export async function cleanPicture(bytes: Buffer): Promise<Buffer> {
+  return sharp(bytes, { limitInputPixels: 16_000_000 })
+    .rotate()
+    .resize(SIZE, SIZE, { fit: 'cover' })
+    .jpeg({ quality: 82 })
+    .toBuffer();
+}
+
 async function storePicture(
   db: Queryable,
   memberId: string,
   dataUri: string | undefined,
 ): Promise<void> {
-  const base64 =
-    dataUri !== undefined && dataUri.length <= MAX_URI ? DATA_URI.exec(dataUri)?.[1] : undefined;
-  if (base64 === undefined) {
+  const read = readPicture(dataUri);
+  if (read === null) {
     await removeMemberPicture(db, memberId);
     return;
   }
-  const sha = createHash('sha256').update(base64).digest('hex');
+  const { sha } = read;
   const same = await db.query(
     'SELECT 1 FROM member_pictures WHERE member_id = $1 AND source_sha = $2',
     [memberId, sha],
   );
   if (same.rows.length > 0) return;
-  const picture = await sharp(Buffer.from(base64, 'base64'), { limitInputPixels: 16_000_000 })
-    .rotate()
-    .resize(SIZE, SIZE, { fit: 'cover' })
-    .jpeg({ quality: 82 })
-    .toBuffer();
+  const picture = await cleanPicture(read.bytes);
   await db.query(
     `INSERT INTO member_pictures (member_id, public_id, picture, source_sha)
      VALUES ($1, $2, $3, $4)

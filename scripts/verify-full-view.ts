@@ -58,7 +58,7 @@ interface Item {
 
 const ITEM_KEYS = [
   'item', 'kind', 'src', 'poster', 'w', 'h', 'alt', 'say', 'foot', 'name', 'initial', 'avatar', 'bot',
-  'time', 'timeText', 'reactions', 'cleaned', 'format', 'download', 'share', 'show', 'prev', 'next',
+  'time', 'timeText', 'reactions', 'cleaned', 'format', 'download', 'share', 'show', 'channel', 'group', 'link', 'prev', 'next',
 ].sort();
 
 async function main(): Promise<void> {

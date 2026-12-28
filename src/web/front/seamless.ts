@@ -35,7 +35,8 @@ import {
   type RenderContext,
 } from './render.js';
 import { FONT_FACE_CSS } from './fonts.js';
-import { CHANNEL_CSS, CHANNEL_LABEL, FOOT_CSS } from './message-text.js';
+import { CHANNEL_CSS, FOOT_CSS } from './message-text.js';
+import { channelMark, groupMark, senderName, sourceUrl } from './sources.js';
 import { MOTION_CSS, MOTION_HEAD, MOTION_SCRIPT } from './motion.js';
 import { SIZE_SCRIPT, sizeLine } from './group-size.js';
 import { LISTEN_SCRIPT, PLAYER_SCRIPT, listenBar } from './player.js';
@@ -56,16 +57,18 @@ export function renderSeamlessCards(
 ): SafeHtml {
   return html`${items.map((it) => {
     const sharing = sharePanel(`${basePath}/m/${it.id}`, shareTitle(it), opts.share, opts.lang);
-    return html`<li class="item${it.isBot ? ' from-bot' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}" data-content="${it.contentMarker}">
+    return html`<li class="item${it.isBot ? ' from-bot' : it.channelPost ? ' from-channel' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}" data-content="${it.contentMarker}">
         ${it.isBot
           ? html`<img class="ava" src="${basePath}/avatar" alt="" width="48" height="48" />`
           : it.picture
             ? html`<img class="ava" src="${basePath}/picture/${it.picture}" alt="" width="48" height="48" />`
+          : it.look?.picture && it.channel
+            ? html`<img class="ava" src="${sourceUrl(basePath, it.channel.publicId)}" alt="" width="48" height="48" />`
             : html`<span class="ava ava-ini" aria-hidden="true">${initial(it.senderDisplayName)}</span>`}
         <div class="main">
           <div class="meta">
-            <strong class="who">${it.senderDisplayName}</strong>
-            ${it.channelPost ? html`<span class="chan">${CHANNEL_LABEL[opts.lang === 'de' ? 'de' : 'en']}</span>` : null}
+            <strong class="who">${senderName(it, opts.lang)}</strong>
+            ${it.channelPost ? channelMark(opts.lang) : groupMark(it, opts.lang)}
             <time datetime="${it.sentAt}">${fmtTime(it.sentAt)}</time>
           </div>
           ${it.replyToId === null
@@ -116,6 +119,7 @@ form.filters a.reset{color:var(--muted);font-size:15px;min-height:44px;display:i
 .item{position:relative;display:grid;grid-template-columns:48px minmax(0,1fr) auto;column-gap:16px;align-items:start;padding:20px 0;border-top:1px solid var(--hair);overflow-wrap:anywhere}
 .ava{width:48px;height:48px;border-radius:50%;object-fit:cover;display:flex;align-items:center;justify-content:center;background:var(--bg-dark);color:var(--fg);font-weight:700}
 .from-bot img.ava{border:2px solid var(--accent)}
+.from-channel .ava{border-radius:12px}
 .main{min-width:0}
 .meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px}
 .who{color:var(--fg);font-weight:700}

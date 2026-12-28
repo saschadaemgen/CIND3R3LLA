@@ -4888,6 +4888,23 @@ play request to the music lane when the model did not, and to choose the track.
   bot, put back), `verify:panel-browser` (Chrome; three widths, keyboard alone, second press,
   leaving, reduced motion, no script). `scripts/panel-shots.ts` takes pictures.
 
+## A channel's look and the row of sources (CCB-S6-043, D-309)
+
+- **Kept.** `cinderella_source_pictures` (migration 100) by source: a channel's key, or `group:<id>`.
+  `db/source-pictures.ts` keeps and reads; `plugins/channel-bridge/looks.ts` brings what the core says:
+  `noteListedSources` from `refreshRooms` and `groupUpdated`, `noteChannelLook` from every post. A record
+  of a membership that ended is left out, or it would bring back an old picture.
+- **On a post.** `placeSources` (`web/front/sources.ts`, called by `decorateItems`) sets `look`, the name a
+  channel has in this stream, and `fromGroup`. The same file draws the megaphone and the name.
+- **Choosing.** `EmbedSettings.sources`: the switch, the groups with the name visitors read and a random id,
+  and the channels whose name differs. `offeredSources` makes the tags from what a visitor can really see,
+  `chosenSources` turns `src=` into `PublicFilters.from`, which `buildPublishedWhere` applies on top of the
+  instance's own limit, so page, count, live check, rating, full view and slideshow follow by themselves.
+- **Served.** `/embed/:id/source/:source`, decided by `pictureOfSource`.
+- **Admin Panel.** `web/views/embed-sources.ts`: the section and the lines at the top. A step pressed at the
+  top is sent as `<step>@top`, with the group to carry into between the two.
+- **Checks.** `verify:channel-look`, `verify:channel-look-browser`, `verify:channel-pages`.
+
 ## What the program answers before the model is asked (CCB-S6-041 part 1, D-305 to D-307)
 
 In `InteractionEngine.dispatch`, in this order: her own offer that was said yes to (`lookup-offer.ts`,

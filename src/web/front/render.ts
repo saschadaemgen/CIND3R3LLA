@@ -17,8 +17,9 @@
  * iframe-height script are inlined under a per-response CSP nonce.
  */
 
-import { CHANNEL_CSS, CHANNEL_LABEL, FOOT_CSS, messageBlocks, type Piece } from './message-text.js';
-import { filterUi, sortSelect, SORT_AGAIN, FILTER_CSS, FILTER_HEAD, FILTER_SCRIPT } from './filters.js';
+import { CHANNEL_CSS, FOOT_CSS, messageBlocks, type Piece } from './message-text.js';
+import { channelMark, groupMark, senderName, sourceUrl, type StreamSource } from './sources.js';
+import { filterUi, sourceBoxes, sortSelect, SORT_AGAIN, FILTER_CSS, FILTER_HEAD, FILTER_SCRIPT } from './filters.js';
 import { ARRIVE_CSS, ARRIVE_SCRIPT } from './arrive.js';
 import { animatedPicture } from './gifs.js';
 import { viewAttr } from './full-view-kind.js';
@@ -156,6 +157,8 @@ export interface RenderContext {
    * inert entry is a control that cannot do anything, which is worse than its absence.
    */
   channels?: PublicChannel[];
+  /** The groups and channels a visitor may choose from (CCB-S6-043). Fewer than two: no row. */
+  sources?: readonly StreamSource[] | undefined;
   /**
    * Which surface is being rendered. 'channels' is the standalone block: announcements and
    * nothing else, embeddable without the stream.
@@ -202,6 +205,7 @@ export function queryString(f: PublicFilters, overrides: Partial<PublicFilters> 
   // channels, and `?c=a&c=b` is what a plain HTML form and Fastify's own parser both
   // produce, so the paging links a visitor follows are the same shape the embed snippet is.
   for (const c of m.channels ?? []) parts.push(`c=${encodeURIComponent(c)}`);
+  for (const c of m.from?.src ?? []) parts.push(`src=${encodeURIComponent(c)}`);
   if (m.page && m.page > 1) parts.push(`page=${m.page}`);
   return parts.length > 0 ? `?${parts.join('&')}` : '';
 }
@@ -275,6 +279,9 @@ form.filters a.reset{align-self:center;color:var(--muted);font-size:.85rem}
 /* Reserve the top-right corner for the always-visible red Report control. */
 .item .meta{display:flex;gap:8px;align-items:baseline;font-size:.8rem;color:var(--muted);margin-bottom:6px;padding-right:72px}
 .item .who{font-weight:600;color:var(--text-bright)}
+/* Members have no picture in this look; a channel's stands small before its name (CCB-S6-043). */
+.item .meta .ava{width:28px;height:28px;border-radius:7px;object-fit:cover;align-self:center}
+.item.from-channel .meta{align-items:center;flex-wrap:wrap}
 /* Hers, marked quietly (CCB-S3-007 §4): a reader should be able to tell whose
    voice a line is in without the archive turning into two visual systems. */
 .item.from-bot{border-left:2px solid color-mix(in srgb,var(--accent) 55%,transparent)}
@@ -674,6 +681,8 @@ export function streamFilters(ctx: RenderContext): SafeHtml {
     byTime: ctx.enabledFilters.byTime,
     sort: ctx.sort === true,
     kinds: ctx.kinds ?? [],
+    sources: ctx.sources ?? [],
+    basePath: ctx.basePath,
     ...(ctx.slideshow === undefined ? {} : { slideshow: ctx.slideshow }),
   });
 }
@@ -687,7 +696,8 @@ export function filterBar(ctx: RenderContext, view?: 'frame'): SafeHtml {
   // more than one thing to choose between, and on the standalone block it is the only
   // control that means anything.
   const showChannels = channels.length > 1;
-  if (!ef.byType && !ef.byTime && !ef.search && !showChannels && !ctx.sort) return html``;
+  const sources = (ctx.sources ?? []).length > 1 ? (ctx.sources ?? []) : [];
+  if (!ef.byType && !ef.byTime && !ef.search && !showChannels && !ctx.sort && sources.length === 0) return html``;
   const typeOptions: [string, string][] = [
     ['', 'All types'],
     ...ARCHIVE_TYPE_ENTRIES,
@@ -750,9 +760,10 @@ export function filterBar(ctx: RenderContext, view?: 'frame'): SafeHtml {
         : null
     }
     ${ctx.sort ? sortSelect(ctx.lang ?? 'en', f.rated) : null}
+    ${sources.length > 0 ? sourceBoxes(ctx.lang ?? 'en', sources, f.from?.src ?? []) : null}
     <button type="submit">Filter</button>
     ${
-      f.type || f.since || f.until || f.q || f.rated || selected.length > 0
+      f.type || f.since || f.until || f.q || f.rated || f.from || selected.length > 0
         ? html`<a class="reset" href="${reset}">Reset</a>`
         : null
     }
@@ -772,11 +783,12 @@ const ARCHIVE_TYPE_ENTRIES: [string, string][] = Object.entries(TYPE_LABELS);
 export function renderCards(items: PublicItem[], basePath: string, opts: CardOpts): SafeHtml {
   return html`${items.map(
     (it) =>
-      html`<li class="item${it.isBot ? ' from-bot' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}" data-content="${it.contentMarker}">
+      html`<li class="item${it.isBot ? ' from-bot' : it.channelPost ? ' from-channel' : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}" data-content="${it.contentMarker}">
         <div class="meta">
-          ${whoBlock(it, opts.attribution)}
+          ${it.look?.picture && it.channel ? html`<img class="ava" src="${sourceUrl(basePath, it.channel.publicId)}" alt="" width="28" height="28" />` : null}
+          ${whoBlock(it, opts.attribution, opts.lang)}
           ${it.isBot ? html`<span class="badge-bot" title="Written by CIND3R3LLA">✦</span>` : html``}
-          ${it.channelPost ? html`<span class="chan">${CHANNEL_LABEL[opts.lang === 'de' ? 'de' : 'en']}</span>` : html``}
+          ${it.channelPost ? channelMark(opts.lang) : groupMark(it, opts.lang)}
           ${
             it.replyToId !== null
               ? html`<a class="reply-to" href="#msg-${it.replyToId}" title="In reply to"
@@ -802,8 +814,8 @@ export function renderCards(items: PublicItem[], basePath: string, opts: CardOpt
  * shouting. Falls back to a plain name when attribution is off, unlabelled, or the
  * message is a member's.
  */
-function whoBlock(it: PublicItem, attribution: AttributionOpts): SafeHtml {
-  const who = html`<span class="who">${it.senderDisplayName}</span>`;
+function whoBlock(it: PublicItem, attribution: AttributionOpts, lang: string | undefined): SafeHtml {
+  const who = html`<span class="who">${senderName(it, lang)}</span>`;
   if (!it.isBot || !attribution.enabled || !attribution.label) return who;
   const inner = html`${who}<span class="botlabel">${attribution.label}</span>`;
   return attribution.url

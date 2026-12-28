@@ -212,7 +212,7 @@ async function main(): Promise<void> {
 
   console.log('\n4. Named as coming from the channel');
   const card = (await get(`/embed/${demoCrier}/card/${String(row)}?view=frame`)).json<{ html: string }>().html;
-  check('its name, the word Channel, and not CIND3R3LLA', card.includes('>TownCrier</strong>') && card.includes('class="chan">Channel<') && !card.includes('from-bot') && !card.includes('/avatar'));
+  check('its name, the word Channel, and not CIND3R3LLA', card.includes('>TownCrier</strong>') && /class="chan"><svg[^>]*>.*?<\/svg>Channel</.test(card) && !card.includes('from-bot') && !card.includes('/avatar'));
   const other = (await get(`/embed/${demoCrier}/card/${String(stage.ids.text)}?view=frame`)).json<{ html: string }>().html;
   check('CONTROL: a member\'s post does not say Channel', other.includes('Ada') && !other.includes('class="chan"'));
   await setChannelPublication(db, crierKey, { anonymise: true }, 'check');

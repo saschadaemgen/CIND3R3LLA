@@ -415,6 +415,9 @@ async function main(): Promise<void> {
 
   const sent: string[] = [];
   const settings: InteractionSettings = { ...DEFAULT_INTERACTION, wakeWord: 'cinderella' };
+  // The delete step reads the whole configuration for one folder, and that refuses to load without
+  // an address. Nothing connects to this one; without it the check never reached the deletion.
+  process.env['DATABASE_URL'] ??= 'postgres://nobody@localhost/not-used';
   const engine = new InteractionEngine({
     // No plugin is in play here, so the core catalog and nothing else (CCB-S5-021).
     capabilities: () => CORE_INTENTS,

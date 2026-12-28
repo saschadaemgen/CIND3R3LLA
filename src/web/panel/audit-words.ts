@@ -22,6 +22,7 @@ const WORDS: Record<string, string> = {
   'bridge.post.dismiss': 'A waiting channel post was dismissed',
   'bridge.publication.publish': 'Whether a channel is public was changed',
   'bridge.publication.anonymise': 'Whether a channel shows its name was changed',
+  'bridge.publication.openLink': 'Whether visitors may open a channel was changed',
   'capture.assign': 'The bot that records a room was chosen',
   'capture.clear': 'A room chooses its recording bot by itself again',
   'capture.record.clear': 'An old room record was cleared',
