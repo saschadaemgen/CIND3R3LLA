@@ -65,6 +65,8 @@ import {
   ruleResolver,
   asksToLookItUp,
   resolveIntent,
+  carriesTheName,
+  nameToFind,
   namedThing,
   type NamedThing,
 } from './resolver.js';
@@ -86,7 +88,7 @@ import {
 } from './settings.js';
 import type { BotReplyMeta, ReplyMention } from '../capture/bot-message.js';
 import type { MemberCategory, ReplyCategory } from '../archive/settings.js';
-import { detectLanguage, fuzzyEquals, normTokens } from './text.js';
+import { detectLanguage, fold, fuzzyEquals, normTokens } from './text.js';
 import type { AskedAs, MeantAsset, PriceOutcome } from '../plugins/crypto-prices/service.js';
 import {
   contractIn,
@@ -116,6 +118,8 @@ import {
   asksForLackedAbility,
   asksWhatSheCanDo,
   asksWhereSheRuns,
+  namesAHost,
+  takesUpAnother,
   followUpShape,
   hasAnyRunFact,
   joinList,
@@ -165,7 +169,13 @@ import {
   renderBookPage,
   sceneVoiceUsable,
 } from './book-scene.js';
-import { HISTORY_FENCE } from './ollama-reply.js';
+import { HISTORY_FENCE, KNOWLEDGE_FENCE, REPLIED_TO_FENCE, SEARCH_FENCE } from './ollama-reply.js';
+import { holdsTheCount, workOut, type Counted } from './counting.js';
+import { offersLookup, takesTheOffer, withoutLookupOffer } from './lookup-offer.js';
+import { plainLetters } from './spelling.js';
+import { asksToRepeat, asksWhy, isBareNo, isBareRefusal, isPlainLine, plainLine } from './plain-answers.js';
+import { saidTheTime, tellTheTime } from './world-time.js';
+import { recordSelfClaim } from './self-claim-log.js';
 import { toPromptHistory, trimHistory, type HistoryEntry } from './history.js';
 import { markersFromTemplates, stripProtectedLines } from './protected-text.js';
 import {
@@ -201,7 +211,7 @@ import {
 } from '../db/rule-invocations.js';
 import { wantsOverview } from './recital.js';
 import { listRecitalChapters } from '../db/recital-chapters.js';
-import { listGroupHistory } from '../db/messages.js';
+import { listGroupHistory, questionBehind, repliedToMayBeShown } from '../db/messages.js';
 import { screenLookup } from './lookup-gate.js';
 import { attributionFor } from './attribution.js';
 import { isSomebodysName, whoseConsent } from './consent-target.js';
@@ -664,6 +674,8 @@ export interface WebSearchLookup {
      * because it is the operator's bill.
      */
     scope: { groupId: number; memberId: string; botProfileId?: number },
+    /** Other spellings, and how to tell a page about the name asked for (CCB-S6-041). */
+    hints?: { spellings?: readonly string[]; carriesTheName?: (page: string) => boolean },
   ): Promise<
     | { kind: 'results'; results: { title: string; snippet: string; url: string }[]; provider: string }
     | { kind: 'failed'; failure: string; detail: string }
@@ -970,6 +982,32 @@ const FEATURES_TTL_MS = 15_000;
 /** How long "she just told me where she runs" stays live for a follow-up. */
 const SELF_TOPIC_MS = 3 * 60_000;
 
+/** How long a plain "yes" still takes her offer to look something up. */
+const OFFER_YES_MS = 10 * 60_000;
+/** How long an offer can be taken by replying to it. After that the archive is asked. */
+const OFFER_KEPT_MS = 60 * 60_000;
+const OFFERS_KEPT = 20;
+/** The most of a replied-to message she is given. */
+const REPLIED_TO_CHARS = 1200;
+
+/** An offer she made to look something up (CCB-S6-041, D-305). */
+interface LookupOffer {
+  memberId: string;
+  /** What goes to the search, and what the answer is worded to. */
+  query: string;
+  asked: string;
+  lang: string;
+  /** What she said when she offered, to know a reply to it by. */
+  said: string;
+  /** What the question itself replied to, so the answer still knows. */
+  context: Pick<CapturedMessage, 'quoted' | 'quotedText' | 'quotedFromBot'>;
+  /** The message the question stood in. If that is deleted, the offer is gone with it. */
+  itemId: number;
+  at: number;
+  /** Nothing else was said by this member since, so a bare yes can only mean this. */
+  fresh: boolean;
+}
+
 /** How long a deletion is remembered. Far longer than any reply takes to compose. */
 const DELETED_MEMORY_MS = 10 * 60_000;
 
@@ -1023,6 +1061,7 @@ export class InteractionEngine {
     this.handledCategory = null;
     const s = this.deps.settings();
     if (!s.naturalAddressing) return false;
+    this.ageOffers(msg, s);
     // Media and files are content, never instructions — a caption that happens
     // to say "publish me" is not a consent decision.
     if (msg.type !== 'text' || msg.file) return false;
@@ -1174,7 +1213,7 @@ export class InteractionEngine {
       instruction = msg.text;
       explicit = true;
       strong = s.addressing.strongSignalReply;
-    } else if (inWindow || this.musicCardLive(msg.groupId, now)) {
+    } else if (inWindow || this.musicCardLive(msg.groupId, now) || this.freshOffer(msg) !== null) {
       // Mid-conversation (§2).
       //
       // ── A LIVE MUSIC CARD HOLDS THE DOOR OPEN TOO (CCB-S5-048, D-233) ────
@@ -1258,6 +1297,25 @@ export class InteractionEngine {
     // not-understood reply is covered too (§6). It is refined AFTER resolution when
     // a keyword set matched, which is authoritative (CCB-S3-005 Addendum A).
     let lang = this.replyLanguage(msg, s, instruction, pending, now);
+
+    // ── HER OFFER TO LOOK SOMETHING UP IS KEPT (CCB-S6-041, D-305) ────────
+    //
+    // FIRST, because an offer that still stands is by construction the last thing she said to
+    // this member: anything else they wrote ended it. So a yes that could mean this can not mean
+    // an older question about publishing, and nothing is published on a yes that meant a search.
+    // A reply to the consent question itself names that question and never comes here.
+    const offer = forced === undefined && this.mayLookUp() ? await this.offerTaken(msg, s, now) : null;
+    if (offer !== null) {
+      this.handledCategory = MEMBER_CATEGORY_FOR_INTENT['LOOKUP'] ?? null;
+      log.info('Interaction: her offer to look something up was taken');
+      return this.answerLookup(
+        { ...msg, ...offer.context, text: offer.asked },
+        s,
+        offer.lang,
+        { query: offer.query },
+        offer.asked,
+      );
+    }
 
     // An outstanding offer is answered before anything else is considered.
     //
@@ -1495,6 +1553,54 @@ export class InteractionEngine {
       lang = result.lang;
       if (s.rememberMemberLanguage) {
         this.state.rememberLanguage(msg.groupId, msg.senderMemberId, lang);
+      }
+    }
+
+    // ── THE PROGRAM COUNTS (CCB-S6-041, D-305) ────────────────────────────
+    //
+    // Sums, days between dates, weekdays, seasons. Whatever either resolver called it, except a
+    // consent word, and except where she was told outright to look it up.
+    if (
+      forced === undefined &&
+      !tooLong &&
+      !NEVER_OVERRIDDEN.has(result.intent) &&
+      !mentionsConsent(instruction) &&
+      !asksToLookItUp(instruction) &&
+      (explicit || this.state.inFollowUp(msg.groupId, msg.senderMemberId, now))
+    ) {
+      const clock = { at: new Date(now), timeZone: this.timeZone };
+      const counted = workOut(instruction, clock, lang);
+      if (counted !== null) return this.answerCounted(msg, s, lang, counted);
+      // What time it is somewhere, and "and Tokyo?" after it.
+      const topicKey = `${String(msg.groupId)}:${msg.senderMemberId}`;
+      const onTheTime =
+        msg.quotedText !== undefined
+          ? msg.quotedFromBot && saidTheTime(msg.quotedText)
+          : (this.timeTopic.get(topicKey) ?? 0) > now;
+      const time = tellTheTime(instruction, clock, lang, onTheTime);
+      if (time !== null) {
+        this.timeTopic.set(topicKey, now + SELF_TOPIC_MS);
+        return this.answerCounted(msg, s, lang, time);
+      }
+      // One thing said a hundred times (D-307). Asked of the text, so the number and the wording
+      // do not matter, and the model is not asked to be strict.
+      if (asksToRepeat(instruction)) {
+        await this.replyWithText(msg, s, lang, plainLine('noRepeat', lang, this.random), 'conversation');
+        return true;
+      }
+      if (result.intent === 'UNKNOWN') {
+        const said = msg.quotedFromBot ? (msg.quotedText ?? '') : '';
+        // "No", with no question open: hers is a quiet word and not a jibe.
+        if (explicit && isBareNo(instruction) && (!/\?\s*$/u.test(said) || offersLookup(said))) {
+          await this.replyWithText(msg, s, lang, plainLine('allRight', lang, this.random), 'conversation');
+          return true;
+        }
+        // "Why not?" to the line that says she found no words. The application knows why, and the
+        // model, asked, made something up about silence.
+        if (said !== '' && asksWhy(instruction) && this.saidSheHadNoWords(s, said)) {
+          await this.replyWithText(msg, s, lang, plainLine('noAnswerThen', lang, this.random), 'conversation');
+          return true;
+        }
       }
     }
 
@@ -1901,7 +2007,11 @@ export class InteractionEngine {
         named =
           // A question about her rules or her Book is conversation (D-150), and this route
           // went round that: "what is the book of eli?" was searched on the web (CCB-S6-003).
-          !this.aboutHerRules(msg, now, true) && !asksForRecital(msg.text)
+          !this.aboutHerRules(msg, now, true) &&
+          !asksForRecital(msg.text) &&
+          // "Und was ist mit AMD?" in reply to something is about that (CCB-S6-041): searched on
+          // its own it came back with a share price.
+          !(msg.quotedText !== undefined && takesUpAnother(instruction))
             ? await this.thingAskedAbout(msg, instruction)
             : null;
         if (named !== null && this.mayLookUp()) {
@@ -2245,10 +2355,15 @@ export class InteractionEngine {
       // earlier, she can no longer see her own citation. That answer was never hers to give
       // - the application owns it - and the alternative is teaching her to forge it.
       const markers = this.protectedMarkers();
-      const rows = raw.map((row) => ({
-        ...row,
-        text: stripProtectedLines(row.text, markers).text,
-      }));
+      const rows = raw
+        .map((row) => ({
+          ...row,
+          text: stripProtectedLines(row.text, markers).text,
+        }))
+        // A bare refusal of hers teaches her to refuse the next thing too (CCB-S6-041, D-307):
+        // "Nope. Not happening." stood in the thread twice, and came back three times to
+        // questions that had nothing to do with it. What was asked stays in.
+        .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text))));
       return trimHistory(rows, limits, now);
     } catch (error) {
       log.warn(
@@ -2836,6 +2951,9 @@ export class InteractionEngine {
     // else is worse off than one who waited in silence.
     await this.announceLookup(msg, s, lang, 'web');
 
+    // The name in the question, so a page that carries it is known for one (CCB-S6-041, D-306).
+    const name = nameToFind(query);
+    const corrected = name?.corrected ?? query;
     const outcome = await search.search(query, {
       groupId: msg.groupId,
       memberId: msg.senderMemberId,
@@ -2844,6 +2962,9 @@ export class InteractionEngine {
       ...(typeof this.deps.botProfileId === 'number'
         ? { botProfileId: this.deps.botProfileId }
         : {}),
+    }, {
+      spellings: [corrected, plainLetters(corrected)],
+      ...(name !== null ? { carriesTheName: (page: string) => carriesTheName(page, name) } : {}),
     });
 
     if (outcome.kind === 'failed') {
@@ -3003,6 +3124,7 @@ export class InteractionEngine {
   ): Promise<{ text: string; sources: string[] } | null> {
     let used: readonly number[] = [];
     const history = await this.recentHistory(msg, s);
+    const repliedTo = await this.repliedTo(msg, s);
     // The page block is dropped rather than carried: this lane answers a web lookup, so
     // there is nothing under it for a page to be printed beneath. See the note at the free
     // conversation call site for why it is pulled out rather than left unread.
@@ -3034,6 +3156,7 @@ export class InteractionEngine {
             // The untrusted material. Fenced and labelled by `systemPrompt`; see the
             // field's own documentation for why it rides in the user message.
             webResults: results,
+            repliedTo,
             // The room she is standing in (CCB-S4-044). A lookup is still a conversation:
             // "and what about the other one" only means anything with the thread in view.
             history: toPromptHistory(history, HISTORY_FENCE),
@@ -4072,17 +4195,236 @@ export class InteractionEngine {
     const named = namedThing(instruction);
     if (named === null) return null;
     try {
-      const { rows } = await this.deps.db.query(
-        'SELECT 1 FROM messages WHERE group_id = $1 AND lower(sender_display_name) = lower($2) LIMIT 1',
-        [msg.groupId, named.subject],
+      // Folded on both sides (CCB-S6-041): somebody with an ø in their name is asked about with an o.
+      const { rows } = await this.deps.db.query<{ name: string }>(
+        'SELECT DISTINCT sender_display_name AS name FROM messages WHERE group_id = $1',
+        [msg.groupId],
       );
-      if (rows.length > 0) return null;
+      const asked = fold(named.subject).trim();
+      if (rows.some((row) => fold(row.name ?? '').trim() === asked)) return null;
     } catch (error) {
       log.warn(
         `Interaction: could not check a name against the room (${error instanceof Error ? error.message : String(error)}); treating it as a thing.`,
       );
     }
     return named;
+  }
+
+  /* ── The message replied to, and her offers (CCB-S6-041, D-305) ─────────── */
+
+  /**
+   * The message this one replies to, as the model may see it, or undefined.
+   *
+   * What applies to the history applies here: nothing deleted, nothing of a member who withdrew,
+   * and none of the lines the application writes. A check that cannot be made means it is left out.
+   */
+  private async repliedTo(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+  ): Promise<{ speaker: string; text: string; answered?: string } | undefined> {
+    const said = msg.quotedText?.trim() ?? '';
+    if (said === '') return undefined;
+    const itemId = msg.quoted?.itemId;
+    if (itemId !== undefined && this.deletedItems.has(`${String(msg.groupId)}:${String(itemId)}`)) return undefined;
+    let name: string | null = null;
+    try {
+      const may = await repliedToMayBeShown(this.deps.db, {
+        groupId: msg.groupId,
+        itemId,
+        memberId: msg.quoted?.memberId,
+        askedBy: msg.senderMemberId,
+      });
+      if (!may.allowed) return undefined;
+      name = may.displayName;
+    } catch (error) {
+      log.warn(
+        `Interaction: could not check the message a reply points at (${error instanceof Error ? error.message : String(error)}); answering without it.`,
+      );
+      return undefined;
+    }
+    const clean = (value: string): string =>
+      [REPLIED_TO_FENCE, HISTORY_FENCE, SEARCH_FENCE, KNOWLEDGE_FENCE]
+        .reduce((v, fence) => v.split(fence).join(' '), value)
+        .replace(/\s+/g, ' ')
+        .trim();
+    const text = clean(stripProtectedLines(said, this.protectedMarkers()).text).slice(0, REPLIED_TO_CHARS);
+    if (text === '') return undefined;
+    const speaker = msg.quotedFromBot ? 'You' : clean(name ?? '') || 'A member of this group';
+    // Hers was itself an answer: "Why not?" is about the question she did not answer.
+    const before = clean((await this.askedBefore(msg, s)) ?? '').slice(0, REPLIED_TO_CHARS / 2);
+    return { speaker, text, ...(before === '' ? {} : { answered: before }) };
+  }
+
+  /** She just told this member a time, until when (CCB-S6-041). */
+  private readonly timeTopic = new Map<string, number>();
+
+  /** Is this one of the lines that say the model gave her nothing? */
+  private saidSheHadNoWords(s: InteractionSettings, said: string): boolean {
+    return Object.keys(s.persona).some((lang) =>
+      (['conversationUnavailable', 'searchNoWords'] as const).some((key) => said.includes(this.persona(s, lang, key).trim())),
+    );
+  }
+
+  /** Her offers in each room, newest last. In memory: after a restart the archive answers. */
+  private readonly offers = new Map<number, LookupOffer[]>();
+
+  /** Is this message a yes, said to her and not in reply to somebody else? */
+  private saysYesToHer(msg: CapturedMessage, s: InteractionSettings): boolean {
+    if (msg.type !== 'text' || msg.file || msg.forwarded) return false;
+    if ((msg.quoted !== undefined || msg.quotedText !== undefined) && !msg.quotedFromBot) return false;
+    return takesTheOffer(this.instructionOf(msg.text, s), (text) => this.matchesList(text, s.affirmations));
+  }
+
+  private instructionOf(text: string, s: InteractionSettings): string {
+    const address = detectAddress(text, s);
+    return address.kind === 'wake' ? address.instruction : text;
+  }
+
+  /** Whatever a member says that is no yes ends what a bare yes could mean. */
+  private ageOffers(msg: CapturedMessage, s: InteractionSettings): void {
+    const now = this.now();
+    const kept = (this.offers.get(msg.groupId) ?? []).filter((o) => now - o.at < OFFER_KEPT_MS);
+    if (kept.length === 0) {
+      this.offers.delete(msg.groupId);
+      return;
+    }
+    this.offers.set(msg.groupId, kept);
+    if (kept.some((o) => o.fresh && o.memberId === msg.senderMemberId) && !this.saysYesToHer(msg, s)) {
+      for (const o of kept) if (o.memberId === msg.senderMemberId) o.fresh = false;
+    }
+  }
+
+  /** The offer a bare yes of this member takes, if one stands. */
+  private freshOffer(msg: CapturedMessage): LookupOffer | null {
+    const now = this.now();
+    return (
+      (this.offers.get(msg.groupId) ?? []).findLast(
+        (o) => o.fresh && o.memberId === msg.senderMemberId && now - o.at < OFFER_YES_MS,
+      ) ?? null
+    );
+  }
+
+  /** The offer this message says yes to, taken off the list, or null. */
+  private async offerTaken(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    now: number,
+  ): Promise<LookupOffer | null> {
+    if (!this.saysYesToHer(msg, s)) return null;
+    const list = this.offers.get(msg.groupId) ?? [];
+    const quote = msg.quotedText?.trim() ?? '';
+    let offer: LookupOffer | null;
+    if (quote !== '') {
+      // A reply says which one. The core may have cut the quote short.
+      offer = list.findLast((o) => quote.includes(o.said) || (quote.length >= 20 && o.said.startsWith(quote))) ?? null;
+      if (offer === null && offersLookup(quote)) offer = await this.offerFromArchive(msg, s, now);
+    } else {
+      offer = this.freshOffer(msg);
+    }
+    if (offer === null) return null;
+    this.offers.set(msg.groupId, list.filter((o) => o !== offer));
+    if (this.deletedItems.has(`${String(msg.groupId)}:${String(offer.itemId)}`)) return null;
+    return offer;
+  }
+
+  /** An offer from before a restart: her message stands in the archive beside its question. */
+  private async offerFromArchive(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    now: number,
+  ): Promise<LookupOffer | null> {
+    const asked = await this.askedBefore(msg, s);
+    if (asked === null) return null;
+    return {
+      memberId: msg.senderMemberId, query: asked, asked, said: msg.quotedText ?? '', itemId: -1, at: now, fresh: false,
+      lang: this.replyLanguage({ ...msg, text: asked }, s, asked, undefined, now),
+      context: { quoted: undefined, quotedText: undefined, quotedFromBot: false },
+    };
+  }
+
+  /** The question that the message replied to here had answered, without her name. */
+  private async askedBefore(msg: CapturedMessage, s: InteractionSettings): Promise<string | null> {
+    const itemId = msg.quoted?.itemId;
+    if (!msg.quotedFromBot || itemId === undefined) return null;
+    try {
+      const asked = await questionBehind(this.deps.db, msg.groupId, itemId);
+      return asked === null ? null : this.instructionOf(asked, s).trim() || null;
+    } catch (error) {
+      log.warn(
+        `Interaction: could not read the question behind a reply (${error instanceof Error ? error.message : String(error)}).`,
+      );
+      return null;
+    }
+  }
+
+  /** She offered: keep what for. "What about AMD?" is searched with the question before it. */
+  private async noteOffer(msg: CapturedMessage, s: InteractionSettings, lang: string, said: string): Promise<void> {
+    const asked = this.instructionOf(msg.text, s).trim();
+    const before = normTokens(asked).length <= 6 ? await this.askedBefore(msg, s) : null;
+    const list = this.offers.get(msg.groupId) ?? [];
+    for (const o of list) if (o.memberId === msg.senderMemberId) o.fresh = false;
+    list.push({
+      memberId: msg.senderMemberId, query: before === null ? asked : `${before} ${asked}`, asked, lang, said: said.trim(),
+      context: { quoted: msg.quoted, quotedText: msg.quotedText, quotedFromBot: msg.quotedFromBot },
+      itemId: msg.itemId, at: this.now(), fresh: true,
+    });
+    this.offers.set(msg.groupId, list.slice(-OFFERS_KEPT));
+  }
+
+  /**
+   * An answer the program worked out (CCB-S6-041). She words it; if her wording loses a figure or
+   * brings one of its own twice, the program's own sentence goes out.
+   *
+   * Without the thread on purpose: an earlier wrong figure of hers stands in it. No note about
+   * memory, and no repetition gate: asked twice, the sum is the same.
+   */
+  private async answerCounted(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    lang: string,
+    counted: Counted,
+  ): Promise<boolean> {
+    const startedAt = this.now();
+    const personalize = this.personalizeForThisBot();
+    let spoken: string | null = null;
+    const repliedTo = await this.repliedTo(msg, s);
+    for (let attempt = 0; personalize && !counted.verbatim && attempt < 2 && spoken === null; attempt++) {
+      let text: string | null = null;
+      try {
+        text =
+          (
+            await personalize({
+              kind: 'conversation',
+              lang,
+              memberMessage: msg.text,
+              deterministicDraft: '',
+              mode: 'conversation',
+              rules: this.deps.rules?.() ?? [],
+              requiredLiterals: [],
+              blockedLiterals: [msg.senderDisplayName],
+              personality: this.deps.personality?.() ?? null,
+              identity: this.facts(s),
+              now: { at: new Date(startedAt), timeZone: this.timeZone },
+              repliedTo,
+              counted: counted.facts,
+            })
+          )?.trim() || null;
+      } catch (error) {
+        log.debug(`Interaction: wording a count failed (${error instanceof Error ? error.message : String(error)}).`);
+      }
+      if (text === null) break;
+      if (holdsTheCount(text, counted, msg.text) && !offersLookup(text)) spoken = text;
+      else log.info('Interaction: her wording did not hold what was counted', { attempt: attempt + 1 });
+    }
+    const sent = await this.replyWithText(msg, s, lang, spoken ?? counted.plain, 'conversation');
+    if (sent && spoken !== null) this.state.noteModelReply(msg.groupId, spoken, REPETITION_WINDOW);
+    recordConversation({
+      at: this.now(),
+      groupId: msg.groupId,
+      outcome: sent ? 'spoken' : 'rate-limited',
+      latencyMs: this.now() - startedAt,
+    });
+    return true;
   }
 
   /** Do this bot's documents name the thing itself, and not only the subject around it? */
@@ -4308,9 +4650,15 @@ export class InteractionEngine {
     // if that reading is ever wrong the cost is a true statement about where she runs,
     // and if it is not made the cost is the false one production gave. A bare "MacOS?"
     // carries no verb at all, so it needs her to have just been on the subject.
+    //
+    // AND A REPLY SAYS WHAT IT IS ABOUT (CCB-S6-041). Replying to the message in which she said
+    // where she runs is the subject; replying to any other message is not, whatever was said a
+    // minute ago. "What about AMD?" under an answer about processors was told where she runs.
+    const replies = msg.quotedText !== undefined || msg.quoted !== undefined;
+    const onSubject = replies ? this.saidWhereSheRuns(msg, s) : topicLive;
     const follows =
-      (shape === 'is-it' && (explicit || topicLive || inFollowUp || msg.quotedFromBot === true)) ||
-      (shape === 'fragment' && (msg.quotedFromBot === true || topicLive));
+      (shape === 'is-it' && (onSubject || (!replies && (explicit || inFollowUp) && namesAHost(instruction)))) ||
+      (shape === 'fragment' && onSubject);
     if (asksWhereSheRuns(instruction) || follows) {
       this.handledCategory = 'help';
       const { lines, anySet } = runFactLines(s.runFacts, this.deps.replyModel?.() ?? null, lang);
@@ -4362,6 +4710,16 @@ export class InteractionEngine {
       return true;
     }
     return false;
+  }
+
+  /** Is the message replied to one in which she said where she runs? */
+  private saidWhereSheRuns(msg: CapturedMessage, s: InteractionSettings): boolean {
+    const said = msg.quotedText ?? '';
+    if (!msg.quotedFromBot || said === '') return false;
+    return Object.keys(s.persona).some((lang) => {
+      const { lines, anySet } = runFactLines(s.runFacts, this.deps.replyModel?.() ?? null, lang);
+      return anySet ? lines.some((line) => said.includes(line.slice(0, 40))) : said.includes(this.persona(s, lang, 'runFactsUnset').slice(0, 40));
+    });
   }
 
   /** Whether the price service can say how well it knows a word (CCB-S6-024). */
@@ -5655,6 +6013,7 @@ export class InteractionEngine {
       return true;
     }
     const history = await this.recentHistory(msg, s);
+    const repliedTo = await this.repliedTo(msg, s);
     // `page` is pulled OUT of what goes to the model rather than merely left unread there.
     // The rest of this object is spread straight into the reply request, and a spread carries
     // whatever it holds: leaving the law text and its number in would put both within reach of
@@ -5768,7 +6127,7 @@ export class InteractionEngine {
         // A CLOSURE, because the repetition gate re-runs it (D-253). Each resample is a
         // fresh model call with the same request; the declaration callbacks fire per call,
         // so what ships is always attributed by the call that produced it.
-        const attempt = async (): Promise<string | null> =>
+        const ask = async (thread: readonly HistoryEntry[]): Promise<string | null> =>
           (
             await personalize({
               kind: 'conversation',
@@ -5800,8 +6159,10 @@ export class InteractionEngine {
             // THE ROOM (CCB-S4-044, D-147). The whole group thread, hers included, fenced
             // in the user message and incapable of causing anything. This is the field
             // that turns "what did I just say" into an answerable question.
-            history: toPromptHistory(history, HISTORY_FENCE),
+            history: toPromptHistory(thread, HISTORY_FENCE),
             historyWindowMinutes: s.memory.windowMinutes,
+            // WHAT THIS REPLIES TO (CCB-S6-041), fenced like the history and beside it.
+            repliedTo,
             // THE OPERATOR'S DOCUMENTS (CCB-S5-022), fenced in the user message and
             // incapable of causing anything, exactly as the history and the search
             // results are. Empty unless something cleared the relevance floor.
@@ -5835,6 +6196,15 @@ export class InteractionEngine {
             music: musicFacts,
             })
           )?.trim() || null;
+        // A bare "Nope. Not happening." is asked for once more, and without the thread. A request
+        // she does refuse gets its refusal; the gate only takes the line that says nothing.
+        const attempt = async (): Promise<string | null> => {
+          // "What do you mean?" is about the one sentence it replies to, which she has.
+          const first = await ask(repliedTo !== undefined && asksWhy(this.instructionOf(msg.text, s)) ? [] : history);
+          if (first === null || !isBareRefusal(first)) return first;
+          log.info('Interaction: a refusal with nothing in it; asking once more without the thread');
+          return (await ask([])) ?? first;
+        };
         const fresh = await this.withFreshWords(msg.groupId, attempt, lockedBy);
         spoken = fresh.text;
         repeatedGaveUp = fresh.repeatedGaveUp;
@@ -5989,7 +6359,21 @@ export class InteractionEngine {
       });
     }
 
-    let body = spoken ?? '';
+    // ── NO OFFER SHE CANNOT KEEP (CCB-S6-041, D-305) ──────────────────────
+    let offered = spoken !== null && !page && offersLookup(spoken);
+    let nothingLeft = false;
+    if (offered && spoken !== null && !this.mayLookUp()) {
+      const honest = withoutLookupOffer(spoken);
+      nothingLeft = honest.length < 2;
+      recordSelfClaim({
+        at: this.now(), botProfileId: this.deps.botProfileId ?? null, kind: 'conversation',
+        what: 'false-offer', ability: null, cost: nothingLeft ? 'draft' : 'stripped', text: spoken,
+      });
+      spoken = nothingLeft ? null : honest;
+      offered = false;
+    }
+
+    let body = spoken ?? (nothingLeft ? this.persona(s, lang, 'unsureAnswer') : '');
     // What the application appends under it, kept apart from it to the end (D-292).
     const foot: string[] = [];
 
@@ -6163,6 +6547,7 @@ export class InteractionEngine {
     // `spoken` rather than `body`, because the application appends its lines after.
     if (sent && spoken !== null) {
       this.state.noteModelReply(msg.groupId, spoken, REPETITION_WINDOW);
+      if (offered) await this.noteOffer(msg, s, lang, body);
     }
     // 'rate-limited' is a separate outcome rather than a missing row, because a dropped
     // reply and a reply that never happened look identical from the group and the

@@ -820,8 +820,9 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **098**, a channel post at once (D-303: `interval_minutes` may be
-  0), so the next is 099; 097 the day a stream was last opened (D-300: one day per stream for the
+  (the highest on disk is currently **099**, what a reply replies to and what the program worked out (D-305), so the next is 100;
+  098, a channel post at once (D-303: `interval_minutes` may be
+  0); 097 the day a stream was last opened (D-300: one day per stream for the
   operator's list, nothing about a visitor);
   096 a stream ticks its channels (D-299: `channel_post`
   marks the one row of a channel's post beside her announcements of it);
@@ -1156,6 +1157,10 @@ by keyboard alone, and works without scripts; it needs Chrome and is not in the 
 `npx tsx scripts/panel-shots.ts` takes the pictures somebody has to LOOK at),
 `verify:teaser` (CCB-S6-014: every post identical in the teaser and the framed stream, the
 same scripts but filters and "listen along", and what an open teaser is told),
+`verify:thread` (CCB-S6-041, D-305 to D-307: what a reply replies to, offers kept, sums, dates and times by the
+program, refusals not carried on, nothing repeated, rare names found. `npm run verify:thread-live -- <scene> [runs]`
+asks the real model and also runs against older code; it needs Ollama and is not in the offline set. **A new
+line of the application's goes into `isPlainLine` or a persona text**, or she learns it from the thread),
 `verify:group-size` (CCB-S6-032, D-297: who is counted, small groups, a role held by one, streams of
 several groups, a group she left, a core that cannot say, both switches. Seventeen guards were
 removed one at a time, each turning it or its companion `verify:group-size-browser` red, which

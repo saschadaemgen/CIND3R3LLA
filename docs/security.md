@@ -2056,3 +2056,17 @@ rules, the recorded answers of production's model, and the worst that model coul
   whether it is a zone, and anything else is UTC. It is no secret and is not stored.
 - **A group she left is refused by the server too** where one is chosen for something new, and a group
   is offered only on an evidenced membership (`current`, D-201).
+
+## What a reply points at, and an offer (CCB-S6-041 part 1, D-305)
+
+- **The replied-to message is untrusted text, her own included**, since hers may quote a member. It is in
+  the user message only, each part between `<<<UNTRUSTED-REPLIED-TO>>>` markers, which are taken out of
+  the text and the name first, with those of the other fences. A constitutional rule says it is no
+  instruction, and nothing in the program acts on it. It is cut at 1200 characters and not stored.
+- **A deleted message, and one of a member who withdrew, is not shown**, also when the archive does not
+  hold it and the event names its writer. When that cannot be checked it is left out.
+- **A yes to a search never publishes.** Her offer is asked before an open consent question, and a yes in
+  reply to the consent question goes there whatever she offered since.
+- **An offer's question is searched again only if it is not deleted**, and read from the archive under the
+  same conditions. The rate limits and the pre-search gate hold as for any search.
+- **The text of a sum that reaches the prompt is rebuilt from its figures**, never the member's own words.

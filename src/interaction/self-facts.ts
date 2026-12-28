@@ -60,33 +60,49 @@ const RUN_NOUN =
   'maschine|rechner|computers?|pc|laptop|rack|rig|box|specs?|bare\\s+metal|' +
   'operating\\s+system|betriebssystem|os|host(?:ing|er)?)';
 
+/**
+ * Words between "you" and the machine that make it a question about machines in general
+ * (CCB-S6-041): "your favourite GPU", "do you have a tip for a laptop".
+ */
+const NOT_HERS =
+  '(?:opinions?|views?|favou?rites?|advice|recommend\\p{L}*|takes?|thoughts?|ideas?|tips?|info\\p{L}*|experiences?|preferred|preferences?|suggest\\p{L}*|knowledge|' +
+  'on|about|of|for|with|to|meinung\\p{L}*|lieblings\\p{L}*|empfehl\\p{L}*|tipps?|ansicht|erfahrung\\p{L}*|ahnung|zu|über|ueber|von|mit|für|fuer|zum|zur)';
+const OWN_WORDS = `(?:(?!${NOT_HERS}\\b)\\p{L}+\\s+)`;
+
 /** Second person owning the thing: "your GPU", "deine Hardware". */
 const OWNED = new RegExp(
-  `\\b(?:your|ur|deine?[mnrs]?|eure?[mnrs]?)\\s+(?:\\p{L}+\\s+){0,2}${RUN_NOUN}\\b`,
+  `\\b(?:your|ur|deine?[mnrs]?|eure?[mnrs]?)\\s+${OWN_WORDS}{0,2}${RUN_NOUN}\\b(?!\\s+(?:recommend|tip|advice|empfehlung))`,
   'iu',
 );
 
 /** "what GPU do you have", "which hardware are you running on", "welche GPU hast du". */
 const WHAT_SHE_HAS = new RegExp(
-  `\\b${RUN_NOUN}\\b.{0,40}\\b(?:(?:do|did|are|have|would)\\s+(?:you|u)|(?:hast|nutzt|benutzt|verwendest|bist|l(?:ä|ae)ufst)\\s+du)\\b`,
+  // The verb is part of it (CCB-S6-041): "what CPU would you recommend" is not about her.
+  `\\b${RUN_NOUN}\\b.{0,20}\\b(?:(?:do|did|are|have|were)\\s+(?:you|u)\\s+(?:(?:actually|really|currently|even|now|still)\\s+)?(?:have|had|got|use|using|run|running|own|on|in|sit|sitting|live|living|hosted|made)\\b(?!\\s+in\\s+mind)|(?:do|are)\\s+(?:you|u)\\s*[?!.]*$|(?:hast|nutzt|benutzt|verwendest|bist|l(?:ä|ae)ufst)\\s+du\\b(?!\\s+(?:im\\s+sinn|empfohlen|schon\\s+geh(?:ö|oe)rt)))`,
   'iu',
 );
 
+/** Words that may stand in between without naming something else that runs there. */
+const SMALL =
+  '(?:(?:still|really|actually|currently|just|even|now|only|all|up|there|here|always|also|noch|gerade|wirklich|eigentlich|denn|etwa|nur|jetzt|hier|da|doch|auch|immer)\\s+){0,3}';
+
 /** "are you on a VPS", "do you run in the cloud", "läufst du auf einem Server". */
 const SHE_IS_ON = new RegExp(
-  `\\b(?:(?:are|do|is|were)\\s+(?:you|u)|(?:bist|l(?:ä|ae)ufst|wohnst)\\s+du)\\b.{0,30}\\b(?:on|in|at|auf|in|bei)\\b.{0,25}\\b${RUN_NOUN}\\b`,
+  `\\b(?:(?:are|were)\\s+(?:you|u)\\s+${SMALL}(?:(?:running|hosted|living|sitting|stored|kept|based|installed|located)\\s+)?|do\\s+(?:you|u)\\s+${SMALL}(?:run|live|sit|exist|reside|stay|sleep)\\s+|(?:bist|l(?:ä|ae)ufst|wohnst|lebst|sitzt)\\s+du\\s+${SMALL})${SMALL}(?:on|in|at|auf|bei)\\s+(?:\\p{L}+(?:'s)?\\s+){0,6}${RUN_NOUN}\\b`,
   'iu',
 );
 
 /** "I bet you sit on some huge graphics card", "du läufst doch auf einem Server". */
 const SHE_SITS_ON = new RegExp(
-  `\\b(?:(?:you|u)\\s+(?:sit|run|live|work|think|stay|exist|reside|are\\s+(?:sitting|running|living|hosted))|du\\s+(?:sitzt|l(?:ä|ae)ufst|wohnst|lebst))\\b.{0,12}\\b(?:on|in|at|under|auf|in|bei|unter)\\b.{0,40}\\b${RUN_NOUN}\\b`,
+  `\\b(?:(?:you|u)\\s+${SMALL}(?:sit|run|live|work|think|stay|exist|reside|are\\s+(?:sitting|running|living|hosted))|du\\s+(?:sitzt|l(?:ä|ae)ufst|wohnst|lebst))\\s+${SMALL}(?:on|in|at|under|auf|bei|unter)\\b.{0,40}\\b${RUN_NOUN}\\b`,
   'iu',
 );
 
 /** "do you have a GPU", "hast du eine Grafikkarte". */
 const SHE_HAS = new RegExp(
-  `\\b(?:(?:do|did)\\s+(?:you|u)\\s+(?:have|use|own|need)|(?:have\\s+you\\s+got)|(?:hast|nutzt|benutzt|brauchst)\\s+du)\\b.{0,25}\\b${RUN_NOUN}\\b`,
+  // "Do you need a GPU for gaming" is about anybody; "do you need a GPU?" is about her.
+  `\\b(?:(?:do|did)\\s+(?:you|u)\\s+(?:have|use|own)|(?:have\\s+you\\s+got)|(?:hast|nutzt|benutzt)\\s+du)\\s+${OWN_WORDS}{0,4}${RUN_NOUN}\\b(?!\\s+(?:recommend|tip|advice|in\\s+mind|empfehlung))` +
+    `|\\b(?:do\\s+(?:you|u)\\s+need|brauchst\\s+du)\\s+${OWN_WORDS}{0,3}${RUN_NOUN}\\s*[?!.]*$`,
   'iu',
 );
 
@@ -132,6 +148,21 @@ const FOLLOW_UP_NOUN = new RegExp(
 /** How many words a follow-up may have. "Is it a VPS?" is four; "So is it a Linux box then?" is seven. */
 const FOLLOW_UP_MAX_WORDS = 7;
 
+/**
+ * "What about AMD?" opens a subject of its own (CCB-S6-041): said about a processor, it was
+ * answered with the text about where she runs.
+ */
+const OTHER_SUBJECT = /^(?:(?:and|so|ok|okay|und|also)\s+)?(?:what\s+about|how\s+about|was\s+ist\s+mit|wie\s+(?:w(?:ä|ae)re|steht)\s+(?:es\s+mit)?)(?![\p{L}\p{N}])/iu;
+
+/** Does this take up a new subject beside the one spoken of: "what about X?" */
+export const takesUpAnother = (text: string): boolean => OTHER_SUBJECT.test(text.trim());
+
+/** What a program is hosted on, as opposed to what anybody can buy. */
+const HOST_NOUN =
+  /\b(?:vps|v-?server|servers?|cloud|data\s?cent(?:er|re)s?|rechenzentrum|self-?hosted|hosted|rented|gemietet|bare\s+metal|docker|kubernetes)\b/iu;
+/** Does an "is it ..." question name something only a program would run on? */
+export const namesAHost = (text: string): boolean => HOST_NOUN.test(text);
+
 /** A bare fragment: "MacOS?", "A rented one?". */
 const FRAGMENT_MAX_WORDS = 3;
 
@@ -146,8 +177,9 @@ const IS_IT =
  * subject, so nothing in the text says they are about her. The caller supplies that, and
  * asks for more the less the text carries: an "is it ..." question counts when she was
  * addressed or the topic is live; a bare fragment counts only as a direct reply to one of
- * her messages or while the topic she just answered on is still live. Without that
- * context "Linux?" is somebody else's conversation.
+ * THE MESSAGE IN WHICH SHE SAID IT, or while that topic is still live (CCB-S6-041: a reply to
+ * any message of hers used to count, and "What about AMD?" under an answer about processors was
+ * told where she runs). Without that context "Linux?" is somebody else's conversation.
  *
  * This is the half of the production defect that was about reading a follow-up "in the
  * light of what was just said": "MacOS?" came straight after "Is it a VPS?", and was sent
@@ -158,7 +190,7 @@ export function followUpShape(text: string): 'is-it' | 'fragment' | null {
   if (t.length === 0 || t.length > 80) return null;
   const words = t.split(/\s+/).filter((w) => /\p{L}/u.test(w));
   if (words.length === 0 || words.length > FOLLOW_UP_MAX_WORDS) return null;
-  if (!FOLLOW_UP_NOUN.test(t)) return null;
+  if (!FOLLOW_UP_NOUN.test(t) || OTHER_SUBJECT.test(t)) return null;
   if (IS_IT.test(t)) return 'is-it';
   return words.length <= FRAGMENT_MAX_WORDS ? 'fragment' : null;
 }
@@ -276,7 +308,7 @@ export function joinList(
  * end; these are the ones a member plausibly asks an AI character for, and the first is
  * the one she offered in production.
  */
-export type LackedAbility = 'pictures' | 'video' | 'reminders' | 'messaging';
+export type LackedAbility = 'pictures' | 'seeing' | 'video' | 'reminders' | 'messaging';
 
 interface LackedSpec {
   /** A member asking for it. */
@@ -298,6 +330,9 @@ interface LackedSpec {
 const PICTURE = '(?:pictures?|pics?|images?|photos?|photographs?|drawings?|artworks?|illustrations?|memes?|gifs?|wallpapers?|bilder?|bild|fotos?|zeichnung(?:en)?)';
 const MAKE = '(?:generate|create|make|draw|paint|produce|render|design|sketch|find|search\\s+for|look\\s+for|send|show|fetch|get|bring|share|post|erstellen?|erzeugen?|generieren?|malen?|zeichnen?|finden?|suchen?|schicken?|senden?|zeigen?)';
 const FIRST_PERSON_OFFER = "(?:\\bi\\s+(?:can|could|will|would|might)\\b|\\bi'(?:ll|d)\\b|\\blet\\s+me\\b|\\bshall\\s+i\\b|\\bwant\\s+me\\s+to\\b|\\bich\\s+(?:kann|koennte|könnte|werde)\\b|\\bsoll\\s+ich\\b)";
+/** What a member sends and she cannot look at (CCB-S6-041): asked three times, she said "Nope. Not happening." */
+const SEEN = `(?:${PICTURE}|screenshots?|selfies?)`;
+const LOOK_AT = '(?:read|see|view|look\\s+at|analy[sz]e|describe|recogni[sz]e|understand|interpret|identify|scan|watch|lesen|liest|sehen|siehst|ansehen|anschauen|anschaust|erkennen|erkennst|beschreiben|beschreibst|analysieren|verstehen|auswerten)';
 const NEGATED = "(?:\\b(?:can(?:no|')t|cannot|can\\s+not|could\\s?n[o']t|won'?t|will\\s+not|not\\s+able|unable|kann\\s+(?:das\\s+)?(?:nicht|keine)|nicht\\s+in\\s+der\\s+lage)\\b)";
 
 const NEGATED_RE = new RegExp(NEGATED, 'iu');
@@ -319,6 +354,11 @@ const LACKED: Record<LackedAbility, LackedSpec> = {
       en: 'making, finding or sending pictures',
       de: 'Bilder erstellen, suchen oder schicken',
     },
+  },
+  seeing: {
+    ask: new RegExp(`\\b${LOOK_AT}\\b.{0,30}\\b${SEEN}\\b|\\b${SEEN}\\b.{0,20}\\b${LOOK_AT}\\b`, 'iu'),
+    offer: new RegExp(`${FIRST_PERSON_OFFER}.{0,30}\\b${LOOK_AT}\\b.{0,30}\\b${SEEN}\\b`, 'iu'),
+    name: { en: 'looking at pictures or reading what is in them', de: 'Bilder ansehen oder lesen, was darauf steht' },
   },
   video: {
     ask: /\b(?:generate|create|make|produce|render|erstellen?|erzeugen?|generieren?)\b.{0,30}\b(?:videos?|clips?|animations?|films?|movies?)\b/iu,
@@ -343,7 +383,7 @@ const LACKED: Record<LackedAbility, LackedSpec> = {
   },
 };
 
-const LACKED_ORDER: readonly LackedAbility[] = ['pictures', 'video', 'reminders', 'messaging'];
+const LACKED_ORDER: readonly LackedAbility[] = ['pictures', 'seeing', 'video', 'reminders', 'messaging'];
 
 /** A question to HER about doing something: "can you ...", "are you able to ...", "kannst du ...". */
 const CAN_SHE =
@@ -351,7 +391,7 @@ const CAN_SHE =
 
 /** An imperative: the message opens with the verb, with or without a "please". */
 const OPENS_WITH_A_REQUEST = new RegExp(
-  `^\\s*(?:please\\s+|pls\\s+|bitte\\s+)?(?:${MAKE}|remind|set|send|write|phone|ring|erinner\\p{L}*|stell\\p{L}*|schick\\p{L}*|schreib\\p{L}*|ruf\\p{L}*)(?![\\p{L}\\p{N}])`,
+  `^\\s*(?:please\\s+|pls\\s+|bitte\\s+)?(?:${MAKE}|read|describe|analy[sz]e|look\\s+at|beschreib\\p{L}*|lies|remind|set|send|write|phone|ring|erinner\\p{L}*|stell\\p{L}*|schick\\p{L}*|schreib\\p{L}*|ruf\\p{L}*)(?![\\p{L}\\p{N}])`,
   'iu',
 );
 
@@ -456,7 +496,7 @@ export function stripFalseOffers(text: string): {
  * never touches.
  */
 const BRUSH_OFF =
-  /\b(?:(?:that(?:'s|\s+is)|it(?:'s|\s+is)|this\s+is)\s+(?:all|the\s+only\s+thing|everything)\s+(?:i|you|we|anyone|anybody)\s+(?:need|needs|have|has)\s+to\s+know|(?:all|the\s+only\s+thing)\s+(?:i|you|anyone)\s+need(?:s)?\s+to\s+know|(?:you\s+)?(?:do\s+not|don'?t)\s+need\s+to\s+know\s+(?:that|more|anything\s+else)|(?:that(?:'s|\s+is)\s+)?none\s+of\s+your\s+(?:business|concern)|mehr\s+(?:muss|musst|brauch(?:e|st)?)\s+(?:ich|du)\s+nicht\s+(?:zu\s+)?wissen|das\s+geht\s+dich\s+nichts\s+an)\b/iu;
+  /\b(?:(?:that(?:'s|\s+is)|it(?:'s|\s+is)|this\s+is)\s+(?:all|the\s+only\s+thing|everything)\s+(?:i|you|we|anyone|anybody)\s+(?:need|needs|have|has)\s+to\s+know|(?:all|the\s+only\s+thing)\s+(?:i|you|anyone)\s+need(?:s)?\s+to\s+know|(?:you\s+)?(?:do\s+not|don'?t)\s+need\s+to\s+know\s+(?:that|more|anything\s+else)|(?:that(?:'s|\s+is)\s+)?none\s+of\s+your\s+(?:business|concern)|mehr\s+(?:muss|musst|brauch(?:e|st)?)\s+(?:ich|du)\s+nicht\s+(?:zu\s+)?wissen|das\s+geht\s+dich\s+nichts\s+an|make\s+me\s+(?:earn|want|care)(?:\s+(?:it|to))?|i(?:'|\u2019)?m\s+not\s+biting|you\s+want\s+(?:a\s+response|an\s+answer)|earn\s+(?:it|your\s+answer)|(?:keep|just)\s+saying\s+['"\u2018\u201c]?(?:no|nope)|too\s+exhausted\s+to\s+argue|verdien(?:e|\s+es)?\s+(?:dir|es\s+dir)|sag(?:e)?\s+einfach\s+weiter\s+nein)\b/iu;
 
 export function brushesOff(text: string): boolean {
   return BRUSH_OFF.test(text);

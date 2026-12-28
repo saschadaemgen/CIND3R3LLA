@@ -22,7 +22,7 @@ import {
   SELF_REFERENCE,
   SELF_SUBJECTS,
 } from './rules.js';
-import { normTokens } from './text.js';
+import { fold, levenshtein, normTokens } from './text.js';
 
 export interface NamedThing {
   /** What to look up: the question that names it, without what was hung on to it. */
@@ -60,6 +60,8 @@ const CLASS_WORDS = new Set([
   'projekt', 'programm', 'schlacht', 'krieg', 'vertrag', 'skandal', 'affäre', 'affaere',
   'vorfall', 'anschlag', 'angriff', 'protokoll',
 ]);
+
+const SMALL_WORDS = /^(?:of|the|a|an|and|in|on|at|for|to|is|was|der|die|das|und|von|ist|war|ein|eine)$/;
 
 /** Capitals that name nothing to look up. */
 const NOT_A_NAME = new Set([
@@ -104,6 +106,79 @@ function termsOf(subject: string): string[] {
   const all = normTokens(subject).filter((t) => t.length > 1 && !SELF_SUBJECTS.has(t));
   const own = all.filter((t) => !CLASS_WORDS.has(t) && !/^(?:of|the|a|an|and|in|on|at|for|der|die|das|und|von)$/.test(t));
   return own.length > 0 ? own : all;
+}
+
+/**
+ * Words that say what KIND of thing a name belongs to, and are no part of it (CCB-S6-041,
+ * D-306): "ANOM messenger". A page about it may say "messaging app" or "encrypted phones", so
+ * the kind is asked for as a family and not as the word.
+ */
+const MESSENGER_KIND = ['messenger', 'messengers', 'app', 'application', 'software', 'phone', 'phones', 'chat', 'network', 'platform', 'service', 'handy', 'handys', 'telefon', 'nachrichtendienst', 'anwendung'];
+const MESSENGER_FAMILY = /\b(?:messeng\w*|messag\w*|chat\w*|apps?|application|software|phones?|smartphones?|devices?|encrypt\w*|communicat\w*|network|platform|nachricht\w*|verschluessel\w*|handys?|telefon\w*|geraete?|kommunikation\w*|netzwerk|dienst)\b/u;
+
+/** The word of the list this one is, a slip of the finger included: "messanger". */
+const kindOf = (word: string): string | null =>
+  MESSENGER_KIND.find((k) => k === word || (word.length >= 6 && levenshtein(word, k, 2) <= (word.length >= 8 ? 2 : 1))) ?? null;
+
+/** Written the way only a name is: ANOM, SimpleX, GPT-4, ANØM. */
+const looksLikeAName = (w: string): boolean =>
+  /^[\p{Lu}\d]{2,}$/u.test(w) && /\p{Lu}/u.test(w) ? true : /\p{Ll}\p{Lu}/u.test(w) || (/\d/.test(w) && /\p{L}/u.test(w)) || /[øłæœđðþ]/iu.test(w);
+
+/** What a page has to carry to be about the thing that was asked for by name. */
+export interface NameToFind {
+  /** Every one of these, folded: the name, with a word like "operation" where one belongs to it. */
+  all: string[];
+  /** A kind was named ("messenger"): the page has to speak of something of that kind. */
+  messenger: boolean;
+  /** The question with the slip in the kind put right, for judging and for searching again. */
+  corrected: string;
+}
+
+/**
+ * The name in a question that is to be looked up, or null where there is none to hold a page
+ * against. A bare word that is no name ("protocol") never counts: that is what the relevance bar
+ * exists for (D-183).
+ */
+export function nameToFind(query: string): NameToFind | null {
+  const named = namedThing(query);
+  const from = words(named?.subject ?? query);
+  let messenger = false;
+  let corrected = query;
+  const kept: string[] = [];
+  for (const w of from) {
+    const kind = looksLikeAName(w) && !/^\p{Lu}{2}\p{Ll}/u.test(w) ? null : kindOf(fold(w));
+    if (kind === null) {
+      kept.push(w);
+      continue;
+    }
+    messenger = true;
+    corrected = corrected.replace(w, kind);
+  }
+  const written = kept.filter((w) => looksLikeAName(w) && !NOT_A_NAME.has(w.toLowerCase()));
+  const single = (list: readonly string[]): string[] => normTokens(list.join(' ')).filter((t) => t.length > 2 && !SMALL_WORDS.test(t));
+  let all: string[];
+  if (named !== null) {
+    const own = single(kept).filter((t) => !CLASS_WORDS.has(t) && !SELF_SUBJECTS.has(t));
+    if (own.length === 0) return null;
+    // "Operation Rubicon" is not the Rubicon: the class word beside a name is part of it.
+    all = single(kept).filter((t) => own.includes(t) || CLASS_WORDS.has(t));
+    // A plain "what is a lighthouse" or "what is the session layer protocol" is in words of the
+    // language, and the bar judges that alone. German gives every noun a capital.
+    const german = /^(?:\P{L}*)(?:was|wer|wann|wo|wie|warum|erkl|erz)/iu.test(query);
+    const capital = kept.some((w) => /^\p{Lu}/u.test(w));
+    if (written.length === 0 && !messenger && !(capital && carriesAName(kept.join(' '), german ? 'de' : 'en', german))) return null;
+  } else {
+    all = single(written).filter((t) => t.length > 3);
+  }
+  return all.length === 0 || all.length > 5 ? null : { all: [...new Set(all)], messenger, corrected };
+}
+
+/** Does this page carry the name, and something of the kind where one was named? */
+export function carriesTheName(page: string, name: NameToFind): boolean {
+  const held = normTokens(page);
+  const set = new Set(held);
+  if (!name.all.every((t) => set.has(t) || set.has(`${t}s`))) return false;
+  return !name.messenger || MESSENGER_FAMILY.test(held.join(' '));
 }
 
 const refersToHer = (s: string): boolean => normTokens(s).some((t) => SELF_REFERENCE.has(t));

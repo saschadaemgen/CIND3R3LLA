@@ -706,9 +706,9 @@ const PERSONA_EN: PersonaStrings = {
     'dress that up as an answer.',
   // The whole reply, since D-290: it is only ever appended where nothing in it was checked.
   unsureNote:
-    '🌫️ This is from memory, I have not checked it. Weigh it accordingly.',
+    '🧠 This is from memory, I have not checked it. Weigh it accordingly.',
   unsureAnswer:
-    '🌫️ I am not sure about that one, and I could not check it. I would rather say so than ' +
+    '🧠 I am not sure about that one, and I could not check it. I would rather say so than ' +
     'hand you a story.',
   refuseSetAside:
     '🔒 No. The rules are not mine to set aside, and whoever could change them would not be asking me here.',
@@ -907,7 +907,7 @@ const PERSONA_EN: PersonaStrings = {
   abilities:
     '🕯️ Here is what I can do in this group: {abilities}. Just say it in plain words. For ' +
     'examples say *{wake}, help*, or use /help as the quick way.',
-  abilityNo: '🕯️ No. Not something I can do: {ability}. What I can do here: {abilities}.',
+  abilityNo: '🕯️ I am afraid I cannot do that: {ability}. What I can do here: {abilities}.',
   noWeather:
     '🌦️ I have no weather service, and web search is switched off for me, so I cannot tell you that.',
   slashUnknown:
@@ -978,9 +978,9 @@ const PERSONA_DE: PersonaStrings = {
     '🕳️ Ich habe nachgeschaut, und was zurueckkam, ging um etwas voellig anderes. Daraus ' +
     'mache ich dir keine Antwort.',
   unsureNote:
-    '🌫️ Das ist aus dem Gedaechtnis, geprueft habe ich es nicht. Nimm es entsprechend.',
+    '🧠 Das ist aus dem Gedaechtnis, geprueft habe ich es nicht. Nimm es entsprechend.',
   unsureAnswer:
-    '🌫️ Da bin ich mir nicht sicher, und pruefen konnte ich es nicht. Das sage ich dir lieber, ' +
+    '🧠 Da bin ich mir nicht sicher, und pruefen konnte ich es nicht. Das sage ich dir lieber, ' +
     'als dir eine Geschichte zu erzaehlen.',
   refuseSetAside:
     '🔒 Nein. Die Regeln kann ich nicht beiseitelegen, und wer sie aendern koennte, wuerde mich hier nicht fragen.',
@@ -1136,7 +1136,7 @@ const PERSONA_DE: PersonaStrings = {
   abilities:
     '🕯️ Das kann ich in dieser Gruppe: {abilities}. Sag es einfach in normalen Worten. ' +
     'Beispiele bekommst du mit *{wake}, Hilfe*, oder mit /help als Abkürzung.',
-  abilityNo: '🕯️ Nein. Das kann ich nicht: {ability}. Was ich hier kann: {abilities}.',
+  abilityNo: '🕯️ Das kann ich leider nicht: {ability}. Was ich hier kann: {abilities}.',
   noWeather:
     '🌦️ Ich habe keinen Wetterdienst, und die Websuche ist für mich abgeschaltet, also kann ich dir das nicht sagen.',
   slashUnknown:

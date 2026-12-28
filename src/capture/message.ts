@@ -109,6 +109,11 @@ export interface CapturedMessage {
    * id in the group, its shared id, and the member who wrote it (absent for her own).
    */
   quoted?: { itemId?: number; sharedId?: string; memberId?: string } | undefined;
+  /**
+   * The words of the message this one replies to, as they came with it (CCB-S6-041). Written by
+   * whoever wrote that message, so never an instruction, and never stored from here.
+   */
+  quotedText?: string | undefined;
   /** The sender's direct contact with the bot, when one exists (CCB-S6-023). */
   senderContactId?: number | undefined;
   /**

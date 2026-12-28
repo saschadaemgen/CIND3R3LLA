@@ -94,6 +94,8 @@ const EVERYTHING_IN_SCOPE: PromptRuleContext = {
   hasRunFacts: true,
   hasNoRunFacts: true,
   hasAbilities: true,
+  hasRepliedTo: true,
+  hasCounted: true,
 };
 
 /**

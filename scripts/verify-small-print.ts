@@ -160,7 +160,7 @@ async function main(): Promise<void> {
   const show = async (id: number): Promise<{ hers: string; foot: string[] }> => parts(body(await get(`${at}/m/${String(id)}`), id));
   let r = await ask('Cinderella, how many channels does the relay support?', { says: 'It tops out at 64 channels.', confidence: 0.4 });
   let d = await show(r.id);
-  check('from memory: the note is the foot', d.hers === 'It tops out at 64 channels.' && d.foot.length === 1 && (d.foot[0] ?? '').startsWith('🌫️ This is from memory'), JSON.stringify(d));
+  check('from memory: the note is the foot', d.hers === 'It tops out at 64 channels.' && d.foot.length === 1 && (d.foot[0] ?? '').startsWith('🧠 This is from memory'), JSON.stringify(d));
   r = await ask('Cinderella, how long is the warranty of the relay?', { documents: ['The relay carries a warranty of eighteen months from the purchase date.'], says: 'The relay carries a warranty of eighteen months from the purchase date.' });
   d = await show(r.id);
   check('from the operator\'s documents: the source line is the foot', d.hers.startsWith('The relay carries') && d.foot.length === 1 && (d.foot[0] ?? '').includes('Handbook.md'), JSON.stringify(d));

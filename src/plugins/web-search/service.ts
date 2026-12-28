@@ -71,6 +71,17 @@ export type SearchFailure =
    */
   | 'unjudged';
 
+/**
+ * What the caller knows about the question (CCB-S6-041, D-306). It arrives as an argument,
+ * because reading names out of a sentence is the interaction layer's.
+ */
+export interface SearchHints {
+  /** Other spellings of the same question: the plain letters, a slip put right. */
+  spellings?: readonly string[];
+  /** Does this page carry the name that was asked for? */
+  carriesTheName?: (page: string) => boolean;
+}
+
 export type SearchOutcome =
   | {
       kind: 'results';
@@ -313,6 +324,7 @@ export class WebSearchService {
   async search(
     query: string,
     scope: { groupId: number; memberId: string; botProfileId?: number },
+    hints: SearchHints = {},
   ): Promise<SearchOutcome> {
     const cfg = this.deps.settings();
     const provider = this.provider();
@@ -364,6 +376,29 @@ export class WebSearchService {
       return { kind: 'failed', failure: 'rate-limited', detail: 'the search budget for this window is spent' };
     }
 
+    // Every spelling once, the member's own first. Another one is only searched where the one
+    // before brought nothing to answer from, so an ordinary question costs one search as before.
+    const spellings = [...new Set([trimmed, ...(hints.spellings ?? []).map((q) => q.trim().slice(0, 300))])]
+      .filter((q) => q !== '')
+      .slice(0, 3);
+    let last = await this.searchOnce(provider, trimmed, spellings, cfg, hints);
+    for (const other of spellings.slice(1)) {
+      if (last.kind !== 'failed' || (last.failure !== 'no-results' && last.failure !== 'nothing-relevant')) break;
+      const again = await this.searchOnce(provider, other, spellings, cfg, hints);
+      // A second try that could not be made does not hide what the first one found out.
+      if (again.kind === 'results' || last.failure === 'no-results') last = again;
+    }
+    return last;
+  }
+
+  /** One request to the provider, and its results judged. */
+  private async searchOnce(
+    provider: SearchProvider,
+    trimmed: string,
+    spellings: readonly string[],
+    cfg: WebSearchSettings,
+    hints: SearchHints,
+  ): Promise<SearchOutcome> {
     let raw: SearchResult[];
     try {
       raw = await provider.search(trimmed, cfg.maxResults, cfg.timeoutMs);
@@ -408,7 +443,7 @@ export class WebSearchService {
     // Placed AFTER sanitising and the budget on purpose: the floor judges exactly the text
     // the model would have seen, so a result cannot pass the bar in a form it is never shown
     // in.
-    return this.judge(results, trimmed, provider.name);
+    return this.judge(results, spellings, provider.name, hints);
   }
 
   /**
@@ -420,8 +455,10 @@ export class WebSearchService {
    */
   private async judge(
     results: SearchResult[],
-    query: string,
+    /** The question in every spelling; a page is held against the one it fits best. */
+    spellings: readonly string[],
     providerName: string,
+    hints: SearchHints,
   ): Promise<SearchOutcome> {
     const embed = this.deps.embed;
     if (!embed) {
@@ -443,11 +480,11 @@ export class WebSearchService {
 
     let scores: number[];
     try {
-      const [queryVector, resultVectors] = await Promise.all([
-        embed.embedQuery(query),
+      const [queryVectors, resultVectors] = await Promise.all([
+        Promise.all(spellings.map((q) => embed.embedQuery(q))),
         embed.embedDocuments(results.map((r) => searchRelevanceText(r))),
       ]);
-      scores = resultVectors.map((v) => cosine(queryVector, v));
+      scores = resultVectors.map((v) => Math.max(...queryVectors.map((q) => cosine(q, v))));
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       // CONFIGURED BUT FAILING IS A FAULT (the standing rule). The search itself worked; what
@@ -461,7 +498,15 @@ export class WebSearchService {
       return { kind: 'failed', failure: 'unjudged', detail };
     }
 
-    const outcome = applyRelevanceFloor(results, scores, SEARCH_RELEVANCE_FLOOR);
+    const named = results.map((r) => hints.carriesTheName?.(searchRelevanceText(r)) === true);
+    const outcome = applyRelevanceFloor(results, scores, SEARCH_RELEVANCE_FLOOR, named);
+    // Numbers only, never the question or a page (D-130): enough to see why one was refused.
+    log.info('Web search: judged', {
+      scores: scores.map((x) => x.toFixed(2)).join(' '),
+      named: named.filter(Boolean).length,
+      kept: outcome.kept.length,
+      of: results.length,
+    });
     this.lastRelevance = {
       best: outcome.best,
       kept: outcome.kept.length,

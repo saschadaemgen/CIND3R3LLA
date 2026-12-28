@@ -18,10 +18,13 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 303 decisions</strong> — newest first. Highest allocated: <strong>D-304</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 306 decisions</strong> — newest first. Highest allocated: <strong>D-307</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-307 | A refusal belongs to one request, nothing is said a hundred times, and she knows the time | IMPLEMENTED |
+| D-306 | A page that carries the name that was asked for answers to a lower bar | IMPLEMENTED |
+| D-305 | A reply knows what it replies to, an offer is kept by the program, and the program counts | IMPLEMENTED |
 | D-304 | The menu shows her pulse from real values, and looking at it is not being there | IMPLEMENTED |
 | D-303 | A new channel pairing brings a post at once, says when one comes, and the panel's times are the browser's | IMPLEMENTED |
 | D-302 | One accent colour says what is selected and where a section begins, and a group is chosen by its name | IMPLEMENTED |
@@ -332,6 +335,72 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-307 - A refusal belongs to one request, nothing is said a hundred times, and she knows the time
+
+**Status: IMPLEMENTED** (CCB-S6-041 part 1, points 6 to 8). "Can you read images?" was answered "Nope.
+Not happening." three times, after two refusals of something else.
+
+- **No place in the program sends that line; the model copied it out of the thread.** Replayed on the
+  production model: four of four with the earlier refusals in the thread, none of four without. The
+  repetition gate lets anything under 40 characters pass, and this has 20. So a refusal of hers that
+  says nothing about what it refuses is not shown to her again, one that comes all the same is asked
+  for once more without the thread, and a second one stands: that is a refusal of this request.
+- **What she cannot see is a fact about her** and answered as one ("seeing", beside making pictures).
+- **Asked for one thing many times she declines in the program's words.** A predicate over the text,
+  so number and wording do not matter; and whatever was asked, one line or phrase stands three times
+  in a row at most. The number up to three is hers to grant.
+- **A reply closed at its greatest length ends at its last whole sentence or line.** The schema's
+  `maxLength` makes the model close the text at exactly that character: "Hello from sx".
+- **The time in a place comes from the runtime's own zones** (`world-time.ts`), countries in both
+  languages included. "Every country" is ten cities and an offer. "And Tokyo?" after it is understood.
+- **A bare "No" with no question open, and "Why not?" to the line that says she found no words, are
+  answered by the program.** Asked the second, the model made up something about silence.
+- These lines are in the code and not on the Voice page: the order allowed no new setting. They are
+  kept out of the thread like every line of the application's (D-180); the first build did not, and
+  she repeated the new one within the hour.
+
+### D-306 - A page that carries the name that was asked for answers to a lower bar
+
+**Status: IMPLEMENTED** (CCB-S6-041 part 1, point 5). It amends D-183 for names only. "What was ANØM?"
+found five pages about it and all five were refused.
+
+- **The embedder knows words and not rare names.** The five scored 0.56 to 0.69 against a bar of 0.70,
+  and with a slip in the question ("ANOM MEssanger") 0.52 to 0.59.
+- **A page that carries every word of the name answers to 0.55 instead.** This is not the word match
+  D-183 rejected: an ordinary word is never a name (`nameToFind`), a class word beside a name belongs
+  to it ("Operation Rubicon" is not the Rubicon), and where a kind was named ("messenger") the page
+  has to speak of something of that kind. Pages about a surname and a statistics procedure score as
+  high as the real ones, so the number cannot tell them apart and the kind does.
+- **What it does not hold:** a bare "what was ANOM?" can bring a page about another ANOM. Whether a page
+  about the right name answers the question is read by her, as it always was above 0.70.
+- **Ø, Ł, Æ, ß and their like are their plain letters** wherever a name is compared, members' names
+  included. Every spelling is held against a page and the best one counts; another one is searched
+  only where the first brought nothing, so an ordinary question still costs one search.
+- The scores of each search are in the log, without the question.
+
+### D-305 - A reply knows what it replies to, an offer is kept by the program, and the program counts
+
+**Status: IMPLEMENTED** (CCB-S6-041 part 1, points 1 to 4, migration 099).
+
+- **The words of the replied-to message were in the event and nobody read them.** They now stand in
+  front of the member's message, fenced, with who wrote them and, where they are hers, what she had
+  been asked. As a field of its own the production model ignored them: "Why not what?" four times in
+  four. What decides about the history decides here: nothing deleted, nothing of a member who
+  withdrew. Nothing new is stored.
+- **An offer to look something up is read out of what she really sent**, and kept with its question. A
+  yes in the next message or as a reply searches that question. Anything else the member writes ends
+  what a bare yes means; a reply to the offer still takes it, and after a restart the archive knows
+  the question. **It is asked before an open consent question**, because it can only be newer: so a yes
+  meant for a search never publishes anything, and a reply to the consent question is always one to
+  that. Where she cannot search, the offer is taken out of what she says.
+- **Sums, dates, weekdays and seasons are worked out** (`counting.ts`: exact fractions, no floating
+  point; Meeus for the seasons) and given to her as facts. Her wording has to carry them and no other
+  figure; after two tries the program's own sentence goes out. It has no note about memory under it.
+- **"Where I run" needs her in the question.** Any reply to any message of hers used to make "AMD" one
+  about her hardware; and of 29 general questions about hardware the patterns took 17 for hers.
+- **The symbol of the memory note is a brain.** The fog was no missing glyph: the font the desktop app
+  ships draws it as a pale square.
 
 ### D-304 - The menu shows her pulse from real values, and looking at it is not being there
 

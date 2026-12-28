@@ -894,6 +894,9 @@ export function dialledPromptInputs(
     // Both halves or neither: a prompt that lists what she can do and not what she
     // cannot is the prompt that produced "I can help you find pictures".
     hasAbilities: abilities !== '' && cannot !== '',
+    // Facts about one message, set by the transport from the request.
+    hasRepliedTo: false,
+    hasCounted: false,
   };
 
   const values: Record<string, string> = {};

@@ -232,10 +232,12 @@ export function parseDirectText(
 }
 
 /** What a reply points at (CCB-S6-023). */
-function quotedRef(quote: T.CIQuote | undefined): Pick<CapturedMessage, 'quoted'> {
+function quotedRef(quote: T.CIQuote | undefined): Pick<CapturedMessage, 'quoted' | 'quotedText'> {
   if (quote === undefined) return {};
   const writer = quote.chatDir?.type === 'groupRcv' ? quote.chatDir.groupMember.memberId : undefined;
+  const text = (quote.content as { text?: string } | undefined)?.text?.trim() ?? '';
   return {
+    ...(text !== '' ? { quotedText: text } : {}),
     quoted: {
       ...(quote.itemId !== undefined ? { itemId: quote.itemId } : {}),
       ...(quote.sharedMsgId !== undefined ? { sharedId: quote.sharedMsgId } : {}),

@@ -32,6 +32,17 @@ const GERMAN_FOLD: [RegExp, string][] = [
   [/ß/g, 'ss'],
 ];
 
+/** Letters that have no combining mark to strip, as they are typed without them (CCB-S6-041). */
+const PLAIN_FOLD: [RegExp, string][] = [
+  [/ø/g, 'o'],
+  [/ł/g, 'l'],
+  [/æ/g, 'ae'],
+  [/œ/g, 'oe'],
+  [/[đð]/g, 'd'],
+  [/þ/g, 'th'],
+  [/ı/g, 'i'],
+];
+
 const APOSTROPHES = /['’ʼ]/g;
 
 /**
@@ -43,6 +54,7 @@ const APOSTROPHES = /['’ʼ]/g;
 export function fold(s: string): string {
   let out = s.toLowerCase();
   for (const [re, rep] of GERMAN_FOLD) out = out.replace(re, rep);
+  for (const [re, rep] of PLAIN_FOLD) out = out.replace(re, rep);
   return out.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 

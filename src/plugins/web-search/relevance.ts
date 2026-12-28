@@ -109,6 +109,27 @@ import type { SearchResult } from './providers/types.js';
  */
 export const SEARCH_RELEVANCE_FLOOR = 0.7;
 
+/**
+ * The lower bar for a page that carries the NAME that was asked for (CCB-S6-041, D-306).
+ *
+ * THE DEFECT. Asked what ANØM was, she searched, got five pages about it, and refused all five:
+ * they scored 0.56 to 0.69. The embedder knows words and not rare names, so a page about a
+ * thing with a rare name never gets near 0.70, whatever stands in it. The question with a slip
+ * in it ("ANOM MEssanger") scored 0.52 to 0.59 on five more.
+ *
+ * WHY THIS IS NOT THE LEXICAL TEST REJECTED ABOVE. That one would have let "protocol" vouch for
+ * a page. This asks for a name, every word of it, with the word beside it where it has one
+ * ("Operation Rubicon" and not the Rubicon), and for the kind of thing where one was said.
+ * `nameToFind` in the interaction layer decides what a name is; an ordinary word never is.
+ *
+ * MEASURED against the production provider: with the slip put right and the plain spelling
+ * beside the special one, the ten real pages score 0.587 to 0.739. Pages about something else
+ * that share the bare name score as high (a surname 0.645, a statistics procedure 0.685), so the
+ * number does not tell those apart and the kind does. A bare "what was ANOM?" can still bring a
+ * page about another ANOM; reading that is hers, as it is above 0.70.
+ */
+export const NAMED_RELEVANCE_FLOOR = 0.55;
+
 /** Cosine similarity. The one calibrated number, exactly as the knowledge base uses it. */
 export function cosine(a: readonly number[], b: readonly number[]): number {
   let dot = 0;
@@ -175,11 +196,13 @@ export function applyRelevanceFloor(
   results: readonly SearchResult[],
   scores: readonly number[],
   floor: number = SEARCH_RELEVANCE_FLOOR,
+  /** Which results carry the name that was asked for; those answer to the lower bar. */
+  named: readonly boolean[] = [],
 ): RelevanceOutcome {
   const scored: ScoredResult[] = results.map((result, i) => {
     const raw = scores[i];
     const score = typeof raw === 'number' && Number.isFinite(raw) ? raw : Number.NEGATIVE_INFINITY;
-    return { result, score, kept: score >= floor };
+    return { result, score, kept: score >= (named[i] === true ? Math.min(floor, NAMED_RELEVANCE_FLOOR) : floor) };
   });
 
   const kept = scored.filter((s) => s.kept).map((s) => s.result);

@@ -1020,3 +1020,9 @@ nor `removed`, plus one. `groupSummary.currentMembers` counts another set (from 
 `creator`, oneself included), kept by triggers in the store. For a channel the clients show
 `publicMemberCount`, which the relays report. A group she was removed from keeps its list as it was.
 No message between the website and the frames is new or changed.
+
+## What a quote carries (CCB-S6-041, D-305)
+
+`chatItem.quotedItem.content` is the `MsgContent` of the message that is replied to, so its text comes
+with the reply. `chatDir` says who wrote it (`groupSnd` for one's own) and `itemId` is there only when the
+core still has the item. The parser takes `content.text` and nothing else of it.

@@ -34,6 +34,8 @@ export function fingerprint(text: string): string {
 }
 
 const FORMER: ReadonlySet<string> = new Set([
+  'de.abilityNo:e6a7eab91511a1a8',
+  'en.abilityNo:99e288dc62da55ef',
   'de.alreadyDestroyed:c0393718e16baa9c',
   'de.alreadyHidden:18e0386b70dce227',
   'de.bookIsRules:18f85b666ae704e7',
@@ -122,7 +124,9 @@ const FORMER: ReadonlySet<string> = new Set([
   'de.unpublishConfirm:c3d8b57fbddfb730',
   'de.unpublished:8b84f75a6c19ab4a',
   'de.unpublished:98c06ffe456989d8',
+  'de.unsureAnswer:a1c1d976de640c91',
   'de.unsureNote:1f8fd5e547c5c48d',
+  'de.unsureNote:486f1a20526f0018',
   'en.alreadyDestroyed:494f0ec33c86edf1',
   'en.alreadyHidden:bbe34e06594e2031',
   'en.bookIsRules:1919e1b142b9c8d0',
@@ -211,6 +215,8 @@ const FORMER: ReadonlySet<string> = new Set([
   'en.unpublishConfirm:6391e8a5a55e88b1',
   'en.unpublished:6f94c38fddad521b',
   'en.unpublished:acc1dfe34fd988d3',
+  'en.unsureAnswer:05a523a761ebfadb',
+  'en.unsureNote:46cce64b7b572197',
   'en.unsureNote:bddad7b79879cade',
 ]);
 

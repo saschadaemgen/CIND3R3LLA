@@ -48,6 +48,7 @@ import { fileURLToPath } from 'node:url';
 import {
   HISTORY_FENCE,
   KNOWLEDGE_FENCE,
+  REPLIED_TO_FENCE,
   SEARCH_FENCE,
   systemPrompt,
   type AiReplyMode,
@@ -146,6 +147,9 @@ interface Case {
   music?: MusicPromptFacts;
   /** The per-bot capability catalog (CCB-S5-046, D-232). */
   capabilities?: readonly string[];
+  /** The message replied to, and what the program worked out (CCB-S6-041). */
+  repliedTo?: { speaker: string; text: string };
+  counted?: readonly string[];
 }
 
 /**
@@ -282,6 +286,23 @@ const CASES: Case[] = [
     now: NOW,
     knowledgePassages: [{ title: 'A document', text: 'Some text the operator gave her.' }],
   },
+  // CCB-S6-041. Two sentences of these are CRITICAL, so a case has to select them.
+  {
+    id: 'conversation.replied-to',
+    mode: 'conversation',
+    personality: personality(),
+    identity: IDENTITY_FULL,
+    now: NOW,
+    repliedTo: { speaker: 'You', text: 'I could not find my words just now.' },
+  },
+  {
+    id: 'conversation.counted',
+    mode: 'conversation',
+    personality: personality(),
+    identity: IDENTITY_FULL,
+    now: NOW,
+    counted: ['2 + 2 = 4.'],
+  },
 ];
 
 /** The output bound this case's dial earns, which is also what the length rule interpolates. */
@@ -314,6 +335,8 @@ function render(testCase: Case, rules: PromptRuleSet): string {
     ...(testCase.lookupKind ? { lookupBrief: lookupBrief(testCase.lookupKind) } : {}),
     ...(testCase.music ? { music: testCase.music } : {}),
     ...(testCase.capabilities ? { capabilities: testCase.capabilities as never } : {}),
+    ...(testCase.repliedTo ? { repliedTo: testCase.repliedTo } : {}),
+    ...(testCase.counted ? { counted: testCase.counted } : {}),
     ...(testCase.historyWindowMinutes !== undefined
       ? { historyWindowMinutes: testCase.historyWindowMinutes }
       : {}),
@@ -356,6 +379,8 @@ function selectionFor(
     hasMoreInArea: (testCase.moreInArea ?? 0) > 0,
     hasInvocationRecord: (testCase.ruleInvocations ?? '').length > 0,
     hasLawPage: testCase.lawPage === true,
+    hasRepliedTo: testCase.repliedTo !== undefined,
+    hasCounted: (testCase.counted?.length ?? 0) > 0,
   };
   const values: Record<string, string> = {
     ...base.values,
@@ -363,6 +388,8 @@ function selectionFor(
     fence: SEARCH_FENCE,
     historyFence: HISTORY_FENCE,
     knowledgeFence: KNOWLEDGE_FENCE,
+    repliedToFence: REPLIED_TO_FENCE,
+    countedFacts: (testCase.counted ?? []).join(' '),
     historyCount: String(testCase.history?.length ?? 0),
     historyMinutes: String(testCase.historyWindowMinutes ?? 0),
     ruleTotal: String(testCase.ruleOverview?.total ?? 0),

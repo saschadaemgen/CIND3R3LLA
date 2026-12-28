@@ -4887,3 +4887,22 @@ play request to the music lane when the model did not, and to choose the track.
   look), `verify:panel-inventory`, `verify:panel-save` (every form: one change, read back, the other
   bot, put back), `verify:panel-browser` (Chrome; three widths, keyboard alone, second press,
   leaving, reduced motion, no script). `scripts/panel-shots.ts` takes pictures.
+
+## What the program answers before the model is asked (CCB-S6-041 part 1, D-305 to D-307)
+
+In `InteractionEngine.dispatch`, in this order: her own offer that was said yes to (`lookup-offer.ts`,
+before any open question); after the intent is settled and only for a message that is for her:
+`counting.ts` (sums, days, weekdays, seasons), `world-time.ts` (the time in a place), `plain-answers.ts`
+(asked to repeat, a bare "No", "Why not?" to a failed answer). Each is a predicate over the text that
+gives null where it is not certain; none overrides a consent intent or an outright "look it up".
+
+- **`answerCounted`** hands the facts over as `counted` (rule `task.conversation.counted`), without the
+  thread, and `holdsTheCount` reads the wording: every figure asked for, and none that was not worked
+  out. Otherwise `Counted.plain` goes out.
+- **`repliedTo`** is built from `CapturedMessage.quotedText` (set in `bot/parse.ts`), checked by
+  `repliedToMayBeShown`, and put in front of `memberMessage` by the transport.
+- **`nameToFind` / `carriesTheName`** in `named-thing.ts` tell the web search about a name; the search
+  service takes them as `SearchHints` and knows nothing of sentences.
+- **`endWhole` and `collapseRepeats`** run on every reply of the transport.
+- **Checks.** `verify:thread`; `verify:thread-live <scene> [runs]` asks the production model and can be
+  run against older code, which is how the numbers before were got.

@@ -290,6 +290,54 @@ export interface GroupHistoryRow {
   text: string;
 }
 
+/**
+ * May the words of a message somebody replied to be shown to her (CCB-S6-041)?
+ *
+ * They came with the reply, so nothing here fetches them. This asks what the history asks: not
+ * deleted, not rejected, not waiting to be destroyed, and not by somebody who withdrew. A member
+ * replying to their own message may always point at it, unless it is gone. A message the archive
+ * does not hold is allowed: it was said here, and nobody took it back.
+ */
+export async function repliedToMayBeShown(
+  db: Queryable,
+  quoted: { groupId: number; itemId?: number | undefined; memberId?: string | undefined; askedBy: string },
+): Promise<{ allowed: boolean; displayName: string | null }> {
+  const { rows } = await db.query<{ gone: boolean; who: string; name: string }>(
+    `SELECT (m.deleted OR m.group_deleted OR m.moderation_state = 'rejected'
+             OR EXISTS (SELECT 1 FROM pending_destructions pd WHERE pd.message_id = m.id)) AS gone,
+            m.sender_member_id AS who, m.sender_display_name AS name
+       FROM messages m
+      WHERE m.group_id = $1 AND m.group_msg_id = $2::BIGINT`,
+    [quoted.groupId, quoted.itemId ?? null],
+  );
+  const held = rows[0];
+  if (held?.gone === true) return { allowed: false, displayName: null };
+  const writer = held?.who ?? quoted.memberId;
+  if (writer !== undefined && writer !== quoted.askedBy) {
+    const withdrew = await db.query(
+      'SELECT 1 FROM consent WHERE member_id = $1 AND revoked_at IS NOT NULL LIMIT 1',
+      [writer],
+    );
+    if (withdrew.rows.length > 0) return { allowed: false, displayName: null };
+  }
+  return { allowed: true, displayName: held?.name ?? null };
+}
+
+/** The question one of her messages answered, as it was written, or null (CCB-S6-041). */
+export async function questionBehind(db: Queryable, groupId: number, itemId: number): Promise<string | null> {
+  const { rows } = await db.query<{ body: string | null }>(
+    `SELECT q.text_body AS body
+       FROM messages b JOIN messages q ON q.id = b.reply_to_id
+      WHERE b.group_id = $1 AND b.group_msg_id = $2::BIGINT AND b.is_bot AND NOT q.is_bot
+        AND q.deleted = FALSE AND q.group_deleted = FALSE AND q.moderation_state <> 'rejected'
+        AND NOT EXISTS (SELECT 1 FROM pending_destructions pd WHERE pd.message_id = q.id)
+        AND NOT EXISTS (SELECT 1 FROM consent c WHERE c.member_id = q.sender_member_id AND c.revoked_at IS NOT NULL)`,
+    [groupId, itemId],
+  );
+  const body = rows[0]?.body?.trim() ?? '';
+  return body === '' ? null : body;
+}
+
 export async function listGroupHistory(
   db: Queryable,
   groupId: number,

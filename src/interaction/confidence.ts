@@ -117,7 +117,9 @@ export type LockReason =
   | 'required-literals'
   | 'documents-used'
   | 'sources-used'
-  | 'given-fact';
+  | 'given-fact'
+  /** The program worked it out (CCB-S6-041). A sum is no memory. */
+  | 'counted';
 
 /**
  * The facts the application handed her for this reply, as the literal values it rendered

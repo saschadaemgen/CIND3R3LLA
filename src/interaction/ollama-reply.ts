@@ -26,6 +26,7 @@ import {
   type PromptRuleContext,
   type PromptRuleSet,
 } from './prompt-rules.js';
+import { collapseRepeats, endWhole } from './plain-answers.js';
 import { pulse } from '../live/pulse.js';
 import { modelQueue } from './model-queue.js';
 import { stripProtectedLines } from './protected-text.js';
@@ -265,6 +266,18 @@ export interface AiReplyRequest {
    */
   history?: readonly { speaker: string; text: string }[];
   /**
+   * The message this one replies to, and who wrote it (CCB-S6-041, D-305).
+   *
+   * UNTRUSTED like the history, and fenced the same way in the user message, whoever wrote it:
+   * her own words may quote a member's. The caller has taken the marker out of both fields.
+   */
+  repliedTo?: { speaker: string; text: string; answered?: string | undefined } | undefined;
+  /**
+   * What the program worked out for this question, as sentences of the APPLICATION's own
+   * (CCB-S6-041). Nothing of the member's text is in here but the figures of a sum.
+   */
+  counted?: readonly string[] | undefined;
+  /**
    * How far back the history she was given is allowed to reach, in minutes.
    *
    * Carried alongside the entries because the rule that tells her what she can see has to
@@ -372,6 +385,9 @@ export const SEARCH_FENCE = '<<<UNTRUSTED-WEB-CONTENT>>>';
  * in. The answer is the same shape as D-141 and the proof has to be stronger.
  */
 export const HISTORY_FENCE = '<<<UNTRUSTED-CHAT-HISTORY>>>';
+
+/** The same, for the one message the member replied to (CCB-S6-041). */
+export const REPLIED_TO_FENCE = '<<<UNTRUSTED-REPLIED-TO>>>';
 
 /**
  * The delimiter that marks text retrieved from the operator's own documents
@@ -654,6 +670,8 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
     hasMoreInArea: (request.moreInArea ?? 0) > 0,
     hasInvocationRecord: (request.ruleInvocations ?? '').length > 0,
     hasLawPage: request.lawPage === true,
+    hasRepliedTo: (request.repliedTo?.text ?? '') !== '',
+    hasCounted: (request.counted?.length ?? 0) > 0,
   };
 
   // Everything except the quoted block, so the quoted block can be rendered WITH it.
@@ -673,6 +691,8 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
     // Same reasoning again: a delimiter the transport and the rule text must agree on
     // character for character, so it is code rather than an editable sentence.
     knowledgeFence: KNOWLEDGE_FENCE,
+    repliedToFence: REPLIED_TO_FENCE,
+    countedFacts: (request.counted ?? []).join(' '),
     // What she may honestly say she can see. The COUNT is what was actually supplied after
     // every limit bound, not the configured maximum, because telling her she can see twenty
     // when she was handed four is the same class of false statement D-140 removed.
@@ -737,6 +757,20 @@ function confidenceOf(payload: unknown): number | null {
       typeof (e as TokenLogprob).logprob === 'number',
   );
   return minReplyTokenProb(content, usable);
+}
+
+/** What the message replies to, in a sentence of the application's, each quotation fenced. */
+function repliedToLead(request: AiReplyRequest): string {
+  const to = request.repliedTo;
+  if (!to?.text) return '';
+  const fenced = (text: string): string => `${REPLIED_TO_FENCE}${text}${REPLIED_TO_FENCE}`;
+  const said =
+    to.speaker !== 'You'
+      ? `${fenced(to.speaker)} wrote: ${fenced(to.text)}`
+      : to.answered
+        ? `You were asked ${fenced(to.answered)} and said: ${fenced(to.text)}`
+        : `You said: ${fenced(to.text)}`;
+  return `(${said} The member replies to that:) `;
 }
 
 function parseCompletion(value: unknown): {
@@ -1239,7 +1273,9 @@ export async function generateOllamaReply(
             content: JSON.stringify({
               replyKind: request.kind.slice(0, 80),
               language: request.lang.slice(0, 16),
-              memberMessage: request.memberMessage.slice(0, 2000),
+              // IN FRONT OF THE MESSAGE AND INSIDE IT (CCB-S6-041). As a field of its own, before or
+              // after, the production model asked "Why not what?" in four of four.
+              memberMessage: `${repliedToLead(request)}${request.memberMessage.slice(0, 2000)}`,
               // UNTRUSTED, and structurally separated: this rides in the user message,
               // never in the system prompt, and every entry is wrapped in the named fence
               // so the model can see exactly where a stranger's words start and stop. The
@@ -1356,7 +1392,11 @@ export async function generateOllamaReply(
     // FIRST, before cleaning and before every other guard (CCB-S5-027). See
     // `guardProtectedText`: the lines the application writes are taken back out of hers
     // here, so nothing further down can measure, reject or ship one.
-    const raw = guardProtectedText(completion.reply, request);
+    //
+    // And before that, a reply closed by the schema at its greatest length ends at its last whole
+    // sentence or line (CCB-S6-041): "Hello from sx" went out.
+    const closed = [...completion.reply].length >= maxChars - 1;
+    const raw = guardProtectedText(endWhole(completion.reply, closed), request);
 
     if (request.mode === 'locked') {
       let lead = cleanReply(raw, false);
@@ -1382,6 +1422,8 @@ export async function generateOllamaReply(
     }
 
     let reply = cleanReply(raw, true);
+    // Whatever it was asked for, one thing stands three times in a row and no more.
+    if (request.mode === 'conversation') reply = collapseRepeats(reply);
     if (!reply || reply.length > maxChars) {
       throw new Error('Ollama returned an invalid personalized reply length.');
     }

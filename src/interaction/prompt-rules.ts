@@ -102,6 +102,9 @@ export const PROMPT_RULE_CONDITIONS = [
   'has-no-run-facts',
   // CCB-S6-024: the list of what is switched on for this bot is in this prompt.
   'has-abilities',
+  // CCB-S6-041: the message this one replies to is attached; the program worked the answer out.
+  'has-replied-to',
+  'has-counted',
 ] as const;
 export type PromptRuleCondition = (typeof PROMPT_RULE_CONDITIONS)[number];
 
@@ -211,6 +214,10 @@ export interface PromptRuleContext {
   hasNoRunFacts: boolean;
   /** What is switched on for this bot was supplied (CCB-S6-024). */
   hasAbilities: boolean;
+  /** The message the member replied to is in the user message (CCB-S6-041). */
+  hasRepliedTo: boolean;
+  /** The program worked out what was asked (CCB-S6-041). */
+  hasCounted: boolean;
 }
 
 /** Nothing configured and nothing supplied. The command lanes' context, plus web results. */
@@ -239,6 +246,8 @@ export const NOTHING_IN_SCOPE: Readonly<PromptRuleContext> = Object.freeze({
   hasRunFacts: false,
   hasNoRunFacts: false,
   hasAbilities: false,
+  hasRepliedTo: false,
+  hasCounted: false,
 });
 
 export function conditionHolds(
@@ -325,6 +334,10 @@ export function conditionHolds(
       return context.hasNoRunFacts;
     case 'has-abilities':
       return context.hasAbilities;
+    case 'has-replied-to':
+      return context.hasRepliedTo;
+    case 'has-counted':
+      return context.hasCounted;
     case 'has-law-page':
       // Stands ALONE, unlike every other disclosure condition. A page answer hands her no
       // rules to quote by design (see migration 048): the page is printed under her words, so

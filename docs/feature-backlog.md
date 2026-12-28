@@ -2260,3 +2260,12 @@ has the same problem in the other direction (it suggests video channels).
 - **A held item shows its text on Evidence holds**, quarantined ones included, as before.
 - **A browser that has no page transitions between documents** (Firefox at the time of writing) slides
   the new page in and does not carry the old one out.
+
+## She keeps the thread, part 1 (CCB-S6-041, D-305 to D-307): what it leaves
+
+- **Part 2 of the order**: certainty and corrections ("Are you sure?", "5 months, isn't it?"), never
+  inventing what was said, more of the thread, "I don't know", "can you check?", fewer lost words.
+- **A question asked again after her offer is not a yes to it**; she answers it from memory, as before.
+- **A number she writes as a word is not checked**, except where it is the one that was asked for.
+- **The seasons are the northern ones.** The sentence says so; nobody can ask for the southern.
+- **The production model sometimes drops a Chinese sign into a German word.** Seen once in 40 answers.
