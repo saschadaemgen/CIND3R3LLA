@@ -11,7 +11,15 @@
  *   npx tsx scripts/verify-video-cards.ts
  */
 
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import sharp from 'sharp';
 import { buildStage, SILENT } from './lib/full-view-stage.js';
+import { placeHold } from '../src/db/holds.js';
+import { stripAndRecord } from '../src/media/pipeline.js';
+import { fetchStill } from '../src/media/thumbnail.js';
+import { matchVideoUrl } from '../src/media/video.js';
+import { renewStills } from '../src/media/video-stills.js';
 import { askYouTube, playability, setVideoAsk, type Playable } from '../src/media/video-playable.js';
 import { getEmbedInstance, updateEmbedInstance, type EmbedSettings } from '../src/db/embeds.js';
 import { setLogLevel } from '../src/log.js';
@@ -150,6 +158,61 @@ async function main(): Promise<void> {
   check('with embedding switched off no page does, and there is no card', (await frames('?view=frame')) === "'self'" && !(await get('?view=frame')).includes('class="video-card'));
   await set((s) => ({ ...s, video: { ...s.video, embed: true }, media: { ...s.media, link: false } }));
   check('nor where links are not shown at all', (await frames('?view=frame')) === "'self'");
+
+  console.log('\n5. The stills (CCB-S6-055)');
+  await set((s) => ({ ...s, media: { ...s.media, link: true } }));
+  const jpeg = async (w: number, h: number): Promise<Buffer> => sharp({ create: { width: w, height: h, channels: 3, background: '#345' } }).jpeg().toBuffer();
+  const [max, sd, hq, grey, odd] = await Promise.all([jpeg(1280, 720), jpeg(640, 480), jpeg(480, 360), jpeg(120, 90), jpeg(1000, 700)]);
+  let named: string[] = [];
+  /** What the provider has: status and picture for each of the three names, or a dead network. */
+  const provider = (has: Record<string, [number, Buffer]> | null): typeof fetch => ((url: string) => {
+    named.push(url);
+    if (has === null) return Promise.reject(new Error('down'));
+    const [status, body] = has[url.split('/').pop() ?? ''] ?? [404, grey];
+    return Promise.resolve(new Response(new Uint8Array(body), { status, headers: { 'content-type': 'image/jpeg' } }));
+  }) as unknown as typeof fetch;
+  const stills = matchVideoUrl(`https://youtu.be/${ALLOWED}`)?.stills ?? [];
+  check('the largest first: maxres, sd, hq', stills.map((x) => `${x.url.split('/').pop() ?? ''} ${String(x.width)}x${String(x.height)}`).join() === 'maxresdefault.jpg 1280x720,sddefault.jpg 640x480,hqdefault.jpg 480x360');
+  const width = async (has: Record<string, [number, Buffer]> | null): Promise<string> => {
+    const r = await fetchStill(stills, provider(has));
+    return r.kind === 'got' ? String(r.width) : r.kind;
+  };
+  check('the large one when there is one', (await width({ 'maxresdefault.jpg': [200, max] })) === '1280');
+  check('the grey placeholder of a missing one is not taken for it', (await width({ 'sddefault.jpg': [200, sd] })) === '640');
+  check('nor a picture of another size, however it is answered', (await width({ 'maxresdefault.jpg': [200, odd], 'sddefault.jpg': [200, odd], 'hqdefault.jpg': [200, hq] })) === '480');
+  check('none at all is "none"', (await width({})) === 'none');
+  check('a network that fails is "unreachable", and no smaller one is settled for', (await width(null)) === 'unreachable' && (await width({ 'maxresdefault.jpg': [503, grey], 'hqdefault.jpg': [200, hq] })) === 'unreachable');
+
+  // Videos with a small still of their own, in public and not, held and free.
+  const small = async (video: string, member: string | null = null): Promise<number> => {
+    const id = await post(video, member);
+    const rel = `in/thumb-${String(id)}.jpg`;
+    writeFileSync(join(stage.mediaRoot, rel), await jpeg(320, 180));
+    await db.query('UPDATE messages SET media_path = $2, media_mime = \'image/jpeg\', media_width = NULL, media_height = NULL WHERE id = $1', [id, rel]);
+    await stripAndRecord(db, stage.mediaRoot, id, rel, 'image/jpeg');
+    return id;
+  };
+  await db.query('UPDATE messages SET media_width = 1 WHERE video_id IS NOT NULL');
+  const free = await small('AAAAAAAAAA1');
+  const held = await small('AAAAAAAAAA2');
+  const hidden = await small('AAAAAAAAAA3', 'member-never-000000000000');
+  await placeHold(db, held, 'report', null);
+  const sized = async (id: number): Promise<string> => String((await db.query<{ w: number | null }>('SELECT media_width AS w FROM messages WHERE id = $1', [id])).rows[0]?.w ?? 'none');
+  check('a card with a small still says so', card(await get('?view=frame&look=new'), free).includes('small-still'));
+  check('  and the rows keep their card as it was', card(await get('?view=frame'), free).includes('class="video-card"'));
+  named = [];
+  await renewStills(db, stage.mediaRoot, { fetchImpl: provider(null), pauseMs: 0 });
+  check('nobody answers: it is left for the next round', (await sized(free)) === 'none');
+  named = [];
+  const done = await renewStills(db, stage.mediaRoot, { fetchImpl: provider({ 'maxresdefault.jpg': [200, max] }), pauseMs: 0 });
+  check('the public one gets the large still, once', done.renewed === 1 && (await sized(free)) === '1280', JSON.stringify(done));
+  check('a held one is not touched, and an unpublished one is not even named', (await sized(held)) === 'none' && (await sized(hidden)) === 'none' && named.every((u) => u.includes('AAAAAAAAAA1')), named.join());
+  check('and its card is not small any more', card(await get('?view=frame&look=new'), free).includes('class="video-card"'));
+  const served = await app.inject({ url: `/embed/${stage.limited}/media/${String(free)}` });
+  check('what the stream serves is the large one', (await sharp(served.rawPayload).metadata()).width === 1280, String(served.statusCode));
+  named = [];
+  await renewStills(db, stage.mediaRoot, { fetchImpl: provider({ 'maxresdefault.jpg': [200, max] }), pauseMs: 0 });
+  check('and it is not named about again', named.length === 0, named.join());
 
   setVideoAsk(null);
   await stage.close();

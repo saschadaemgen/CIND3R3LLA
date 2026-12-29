@@ -209,6 +209,8 @@ export interface PublicItem {
     title: string | null;
     /** Whether it plays on other sites (CCB-S6-029), set by `decorateItems`. Null: not known. */
     playable?: Playable | null;
+    /** Only a small still of it is stored (CCB-S6-055), set by `decorateItems`. */
+    smallStill?: boolean;
   } | null;
   /**
    * The channel this announcement came from (CCB-S5-043, D-215), or null for everything

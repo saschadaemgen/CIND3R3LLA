@@ -114,6 +114,15 @@ export async function decorateItems(
     const known = await playability(db, cards);
     for (const v of cards) v.playable = playableOf(known, v);
   }
+  // In the conversation look, whose cards are wide, a small still is not stretched over one
+  // (CCB-S6-055). The rows keep their cards as they were.
+  if (cards.length > 0 && opts.asked === true) {
+    const { rows } = await db.query<{ id: string | number; media_width: number | null }>(
+      'SELECT id, media_width FROM messages WHERE id = ANY($1::bigint[])',
+      [items.filter((it) => it.video && it.type === 'link').map((it) => it.id)],
+    );
+    for (const it of items) if (it.video && it.type === 'link') it.video.smallStill = (rows.find((r) => Number(r.id) === it.id)?.media_width ?? 0) < 1000;
+  }
   await frameMedia(db, mediaRoot, items, s, opts);
   return items;
 }

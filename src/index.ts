@@ -142,6 +142,7 @@ import {
 import { PluginService } from './plugins/service.js';
 import { KnowledgeService, setKnowledgeService } from './knowledge/service.js';
 import { askYouTube, setVideoAsk } from './media/video-playable.js';
+import { startStillRenewal } from './media/video-stills.js';
 import { Embedder } from './knowledge/embed.js';
 import { KNOWLEDGE_BASE_ID } from './plugins/knowledge-base/plugin.js';
 import { CryptoPriceService } from './plugins/crypto-prices/service.js';
@@ -1669,6 +1670,8 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
   // Which linked videos play on other sites (CCB-S6-029). Asked by this server, for videos that
   // stand in a public stream; a visitor's browser asks nothing.
   setVideoAsk((id) => askYouTube(id));
+  // The small stills of public videos are renewed once, one after the other (CCB-S6-055).
+  startStillRenewal(getPool(), cfg.mediaRoot);
   const interaction = await InteractionService.load(getPool());
   const plugins = await PluginService.load(getPool());
   await AiRuntimeService.load(getPool(), localAi);

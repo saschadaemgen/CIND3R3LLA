@@ -25,8 +25,15 @@ export interface VideoMatch {
   canonicalUrl: string;
   /** The privacy-preserving player src, loaded only on click. */
   embedUrl: string;
-  /** Where we can fetch a thumbnail if the message carried none. */
-  thumbnailUrl: string;
+  /** Where a still can be fetched from, the largest first. */
+  stills: readonly Still[];
+}
+
+/** A still the provider offers, and the only size it is accepted in. */
+export interface Still {
+  url: string;
+  width: number;
+  height: number;
 }
 
 interface Matcher {
@@ -119,8 +126,12 @@ function buildMatch(m: Matcher, videoId: string, startSeconds: number): VideoMat
     // youtube-nocookie: no cookies or tracking are set until playback, and
     // playback only happens on the visitor's deliberate click.
     embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}${startQ}`,
-    // hqdefault always exists for a valid id (unlike maxresdefault).
-    thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    // hqdefault exists for every valid id, the two larger ones for most (CCB-S6-055).
+    stills: [
+      { url: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`, width: 1280, height: 720 },
+      { url: `https://i.ytimg.com/vi/${videoId}/sddefault.jpg`, width: 640, height: 480 },
+      { url: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`, width: 480, height: 360 },
+    ],
   };
 }
 

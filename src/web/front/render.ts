@@ -607,8 +607,9 @@ function videoCard(it: PublicItem, mediaUrl: string, video: VideoCardOpts): Safe
       >`;
   // NO PLAY THAT CANNOT WORK (CCB-S6-029, D-291). YouTube has said so beforehand; the picture
   // and the link lead there instead, and there is nothing here for a press to load.
+  const small = v.smallStill ? ' small-still' : '';
   if (v.playable === 'blocked' || v.playable === 'gone') {
-    return html`<div class="video-card video-elsewhere">
+    return html`<div class="video-card video-elsewhere${small}">
     <a class="video-still" href="${canonical}" rel="nofollow noopener noreferrer" target="_blank" aria-label="Open on ${site}: ${title}">${thumb}</a>
     <div class="video-meta">
       <span class="video-title">${title}</span>
@@ -619,7 +620,7 @@ function videoCard(it: PublicItem, mediaUrl: string, video: VideoCardOpts): Safe
     </div>
   </div>`;
   }
-  return html`<div class="video-card" data-embed="${embedUrlFor(v)}" data-title="${title}">
+  return html`<div class="video-card${small}" data-embed="${embedUrlFor(v)}" data-title="${title}">
     <button class="video-play" type="button" aria-label="Play video: ${title}">
       ${thumb}<span class="video-play-icon" aria-hidden="true"></span>
     </button>

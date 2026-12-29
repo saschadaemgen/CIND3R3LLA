@@ -18,6 +18,8 @@
  */
 
 import { log } from '../log.js';
+import { openPicture } from './picture.js';
+import type { Still } from './video.js';
 
 /** A decoded thumbnail ready to be written to disk. */
 export interface ThumbnailBytes {
@@ -57,6 +59,43 @@ export function decodeWireThumbnail(image: string | undefined): ThumbnailBytes |
   } catch {
     return null;
   }
+}
+
+/** What came of asking for a still: one, none the provider has, or nobody answered. */
+export type StillAnswer =
+  | { kind: 'got'; thumb: ThumbnailBytes; width: number; height: number }
+  | { kind: 'none' }
+  | { kind: 'unreachable' };
+
+/**
+ * The largest still there is, through the same guarded fetch, and only a real picture of the size
+ * that was asked for: for a missing one YouTube answers with a small grey placeholder.
+ */
+export async function fetchStill(stills: readonly Still[], fetchImpl: typeof fetch = fetch): Promise<StillAnswer> {
+  let silent = false;
+  const heard: typeof fetch = async (...args) => {
+    try {
+      const res = await fetchImpl(...args);
+      if (res.status === 429 || res.status >= 500) silent = true;
+      return res;
+    } catch (err) {
+      silent = true;
+      throw err;
+    }
+  };
+  for (const still of stills) {
+    const thumb = await fetchThumbnail(still.url, 8000, heard);
+    // Where a larger one could not be asked for, a smaller one is not settled for.
+    if (silent) return { kind: 'unreachable' };
+    if (!thumb) continue;
+    try {
+      const meta = await openPicture(thumb.data).metadata();
+      if (meta.width === still.width && meta.height === still.height) return { kind: 'got', thumb, width: still.width, height: still.height };
+    } catch (err) {
+      log.debug(`A still from ${still.url} could not be read: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return { kind: 'none' };
 }
 
 /**

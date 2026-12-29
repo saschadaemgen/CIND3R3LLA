@@ -9,6 +9,9 @@
  * Ordering matches the briefing: prefer the thumbnail SimpleX already delivered
  * (nothing leaves our network), then a one-time server fetch, then nothing — in
  * which case the front draws a neutral placeholder rather than hotlinking.
+ *
+ * The delivered one is small. Once its post stands in a public stream it is renewed with the
+ * provider's large one (`media/video-stills.ts`, CCB-S6-055).
  */
 
 import { extname, join } from 'node:path';
@@ -19,7 +22,7 @@ import type { Queryable } from '../db/pool.js';
 import type { CapturedMessage } from './message.js';
 import { extractLinks } from './links.js';
 import { matchVideoUrl, type VideoMatch } from '../media/video.js';
-import { decodeWireThumbnail, fetchThumbnail, type ThumbnailBytes } from '../media/thumbnail.js';
+import { decodeWireThumbnail, fetchStill, type ThumbnailBytes } from '../media/thumbnail.js';
 import { stripAndRecord } from '../media/pipeline.js';
 
 /** Finds the first video link in a message, if any. */
@@ -78,8 +81,14 @@ export async function captureVideoLink(
   // The thumbnail: wire image first, then a one-time fetch.
   let thumb: ThumbnailBytes | null = decodeWireThumbnail(msg.linkPreview?.image);
   let source = 'wire';
+  // A size is stored for a still that needs no renewing; without one it is looked at later.
+  let size: { width: number; height: number } | null = null;
   if (!thumb) {
-    thumb = await fetchThumbnail(match.thumbnailUrl, 8000, fetchImpl);
+    const got = await fetchStill(match.stills, fetchImpl);
+    if (got.kind === 'got') {
+      thumb = got.thumb;
+      size = { width: got.width, height: got.height };
+    }
     source = 'fetch';
   }
   if (!thumb) {
@@ -101,13 +110,9 @@ export async function captureVideoLink(
     const mime =
       extname(rel) === '.png' ? 'image/png' : extname(rel) === '.webp' ? 'image/webp' : 'image/jpeg';
     await db.query(
-      'UPDATE messages SET media_path = $2, media_mime = $3, media_size = $4, content_swept_at = NULL WHERE id = $1',
-      [
-      messageId,
-      rel,
-      mime,
-      thumb.data.length,
-    ]);
+      'UPDATE messages SET media_path = $2, media_mime = $3, media_size = $4, media_width = $5, media_height = $6, content_swept_at = NULL WHERE id = $1',
+      [messageId, rel, mime, thumb.data.length, size?.width ?? null, size?.height ?? null],
+    );
     // Strip it like any other published image; the derivative is what serves.
     await stripAndRecord(db, mediaRoot, messageId, rel, mime);
     log.info(
