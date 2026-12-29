@@ -1557,7 +1557,8 @@ browser's own address is only the name of a file. A script that uses the address
 **Adding to the panel.** A new page needs a line in `demo/sample/pages.ts` and what it shows in `demo/build/seed.ts`. A new part of Node needs
 a stand-in, a new address outside needs an answer in `internet.ts`, a new step that cannot really happen a line in `demo/sample/notes.ts`.
 
-**What a visitor would notice as different:** the line at the top; links to other sites say that they lead away and do not; the first
+**What a visitor would notice as different:** the line at the top; links to other sites say that they lead away and do not, except the three
+in that line (legal notice, privacy, disclaimer), which are written by `boot.js` and open before anything else has loaded; the first
 answer waits until the engine is loaded; a chosen picture is not re-encoded, a made video is always the same sample; no model writes
 a text; signing in takes any name.
 

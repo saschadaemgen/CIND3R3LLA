@@ -1295,10 +1295,10 @@ them and a newly added AI route cannot forget one:
   `/assets/` and the public front. `isPublicFront` matches only `/embed`, `/embed/`,
   `/robots.txt` and `/sitemap.xml`, so no AI route is exempt.
 - **Admin IP allow/deny** — same hook, same exemptions.
-- **Session** — same hook. The public list is the public front, `/login`, `/demo/enter`,
+- **Session** — same hook. The public list is the public front, `/login`,
   `/healthz`, `/favicon.ico`, `/assets/` and `/webauthn/login/`. No AI route is on it, so an
   unauthenticated request is redirected or gets 401.
-- **CSRF** — a `preHandler` on every mutating method, exempting only `/demo/`, the public
+- **CSRF** — a `preHandler` on every mutating method, exempting only the public
   front, `/login` and `/webauthn/login/`. Every `/ai/*` mutation is checked, 403 otherwise.
 - **Step-up** — `isSensitive` returns true for **every** mutating method except `/logout` and
   `/webauthn/*`, so all AI mutations require fresh passkey re-verification when step-up is
@@ -2187,6 +2187,8 @@ under the same rules as the others: nothing for a group of fewer than five, no i
 - **No connection, enforced by the browser.** `connect-src 'none'`, `form-action 'none'`, scripts and frames only from the site itself, with
   `'wasm-unsafe-eval'` as the one addition, which allows compiled code of the site's own and no text as code. No cookie. Not indexed.
   It cannot be framed by another site.
+- **Three links lead out**, and only when they are pressed: legal notice, privacy and disclaimer on the program's own site, in a new tab, with
+  `noopener` and no referrer. Every other link to another site is stopped.
 - **What reaches the web server** is the name of the file a page is fetched as, one of a fixed list. Nothing a visitor typed, chose or
   made is in it. `verify:demo-browser` types one word everywhere and looks for it in every request.
 - **Sample data is written for the demo** (`demo/sample/world.ts`) and never taken from a deployment. `demo/build/search.ts` searches the finished

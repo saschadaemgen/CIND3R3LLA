@@ -4,7 +4,7 @@
  *
  *   npm run verify:demo-browser                 everything
  *   PART=publishing npm run verify:demo-browser one group (home, character, conversation, abilities,
- *                                               publishing, moderation, engine, system, stream, keeps)
+ *                                               publishing, moderation, engine, system, stream, keeps, links)
  *   DEMO=<folder>                               a demo that is built already
  *
  * What must be true:
@@ -139,6 +139,7 @@ const HANDS = String.raw`(() => {
     const refused = T.sent.map((s) => /"refused":"([^"]+)"/.exec(s.answer) || /[?&](?:error|problem)=([^& ]+)/.exec(s.answer)).filter(Boolean).map((m) => decodeURIComponent(m[1]).replace(/\+/g, ' '));
     return { sent: T.sent.map((s) => s.method + ' ' + s.url.split('?')[0] + ' ' + s.status), bad: bad.map((s) => s.method + ' ' + s.url + ' ' + s.status + ' ' + s.answer), refused, errors: errors(), moved: D() !== old || T.where() !== from, where: T.where(), broken: !D().querySelector('main, .lg, .st, body *'), said: T.said.slice() };
   };
+  T.outside = () => [...D().querySelectorAll('a[href^="http"]')].filter((a) => a.getClientRects().length && new URL(a.href).origin !== location.origin);
   T.hrefs = () => [...D().querySelectorAll('a[href^="/"]')].map((a) => a.getAttribute('href').split('#')[0]);
   window.T = T; return true;
 })()`;
@@ -254,12 +255,59 @@ async function keeps(b: Browser, asked: { url: string }[]): Promise<void> {
   check('"Start again" puts everything back', !end.includes(TYPED) && end.includes('A calm host') && (await b.run<string>(b.page, "sessionStorage.getItem('demo-changes') || ''")) === '');
 }
 
+/** The three addresses outside that open, before the demo has started and on a phone, and one of the many that do not. */
+const LEGAL = ['https://cind3r3lla.com/en/legal', 'https://cind3r3lla.com/en/legal/privacy', 'https://cind3r3lla.com/en/legal#liability'];
+async function links(b: Browser): Promise<void> {
+  const tabs = async (): Promise<{ targetId: string; url: string }[]> => ((await b.send('Target.getTargets'))['targetInfos'] as { targetId: string; url: string; type: string }[]).filter((t) => t.type === 'page');
+  const press = async (box: string): Promise<string[]> => {
+    const had = new Set((await tabs()).map((t) => t.targetId));
+    const [x, y] = await b.run<number[]>(b.page, box) as [number, number];
+    for (const type of ['mousePressed', 'mouseReleased']) await b.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, b.page);
+    await sleep(700);
+    const came = (await tabs()).filter((t) => !had.has(t.targetId));
+    for (const t of came) await b.send('Target.closeTarget', { targetId: t.targetId });
+    return came.map((t) => t.url);
+  };
+  // The engine never arrives here: what is pressed now has to work without it.
+  const noted = b.errors.length;
+  await b.send('Network.enable', {}, b.page);
+  await b.send('Network.setBlockedURLs', { urls: ['*/demo/panel-*'] }, b.page);
+  for (const [width, height] of [[1440, 900], [641, 900], [390, 844], [320, 640]] as const) {
+    await b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, b.page);
+    await b.send('Page.navigate', { url: `http://127.0.0.1:${String(PORT)}/home` }, b.page);
+    await sleep(1500);
+    const at = await b.run<{ ready: boolean; all: string[]; bad: string[]; wide: boolean; high: number }>(b.page, `(() => {
+      const box = (e) => e.getBoundingClientRect(); const bar = document.querySelector('.bar'); const parts = [document.querySelector('[data-line]'), ...bar.querySelectorAll('a, button')]; const bad = [];
+      parts.forEach((e, i) => { const r = box(e); if (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > box(bar).bottom || r.height < 10) bad.push(e.textContent + ' is cut'); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (top !== e) bad.push(e.textContent + ' is covered');
+        parts.slice(i + 1).forEach((o) => { const s = box(o); if (r.left < s.right && s.left < r.right && r.top < s.bottom && s.top < r.bottom) bad.push(e.textContent + ' on ' + o.textContent); }); });
+      const again = box(bar.querySelector('button')); const last = [...bar.querySelectorAll('a')].pop(); if (box(last).right > again.left) bad.push('not left of Start again');
+      return { ready: demo.ready(), all: [...document.querySelectorAll('a')].map((a) => a.textContent + ' ' + a.getAttribute('href') + ' ' + a.target + ' ' + a.rel), bad, wide: document.documentElement.scrollWidth > innerWidth, high: box(bar).height }; })()`);
+    check(`at ${String(width)} pixels the line holds its words, three links and the button`, !at.ready && at.bad.length === 0 && !at.wide && at.high < 64 && at.all.join('|') === ['Legal notice', 'Privacy', 'Disclaimer'].map((w, i) => `${w} ${LEGAL[i] ?? ''} _blank noopener`).join('|'), [...at.bad, `${String(at.high)} high`].join('; '));
+    if (process.env['SHOTS']) await b.shot(join(process.env['SHOTS'], `line-${String(width)}.png`));
+    if (width !== 1440 && width !== 390) continue;
+    const went: string[] = [];
+    for (let i = 0; i < 3; i++) went.push(...(await press(`(() => { const r = document.querySelectorAll('.law a')[${String(i)}].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`)));
+    check('each opens its address in a new tab, without the engine', went.join() === LEGAL.join(), went.join());
+  }
+  await b.send('Network.setBlockedURLs', { urls: [] }, b.page);
+  // That the engine is missing was written down, and was meant.
+  b.errors.splice(noted);
+  await b.send('Emulation.clearDeviceMetricsOverride', {}, b.page);
+  // The panel's own links to other sites, on the page that has the line of the maker under it.
+  await open(b, '/home');
+  await sleep(900);
+  const inside = await b.run<{ href: string; n: number }>(b.page, `(() => { const a = [...T.outside()]; if (a[0]) a[0].scrollIntoView({ block: 'center' }); return { href: a[0] ? a[0].href : '', n: a.length }; })()`);
+  const out = await press(`(() => { const f = document.querySelector('iframe').getBoundingClientRect(); const r = T.outside()[0].getClientRects()[0]; return [f.left + r.left + r.width / 2, f.top + r.top + r.height / 2]; })()`);
+  const said = await b.run<string>(b.page, "document.querySelector('[data-line]').textContent");
+  check('a link of the panel to another site still does not open, and says so', inside.n > 0 && out.length === 0 && said.startsWith('This link leads to another site'), `${inside.href}: ${out.join() || said}`);
+}
+
 async function main(): Promise<void> {
   const given = process.env['DEMO'];
   const folder = given ? resolve(given) : join(tempDir('cinderella-demo-check-'), 'site');
   if (!given) await buildDemo(folder, () => undefined);
   const { server, asked } = await serveDemo(folder, PORT);
-  const b = await launch({ port: 9430, width: 1440, height: 1000 });
+  const b = await launch({ port: 9430, width: 1440, height: 1000, extra: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] });
   const pressed = new Set<string>();
   const seen = new Set<string>();
   const wrong: string[] = [];
@@ -327,6 +375,7 @@ async function main(): Promise<void> {
     if (hard) await again(b);
   }
   if (PART === '' || PART === 'keeps') await keeps(b, asked);
+  if (PART === '' || PART === 'links') await links(b);
   console.log(`  ${String(counts.pages)} pages opened, ${String(counts.actions)} actions pressed in ${((Date.now() - began) / 1000).toFixed(0)} s`);
   check('every page opens and every action is answered', wrong.length === 0, wrong.length > 0 ? `\n      ${wrong.join('\n      ')}` : '');
   // What only plays a sample says so. Signing out and in is pressed and read in the part "keeps".

@@ -6,11 +6,15 @@ body.shell { display: flex; flex-direction: column; height: 100vh; height: 100dv
 .line { flex: 1; min-width: 0; margin: 0; padding: 7px 0; }
 .line span { transition: color .4s; }
 .told span { color: #f4f4f5; }
+.law { flex: none; display: flex; gap: 14px; }
+.law a { padding: 7px 0; color: inherit; text-decoration: none; white-space: nowrap; }
+.law a:hover { color: #f4f4f5; text-decoration: underline; text-underline-offset: 3px; }
 .again { flex: none; margin: 0; padding: 7px 0; border: 0; background: none; color: #f4f4f5; font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: #52525b; text-underline-offset: 3px; }
 .again:hover { text-decoration-color: currentColor; }
-.again:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 3px; }
+.again:focus-visible, .law a:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 3px; }
 iframe { flex: 1; width: 100%; min-height: 0; border: 0; display: block; background: #0a0a0b; }
 .wait p { margin: 40vh 0 0; text-align: center; opacity: 0; animation: come .3s .5s forwards; }
 @keyframes come { to { opacity: 1; } }
-@media (max-width: 480px) { .bar { padding: 0 14px; gap: 10px; font-size: 12px; } }
+/* On a phone the words have a row of their own, and the links stand under them with the button. */
+@media (max-width: 640px) { .bar { flex-wrap: wrap; justify-content: space-between; padding: 2px 14px; gap: 0 14px; font-size: 12px; } .line { flex: 1 0 100%; padding: 5px 0 1px; } .law { gap: 16px; } }
 @media (prefers-reduced-motion: reduce) { .line span { transition: none; } .wait p { animation: none; opacity: 1; } }
