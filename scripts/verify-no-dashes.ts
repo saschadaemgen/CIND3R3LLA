@@ -42,6 +42,8 @@ import { DEFAULT_INTERACTION } from '../src/interaction/settings.js';
 import { buildHelpReply, buildHelpTopic, talkLine } from '../src/interaction/help.js';
 import { howLine, type How } from '../src/interaction/her-messages.js';
 import { arrivalNotice } from '../src/consent/commands.js';
+import { pictureHintText } from '../src/consent/picture-hint.js';
+import { NO_LEGAL_PAGES, privacyAnswer, privacyLine } from '../src/interaction/legal-pages.js';
 import {
   abilityPhrases,
   joinList,
@@ -67,6 +69,8 @@ const NAMES: Record<string, string> = {
 };
 
 const HOWS: readonly How[] = ['yes-no', 'hide-delete', 'delete-no', 'number', 'number-title', 'look', 'play', 'search', 'put-on'];
+
+const LEGAL = { ...NO_LEGAL_PAGES, privacy: 'https://x/p' };
 
 let failures = 0;
 let scanned = 0;
@@ -123,12 +127,17 @@ for (const lang of ['en', 'de'] as const) {
       needsApproval: true,
       exampleTrack: 'A Song',
       links: ['https://x/a', 'https://x/b'],
+      privacy: privacyLine(LEGAL, lang),
     }),
   );
   // How to talk with her and how to answer a question (CCB-S6-050), outside the persona too.
   for (const goesOn of ['reply', 'window'] as const) check(`talk.${goesOn}.${lang}`, talkLine(goesOn, lang));
   for (const how of HOWS) check(`how.${how}.${lang}`, howLine(how, lang));
   check(`helpTopic.consent.${lang}`, buildHelpTopic('consent', 'Cinderella', lang, true));
+  for (const pages of [LEGAL, NO_LEGAL_PAGES]) {
+    check(`privacyAnswer.${lang}`, privacyAnswer(pages, lang, 'Cinderella'));
+    check(`pictureHint.${lang}`, pictureHintText('Cinderella', lang, pages));
+  }
   check(`helpTopic.prices.${lang}`, buildHelpTopic('prices', 'Cinderella', lang, true));
   // What she says about herself is composed in self-facts.ts, outside the persona.
   check(`abilities.${lang}`, joinList(abilityPhrases(EVERYTHING_ON, lang), lang));
@@ -168,7 +177,7 @@ function walk(dir: string, out: string[]): void {
 const backstopFiles = [
   join(ROOT, 'src/interaction/help.ts'),
   join(ROOT, 'src/interaction/settings.ts'),
-  join(ROOT, 'src/consent/commands.ts'),
+  join(ROOT, 'src/interaction/legal-pages.ts'),
   // CCB-S4-029. The calibrated reference lines are examples of her voice sent INTO the
   // prompt, and a 9B model returns one verbatim when the member's message happens to be
   // the calibration question. That makes them member-facing in the only sense that
@@ -176,6 +185,7 @@ const backstopFiles = [
   // checks against a new file, which is the D-105 rule.
   join(ROOT, 'src/interaction/personality.ts'),
 ];
+walk(join(ROOT, 'src/consent'), backstopFiles);
 walk(join(ROOT, 'src/plugins'), backstopFiles);
 // CCB-S5-043. THE PUBLIC ARCHIVE FRONT, which is what a VISITOR reads - and the rule has
 // always said "a member or a visitor". This tree was never in scope, so a page-title

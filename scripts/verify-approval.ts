@@ -33,6 +33,7 @@ import { setSetting } from '../src/db/settings.js';
 import { InteractionEngine, type InteractionDeps } from '../src/interaction/engine.js';
 import { capabilityCatalog } from '../src/interaction/intent.js';
 import { DEFAULT_INTERACTION, normalizeInteraction } from '../src/interaction/settings.js';
+import { NO_LEGAL_PAGES } from '../src/interaction/legal-pages.js';
 import { ArchiveService, DEFAULT_ARCHIVE, MEMBER_CATEGORIES, REPLY_CATEGORIES } from '../src/archive/settings.js';
 import { buildServer, registerNav } from '../src/web/server.js';
 import { registerAdminViews } from '../src/web/views/index.js';
@@ -171,6 +172,7 @@ async function main(): Promise<void> {
     db,
     botProfileId: 1,
     lang: () => 'en',
+    legalPages: () => NO_LEGAL_PAGES,
     addressed: (msg) => msg.quotedFromBot || engine.isExplicitAddress(msg),
     afterHerName: (msg) => engine.afterHerName(msg),
     sayInGroup: (_msg, text) => {
@@ -297,6 +299,7 @@ async function main(): Promise<void> {
       db,
       channel: () => ({ transport, sendGroup: (_g, text) => { groupSent.push(text); return Promise.resolve(); } }),
       saveTarget: (t) => setSetting(db, NOTIFY_SETTING, t),
+      legalPages: () => NO_LEGAL_PAGES,
     });
   await setSetting(db, NOTIFY_SETTING, { botProfileId: 1, groupId: GROUP, groupMemberId: 99, name: 'operator' });
 

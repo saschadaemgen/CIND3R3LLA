@@ -141,7 +141,7 @@ async function measure(stage: TalkStage): Promise<void> {
     // between the picture and the bubble, 1.8 wide. For this the page is drawn in black, white and
     // red, so that a pixel says how much of it is covered.
     await shot(b, `measure-${name.replace(' ', '-')}`);
-    await b.run(b.page, "for(const [k,v] of [['bg','#000000'],['bub','#ffffff'],['bub-hers','#ffffff'],['mark','#ffffff'],['raised','#ff0000']])document.documentElement.style.setProperty('--'+k,v)");
+    await b.run(b.page, "for(const [k,v] of [['bg','#000000'],['bub','#ffffff'],['bub-hers','#ffffff'],['mark','#ffffff'],['accent','#ff0000']])document.documentElement.style.setProperty('--'+k,v)");
     await sleep(700);
     const { data, info } = await sharp(await shot(b)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const dark = (x: number, y: number): number => { const i = (Math.floor(y * 3) * info.width + Math.floor(x * 3)) * info.channels; return 1 - Math.max(data[i] ?? 0, data[i + 1] ?? 0) / 255; };
@@ -149,7 +149,8 @@ async function measure(stage: TalkStage): Promise<void> {
     for (const degrees of [-80, -65, -50, -35, -20]) {
       const [dx, dy] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
       let sum = 0;
-      for (let r = 17 * m.u; r < 24.5 * m.u; r += 0.02) sum += dark(m.cut.x + dx * r, m.cut.y + dy * r) * 0.02;
+      // From inside the ring of a letter (CCB-S6-056): its ground is dark like the space itself.
+      for (let r = 18.75 * m.u - 1.5; r < 24.5 * m.u; r += 0.02) sum += dark(m.cut.x + dx * r, m.cut.y + dy * r) * 0.02;
       widths.push(sum / m.u);
     }
     const seen = widths.reduce((x, y) => x + y, 0) / widths.length;
@@ -492,8 +493,18 @@ const press = async (b: Browser, f: string, selector: string): Promise<void> => 
     await b.run(b.page, `scrollBy({top:${String(Math.round(p.y - 400))},behavior:'instant'})`);
     await sleep(250);
   }
-  const q = await place(b, f, selector);
-  await b.click(q.x, q.y);
+  // A frame of another origin learns a moment later where it lies. A click before that is lost, on any
+  // code (seen on the one before CCB-S6-056 too), so the mouse has to have arrived first.
+  const over = `document.querySelector(${JSON.stringify(selector)}).matches(':hover')`;
+  for (let i = 0; i < 30; i++) {
+    const q = await place(b, f, selector);
+    await b.mouse('mouseMoved', q.x + (i % 2), q.y);
+    await sleep(60);
+    if (!(await b.run<boolean>(f, over))) continue;
+    await b.click(q.x, q.y);
+    return;
+  }
+  throw new Error(`The mouse never reached ${selector}.`);
 };
 const wake = (b: Browser, f: string): Promise<unknown> => b.run(f, "document.dispatchEvent(new Event('visibilitychange'))");
 

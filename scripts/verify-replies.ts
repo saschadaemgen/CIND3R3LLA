@@ -31,6 +31,7 @@ import { buildHelpReply, talkLine } from '../src/interaction/help.js';
 import { capabilityCatalog } from '../src/interaction/intent.js';
 import { resetIntentResolver } from '../src/interaction/resolver.js';
 import { DEFAULT_INTERACTION, normalizeInteraction, type InteractionSettings } from '../src/interaction/settings.js';
+import { NO_LEGAL_PAGES } from '../src/interaction/legal-pages.js';
 import { DEFAULT_PERSONALITY } from '../src/interaction/personality.js';
 import { systemPrompt, type AiReplyRequest } from '../src/interaction/ollama-reply.js';
 import { NO_FEATURES } from '../src/interaction/self-facts.js';
@@ -230,6 +231,7 @@ async function main(): Promise<void> {
         db,
         botProfileId: 1,
         lang: () => lang,
+        legalPages: () => NO_LEGAL_PAGES,
         addressed: (msg) => msg.quotedFromBot || engine.isExplicitAddress(msg),
         afterHerName: (msg) => engine.afterHerName(msg),
         hint: (msg) => engine.hintToReply(msg),
@@ -601,7 +603,7 @@ async function main(): Promise<void> {
       await list2.say('Ann', '2', { to: hinted!.id });
       check('a number in reply to the hint goes to the list the hint was about', is(hinted, p.replyHint) && list2.hers.at(-1)?.text.includes('Morning') === true, [songs, list2.hers.at(-1)]);
 
-      const help = buildHelpReply({ intro: '', wake: 'Cinderella', lang, goesOn: 'reply', features: NO_FEATURES, needsApproval: false, exampleTrack: null, links: [] });
+      const help = buildHelpReply({ intro: '', wake: 'Cinderella', lang, goesOn: 'reply', features: NO_FEATURES, needsApproval: false, exampleTrack: null, links: [], privacy: '' });
       check('the help says it in one sentence', help.split(talkLine('reply', lang)).length === 2);
       const greet = { enabled: true, text: 'Hi {{member}}', returningText: '', separateReturning: false, destination: 'group' as const, fallback: 'none' as const, howTo: talkLine('reply', lang) };
       const plan = planGreeting(greet, { memberName: 'Ann', groupName: 'demo', returning: false, predatesBot: false });
@@ -659,7 +661,7 @@ async function main(): Promise<void> {
       const [req2] = await listRequests(db, { memberId: r.member('Bob') });
       await r.say('Bob', w.yesSingle);
       check('her name and the matter in one sentence count', (await getRequest(db, req2!.id))?.step === 'agree');
-      await db.query("UPDATE publication_requests SET question_at = question_at - INTERVAL '2 days' WHERE id = $1", [req2!.id]);
+      await db.query("UPDATE publication_requests SET question_at = '2026-12-26T12:00:00Z' WHERE id = $1", [req2!.id]);
       await r.say('Bob', w.yes, { to: r.hers.at(-1)!.id });
       check('a question of two days ago is over', (await getRequest(db, req2!.id)) === null, r.hers.at(-1));
     }

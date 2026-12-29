@@ -48,6 +48,7 @@ import {
   type MemberCategory,
   type ReplyCategory,
 } from '../../archive/settings.js';
+import { LEGAL_ADDRESS_MAX, type LegalPages } from '../../interaction/legal-pages.js';
 import { recentNearMisses, type NearMissReason } from '../../interaction/near-misses.js';
 import { SERVED_CONTEXT_TOKENS } from '../../interaction/reasoning.js';
 import {
@@ -1050,6 +1051,7 @@ function landingOf(
     return { path: '/conversation/nicknames', fragment: carried !== null && !carried.has('words') ? 'answering' : 'names' };
   }
   if (sec === 'consent') return { path: '/publishing/consent', fragment: 'words' };
+  if (sec === 'legal') return { path: '/publishing/consent', fragment: 'legal-pages' };
   if (sec === 'links') {
     const label = carried !== null && carried.size === 1 && carried.has('botLabel');
     return { path: '/character/about', fragment: label ? 'what-she-is' : 'where-to-find-her' };
@@ -2703,6 +2705,20 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
         if (has('affirmations')) next['affirmations'] = bodyString(body, 'affirmations');
         if (has('declines')) next['declines'] = bodyString(body, 'declines');
         if (has('undoWindowSeconds')) next['undoWindowSeconds'] = bodyString(body, 'undoWindowSeconds');
+      } else if (section === 'legal') {
+        const pages = { ...((next['legalPages'] ?? {}) as Record<string, unknown>) };
+        for (const { key, name } of LEGAL_FIELDS) {
+          if (!has(key)) continue;
+          const given = bodyString(body, key).trim();
+          if (given !== '' && !isHttpsAddress(given)) {
+            throw new Error(`"${name}" has to begin with https://. Nothing was changed.`);
+          }
+          if (given.length > LEGAL_ADDRESS_MAX) {
+            throw new Error(`"${name}" is longer than ${String(LEGAL_ADDRESS_MAX)} characters. Nothing was changed.`);
+          }
+          pages[key] = given;
+        }
+        next['legalPages'] = pages;
       } else if (section === 'links') {
         // REFUSED HERE, not left to the normalizer. `normalizeInteraction` turns an address
         // that is not https into an empty one, so "http://example.org" used to come back as
@@ -2927,6 +2943,56 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
 
 /** Re-exported so the shipped language list stays a single source of truth. */
 export { SHIPPED_LANGS };
+
+const LEGAL_FIELDS: readonly { key: keyof LegalPages; name: string; hint: string }[] = [
+  { key: 'notice', name: 'Legal notice', hint: 'Who answers for the website. Linked on every public page.' },
+  { key: 'noticeDe', name: 'Legal notice in German', hint: 'For pages in German. Empty means the one above.' },
+  {
+    key: 'privacy',
+    name: 'Privacy page',
+    hint: 'Linked on every public page. She also names it under every question that asks a member for consent, and when somebody asks what happens to their data.',
+  },
+  { key: 'privacyDe', name: 'Privacy page in German', hint: 'For pages and messages in German. Empty means the one above.' },
+  { key: 'disclaimer', name: 'Disclaimer', hint: 'Linked on every public page.' },
+  { key: 'disclaimerDe', name: 'Disclaimer in German', hint: 'For pages in German. Empty means the one above.' },
+];
+
+/** The section "Legal pages" of the Consent page (CCB-S6-056). */
+export function legalPagesSection(s: InteractionSettings, csrf: string): SafeHtml {
+  const pages = s.legalPages;
+  return section({
+    title: 'Legal pages',
+    id: 'legal-pages',
+    scope: 'all',
+    purpose: html`Addresses on your own website. Each has to begin with https://. What is empty is shown nowhere.${
+      pages.privacy === '' && pages.privacyDe === ''
+        ? ' No privacy page is named yet, so her questions about consent carry no address where a member could read the rules first.'
+        : ''
+    }`,
+    form: {
+      action: '/interaction',
+      csrf,
+      hidden: {
+        section: 'legal',
+        botScope: 'shared',
+        _fields: LEGAL_FIELDS.map((f) => f.key).join(','),
+        _view: '',
+      },
+    },
+    rows: LEGAL_FIELDS.map(({ key, name, hint }) =>
+      row({
+        label: name,
+        hint,
+        control: field.text(key, pages[key], {
+          placeholder: 'https://...',
+          maxlength: LEGAL_ADDRESS_MAX,
+          type: 'url',
+          def: D.legalPages[key],
+        }),
+      }),
+    ),
+  });
+}
 
 /**
  * The rows of the consent words, for the Consent page (consent.ts), which shows them beside

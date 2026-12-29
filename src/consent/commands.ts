@@ -16,6 +16,7 @@ import { applyConsentChange } from './apply.js';
 import { approvalLine } from './approval-copy.js';
 import { listRequests } from '../db/publication.js';
 import { status } from '../web/status.js';
+import { withPrivacyLine } from '../interaction/legal-pages.js';
 import { formatOutbound } from '../interaction/reply.js';
 import { DEFAULT_INTERACTION, type InteractionSettings } from '../interaction/settings.js';
 import type { CapturedMessage } from '../capture/message.js';
@@ -41,16 +42,24 @@ export function parseConsentCommand(text: string): ConsentCommand | null {
   return null;
 }
 
-const UNPUBLISH_REPLY =
-  "You're opted out. Your messages will not appear on the public web archive, and " +
-  'any of your messages that were published have been removed from it. You can opt ' +
-  'in again at any time: just ask me to publish you, or send /publish as the quick ' +
-  'way (only messages you send after opting in will be published). I will ask next whether to keep your messages hidden or ' +
-  'destroy them for good.';
+const UNPUBLISH_REPLY = {
+  en:
+    "You're opted out. Your messages will not appear on the public web archive, and " +
+    'any of your messages that were published have been removed from it. You can opt ' +
+    'in again at any time: just ask me to publish you, or send /publish as the quick ' +
+    'way (only messages you send after opting in will be published). I will ask next whether to keep your messages hidden or ' +
+    'destroy them for good.',
+  de:
+    'Du bist wieder draußen. Deine Nachrichten erscheinen nicht im öffentlichen Archiv, und was von dir ' +
+    'öffentlich war, ist daraus entfernt. Du kannst jederzeit wieder zustimmen: bitte mich einfach, dich ' +
+    'zu veröffentlichen, oder nimm /publish als Abkürzung (veröffentlicht wird nur, was du danach ' +
+    'schreibst). Gleich frage ich, ob ich deine Nachrichten verborgen aufbewahren oder endgültig vernichten soll.',
+};
 
-const FAILURE_REPLY =
-  'Sorry - I could not process your command right now due to a temporary error. ' +
-  'Please send it again in a moment.';
+const FAILURE_REPLY = {
+  en: 'Sorry - I could not process your command right now due to a temporary error. Please send it again in a moment.',
+  de: 'Das ging gerade wegen eines vorübergehenden Fehlers nicht. Schick es mir bitte gleich noch einmal.',
+};
 
 /**
  * Consent-first welcome message posted to the group on join (briefing §9,
@@ -232,6 +241,8 @@ export function makeConsentHandler(
         }).`,
       );
     }
+    const lang = presentation.defaultLanguage;
+    const german = lang.toLowerCase().startsWith('de');
     try {
       if (command === 'publish') {
         await opts.askToPublish(msg);
@@ -250,14 +261,14 @@ export function makeConsentHandler(
           source: 'slash',
         });
         if (nothingGiven) {
-          await reply(msg, approvalLine('requestCancelled', presentation.defaultLanguage), presentation, opts.send);
+          await reply(msg, withPrivacyLine(approvalLine('requestCancelled', lang), presentation.legalPages, lang), presentation, opts.send);
           onReplied?.(msg.groupId, msg.senderMemberId);
           return;
         }
         log.info(
           `Consent: opt-out recorded for member ${msg.senderMemberId} (had active consent: ${hadActive}).`,
         );
-        await reply(msg, UNPUBLISH_REPLY, presentation, opts.send);
+        await reply(msg, withPrivacyLine(UNPUBLISH_REPLY[german ? 'de' : 'en'], presentation.legalPages, lang), presentation, opts.send);
         onReplied?.(msg.groupId, msg.senderMemberId);
         // Hide or delete (CCB-S3-013). Asked after the confirmation so the member
         // sees the revocation land first, and the content is already hidden either
@@ -285,7 +296,7 @@ export function makeConsentHandler(
       status.error(
         `Consent command /${command} failed for member ${msg.senderMemberId}: ${message}`,
       );
-      await reply(msg, FAILURE_REPLY, presentation, opts.send);
+      await reply(msg, FAILURE_REPLY[german ? 'de' : 'en'], presentation, opts.send);
     }
   };
 }

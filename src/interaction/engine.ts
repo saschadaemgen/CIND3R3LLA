@@ -51,6 +51,7 @@ import {
   grantPictureConsent,
   hasPictureConsent,
   noteMemberPicture,
+  notePictureDeclined,
 } from '../db/member-pictures.js';
 import { loadConfig } from '../config.js';
 import type { CapturedMessage } from '../capture/message.js';
@@ -180,6 +181,7 @@ import { HISTORY_FENCE, KNOWLEDGE_FENCE, REPLIED_TO_FENCE, SEARCH_FENCE } from '
 import { holdsTheCount, workOut, type Counted } from './counting.js';
 import { offersLookup, takesTheOffer, withoutLookupOffer } from './lookup-offer.js';
 import { plainLetters } from './spelling.js';
+import { asksAboutPrivacy, isPrivacyAnswer, privacyAnswer, privacyLine, withPrivacyLine } from './legal-pages.js';
 import { asksToRepeat, asksWhy, isBareNo, isBareRefusal, isPlainLine, plainLine } from './plain-answers.js';
 import { saidTheTime, tellTheTime } from './world-time.js';
 import { recordSelfClaim } from './self-claim-log.js';
@@ -737,6 +739,8 @@ interface ReplyOptions {
   asks?: Asked | Question;
   /** How the question is answered, said in a line of the application's under it. */
   how?: How;
+  /** Ends with the line that leads to the privacy page, where there is one (CCB-S6-056). */
+  privacy?: boolean;
   /** What a later "and Tokyo?" in reply to this message is about. */
   topic?: Topic;
   /** Filed under this instead of the line's own category. */
@@ -1694,6 +1698,7 @@ export class InteractionEngine {
     this.handledCategory = 'confirmation';
     if (said === 'no') {
       question.ended = 'answered';
+      if (asked.kind === 'consent' && asked.intent === 'PUBLISH') await this.rememberNo(msg);
       // Declining the destruction leaves the content hidden, which is where the revocation
       // already put it. "Cancelled" alone would leave the member unsure what state they are in.
       if (asked.kind === 'deleteConfirm' || asked.kind === 'revokeChoice') return this.chooseHideNow(msg, s, pending);
@@ -2089,6 +2094,24 @@ export class InteractionEngine {
       namedThing(instruction) !== null
     ) {
       result = { ...result, intent: 'UNKNOWN', slots: {} };
+    }
+
+    // ── WHAT BECOMES OF THEIR DATA IS THE OPERATOR'S TO SAY (CCB-S6-056) ──
+    //
+    // Whatever either resolver called it: to the web search this is somebody else's policy, and
+    // the model would make one up.
+    const privacyIn = asksAboutPrivacy(instruction);
+    if (
+      forced === undefined &&
+      !tooLong &&
+      !NEVER_OVERRIDDEN.has(result.intent) &&
+      !asksToLookItUp(instruction) &&
+      privacyIn !== null
+    ) {
+      this.handledCategory = 'help';
+      if (s.replyLanguageMode !== 'fixed' && s.persona[privacyIn]) lang = privacyIn;
+      await this.replyWithText(msg, s, lang, privacyAnswer(s.legalPages, lang, s.wakeWord), 'help');
+      return true;
     }
 
     // ── WHAT SHE SAYS ABOUT HERSELF IS THE APPLICATION'S (CCB-S6-024) ─────
@@ -2752,7 +2775,7 @@ export class InteractionEngine {
         // A bare refusal of hers teaches her to refuse the next thing too (CCB-S6-041, D-307):
         // "Nope. Not happening." stood in the thread twice, and came back three times to
         // questions that had nothing to do with it. What was asked stays in.
-        .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text))));
+        .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text) || isPrivacyAnswer(row.text))));
       return trimHistory(rows, limits, now);
     } catch (error) {
       log.warn(
@@ -4847,7 +4870,7 @@ export class InteractionEngine {
     // `help prices` for a bot without prices would describe a feature that is off.
     if (topic === 'prices' && !features.prices) topic = null;
     const body = topic
-      ? buildHelpTopic(topic, s.wakeWord, helpLang, approval)
+      ? buildHelpTopic(topic, s.wakeWord, helpLang, approval, privacyLine(s.legalPages, helpLang))
       : buildHelpReply({
           // The operator's first line (the persona `help` text). Everything under it is
           // built from what is switched on for this bot: see help.ts.
@@ -4859,6 +4882,7 @@ export class InteractionEngine {
           needsApproval: approval,
           exampleTrack: this.featuresCache?.exampleTrack ?? null,
           links: [s.siteUrl, s.projectUrl].filter((u) => u),
+          privacy: privacyLine(s.legalPages, helpLang),
         });
     await this.replyBody(msg, s, lang, body);
   }
@@ -5261,6 +5285,7 @@ export class InteractionEngine {
       suffix: notice,
       // The command was always answered, and it did something before: silence would read as done.
       bypassLimit: bySlash,
+      privacy: true,
     });
     return true;
   }
@@ -5353,7 +5378,8 @@ export class InteractionEngine {
             : outcome === 'already-active'
               ? 'standingAlreadyActive'
               : 'requestCancelled';
-      await this.sayOwn(msg, s, approvalLine(line, pending.lang));
+      const text = approvalLine(line, pending.lang);
+      await this.sayOwn(msg, s, outcome === 'cancelled' ? withPrivacyLine(text, s.legalPages, pending.lang) : text);
       return true;
     }
     log.info(
@@ -5372,7 +5398,7 @@ export class InteractionEngine {
       pending.lang,
       action === 'opt_in' ? 'published' : 'unpublished',
       {},
-      { bypassLimit: true },
+      { bypassLimit: true, privacy: true },
     );
     if (action === 'opt_out') return this.askRevokeChoice(msg, s, pending.lang);
     return true;
@@ -5400,6 +5426,19 @@ export class InteractionEngine {
         : [],
     });
     this.remember(msg, ref ?? null, out.text, s.defaultLanguage, null, null);
+  }
+
+  /** A no to a question that named the picture, so that nobody writes to them about it again. */
+  private async rememberNo(msg: CapturedMessage): Promise<void> {
+    try {
+      await notePictureDeclined(this.deps.db, msg.senderMemberId);
+    } catch (err) {
+      status.error(
+        `A member said no to showing their picture and it could not be remembered; they may be asked once more: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   /** The yes named picture and reactions: record both and keep what the profile shows now. */
@@ -5672,7 +5711,7 @@ export class InteractionEngine {
     });
     if (waiting.length > 0) {
       await withdrawRequests(this.deps.db, msg.senderMemberId);
-      await this.sayOwn(msg, s, approvalLine('requestCancelled', lang));
+      await this.sayOwn(msg, s, withPrivacyLine(approvalLine('requestCancelled', lang), s.legalPages, lang));
       return true;
     }
 
@@ -7027,8 +7066,7 @@ export class InteractionEngine {
 
   /**
    * The lines of the application's that a reply of hers ends with: that the message it answers
-   * came late, and how a question in it is answered. In that order, so that the way to answer is
-   * the last thing somebody reads.
+   * came late, how a question in it is answered, and where the rules of publishing can be read.
    */
   private withOwnLines(msg: CapturedMessage, s: InteractionSettings, lang: string, opts: ReplyOptions): ReplyOptions {
     const own: string[] = [];
@@ -7041,6 +7079,7 @@ export class InteractionEngine {
       own.push(fillPersona(this.persona(s, lang, 'lateNote'), { late: inWords(late, lang) }));
     }
     if (opts.how !== undefined) own.push(howLine(opts.how, lang));
+    if (opts.privacy === true) own.push(privacyLine(s.legalPages, lang));
     return own.length === 0 ? opts : { ...opts, foot: [...(opts.foot ?? []), ...own] };
   }
 

@@ -99,7 +99,8 @@ import { setSetting } from './db/settings.js';
 import { makePersistenceHooks } from './capture/persist.js';
 import { withBotCapture, type BotReplyMeta } from './capture/bot-message.js';
 import { checkPublishedMedia } from './media/pipeline.js';
-import { hintAboutReactions, reactionHintText } from './consent/reaction-hint.js';
+import { hintAboutPicture, pictureHintText } from './consent/picture-hint.js';
+import { hintAboutReactions, reactionHintText, type PrivateSend } from './consent/reaction-hint.js';
 import { attemptPrivate } from './bot/welcome-port.js';
 import { describeMediaEncryption } from './media/at-rest.js';
 import { sampleEncryptedOriginal } from './media/at-rest-check.js';
@@ -830,6 +831,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     db: getPool(),
     botProfileId,
     lang: () => interaction.get(botProfileId).defaultLanguage,
+    legalPages: () => interaction.get(botProfileId).legalPages,
     addressed: (msg) => msg.quotedFromBot || engine.isExplicitAddress(msg),
     afterHerName: (msg) => engine.afterHerName(msg),
     hint: (msg) => engine.hintToReply(msg),
@@ -882,6 +884,24 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     engine.noteDeleted(groupId, itemIds);
     await persistDeleted?.(groupId, itemIds);
   };
+  // Somebody who publishes and was never asked about their picture is told so once, privately, after
+  // their next public post (CCB-S6-056). Not waited for: the archive does not stand still for it.
+  const persistMessage = hooks.onMessage;
+  hooks.onMessage = async (msg) => {
+    await persistMessage(msg);
+    void (async () => {
+      const s = interaction.get(botProfileId);
+      // It says to write to her, so only where she hears it.
+      if (!s.naturalAddressing) return;
+      const here = await runtimePolicy.resolve({ simplexGroupId: msg.groupId, simplexMemberId: msg.senderMemberId, itemId: msg.itemId });
+      if (!here.interactionAllowed) return;
+      await hintAboutPicture(getPool(), msg, pictureHintText(s.wakeWord, s.defaultLanguage, s.legalPages), privately);
+    })().catch((err: unknown) => {
+      status.error(`The private notice about a member's picture failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  };
+  const privately: PrivateSend = async (route, to) =>
+    (await attemptPrivate(botProfileId, route, { ...to, memberContactId: to.contactId })).ok;
   // A reaction that does not count is said so once, privately (CCB-S6-014).
   const countReaction = hooks.onReaction;
   hooks.onReaction = async (reaction) => {
@@ -891,8 +911,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
       getPool(),
       reaction,
       reactionHintText(s.wakeWord, s.defaultLanguage),
-      async (route, to) =>
-        (await attemptPrivate(botProfileId, route, { ...to, memberContactId: to.contactId })).ok,
+      privately,
     );
   };
 
@@ -1471,7 +1490,7 @@ function watchMemberships(host: RuntimeHost, plugins: PluginService, interaction
 const noticeChannels = new Map<number, NoticeChannel>();
 
 /** Decisions and new requests go out every few seconds; a failure is tried again. */
-function startApprovalNotices(): void {
+function startApprovalNotices(interaction: InteractionService): void {
   let running = false;
   const tick = async (): Promise<void> => {
     if (running) return;
@@ -1481,6 +1500,7 @@ function startApprovalNotices(): void {
         db: getPool(),
         channel: (id) => noticeChannels.get(id ?? -1) ?? [...noticeChannels.values()][0],
         saveTarget: (target) => setSetting(getPool(), NOTIFY_SETTING, target),
+        legalPages: () => interaction.get().legalPages,
       });
     } catch (err) {
       status.error(
@@ -1781,7 +1801,7 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
   // AGE, so tomorrow's pass takes what last night's would have.
   try {
     startRetentionSweeper(retentionRunner(getPool(), cfg.mediaRoot, withTransaction));
-    startApprovalNotices();
+    startApprovalNotices(interaction);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     status.error(`Retention sweeper failed to start: ${message}`);

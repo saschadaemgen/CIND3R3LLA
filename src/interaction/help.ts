@@ -79,6 +79,8 @@ export interface HelpContext {
   exampleTrack: string | null;
   /** https links for the foot. Blank ones are dropped. */
   links: readonly string[];
+  /** The line with the privacy page, or '' when the operator named none (CCB-S6-056). */
+  privacy: string;
 }
 
 export const DEFAULT_HELP_INTRO: Record<HelpLang, string> = {
@@ -277,9 +279,10 @@ export function buildHelpReply(ctx: HelpContext): string {
         c.single.replace('{single}', ex.single),
         c.takeBack.replace('{takeBack}', ex.takeBack),
         c.status.replace('{status}', ex.status),
+        ...(ctx.privacy === '' ? [] : [ctx.privacy]),
       ].join('\n'),
     );
-  }
+  } else if (ctx.privacy !== '') blocks.push(ctx.privacy);
 
   blocks.push(`${c.quickHeading}\n${quickWays(f).join(' · ')}`);
 
@@ -295,6 +298,7 @@ export function buildHelpTopic(
   wake: string,
   lang: HelpLang,
   needsApproval = true,
+  privacy = '',
 ): string {
   const c = COPY[lang];
   const ex = HELP_EXAMPLES[lang];
@@ -306,7 +310,7 @@ export function buildHelpTopic(
           .replace('{single}', ex.single)
           .replace('{takeBack}', ex.takeBack)
       : c.pricesTopic.replace('{price}', ex.price);
-  return fillWake(text, wake);
+  return fillWake(topic === 'consent' && privacy !== '' ? `${text}\n${privacy}` : text, wake);
 }
 
 /**

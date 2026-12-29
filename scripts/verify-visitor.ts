@@ -306,6 +306,7 @@ async function main(): Promise<void> {
     db,
     botProfileId: bot,
     lang: () => 'en',
+    legalPages: () => NO_LEGAL_PAGES,
     addressed: (msg) => msg.quotedFromBot || engine.isExplicitAddress(msg),
     afterHerName: (msg) => engine.afterHerName(msg),
     sayInGroup: async (msg, text) => send(msg, text, { category: 'consent' }),
@@ -742,7 +743,7 @@ async function main(): Promise<void> {
   const expected = buildHelpReply({
     goesOn: 'reply',
     intro: EN['help'] ?? '', wake: 'Cinderella', lang: 'en', features: allOn, needsApproval: true,
-    exampleTrack: 'Through the Dark', links: ['https://cind3r3lla.com', 'https://github.com/saschadaemgen/CIND3R3LLA'],
+    exampleTrack: 'Through the Dark', links: ['https://cind3r3lla.com', 'https://github.com/saschadaemgen/CIND3R3LLA'], privacy: '',
   });
   check('D5 help is the built text, character for character', help === expected, short(help, 120));
   check('   so no line was written in front of it by a model', modelCalls === calls && help.startsWith('🕯️ I am Cinderella, an AI character for SimpleX groups.'));

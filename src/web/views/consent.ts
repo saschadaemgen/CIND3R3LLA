@@ -1,8 +1,8 @@
 /**
  * Publishing, Consent (A3; the page of the new structure, CCB-S6-035).
  *
- * Two things that belong together and used to stand on two pages: who agreed to be published,
- * and the words that count as a yes and a no when she asks.
+ * What belongs together around a member's yes: who agreed to be published, the pages where the
+ * rules can be read, and the words that count as a yes and a no when she asks.
  *
  * The list is read-only on purpose. Consent is only ever given and taken back by the members
  * themselves; there is deliberately NO control here that changes anybody's consent.
@@ -17,7 +17,7 @@ import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
 import { flash, fmtDate, pageHead, section, table, tag, truncate } from './ui.js';
 import { groupsOf } from '../panel/groups.js';
-import { consentWordsForm, consentWordsRows } from './interaction.js';
+import { consentWordsForm, consentWordsRows, legalPagesSection } from './interaction.js';
 
 export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
   app.get<{ Querystring: { saved?: string; error?: string; ok?: string } }>('/publishing/consent', async (req, reply) => {
@@ -37,8 +37,8 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
       scope: 'all',
       purpose: html`Only members give consent and take it back, so nothing here can be changed. They
         ask with /publish or in words, she asks back once, and one yes covers their words, their name,
-        their picture and their reactions. A "No" beside a picture is from before that was one question.
-        A member who agreed and is not approved yet waits under
+        their picture and their reactions. "No" beside a picture means that they said no to it, or agreed before all of that was one
+        question. A member who agreed and is not approved yet waits under
         <a href="/publishing/approvals">Approvals</a>.`,
       body: html`${byGroup.length > 0
           ? table(
@@ -93,7 +93,7 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
       title: 'Consent',
       active: 'publishing:consent',
       csrfToken: csrf,
-      body: html`${pageHead('publishing:consent')}${flash(req.query)}${who}${words}`,
+      body: html`${pageHead('publishing:consent')}${flash(req.query)}${who}${legalPagesSection(s, csrf)}${words}`,
     });
   });
 }

@@ -20,6 +20,7 @@ import { approvalLine, questionStarts } from './approval-copy.js';
 import type { DirectText } from '../bot/parse.js';
 import type { CapturedMessage } from '../capture/message.js';
 import { isPlainMatter, openFor, yesAndRest, type SentRef } from '../interaction/her-messages.js';
+import { withPrivacyLine, type LegalPages } from '../interaction/legal-pages.js';
 import type { Queryable } from '../db/pool.js';
 import {
   dropAsking,
@@ -41,6 +42,8 @@ export interface ApprovalChatDeps {
   db: Queryable;
   botProfileId: number;
   lang: () => string;
+  /** What the operator named as the legal pages, read at each use. */
+  legalPages: () => LegalPages;
   /** Whether this message names her or replies to her. */
   addressed: (msg: CapturedMessage) => boolean;
   /** What this message says after her name, or null when it does not begin with it. */
@@ -139,7 +142,7 @@ export class ApprovalChat {
     if (ref && ref.memberId === msg.senderMemberId && TAKE_BACK.test(msg.text)) {
       if (await takeBackPost(this.deps.db, msg.groupId, msg.senderMemberId, ref)) {
         this.open.delete(key(msg.groupId, msg.senderMemberId));
-        await this.deps.sayInGroup(msg, approvalLine('singleTakenBack', this.deps.lang()));
+        await this.deps.sayInGroup(msg, this.withRules(approvalLine('singleTakenBack', this.deps.lang()), this.deps.lang()));
         return true;
       }
     }
@@ -206,11 +209,22 @@ export class ApprovalChat {
     return true;
   }
 
+  /**
+   * The rules of publishing under the question that asks for the yes, and under the answer that a
+   * post is public or private again (CCB-S6-056).
+   */
+  private withRules(text: string, lang: string): string {
+    const about = (['agree', 'singlePublishedDirectly', 'singleTakenBack', 'requestCancelled'] as const).some(
+      (key) => approvalLine(key, lang) === text,
+    );
+    return about ? withPrivacyLine(text, this.deps.legalPages(), lang) : text;
+  }
+
   /** Says it in the group, and keeps which message the question stands in while one is open. */
   private async askInGroup(msg: CapturedMessage, request: PublicationRequest, text: string): Promise<void> {
     await this.refresh(msg.groupId, msg.senderMemberId);
     const asks = this.open.has(key(msg.groupId, msg.senderMemberId));
-    const sent = await this.deps.sayInGroup(msg, text, asks);
+    const sent = await this.deps.sayInGroup(msg, this.withRules(text, request.lang), asks);
     if (asks) await this.standsIn(request.id, sent);
   }
 
@@ -278,7 +292,7 @@ export class ApprovalChat {
         this.open.delete(key(last.groupId, last.memberId));
         await this.deps.transport.sendDirect(
           contactId,
-          approvalLine(open ? 'requestCancelled' : 'singleTakenBack', last.lang),
+          this.withRules(approvalLine(open ? 'requestCancelled' : 'singleTakenBack', last.lang), last.lang),
         );
         return;
       }
@@ -302,7 +316,7 @@ export class ApprovalChat {
       const answer = await answerSingle(this.deps.db, asking, byMatter ?? text, at);
       if (answer === undefined) return;
       await this.refresh(asking.groupId, asking.memberId);
-      const sent = await this.deps.transport.sendDirect(contactId, answer);
+      const sent = await this.deps.transport.sendDirect(contactId, this.withRules(answer, asking.lang));
       if (this.open.has(key(asking.groupId, asking.memberId))) await this.standsIn(asking.id, sent);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

@@ -9,6 +9,7 @@
 import { approvalLine } from './approval-copy.js';
 import type { ApprovalTransport } from './approval-chat.js';
 import type { Queryable } from '../db/pool.js';
+import { withPrivacyLine, type LegalPages } from '../interaction/legal-pages.js';
 import {
   markMemberNotified,
   markOperatorNotified,
@@ -42,9 +43,11 @@ export interface NoticeDeps {
   channel: (botProfileId: number | null) => NoticeChannel | undefined;
   /** Remembers the contact an invitation created, so it is invited once. */
   saveTarget: (target: NotifyTarget) => Promise<void>;
+  /** What the operator named as the legal pages. */
+  legalPages: () => LegalPages;
 }
 
-async function tellMember(channel: NoticeChannel, r: PublicationRequest): Promise<void> {
+async function tellMember(channel: NoticeChannel, r: PublicationRequest, pages: LegalPages): Promise<void> {
   const key =
     r.kind === 'standing'
       ? r.state === 'approved'
@@ -57,6 +60,7 @@ async function tellMember(channel: NoticeChannel, r: PublicationRequest): Promis
   if (r.state === 'refused' && r.reason !== null && r.reason !== '') {
     text += approvalLine('reason', r.lang, { reason: r.reason });
   }
+  if (r.state === 'approved') text = withPrivacyLine(text, pages, r.lang);
   if (r.channel === 'direct' && r.contactId !== null) {
     try {
       await channel.transport.sendDirect(r.contactId, `${r.displayName}, ${text}`);
@@ -81,7 +85,7 @@ export async function runNotices(deps: NoticeDeps): Promise<void> {
     const channel = deps.channel(r.botProfileId);
     if (!channel) continue;
     try {
-      await tellMember(channel, r);
+      await tellMember(channel, r, deps.legalPages());
       await markMemberNotified(deps.db, r.id);
     } catch (err) {
       status.error(

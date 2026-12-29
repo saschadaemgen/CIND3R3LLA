@@ -28,6 +28,7 @@ import type { Queryable } from '../db/pool.js';
 import { writeAudit } from '../db/audit.js';
 import type { ReplyCategory } from '../archive/settings.js';
 import { wasShippedDefault } from './former-defaults.js';
+import { LEGAL_ADDRESS_MAX, NO_LEGAL_PAGES, type LegalPages } from './legal-pages.js';
 import { NO_RUN_FACTS, type RunFacts } from './self-facts.js';
 import type { BotIdentity } from './personality.js';
 import {
@@ -525,6 +526,8 @@ export interface InteractionSettings {
    * told me", never from her character or her history. See self-facts.ts.
    */
   runFacts: RunFacts;
+  /** Legal notice, privacy and disclaimer, for the chat and the public pages (CCB-S6-056). */
+  legalPages: LegalPages;
   /**
    * Attribution label shown after her name in the help reply (CCB-S3-025): "what
    * she is", e.g. "(SimpleX AI Bot)". Blank → omitted. The chat-side counterpart of
@@ -1315,6 +1318,7 @@ export const DEFAULT_INTERACTION: InteractionSettings = {
   projectUrl: 'https://github.com/saschadaemgen/CIND3R3LLA',
   siteUrl: 'https://cind3r3lla.com',
   runFacts: { ...NO_RUN_FACTS },
+  legalPages: { ...NO_LEGAL_PAGES },
   botLabel: '(SimpleX AI Bot)',
   greetings: [
     'hi',
@@ -1657,6 +1661,15 @@ function normalizeRunFacts(input: unknown): RunFacts {
   return { bot: one(o['bot']), model: one(o['model']), hardware: one(o['hardware']) };
 }
 
+function normalizeLegalPages(input: unknown): LegalPages {
+  const o = rec(input);
+  const pages = { ...NO_LEGAL_PAGES };
+  for (const key of Object.keys(pages) as (keyof LegalPages)[]) {
+    pages[key] = httpsOrEmpty(str(o[key], '', LEGAL_ADDRESS_MAX));
+  }
+  return pages;
+}
+
 export function normalizePersona(input: unknown): Record<string, PersonaStrings> {
   const src = rec(input);
   const out: Record<string, PersonaStrings> = {};
@@ -1809,6 +1822,7 @@ export function normalizeInteraction(input: unknown): InteractionSettings {
     projectUrl: currentProjectUrl(httpsOrEmpty(str(o['projectUrl'], d.projectUrl, 200)), d.projectUrl),
     siteUrl: httpsOrEmpty(str(o['siteUrl'], d.siteUrl, 200)),
     runFacts: normalizeRunFacts(o['runFacts']),
+    legalPages: normalizeLegalPages(o['legalPages']),
     botLabel: str(o['botLabel'], d.botLabel, 60).trim(),
     greetings:
       'greetings' in o ? parseList(o['greetings'], { max: 60, maxLen: 40 }) : [...d.greetings],

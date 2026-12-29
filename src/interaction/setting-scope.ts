@@ -364,6 +364,13 @@ export const SETTING_SCOPES: readonly SettingPlacement[] = Object.freeze([
       'Where the bot and the model run. Every hosted bot is one process on one machine using one model server, so two answers would mean one of them is false.',
   },
 
+  {
+    key: 'legalPages',
+    scope: 'shared',
+    section: 'legal',
+    reason: 'One operator answers for all of it, and the public pages belong to no bot.',
+  },
+
   /* ── The Book, and the record of it ─────────────────────────────────────── */
   {
     key: 'recital',

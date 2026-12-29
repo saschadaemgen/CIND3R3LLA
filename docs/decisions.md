@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 318 decisions</strong> — newest first. Highest allocated: <strong>D-319</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 319 decisions</strong> — newest first. Highest allocated: <strong>D-320</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-320 | Whoever agrees is asked one whole question, on every way, and can read the rules first | IMPLEMENTED |
 | D-319 | The public demo is the panel itself, as plain files, running in the visitor's browser | IMPLEMENTED |
 | D-318 | The home page shows a window of a fixed height, and her bubble never leaves the portrait | IMPLEMENTED |
 | D-317 | Pictures in the conversation look are as large as their pixels, and her answer lies at the large portrait again | IMPLEMENTED |
@@ -347,6 +348,32 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-320 - Whoever agrees is asked one whole question, on every way, and can read the rules first
+
+**Status: IMPLEMENTED** (CCB-S6-056, migration 104). Takes back the part of D-273 and D-278 that let `/publish` record at once.
+
+- **`/publish` records nothing.** It asks the question that "publish me" asks, through the same method, and one yes covers words,
+  name, picture and reactions. **Why:** it recorded words alone, and the sentence that said so was sent only where no approval is
+  needed. Where the operator approves, nobody was told, and the member's posts stood with a letter. **Rejected:** repairing the
+  sentence. A member who has to send a second message to get what they thought they asked for was asked badly the first time.
+- **`/unpublish` stays immediate.** Taking back never waits for an answer.
+- **An answer to her question is heard where she answers nothing else**: plain language switched off, or a group where she is
+  silent. Both commands work there and both ask something, so without this `/publish` would have asked and never understood.
+- **A yes counts for all it named, also when the approval came in between.** Somebody approved for their words while the question
+  stood open gets picture and reactions with their yes.
+- **The privacy page stands under every question that asks for consent**, after the approval, and in the answer to `/unpublish`. The line is
+  the application's own and no persona text, so no edited wording can lose it. The address goes out as it was entered. Without one the
+  line is absent and the Consent page says so; asked about it, she says that none was named.
+- **Legal notice, privacy and disclaimer on every page somebody can open without signing in.** Put in where every answer passes
+  (`web/front/legal-links.ts`) and not page by page, so a page added later has them. **Rejected:** a fixed bar at the lower edge, which
+  would lie over posts, the listening bar and the full view. In a frame they are left out, because the website around it carries its
+  own; where the browser does not say, they are there and a script takes them away.
+- **Who was never asked is told once, privately**, after their next public post, on the way of the reaction hint. `consent.picture_asked_at`
+  remembers that, and a no to a question that named the picture sets it too. It is no permission, and nothing in the panel gives one.
+  Only for members who have a picture in SimpleX: to the others the sentence would be false.
+- **The letter is meant to be there**: the disc of a picture, dark ground, a ring in the accent, the letter's own middle in its middle.
+  Nothing says why there is no picture.
 
 ### D-319 - The public demo is the panel itself, as plain files, running in the visitor's browser
 
@@ -1489,8 +1516,8 @@ own resolver.
 - **Decided by the operator** on 2026-12-23: nothing of a member is published without that
   member's own opt-in, reactions included.
 - **Its own consent time**, `consent.reactions_consented_at`, set only by a yes to a question
-  that names reactions. A reaction counts only if given at or after it. `/publish` does not
-  set it, as it does not set the picture's.
+  that names reactions. A reaction counts only if given at or after it. (`/publish` did not
+  set it until CCB-S6-056; since then it asks the same question, D-320.)
 - **One row per counted reaction** (message, member, reaction). Nobody else gets a row, and
   nothing about them is logged. Pages read the `message_reaction_totals` view, which counts
   only rows whose consent still stands.
@@ -1596,8 +1623,8 @@ with locally recorded clips).
 - **A picture needs its own consent** (`consent.picture_consented_at`). It is set only by a yes
   to a question that names the picture. The sentence naming it is appended by the application,
   so an edited confirmation cannot drop it. Consent given before stays words only.
-- **`/publish` does not grant it.** The command records at once, without a question first; its
-  reply says how to add the picture.
+- **`/publish` did not grant it** until CCB-S6-056. It recorded at once, without a question; now it asks
+  the whole one (D-320).
 - **A publishing member is asked for the picture alone.** Opting in again would move the start
   date and take earlier posts off the stream.
 - **Stored small** (96 px, re-encoded, no metadata) in `member_pictures` under a random public

@@ -42,6 +42,44 @@ export async function grantPictureConsent(
   );
 }
 
+/** A member who publishes said no to a question that named their picture. They are not asked again. */
+export async function notePictureDeclined(db: Queryable, memberId: string): Promise<void> {
+  await db.query(
+    `UPDATE consent SET picture_asked_at = now()
+      WHERE member_id = $1 AND revoked_at IS NULL AND approved_at IS NOT NULL
+        AND picture_consented_at IS NULL`,
+    [memberId],
+  );
+}
+
+/**
+ * Takes the one notice for a member who publishes, was never asked about their picture, and whose
+ * post is public. True once. It gives no permission and nothing here can (CCB-S6-056).
+ */
+export async function claimPictureHint(
+  db: Queryable,
+  memberId: string,
+  groupId: number,
+  groupMsgId: number,
+): Promise<boolean> {
+  const { rows } = await db.query(
+    `UPDATE consent c SET picture_asked_at = now()
+      WHERE c.member_id = $1 AND c.revoked_at IS NULL AND c.approved_at IS NOT NULL
+        AND c.picture_consented_at IS NULL AND c.picture_asked_at IS NULL
+        AND EXISTS (SELECT 1 FROM published_messages m
+                     WHERE m.group_id = $2 AND m.group_msg_id = $3 AND m.sender_member_id = c.member_id
+                       AND m.sent_at >= c.opted_in_at)
+      RETURNING c.member_id`,
+    [memberId, groupId, groupMsgId],
+  );
+  return rows.length > 0;
+}
+
+/** It could not be delivered: the next post tries again. */
+export async function releasePictureHint(db: Queryable, memberId: string): Promise<void> {
+  await db.query('UPDATE consent SET picture_asked_at = NULL WHERE member_id = $1', [memberId]);
+}
+
 export async function removeMemberPicture(db: Queryable, memberId: string): Promise<void> {
   await db.query('DELETE FROM member_pictures WHERE member_id = $1', [memberId]);
 }

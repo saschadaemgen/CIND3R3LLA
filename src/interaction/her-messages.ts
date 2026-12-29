@@ -18,6 +18,7 @@
  */
 
 import type { Intent } from './intent.js';
+import { isPrivacyLine } from './legal-pages.js';
 import { normTokens } from './text.js';
 
 /** Where a message of hers can be found again. */
@@ -285,7 +286,7 @@ export function asksForAReply(text: string): boolean {
 export function withoutHowLines(text: string): string {
   return text
     .split('\n')
-    .filter((line) => !HOW_START.some((start) => line.trimStart().startsWith(start)))
+    .filter((line) => !HOW_START.some((start) => line.trimStart().startsWith(start)) && !isPrivacyLine(line))
     .join('\n')
     .trim();
 }

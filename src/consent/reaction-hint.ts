@@ -21,6 +21,11 @@ export type PrivateSend = (
   to: { groupId: number; groupMemberId: number; contactId?: number | undefined; text: string },
 ) => Promise<boolean>;
 
+/** Direct where a connection exists, otherwise the member's support thread. Never the group. */
+export async function sendPrivately(to: Parameters<PrivateSend>[1], send: PrivateSend): Promise<boolean> {
+  return (to.contactId !== undefined && (await send('direct', to))) || (await send('support', to));
+}
+
 export async function hintAboutReactions(
   db: Queryable,
   reaction: MemberReaction,
@@ -31,9 +36,7 @@ export async function hintAboutReactions(
   const { memberId, groupId, groupMsgId, groupMemberId, contactId } = reaction;
   if (groupMemberId === undefined) return;
   if (!(await claimReactionHint(db, memberId, groupId, groupMsgId))) return;
-  const to = { groupId, groupMemberId, contactId, text };
-  if (contactId !== undefined && (await send('direct', to))) return;
-  if (await send('support', to)) return;
+  if (await sendPrivately({ groupId, groupMemberId, contactId, text }, send)) return;
   log.warn(`Reactions: the private notice could not be delivered in group ${groupId}.`);
   await releaseReactionHint(db, memberId);
 }
