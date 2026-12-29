@@ -1103,7 +1103,8 @@ of another origin, in a REAL Chrome; `PART=measure AT=phone` runs a part; it nee
 set. Its `order` part (CCB-S6-053, D-316) holds the
 middle axis, the one distance and where lines stand and what they name. **The measures of the bubble are the operator's and binding: only `--u` changes. A post that is drawn a second time on a page
 carries `data-of`, or it stays when its post is withdrawn. A change of the list goes through `settle()`.** How it feels is seen by
-using it,
+using it. Its `dock` and `large` parts (CCB-S6-054, D-317) compare the centre of the opening in her bubble with the portrait's
+and hold the channel pictures and fans to their sizes,
 `verify:replies` (CCB-S6-050, D-315): she is heard by her name or a reply to her and by nothing else, an answer
 goes to the question in the message it replies to, in both languages, through the parser, the engine and the
 approval conversation; about ten seconds. **A question she asks goes out with `asks` and `how` in the reply's

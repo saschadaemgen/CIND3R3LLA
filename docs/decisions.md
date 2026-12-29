@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 315 decisions</strong> — newest first. Highest allocated: <strong>D-316</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 316 decisions</strong> — newest first. Highest allocated: <strong>D-317</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-317 | Pictures in the conversation look are as large as their pixels, and her answer lies at the large portrait again | IMPLEMENTED |
 | D-316 | The conversation is drawn on one axis: one distance, a line that names what comes, and the clock of the ball | IMPLEMENTED |
 | D-315 | A conversation with her goes by replies, and an answer belongs to the question it replies to | IMPLEMENTED |
 | D-314 | The stream can be a conversation: a look, not another stream | IMPLEMENTED |
@@ -344,6 +345,25 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-317 - Pictures in the conversation look are as large as their pixels, and her answer lies at the large portrait again
+
+**Status: IMPLEMENTED** (CCB-S6-054, no migration). The operator looked at the look live and found her bubble 104 px too low and the
+pictures very small.
+
+- **The bubble.** `.talk.item{padding:0}` was more specific than `.talk`'s bottom padding, so neither the 0.306 of the portrait
+  meant for a desktop nor the 16 px meant for a phone ever applied. The rule is gone. A browser check now compares the centre of the
+  opening cut out of her bubble with the centre of the portrait; with the old rule it turns red by exactly the 104 px.
+- **The cap of 420 px and half the pixels is withdrawn by the operator.** A channel's picture or video is as large as its own pixels
+  allow, never larger, at most 860 by 720, a round one at most 560; on a phone the width of the column, at most 560 high. The server
+  writes that size into the card, so the room is held before the file loads. The teaser keeps 420 and half the pixels.
+- **In a bubble** a picture or a video fills the width, at most 720 high (560 on a phone), and one that does not stands in the middle.
+- **A fan is as large as its bubble holds.** A picture's width is a share of the fan's own width (container units), and the margins
+  are worked out from it: at rest the fan, turned as it is, is 99% as wide as the room, and under the pointer it opens as far as the
+  room allows and no further. **Chosen:** from three pictures on they still overlap a little when open. **Rejected:** opening them
+  side by side, which would have made four and five pictures smaller than before.
+- **Not done:** a channel picture that arrives while the page is open keeps the box it was given from the preview, so one smaller
+  than 860 px is drawn larger than its pixels until the page is loaded again. Changing the box would move what stands below.
 
 ### D-316 - The conversation is drawn on one axis: one distance, a line that names what comes, and the clock of the ball
 

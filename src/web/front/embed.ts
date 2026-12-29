@@ -1569,6 +1569,7 @@ function bubbleOpts(s: EmbedSettings, qs: EmbedQuery, basePath: string): BubbleO
     lang: (qs as { lang?: string }).lang === 'de' ? 'de' : 'en',
     preview: s.look !== 'conversation',
     labelled: qs.view === 'page',
+    teaser: s.seamless && qs.view === 'teaser',
     // One group is "the chat" of this stream; among several, each is a group (CCB-S6-053).
     chat: s.groupIds.length === 1,
   };

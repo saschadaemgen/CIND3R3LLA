@@ -110,7 +110,9 @@ const MEDIA = `${PLAYER_CSS}
 ${ARRIVE_CSS}
 .st-seg>*{margin:0}.st-seg>*+*{margin-top:calc(8*var(--u))}
 .st-seg .mbox{margin-top:0;max-width:100%;background:transparent}.st-seg .mbox.voice,.st-seg .mbox.file{border-radius:0}
-.st-seg .mbox.tall>.sizer{max-height:600px}
+/* A picture or a video that does not fill the width, a tall one above all, stands in the middle. */
+.st-seg .mbox.image,.st-seg .mbox.video{margin-inline:auto}
+.st-seg .mbox.tall>.sizer{max-height:720px}
 .st-seg .mbox.voice{width:min(420px,100%);min-width:min(260px,100vw - 62px);height:74px}
 .st-seg .mbox.voice .plr{border-radius:calc(6.5*var(--u));overflow:hidden}
 .st-seg .cleaned-note{display:block;font-size:14px;line-height:1.3;color:var(--quiet)}.her .st-seg .cleaned-note{color:var(--hers-time)}
@@ -140,6 +142,14 @@ ${ARRIVE_CSS}
 .fan .more{position:absolute;inset:auto 8px 8px auto;padding:4px 10px;border-radius:14px;background:rgba(4,5,13,.8);color:#fff;font-size:16px;font-weight:700;line-height:1.3}
 @media (hover:hover){.fan:hover .p{transform:none;margin:0 5px}.fan.n4:hover .p{margin:0 -8px}.fan.n5:hover .p{margin:0 -14px}.fan .p:hover{z-index:3}.fan .p:hover img{transform:scale(1.05)}}
 .fan:focus-within .p{transform:none}
+/* The fan is as large as its bubble holds (CCB-S6-054). The width of a picture is a share of the
+   fan's own width, and the margins are worked out from it: at rest the fan, turned as it is, is
+   99% as wide as the room, and under the pointer it opens as far as the room allows, never past
+   its edges. The teaser keeps the fixed sizes. */
+html:not(.v-teaser) .fan{container-type:inline-size;--n:2;--w:49cqw}
+html:not(.v-teaser) .fan.n3{--n:3;--w:40cqw}html:not(.v-teaser) .fan.n4{--n:4;--w:32cqw}html:not(.v-teaser) .fan.n5{--n:5;--w:27cqw}
+html:not(.v-teaser) .fan .p{width:var(--w);height:auto;aspect-ratio:190/242;margin:0 calc((99cqw - (var(--n) + .14)*var(--w))/(2*var(--n) - 2))}
+@media (hover:hover){html:not(.v-teaser) .fan:hover .p{margin:0 min(5px,(99cqw - var(--n)*var(--w))/(2*var(--n) - 2))}}
 .item .song{display:flex;gap:30px;align-items:stretch;width:540px;max-width:100%;margin:0;padding:10px 6px;border:0;background:none;overflow:visible;color:var(--fg)}
 .st-m.her .item .song,.item .st-m.her .song{color:var(--hers-fg)}
 .item .song-cover{flex:none;width:176px;height:240px;aspect-ratio:auto;border-radius:8px;object-fit:cover;box-shadow:0 0 0 1px rgba(255,255,255,.2),0 18px 44px rgba(0,0,0,.5);transition:transform 760ms var(--e)}
@@ -198,9 +208,10 @@ html.js .st-ch.long .tx:not(.all)>.body{display:-webkit-box;-webkit-box-orient:v
 @media (hover:hover){.st-ch .more:hover span{color:var(--t)}}
 .st-ch>.st-seg{--u:1.5px;display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;margin-top:24px;padding:0;background:none}
 .st-ch .st-seg>*+*{margin-top:0}
-.st-ch .mbox{max-width:min(420px,100%);margin:0}.st-ch img.media{max-width:min(420px,100%);height:auto}
-.st-ch.round .mbox,.st-ch.round .mbox img,.st-ch.round .mbox a{border-radius:50%}
-.st-ch .video-card{max-width:660px}.st-ch .links{text-align:center}
+.st-ch .mbox{max-width:min(860px,100%);margin:0}.st-ch img.media{max-width:min(860px,100%);height:auto}
+.st-ch .st-seg .mbox>.sizer{max-height:720px}
+.st-ch.round .mbox{max-width:min(560px,100%)}.st-ch.round .mbox,.st-ch.round .mbox img,.st-ch.round .mbox a{border-radius:50%}
+.st-ch .video-card{max-width:860px}.st-ch .links{text-align:center}
 .ch-foot:not(:empty){margin-top:22px}`;
 
 /* Midnight: the clock, the words, the three. */
@@ -229,7 +240,7 @@ const NIGHT = `.st-mid{display:flex;flex-direction:column;align-items:center;tex
 const NOW = `#stage{position:relative}
 .st-now{--D:340px;--room:0px;position:relative;display:grid;grid-template-columns:minmax(0,1fr) var(--D);align-items:end;width:min(1060px,100% - 2*max(0px,var(--D)*.3 - var(--room)));margin:0 auto;padding:56px 0 84px}
 .v-page .st-now{--room:24px}.room .st-now{--room:60px}
-.talk.item{padding:0}.talk{position:relative;z-index:6;grid-column:1;grid-row:1;display:flex;flex-direction:column;align-items:flex-start;gap:58px;min-width:0;padding-bottom:calc(var(--D)*.306)}
+.talk{position:relative;z-index:6;grid-column:1;grid-row:1;display:flex;flex-direction:column;align-items:flex-start;gap:58px;min-width:0;padding-bottom:calc(var(--D)*.306)}
 .talk .st-m{--u:1.7px;max-width:100%;margin-left:calc(14.2*var(--u))}
 .talk .st-m.her{--u:1.9px;align-self:flex-end;max-width:calc(100% + var(--D)*.62);margin:0 calc(var(--D)*-.62) 0 0}.talk .st-m.her.much{--u:1.6px}
 .talk .her .st-txt{padding-right:calc(var(--D)*.72);font-weight:600;letter-spacing:-.01em}.talk .her .st-txt>*{max-width:560px}
@@ -362,6 +373,7 @@ const MINI = `.v-teaser #stream-list{--gap:56px;--over:13px;padding:22px 0 48px}
 .v-teaser .fan{padding:24px 0 20px}.v-teaser .fan .p{width:106px;height:136px;margin:0 -12px}
 .v-teaser .item .song{width:330px;gap:16px;padding:6px 2px}.v-teaser .item .song-cover{width:72px;height:98px}.v-teaser .item .song-title{font-size:18px}.v-teaser .song .eq{display:none}.v-teaser .song button.plr-btn.plain{display:none}
 .v-teaser .st-seg .mbox.tall>.sizer{max-height:380px}
+.v-teaser .st-ch .mbox,.v-teaser .st-ch img.media{max-width:min(420px,100%)}.v-teaser .st-ch .video-card{max-width:660px}
 .v-teaser .st-ch>.ch-top{gap:14px}.v-teaser .wv{height:29px}.v-teaser .wv svg{width:151.5%;transform:scale(.66);transform-origin:0 0}
 .v-teaser .sign{width:60px;height:60px;border-width:4px}.v-teaser .sign .ini{font-size:26px}
 .v-teaser .st-ch .by{margin-top:10px;font-size:15px}.v-teaser .st-ch .tx{max-width:520px;margin-top:10px;font-size:16px}
@@ -391,6 +403,8 @@ const NARROW = `/* A row of boxes that has to fit: the website's own column is a
 .air{grid-row:4;gap:14px;margin-top:36px}.air .eq,.dock .eq{display:none}.air p,.dock p{flex:1;font-size:15px}.air p b,.dock p b{font-size:18px;white-space:nowrap}.air img{width:54px;height:74px}.play-too{padding:0 14px 0 11px;font-size:17px}
 .dock,.embedded .dock{left:0;right:0;gap:12px}.dock{left:12px;right:12px;bottom:12px}
 .fan,.v-teaser .fan{padding:20px 0 18px}.fan .p,.fan.n4 .p,.fan.n5 .p,.v-teaser .fan .p{width:114px;height:148px;margin:0 -14px}.fan.n4 .p{margin:0 -28px}.fan.n5 .p{margin:0 -38px}
+html:not(.v-teaser) .fan.n3{--w:41cqw}html:not(.v-teaser) .fan.n4{--w:37cqw}html:not(.v-teaser) .fan.n5{--w:35cqw}
+.st-seg .mbox.tall>.sizer,.st-ch .st-seg .mbox>.sizer{max-height:560px}
 .item .song,.v-teaser .item .song{width:auto;min-width:min(284px,100vw - 62px);gap:18px;padding:8px 6px}.botlabel{display:none}.item .song-cover{width:104px;height:142px}.item .song-title,.v-teaser .item .song-title{font-size:21px}.eq{min-height:26px;margin-bottom:8px}.item .plr>.plr-btn:first-child{min-width:0;padding:0 11px 0 8px;gap:6px}.item .plr-time{padding:0 0 0 7px;font-size:14px}.item .plr-btn.plain{width:28px}.item .song button.plr-btn.plain{display:none}.item .song .plr-time{order:-2;flex:1 0 100%;padding:0;line-height:18px}.item .song .plr{justify-content:space-between}
 .item .video-play-icon{width:72px;height:72px;margin:-36px}.item .video-play-icon::after{left:27px;top:22px;border-width:14px 0 14px 23px}
 .st-ch>.ch-top{gap:14px}.sign{width:96px;height:96px}

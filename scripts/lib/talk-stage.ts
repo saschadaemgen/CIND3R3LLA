@@ -47,6 +47,10 @@ export interface TalkStage extends Stage {
   ask(member: string, name: string, text: string, at?: number): Promise<number>;
   say(text: string, replyTo: number | null, at?: number): Promise<number>;
   react(id: number, reaction: Reaction, times: number): Promise<void>;
+  /** A member's picture of a given size (CCB-S6-054). */
+  picture(member: string, name: string, width: number, height: number, at: number, text?: string): Promise<number>;
+  /** A channel's post with a picture, a round one or a video of a given size. */
+  channelFile(kind: 'picture' | 'round' | 'video', width: number, height: number, at: number): Promise<number>;
 }
 
 /** A drawn picture that is not flat: a figure in a lit room. */
@@ -229,8 +233,35 @@ export async function buildTalkStage(opts: { origin?: string } = {}): Promise<Ta
   await react(crierPost, '🚀', 5);
   await react(other, '👍', 3);
 
+  const channelFile = async (kind: 'picture' | 'round' | 'video', width: number, height: number, at: number): Promise<number> => {
+    const id = await announce(crier, 'Town Crier', CRIER, `A ${kind} of ${String(width)} by ${String(height)}.`, at);
+    const n = item;
+    let bytes: Buffer;
+    let ext = 'jpg';
+    let mime = 'image/jpeg';
+    if (kind === 'video') {
+      ext = 'mp4';
+      mime = 'video/mp4';
+      const out = join(musicRoot, `size-${String(id)}.mp4`);
+      await run(ffmpegPath as unknown as string, ['-y', '-nostdin', '-f', 'lavfi', '-i', `testsrc=size=${String(width)}x${String(height)}:rate=10:duration=1`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', out], { timeout: 60_000, windowsHide: true });
+      bytes = readFileSync(out);
+    } else if (kind === 'round') {
+      bytes = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${String(width)}" height="${String(height)}"><rect width="100%" height="100%" fill="#000"/><circle cx="${String(width / 2)}" cy="${String(height / 2)}" r="${String(width / 2 - 1)}" fill="#c0408a"/></svg>`)).jpeg({ quality: 90 }).toBuffer();
+    } else bytes = await portrait((width % 300) + 20, width, height);
+    mkdirSync(join(mediaRoot, 'talk'), { recursive: true });
+    const rel = `talk/${String(id)}.${ext}`;
+    writeFileSync(join(mediaRoot, rel), bytes);
+    await updateMedia(db, CRIER, n, { mediaPath: rel, mediaMime: mime, mediaSize: bytes.length });
+    await db.query('UPDATE messages SET type = $2, media_width = $3, media_height = $4 WHERE id = $1', [id, kind === 'video' ? 'video' : 'image', kind === 'video' ? width : null, kind === 'video' ? height : null]);
+    await stripAndRecord(db, mediaRoot, id, rel, mime);
+    return id;
+  };
+
   return {
     ...stage,
+    channelFile,
+    picture: async (member, name, width, height, at, text) =>
+      message({ member, name, text: text ?? null, at, file: jpg(await portrait((width % 300) + 40, width, height)) }),
     talk: talk.id,
     rows: asRows.id,
     light: light.id,

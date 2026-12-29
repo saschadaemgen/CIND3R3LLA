@@ -5033,6 +5033,10 @@ draws the signs, the waves and the clock marks and reads a channel's colour and 
 the ball and the tear; both only where there is a portrait. `decorateItems` puts `source`, `tint` and `round` on the posts. Routes
 `GET /embed/:id/portrait/:n` and `/avatar?size=mid`; the panel's `POST /embeds/:id/portraits` (nginx lets the body through).
 The teaser reads fourteen posts and shows six; it no longer runs by itself.
+
+**Sizes (CCB-S6-054, D-317).** `MediaFrame.own` holds the real pixels of a picture or a video; `announced()` in `talk.ts` sizes a
+channel's box from it (at most 860 by 720, round 560), except in the teaser. A fan's pictures are sized in container units in
+`talk-css.ts`.
 `capture/group-size.ts` also counts the bots (own ones by their member id from every record of the room, others by
 `memberProfile.peerType`).
 

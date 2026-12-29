@@ -2,14 +2,17 @@
  * The conversation look in a REAL Chrome (CCB-S6-048, D-314).
  *
  *   npx tsx scripts/verify-talk-browser.ts                all parts, about two minutes
- *   PART=measure|order|choose|arrive|listen|quiet  npx tsx ...   one of them, half a minute at most
+ *   PART=measure|order|dock|large|choose|arrive|listen|quiet  npx tsx ...   one of them
  *   SHOTS=<folder>                                        keeps pictures of what it saw
  *
  * `measure` holds the bubble against the operator's own table at three widths and in the teaser:
  * from the boxes, and for the see-through space from the PIXELS of a picture, because a mask is
  * nothing a box could tell. `order` (CCB-S6-053) holds the page's order at 1400, 1024 and 390 px
  * and in the teaser: the same room left and right of every post, one distance everywhere, and a
- * line exactly where the source changes, naming it. The other parts operate the page inside a frame of ANOTHER origin, as
+ * line exactly where the source changes, naming it. `dock` (CCB-S6-054) holds her bubble to the
+ * large portrait: the round opening in it and the portrait have one centre, for short and long
+ * answers, with and without a question above, at three widths. `large` holds the pictures of
+ * channels and the fans to their sizes, and nothing sticks out of a bubble. The other parts operate the page inside a frame of ANOTHER origin, as
  * a website has it: a choice, an answer that comes in, listening, and a page without motion and
  * without scripts.
  *
@@ -33,7 +36,7 @@ function check(label: string, ok: boolean, detail = ''): void {
 const PORT = 8896;
 const HOST = 8897;
 const origin = `http://127.0.0.1:${String(PORT)}`;
-const PART = process.env['PART'] ?? 'measure,order,choose,arrive,listen,quiet';
+const PART = process.env['PART'] ?? 'measure,order,dock,large,choose,arrive,listen,quiet';
 const SHOTS = process.env['SHOTS'];
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 let debug = 9510;
@@ -242,6 +245,147 @@ async function order(stage: TalkStage): Promise<void> {
     check(`${name}: nothing is wider than the page`, (await b.run<number>(b.page, 'document.documentElement.scrollWidth-document.documentElement.clientWidth')) <= 0);
     check(`${name}: no errors`, b.errors.length === 0, b.errors.join(' | '));
     await shot(b, `order-${name.replace(' ', '-')}`);
+    b.close();
+  }
+}
+
+/* ── her answer at the large portrait (CCB-S6-054) ────────────────────────── */
+
+/** Runs in the page: the opening cut out of her bubble, from its computed box, and the portrait. */
+const DOCK = String.raw`(()=>{
+  const bub=document.querySelector('.talk .st-m.her .st-in'),ring=document.querySelector('.st-now .ring'),r=ring.getBoundingClientRect(),b=bub.getBoundingClientRect();
+  const s=getComputedStyle(bub),mask=s.maskImage!=='none'?s.maskImage:s.webkitMaskImage;
+  const at=mask.match(/at calc\(100% - ([\d.]+)px\) calc\(100% - ([\d.]+)px\)/),radius=mask.match(/transparent (?:calc\()?([\d.]+)px/)||mask.match(/rgba\(0, 0, 0, 0\) (?:calc\()?([\d.]+)px/);
+  const words=bub.querySelector('.st-txt').getBoundingClientRect();
+  return {mask,dx:at?(b.right-+at[1])-(r.left+r.width/2):null,dy:at?(b.bottom-+at[2])-(r.top+r.height/2):null,
+    room:radius?+radius[1]-r.width/2:null,pad:getComputedStyle(document.querySelector('.talk')).paddingBottom,
+    asked:!!document.querySelector('.talk .st-m.asked'),lines:Math.round(bub.querySelector('.st-txt .body').getBoundingClientRect().height/parseFloat(getComputedStyle(bub.querySelector('.st-txt')).lineHeight)),
+    face:getComputedStyle(document.querySelector('.talk .st-m.her .st-med')).display,above:r.bottom<=b.top};
+})()`;
+
+interface Docked { mask: string; dx: number | null; dy: number | null; room: number | null; pad: string; asked: boolean; lines: number; face: string; above: boolean }
+
+async function dock(stage: TalkStage): Promise<void> {
+  console.log('\nHer answer at the large portrait');
+  const long = 'The tower clock strikes and the whole ballroom looks up at once, because nobody wants to be the first to leave and nobody wants to be the last to notice. '.repeat(4);
+  const texts: [string, string][] = [['one word', 'Always.'], ['two lines', 'Always. The ball never really ends for me, and the clock is only a guest here.'], ['the longest', long]];
+  for (const [name, text] of texts) {
+    const q = await stage.ask(BOB, 'Bob', `Tell me about it, ${name}.`);
+    await stage.say(text, q);
+    for (const width of [1440, 1100, 900, 390]) {
+      const mobile = width < 500;
+      const b = await launch({ port: debug++, width, height: 900, mobile, extra: ['--force-prefers-reduced-motion'] });
+      await b.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=frame` }, b.page);
+      await until(b, b.page, "document.querySelector('.talk .st-m.her')&&document.querySelector('li.item.in')", 20000);
+      await sleep(600);
+      for (const asked of [true, false]) {
+        if (!asked) await b.run(b.page, "document.querySelector('.talk .st-m.asked').remove()");
+        await sleep(200);
+        const m = await b.run<Docked>(b.page, DOCK);
+        const label = `${String(width)}, ${name} (${String(m.lines)} lines), ${asked ? 'with' : 'without'} a question`;
+        if (mobile) {
+          check(`${label}: the portrait stands above, her bubble carries the small picture, 16 px below`, m.above && m.face !== 'none' && m.pad === '16px', JSON.stringify([m.above, m.face, m.pad]));
+          continue;
+        }
+        check(`${label}: the opening and the portrait have one centre`, m.dx !== null && m.dy !== null && Math.abs(m.dx) <= 1 && Math.abs(m.dy) <= 1, `${String(m.dx)} / ${String(m.dy)} padding ${m.pad}`);
+        check(`${label}: and room all around it`, m.room !== null && m.room > 8, String(m.room));
+      }
+      if (name === 'two lines') await shot(b, `dock-${String(width)}`);
+      check(`${String(width)}, ${name}: no errors`, b.errors.length === 0, b.errors.join(' | '));
+      b.close();
+    }
+  }
+}
+
+/* ── large pictures (CCB-S6-054) ──────────────────────────────────────────── */
+
+/** Runs in the page: every picture and fan that stands in a post. */
+const SIZES = String.raw`(()=>{
+  const list=document.querySelector('#stream-list').getBoundingClientRect(),mid=list.left+list.width/2;
+  const box=(e)=>e.getBoundingClientRect();
+  const channel=[...document.querySelectorAll('li.from-channel:not([hidden]) .st-seg .mbox')].map((m)=>{const r=box(m),i=m.querySelector('img,video');
+    return {text:m.closest('.st-ch').querySelector('.tx').textContent.trim(),round:!!m.closest('.st-ch.round'),w:Math.round(r.width),h:Math.round(r.height),off:r.left+r.width/2-mid,natural:i?i.naturalWidth||i.videoWidth:0};});
+  const tall=[...document.querySelectorAll('li.item:not([hidden]) .st-m .st-seg .mbox.tall')].filter((m)=>!m.hidden&&m.offsetHeight).map((m)=>{const r=box(m),b=box(m.closest('.st-in'));return {w:Math.round(r.width),h:Math.round(r.height),left:r.left-b.left,right:b.right-r.right};});
+  const fans=[...document.querySelectorAll('li.item:not([hidden]) .fan')].map((f)=>{const b=box(f.closest('.st-in')),ps=[...f.querySelectorAll('.p')];
+    return {n:ps.length,w:ps[0].offsetWidth,h:ps[0].offsetHeight,out:Math.max(...ps.map((p)=>{const r=box(p);return Math.max(b.left-r.left,r.right-b.right,b.top-r.top,r.bottom-b.bottom)}))};});
+  return {channel,tall,fans,wide:document.documentElement.scrollWidth-document.documentElement.clientWidth};
+})()`;
+
+interface Sizes {
+  channel: { text: string; round: boolean; w: number; h: number; off: number; natural: number }[];
+  tall: { w: number; h: number; left: number; right: number }[];
+  fans: { n: number; w: number; h: number; out: number }[];
+  wide: number;
+}
+
+async function large(stage: TalkStage): Promise<void> {
+  console.log('\nLarge pictures');
+  const hour = 3_600_000;
+  const base = Math.floor(Date.now() / (24 * hour)) * 24 * hour - 24 * hour;
+  let at = base + 2 * hour;
+  for (const [kind, w, h] of [['picture', 1141, 1006], ['picture', 2160, 1512], ['picture', 820, 412], ['round', 900, 900], ['video', 1280, 720]] as const) await stage.channelFile(kind, w, h, (at += hour / 2));
+  await stage.picture(BOB, 'Bob', 900, 1600, (at += hour));
+  for (const n of [2, 4, 6]) {
+    at += hour;
+    for (let i = 0; i < n; i++) await stage.picture(n === 4 ? BOB : ADA, n === 4 ? 'Bob' : 'Ada', 900, 1150, at + i * 1000, i === n - 1 ? `${String(n)} of one evening.` : undefined);
+  }
+  const want: Record<string, [number, number]> = { 'A picture of 1141 by 1006.': [817, 720], 'A picture of 2160 by 1512.': [860, 602], 'A picture of 820 by 412.': [820, 412], 'A round of 900 by 900.': [560, 560], 'A video of 1280 by 720.': [860, 484] };
+  const before: Record<number, number> = { 2: 190, 3: 190, 4: 164, 5: 144 };
+  for (const [name, view, width, mobile] of [['1440', 'frame', 1440, false], ['1100', 'frame', 1100, false], ['900', 'frame', 900, false], ['390', 'frame', 390, true], ['teaser', 'teaser', 697, false]] as const) {
+    const b = await launch({ port: debug++, width, height: 900, mobile, extra: ['--force-prefers-reduced-motion'] });
+    await b.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=${view}` }, b.page);
+    await until(b, b.page, "document.querySelector('li.item.in')", 20000);
+    await sleep(600);
+    // Older posts load as one scrolls; the check wants all of them.
+    for (let i = 0; view !== 'teaser' && i < 6 && (await b.run<boolean>(b.page, "document.querySelector('#stream-list').dataset.hasMore==='1'")); i++) {
+      await b.run(b.page, 'window.cinderellaPager.load()');
+      await sleep(900);
+    }
+    await b.run(b.page, "document.querySelectorAll('img[loading=lazy]').forEach(i=>{i.loading='eager'})");
+    await until(b, b.page, "[...document.images].every(i=>i.complete)", 15000);
+    await sleep(1200);
+    const s = await b.run<Sizes>(b.page, SIZES);
+    check(`${name}: nothing is wider than the page`, s.wide <= 0, String(s.wide));
+    if (view === 'teaser') {
+      check('teaser: a channel picture keeps its small size', s.channel.every((c) => c.w <= 420 && c.h <= 170), JSON.stringify(s.channel));
+      check('teaser: the fans keep their sizes', s.fans.length > 0 && s.fans.every((f) => f.w === 106 && f.h === 136), JSON.stringify(s.fans));
+    } else {
+      const column = await b.run<number>(b.page, "document.querySelector('li.from-channel .st-ch').getBoundingClientRect().width");
+      check(`${name}: all five channel pictures are there`, s.channel.length === 5, String(s.channel.length));
+      for (const c of s.channel) {
+        const [w, h] = want[c.text] ?? [0, 0];
+        const room = Math.min(w, column);
+        const highest = mobile ? 560 : h;
+        const expect = [Math.round(Math.min(room, (highest * w) / h)), Math.round(Math.min(room, (highest * w) / h) * (h / w))];
+        check(`${name}: ${c.text} is shown ${String(expect[0])} by ${String(expect[1])}, on the middle axis`, Math.abs(c.w - (expect[0] ?? 0)) <= 1 && Math.abs(c.h - (expect[1] ?? 0)) <= 1 && Math.abs(c.off) <= 1, `${String(c.w)}x${String(c.h)} off ${c.off.toFixed(2)}`);
+        check(`${name}: ${c.text} has enough pixels`, c.natural >= c.w, `${String(c.natural)} for ${String(c.w)}`);
+      }
+      check(`${name}: a tall picture in a bubble stands in the middle of it, at most ${mobile ? '560' : '720'} high`, s.tall.length > 0 && s.tall.every((t) => Math.abs(t.left - t.right) <= 1 && t.h <= (mobile ? 560 : 720)), JSON.stringify(s.tall));
+      check(`${name}: the fans of 2, 3, 4 and 5 are there`, [2, 3, 4, 5].every((n) => s.fans.some((f) => f.n === n)), JSON.stringify(s.fans.map((f) => f.n)));
+      check(`${name}: no picture of a fan sticks out of its bubble, turned as it is`, s.fans.every((f) => f.out <= 0.5), JSON.stringify(s.fans));
+      if (!mobile) {
+        check(`${name}: the fans are clearly larger than before`, s.fans.every((f) => f.w >= (before[f.n] ?? 999) * 1.15), JSON.stringify(s.fans.map((f) => [f.n, f.w])));
+        const open: [number, number][] = [];
+        for (const n of [2, 3, 4, 5]) {
+          await b.run(b.page, `[...document.querySelectorAll('.fan.n${String(n)}')].find(f=>f.offsetHeight).scrollIntoView({block:'center',behavior:'instant'})`);
+          await sleep(250);
+          const at2 = await b.run<{ x: number; y: number }>(b.page, `(()=>{const r=[...document.querySelectorAll('.fan.n${String(n)} .p')].find(p=>p.offsetHeight).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+          await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at2.x, y: at2.y }, b.page);
+          await sleep(1000);
+          const opened = await b.run<number>(b.page, `(()=>{const f=[...document.querySelectorAll('.fan.n${String(n)}')].find(f=>f.offsetHeight),b=f.closest('.st-in').getBoundingClientRect();return Math.max(...[...f.querySelectorAll('.p')].map(p=>{const r=p.getBoundingClientRect();return Math.max(b.left-r.left,r.right-b.right,b.top-r.top,r.bottom-b.bottom)}))})()`);
+          open.push([n, opened]);
+        }
+        check(`${name}: nor when they open under the pointer`, open.every(([, out]) => out <= 0.5), JSON.stringify(open));
+        await shot(b, `large-fan-${name}`);
+      }
+    }
+    await b.run(b.page, "scrollTo(0,0)");
+    check(`${name}: no errors`, b.errors.length === 0, b.errors.join(' | '));
+    if (view !== 'teaser') {
+      await b.run(b.page, "document.querySelector('li.from-channel .mbox').scrollIntoView({block:'center',behavior:'instant'})");
+      await sleep(400);
+      await shot(b, `large-${name}`);
+    }
     b.close();
   }
 }
@@ -481,7 +625,7 @@ async function quiet(stage: TalkStage): Promise<void> {
 
 async function main(): Promise<void> {
   const server = await website();
-  for (const [name, part] of [['measure', measure], ['order', order], ['choose', choose], ['arrive', arrive], ['listen', listen], ['quiet', quiet]] as const) {
+  for (const [name, part] of [['measure', measure], ['order', order], ['dock', dock], ['large', large], ['choose', choose], ['arrive', arrive], ['listen', listen], ['quiet', quiet]] as const) {
     if (!PART.split(',').includes(name)) continue;
     // A stream of its own for each: one part withdraws what another one looks at.
     const stage = await buildTalkStage({ origin });

@@ -124,6 +124,8 @@ export interface MediaFrame {
   state: 'ready' | 'arriving' | 'failed' | 'gone';
   width: number;
   height: number;
+  /** The real pixels of the file, where they are known. The box above is scaled from them. */
+  own?: { width: number; height: number } | null;
   /** The preview that came with the message exists and may be asked for. */
   preview: boolean;
   /** Epoch ms after which an arriving file counts as not arrived. */
@@ -264,6 +266,12 @@ async function frameMedia(
       state,
       width: Math.round(size.width * scale),
       height: Math.round(size.height * scale),
+      own:
+        kind === 'image'
+          ? (own ?? null)
+          : kind === 'video' && row.media_width && row.media_height
+            ? { width: row.media_width, height: row.media_height }
+            : null,
       preview: bytes !== null,
       until,
       note: words[kind][0],

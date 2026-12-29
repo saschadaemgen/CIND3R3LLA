@@ -144,6 +144,8 @@ export interface BubbleOpts extends CardOpts {
   labelled?: boolean;
   /** The stream shows one group: the line calls it a chat and not one group among several. */
   chat?: boolean;
+  /** The teaser on a website's home page, which keeps its own small sizes. */
+  teaser?: boolean;
 }
 
 function initial(name: string): string {
@@ -285,18 +287,34 @@ export function bubble(it: PublicItem, o: BubbleOpts, part: 'own' | 'asked'): Sa
 export const tintClass = (it: PublicItem): string =>
   it.tint ? `tc-${it.tint.dark.slice(1)}-${it.tint.light.slice(1)}` : '';
 
+/** The most a channel's picture or video takes, in CSS pixels, and a round one. */
+const CHANNEL_MAX = { width: 860, height: 720, round: 560 } as const;
+
 /**
- * A channel's picture in the middle of its post: never larger than its pixels allow on a fine
- * screen, at most 420, and round where the picture is itself a circle on an empty ground.
+ * A channel's picture or video in the middle of its post: as large as its own pixels allow and
+ * never larger, at most 860 wide and 720 high, a circle on an empty ground at most 560. The room
+ * it takes is written into the card, so nothing jumps when it loads. The teaser keeps the small
+ * sizes it had: at most 420, and half the pixels.
  */
 function announced(it: PublicItem, o: BubbleOpts): SafeHtml | null {
   const frame = it.frame;
-  if (frame?.kind === 'image' && frame.state === 'ready' && it.mediaSize) {
-    const widest = Math.min(420, Math.max(1, Math.round(it.mediaSize.width / 2)));
-    const scale = Math.min(1, widest / frame.width);
-    return attachment({ ...it, frame: { ...frame, width: Math.round(frame.width * scale), height: Math.round(frame.height * scale) } }, o);
+  if (!frame || frame.state !== 'ready') return attachment(it, o);
+  let width = frame.width;
+  let height = frame.height;
+  if (o.teaser) {
+    if (frame.kind !== 'image' || !it.mediaSize) return attachment(it, o);
+    const scale = Math.min(1, Math.min(420, Math.max(1, Math.round(it.mediaSize.width / 2))) / width);
+    width = Math.round(width * scale);
+    height = Math.round(height * scale);
+  } else {
+    if (!frame.own) return attachment(it, o);
+    const widest = it.round ? CHANNEL_MAX.round : CHANNEL_MAX.width;
+    const highest = it.round ? CHANNEL_MAX.round : CHANNEL_MAX.height;
+    const scale = Math.min(1, widest / frame.own.width, highest / frame.own.height);
+    width = Math.round(frame.own.width * scale);
+    height = Math.round(frame.own.height * scale);
   }
-  return attachment(it, o);
+  return attachment({ ...it, frame: { ...frame, width, height } }, o);
 }
 
 function announcement(it: PublicItem, o: BubbleOpts): SafeHtml {
@@ -576,6 +594,7 @@ export function renderTalkPage(ctx: RenderContext, talk: TalkContext, shipped: E
     preview: talk.preview,
     labelled: page,
     chat,
+    teaser,
   };
   const { css, switchable } = colours(theme, talk.view, shipped);
   const listen = !teaser && ctx.listenAlong === true;
