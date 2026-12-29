@@ -118,6 +118,8 @@ ${ARRIVE_CSS}
 .st-seg .cleaned-note{display:block;font-size:14px;line-height:1.3;color:var(--quiet)}.her .st-seg .cleaned-note{color:var(--hers-time)}
 .st-seg .dl-btn,.st-seg .filelink{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:inherit;font-weight:700;font-size:16px;text-underline-offset:3px}
 .st-seg .dl-btn svg{width:18px;height:18px}
+/* Under a tall video, which stands in the middle, its button does too. */
+.st-seg .mbox.tall+.dl-btn{display:flex;width:fit-content;margin-inline:auto}
 .item img.media{display:block;max-width:100%}
 .item .links{margin:0;padding:0;list-style:none;max-width:560px}.item .links li+li{margin-top:4px}
 .item .links a{display:block;padding:6px 1px;color:inherit;font-size:17px;line-height:1.4;overflow-wrap:anywhere;text-underline-offset:3px}
