@@ -2,7 +2,7 @@
  * The conversation look in a REAL Chrome (CCB-S6-048, D-314).
  *
  *   npx tsx scripts/verify-talk-browser.ts                all parts, about two minutes
- *   PART=measure|order|dock|large|scene|choose|arrive|listen|quiet  npx tsx ...   one of them
+ *   PART=measure|order|dock|signs|large|scene|choose|arrive|listen|quiet  npx tsx ...   one of them
  *   SHOTS=<folder>                                        keeps pictures of what it saw
  *
  * `measure` holds the bubble against the operator's own table at three widths and in the teaser:
@@ -11,7 +11,8 @@
  * and in the teaser: the same room left and right of every post, one distance everywhere, and a
  * line exactly where the source changes, naming it. `dock` (CCB-S6-054) holds her bubble to the
  * large portrait: the round opening in it and the portrait have one centre, for short and long
- * answers, with and without a question above, at three widths. `large` holds the pictures of
+ * answers, with and without a question above, at three widths. `signs` (CCB-S6-060) gives
+ * bubbles of one word one to eight reactions: the row lies on the part that is seen. `large` holds the pictures of
  * channels and the fans to their sizes, and nothing sticks out of a bubble. `scene` (CCB-S6-055)
  * samples her exchange every 50 ms while it changes: one question and one bubble of hers, that
  * bubble opaque and at the portrait, also when an answer is withdrawn. The other parts operate the page inside a frame of ANOTHER origin, as
@@ -27,7 +28,8 @@ import sharp from 'sharp';
 import { ADA, BOB } from './lib/full-view-stage.js';
 import { buildTalkStage, type TalkStage } from './lib/talk-stage.js';
 import { launch, sleep, type Browser } from './lib/chrome.js';
-import { recordOptOut } from '../src/db/consent.js';
+import { recordOptIn, recordOptOut } from '../src/db/consent.js';
+import { grantReactionConsent, REACTIONS } from '../src/db/reactions.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -40,7 +42,7 @@ const SLOT = Number(process.env['SLOT'] ?? 0);
 const PORT = 8896 + 2 * SLOT;
 const HOST = PORT + 1;
 const origin = `http://127.0.0.1:${String(PORT)}`;
-const PART = process.env['PART'] ?? 'measure,order,dock,large,scene,choose,arrive,listen,quiet';
+const PART = process.env['PART'] ?? 'measure,order,dock,signs,large,scene,choose,arrive,listen,quiet';
 const SHOTS = process.env['SHOTS'];
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 let debug = 9510 + 30 * SLOT;
@@ -300,6 +302,94 @@ async function dock(stage: TalkStage): Promise<void> {
       b.close();
     }
   }
+}
+
+/* ── a row of reactions on a bubble of one word (CCB-S6-060) ──────────────── */
+
+/** Runs in the page: how much room every row of reactions has on the part of its bubble that is seen. */
+const SIGNS = String.raw`(()=>{
+  const D=document,R=(e)=>e.getBoundingClientRect(),ring=D.querySelector('.st-now .ring'),ticks=ring?[...ring.querySelectorAll('.cd path')].map(R):[];
+  return [...D.querySelectorAll('.st-m')].filter(m=>m.getClientRects().length&&m.querySelector('.rx')).map(m=>{
+    const b=R(m.querySelector('.st-in')),is=[...m.querySelectorAll('.rx>i')].filter(i=>i.getClientRects().length),bs=[...m.querySelectorAll('.rx b')].filter(i=>i.getClientRects().length);
+    const top=m.closest('.talk'),her=m.classList.contains('her'),under=top&&her&&getComputedStyle(m.querySelector('.st-med')).display==='none';
+    const edge=under?Math.min(...ticks.map(t=>t.left)):b.right,left=Math.min(...is.map(i=>R(i).left)),right=Math.max(...is.concat(bs).map(i=>R(i).right)),text=m.querySelector('.st-txt .body');
+    return {who:top?(her?'hers':'asked'):'list',u:parseFloat(getComputedStyle(m).getPropertyValue('--u')),n:is.length,more:(m.querySelector('.rx .more')||{}).textContent||'',left:left-b.left,right:edge-right,width:b.width,page:b.left>=0&&b.right<=D.documentElement.clientWidth+1,
+      words:text?R(text).left-b.left:0,badge:!!is.at(-1).querySelector('b')};
+  });
+})()`;
+interface Signs { who: string; u: number; n: number; more: string; left: number; right: number; width: number; page: boolean; words: number; badge: boolean }
+
+async function signs(stage: TalkStage): Promise<void> {
+  console.log('\nA row of reactions on a bubble of one word');
+  const now = Date.now();
+  const q = await stage.ask(BOB, 'Bob', 'Why?', now - 9000);
+  const a = await stage.say('Because.', q, now - 5000);
+  // Only those of members who agreed to it count.
+  for (let i = 1; i <= 128; i++) {
+    await recordOptIn(stage.db, `crowd-${String(i)}`, '2026-07-01T00:00:00Z');
+    await grantReactionConsent(stage.db, `crowd-${String(i)}`, '2026-07-01T00:00:00Z');
+  }
+  const crowd = (id: number, reaction: string, n: number): Promise<unknown> =>
+    stage.db.query("INSERT INTO message_reactions (message_id, member_id, reaction) SELECT $1, 'crowd-' || g, $2 FROM generate_series(1, $3::int) g ON CONFLICT DO NOTHING", [id, reaction, n]);
+  const still = { port: debug++, width: 1440, height: 900, extra: ['--force-prefers-reduced-motion'] };
+  const b = await launch(still);
+  const open = async (width: number, view: string): Promise<Signs[]> => {
+    await b.send('Emulation.setDeviceMetricsOverride', { width, height: width < 500 ? 1200 : 900, deviceScaleFactor: 0, mobile: width < 500 }, b.page);
+    await b.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=${view}` }, b.page);
+    await until(b, b.page, "document.querySelector('.rx')&&document.readyState==='complete'", 20000);
+    await sleep(350);
+    return b.run<Signs[]>(b.page, SIGNS);
+  };
+  const seen = (s: Signs): boolean => s.left >= 8 * s.u - 1 && s.right >= (s.who === 'hers' ? 8 * s.u - 1.5 : 2.5 * s.u - 1) && s.page;
+  for (const [i, reaction] of REACTIONS.entries()) {
+    const n = i + 1;
+    // The first has three digits; of the others every second one is given once and has no number.
+    for (const id of [q, a]) await crowd(id, reaction, n === 1 ? 128 : n % 2 === 0 ? 1 : 3);
+    for (const width of [1440, 1000, 390]) {
+      const all = await open(width, 'frame');
+      const [mine, asked] = ['hers', 'asked'].map((w) => all.find((s) => s.who === w));
+      check(`${String(width)}, ${String(n)}: hers lies on what is seen of the bubble, all of it`, mine !== undefined && seen(mine) && mine.n === n && mine.more === '', JSON.stringify(mine));
+      check(`${String(width)}, ${String(n)}: and the member's`, asked !== undefined && seen(asked) && asked.n === n && asked.more === '', JSON.stringify(asked));
+      if (n >= 5 && mine) check(`${String(width)}, ${String(n)}: with the same distance on both sides, and the words stay left`, Math.abs(mine.left - mine.right) <= 3 && mine.words < 12 * mine.u, JSON.stringify(mine));
+      const rest = all.filter((s) => s.who === 'list');
+      check(`${String(width)}, ${String(n)}: and in the list`, rest.length > 0 && rest.every(seen), JSON.stringify(rest.filter((s) => !seen(s))));
+      if (n === 6 || n === 8) await shot(b, `signs-${String(width)}-${String(n)}`);
+    }
+  }
+  const small = await open(300, 'frame');
+  const top = small.filter((s) => s.who !== 'list');
+  check('300, 8: where they do not fit the row ends with its counter, inside the bubble', top.length === 2 && top.every((s) => seen(s) && /^\+\d$/.test(s.more)), JSON.stringify(top));
+  for (const width of [1232, 390]) {
+    const all = await open(width, 'teaser');
+    check(`the home page's window at ${String(width)}: every row lies on its bubble`, all.length > 0 && all.every((s) => s.left >= 8 * s.u - 1), JSON.stringify(all.filter((s) => s.left < 8 * s.u - 1)));
+  }
+  check('no errors', b.errors.length === 0, b.errors.join(' | '));
+  b.close();
+
+  // One arrives while somebody looks: the bubble widens on its way and stays at the portrait.
+  const p = await stage.ask(BOB, 'Bob', 'When?', now + 1000);
+  const c = await stage.say('Soon.', p, now + 2000);
+  for (const r of REACTIONS.slice(0, 5)) await crowd(c, r, 2);
+  const live = await launch({ port: debug++, width: 1440, height: 900 });
+  await live.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=frame` }, live.page);
+  await until(live, live.page, "document.querySelectorAll('.talk .her .rx i').length===5", 20000);
+  await sleep(3000);
+  await live.run(live.page, "(()=>{const b=document.querySelector('.talk .her .st-in'),t=document.querySelector('.talk'),r=document.querySelector('.st-now .ring');window.w=[];const f=()=>{const q=b.getBoundingClientRect(),g=r.getBoundingClientRect();window.w.push([q.width,q.right-g.right,t.offsetHeight,q.height]);requestAnimationFrame(f)};f()})()");
+  await crowd(c, REACTIONS[5], 2);
+  let came = false;
+  for (let i = 0; i < 4 && !came; i++) {
+    await wake(live, live.page);
+    came = await until(live, live.page, "document.querySelectorAll('.talk .her .rx i').length===6", 5600);
+  }
+  await sleep(1000);
+  const w = await live.run<number[][]>(live.page, 'window.w');
+  const col = (i: number): number[] => w.map((x) => x[i] ?? 0);
+  const steps = col(0).slice(1).map((x, i) => Math.abs(x - (col(0)[i] ?? 0)));
+  const grown = (col(0).at(-1) ?? 0) - (col(0)[0] ?? 0);
+  check('one more arrives: the bubble gets wider by one sign', came && Math.abs(grown - 26 * 1.9) <= 1, String(grown));
+  check('  in many small steps', steps.filter((x) => x > 0.05).length >= 8 && Math.max(...steps) < grown * 0.6, `${String(steps.filter((x) => x > 0.05).length)} steps, the largest ${String(Math.max(...steps))}`);
+  check('  and the scene stays as tall and the bubble at the portrait', [1, 2, 3].every((i) => Math.max(...col(i)) - Math.min(...col(i)) <= 0.6), JSON.stringify([1, 2, 3].map((i) => [Math.min(...col(i)), Math.max(...col(i))])));
+  live.close();
 }
 
 /* ── large pictures (CCB-S6-054) ──────────────────────────────────────────── */
@@ -707,7 +797,7 @@ async function quiet(stage: TalkStage): Promise<void> {
 
 async function main(): Promise<void> {
   const server = await website();
-  for (const [name, part] of [['measure', measure], ['order', order], ['dock', dock], ['large', large], ['scene', scene], ['choose', choose], ['arrive', arrive], ['listen', listen], ['quiet', quiet]] as const) {
+  for (const [name, part] of [['measure', measure], ['order', order], ['dock', dock], ['signs', signs], ['large', large], ['scene', scene], ['choose', choose], ['arrive', arrive], ['listen', listen], ['quiet', quiet]] as const) {
     if (!PART.split(',').includes(name)) continue;
     // A stream of its own for each: one part withdraws what another one looks at.
     const stage = await buildTalkStage({ origin });

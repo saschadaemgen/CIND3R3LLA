@@ -445,7 +445,10 @@ function fitSigns(){
     var all=$$('i[data-r]',rx);all.forEach(function(i){i.hidden=false;});
     if(all.length<2)return;
     var w=all[0].offsetWidth,gap=parseFloat(getComputedStyle(rx).columnGap)||0,u=parseFloat(getComputedStyle(rx).getPropertyValue('--u'))||1.5;
-    var max=Math.max(1,Math.floor((bub.offsetWidth-16*u+gap)/(w+gap)));
+    // Beside the large portrait a part of her bubble lies under it, up to the ring with its ticks.
+    var med=$('.st-med',bub),ring=bub.closest('.talk')&&med&&getComputedStyle(med).display==='none'?$('.st-now .ring'):null;
+    // A box is told in whole pixels, so one more than half of them is no lack of room.
+    var max=Math.max(1,Math.floor((bub.offsetWidth-(ring?ring.offsetWidth*.668:0)-16*u+gap+1)/(w+gap)));
     if(all.length<=max)return;
     var keep=Math.max(1,max-1);all.slice(keep).forEach(function(i){i.hidden=true;});
     var m=D.createElement('i');m.className='more';m.setAttribute('aria-hidden','true');m.textContent='+'+(all.length-keep);m.title=T.moreSigns.replace('{n}',all.length-keep);rx.appendChild(m);
@@ -502,7 +505,8 @@ function glideTalk(was){go(talk,[{height:was+'px'},{height:talk.offsetHeight+'px
 function glideBubble(h,w0,h0,ms){
   var b=inBubble(h),w1=b.offsetWidth,h1=b.offsetHeight,t=$('.st-txt',b);if(!ANIM)return;
   if(t)t.style.width=px(t.offsetWidth);h.classList.add('moving');
-  var a=go(b,[{width:w0+'px',height:h0+'px'},{width:w1+'px',height:h1+'px'}],{duration:ms});
+  // Its least width is a jump, so on the way there is none.
+  var a=go(b,[{width:w0+'px',height:h0+'px',minWidth:'0px'},{width:w1+'px',height:h1+'px',minWidth:'0px'}],{duration:ms});
   var over=function(){if(t)t.style.width='';h.classList.remove('moving');};
   if(a)a.onfinish=a.oncancel=over;else over();
 }
@@ -675,6 +679,7 @@ function counts(old,fresh){
   var id=idOf(old),list=signsOf($('.own .reactions',fresh)),places=[own(old)].concat($$('[data-of="'+id+'"]'));
   if(old.rx)old.rx=list;
   var host=$$('li.item',L).filter(function(x){return x.fan&&x.fan.indexOf(old)>=0;})[0];
+  var wide=places.filter(function(p){return p.closest('.talk')&&!p.classList.contains('moving')&&inBubble(p);}).map(function(p){var b=inBubble(p);return [p,b.offsetWidth,b.offsetHeight];});
   places.forEach(function(p){
     if(p.classList.contains('p')||host===old&&p===own(old))return;
     var form=p.classList.contains('st-ch')?'re':p.tagName==='FIGURE'?'mid':'rx',a=$('.reactions',p),had={};
@@ -686,6 +691,8 @@ function counts(old,fresh){
   });
   if(host)tally(host);
   fitSigns();
+  // One more sign may need a wider bubble in the scene, and it widens calmly.
+  wide.forEach(function(w){if(inBubble(w[0]).offsetWidth!==w[1])glideBubble(w[0],w[1],w[2],520);});
   return true;
 }
 

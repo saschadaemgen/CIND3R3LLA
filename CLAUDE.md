@@ -1113,7 +1113,7 @@ set. Its `order` part (CCB-S6-053, D-316) holds the
 middle axis, the one distance and where lines stand and what they name. **The measures of the bubble are the operator's and binding: only `--u` changes. A post that is drawn a second time on a page
 carries `data-of`, or it stays when its post is withdrawn. A change of the list goes through `settle()`.** How it feels is seen by
 using it. Its `dock` and `large` parts (CCB-S6-054, D-317) compare the centre of the opening in her bubble with the portrait's
-and hold the channel pictures and fans to their sizes. Its `scene` part (CCB-S6-055) samples her exchange every 50 ms while it
+and hold the channel pictures and fans to their sizes. Its `signs` part (CCB-S6-060) gives bubbles of one word one to eight reactions. Its `scene` part (CCB-S6-055) samples her exchange every 50 ms while it
 changes and is red on the code before,
 `verify:whole-question` (CCB-S6-056, D-320): every way of agreeing in every state, with and without approval, what is asked and
 what is public after it, the one private notice, the Legal pages section, and every public route for its links; about ten seconds.

@@ -250,6 +250,18 @@ const NIGHT = `.st-mid{display:flex;flex-direction:column;align-items:center;tex
 .mid-re{--gd:var(--bg);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 14px;margin-top:10px;font-weight:700}
 .mid-re span{display:flex;align-items:center;gap:6px}`;
 
+/* A bubble that is as wide as its words is never narrower than its row of reactions (CCB-S6-060): 8 u
+   on both sides of it, 20 for a sign and 6 between two, 5.5 where the last one's number stands out.
+   Hers lies under the portrait, so there it is counted up to the ring with its ticks. Only the
+   scene has such bubbles; everywhere else a bubble is as wide as its column. Never wider than the
+   room there is: then the row ends with its counter. */
+const ROOM_FOR_SIGNS = `.talk{container-type:inline-size}
+.talk .st-m{--hid:0px;--cap:calc(100cqw - 14.2*var(--u));--out:0}.talk .st-m.her{--hid:calc(var(--D)*.668);--cap:calc(100cqw + var(--D)*.62)}
+${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `.talk .st-m:has(.rx>i[data-r]:nth-child(${String(n)})){--n:${String(n)}}`).join('')}
+.talk .st-m:has(.rx>i:last-child>b){--out:5.5}
+.talk .st-m:has(.rx) .st-in{min-width:min(var(--cap),calc(var(--hid) + (26*var(--n) + 10 + var(--out))*var(--u)))}
+@media (max-width:820px){.talk .st-m.her{--hid:0px;--cap:calc(100cqw - 14.2*var(--u))}}`;
+
 /* Right now: her words beside her portrait, the clock of the ball around it, what is playing. */
 const NOW = `#stage{position:relative}
 .st-now{--D:340px;--room:0px;position:relative;display:grid;grid-template-columns:minmax(0,1fr) var(--D);align-items:end;width:min(1060px,100% - 2*max(0px,var(--D)*.3 - var(--room)));margin:0 auto;padding:56px 0 84px}
@@ -443,6 +455,7 @@ ${TOP}
 ${BAR}
 ${LIST}
 ${NARROW}
+${ROOM_FOR_SIGNS}
 @media (max-width:820px){.v-page .st,.room .st{padding-inline:18px}}
 @media (prefers-reduced-motion:reduce){.st *,.st *::before,.st *::after{animation:none!important;transition:none!important}}`;
 

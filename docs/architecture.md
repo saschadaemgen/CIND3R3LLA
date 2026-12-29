@@ -5049,6 +5049,12 @@ the ball and the tear; both only where there is a portrait. `decorateItems` puts
 `GET /embed/:id/portrait/:n` and `/avatar?size=mid`; the panel's `POST /embeds/:id/portraits` (nginx lets the body through).
 The teaser reads up to thirty posts and runs through the newest twelve (CCB-S6-055, below).
 
+**Room for the reactions (CCB-S6-060).** Only the scene at the top has bubbles as wide as their words; in the list and in the window of
+the home page a bubble is as wide as its column. In the scene `.st-in` has a least width worked out in CSS from the number of signs and
+`--u` (`ROOM_FOR_SIGNS` in `talk-css.ts`): the row, 8 u on both sides, and for hers what lies under the portrait and its ticks. It is capped by the
+room of `.talk`, which is a size container for that; then `fitSigns` ends the row with "+N". One more sign glides the bubble wider
+(`counts`), and `glideBubble` sets the least width aside on the way, or the opening would leave the portrait.
+
 **Sizes (CCB-S6-054, D-317).** `MediaFrame.own` holds the real pixels of a picture or a video; `announced()` in `talk.ts` sizes a
 channel's box from it (at most 860 by 720, round 560; in the window of a home page 600 by 330). A fan's pictures are sized in container units in
 `talk-css.ts`.
