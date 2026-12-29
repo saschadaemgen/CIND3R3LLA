@@ -369,7 +369,7 @@ This has gone wrong twice.
 - **A yes or no without a reply gets the hint once for each open question about somebody's words**, however long ago it was asked, whoever wrote
   since, and also when that member had today's hint already. **Why:** silence there loses a consent. In the case that was reported
   the silence had the same cause as above: there was no open question left to hint at. Everywhere else the hint stays as D-315 has it.
-- **A yes or no among other words, in reply to such a question, is neither an answer nor small talk.** "cindy my dear, yes" gets one sentence that
+- **A yes or no among other words, in reply to such a question, is neither an answer nor small talk.** "cindy, you dear thing, yes" gets one sentence that
   asks for a plain *yes* or *no*, and the question stays open. It is not taken as a yes, a wrong name in it earns no retort and counts
   for nothing in moderation, and a wish to take something back is let through as before.
 - **Not covered:** where she answers nobody (plain language off, or a silent group) a yes without a reply still gets nothing, because the hint

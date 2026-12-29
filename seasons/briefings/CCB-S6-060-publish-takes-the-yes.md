@@ -25,8 +25,8 @@ A member sent `/publish`, got the right question, answered by replying to it wit
 
 ## 2. Two small things from the same conversation
 
-- "yes and yes", written without a reply right after her question, got silence. While her question to this member is open, a yes or no without a reply gets her hint to reply to the question, once. Check why it did not come here; it may be the same cause.
-- "cindy my dear :P yes" as a reply to the question got "That's not my name. Try again." A reply to a question about consent that contains a clear yes or no together with other words is never small talk: she says in one sentence that she needs a plain *yes* or *no* as a reply to the question, and the question stays open. It is not taken as a yes.
+- "yes oh yes", written without a reply right after her question, got silence. While her question to this member is open, a yes or no without a reply gets her hint to reply to the question, once. Check why it did not come here; it may be the same cause.
+- "cindy you dear thing ;) yes" as a reply to the question got "That's not my name. Try again." A reply to a question about consent that contains a clear yes or no together with other words is never small talk: she says in one sentence that she needs a plain *yes* or *no* as a reply to the question, and the question stays open. It is not taken as a yes.
 
 ## 3. How to work
 

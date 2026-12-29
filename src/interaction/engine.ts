@@ -1231,7 +1231,7 @@ export class InteractionEngine {
     // Nicknames (§6): a retort, and nothing else. Never resolved, never acted
     // on, never opens the follow-up window.
     if (address.kind === 'nickname') {
-      // "Cindy my dear, yes" in reply to a question about their own words is an answer to it,
+      // "Cindy, you dear thing, yes" in reply to a question about their own words is an answer to it,
       // however they call her (CCB-S6-060).
       if (this.repliesAboutConsent(msg) && (await this.takeReply(msg, s, msg.text, this.sentAt(msg), now))) return true;
       this.handledCategory = 'nickname';
