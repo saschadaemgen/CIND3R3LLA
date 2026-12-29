@@ -100,7 +100,7 @@ async function main(): Promise<void> {
   const show = await get(`/embed/${one}/view/m${String(crierPost)}?show=2`);
   const v = show.json<{ avatar: string; channel: string | null; link: string | null; name: string; bot: boolean }>();
   check('in the full view and the slideshow, with the word', v.avatar.endsWith(`/source/${crier}`) && v.channel === 'Channel' && !v.bot, show.body.slice(0, 200));
-  check('without a picture the letter stays', (await card(one, harbourPost)).includes('ava-ini" aria-hidden="true">H<') && (await get(`/embed/${one}/source/${harbour}`)).statusCode === 404);
+  check('without a picture the letter stays', (await card(one, harbourPost)).includes('ava-ini" aria-hidden="true"><b>H<') && (await get(`/embed/${one}/source/${harbour}`)).statusCode === 404);
   check('a stream without the channel does not serve it', (await get(`/embed/${without}/source/${crier}`)).statusCode === 404);
   listed = [channel(CRIER, 'TownCrier', JOINED, blue, OPEN), channel(5, 'TownCrier', JOINED, red, OPEN, 'left'), ...listed.slice(1)];
   await readCore();

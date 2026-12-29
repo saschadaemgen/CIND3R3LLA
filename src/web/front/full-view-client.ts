@@ -191,7 +191,10 @@ body{font:400 16px/1.4 'Source Sans 3','Segoe UI',system-ui,sans-serif;color:#ff
 .lb-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 14px}
 .lb-author{display:flex;align-items:center;gap:10px;min-width:0}
 .lb-ava{flex:none;width:40px;height:40px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#262A38;color:#fff;font:700 17px/1 'Source Sans 3','Segoe UI',system-ui,sans-serif;box-shadow:0 0 0 2px rgba(255,255,255,.24)}
-.bot .lb-ava{box-shadow:0 0 0 2px var(--accent)}
+.bot .lb-ava,span.lb-ava{box-shadow:0 0 0 2px var(--accent)}
+span.lb-ava{background:#0b0d18;font-weight:800;font-size:18px}
+.chn span.lb-ava{box-shadow:0 0 0 2px rgba(255,255,255,.24)}
+.lb-ava b{display:block;font:inherit;transform:translateY(.018em)}@supports (text-box:trim-both cap alphabetic){.lb-ava b{text-box:trim-both cap alphabetic;transform:none}}
 .lb-who{display:block;color:var(--ink);font:700 16px/1.2 'Source Sans 3','Segoe UI',system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bot .lb-who{color:var(--name)}
 a.lb-who{text-decoration:underline;text-decoration-color:rgba(255,255,255,.4);text-underline-offset:3px}
@@ -415,7 +418,7 @@ function info(it){
   var t=$('lbText');t.textContent='';pieces(t,it.say);t.hidden=!it.say.length||it.kind==='text';
   var ft=$('lbFoot');ft.textContent='';it.foot.forEach(function(l){var p=D.createElement('p');pieces(p,l);ft.appendChild(p);});ft.hidden=!it.foot.length;
   var a=$('lbAuthor');a.textContent='';a.className='lb-author'+(it.bot?' bot':'');
-  var av;if(it.avatar){av=D.createElement('img');av.src=it.avatar;av.alt='';av.width=40;av.height=40;}else{av=D.createElement('span');av.textContent=it.initial;av.setAttribute('aria-hidden','true');}
+  var av;if(it.avatar){av=D.createElement('img');av.src=it.avatar;av.alt='';av.width=40;av.height=40;}else{av=D.createElement('span');av.appendChild(D.createElement('b')).textContent=it.initial;av.setAttribute('aria-hidden','true');}
   av.className='lb-ava';if(it.channel)a.classList.add('chn');
   var who=D.createElement('span'),nm=it.link&&/^https:\/\//.test(it.link)?text('a','lb-who',it.name):text('span','lb-who',it.name);
   if(nm.tagName==='A'){nm.href=it.link;nm.target='_blank';nm.rel='nofollow noopener noreferrer';nm.title=T.openChannel;}

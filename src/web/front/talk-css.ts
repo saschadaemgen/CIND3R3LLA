@@ -40,6 +40,13 @@ const PICTURE = `.st-med{--px:calc(40px + 4.6*var(--u));position:absolute;left:-
 .st-med .ava{position:absolute;left:calc(39px - 14.15*var(--u));bottom:calc(39px - 11.45*var(--u));width:calc(37.5*var(--u) + 2px);height:calc(37.5*var(--u) + 2px);border-radius:0}
 .her .st-med{--px:calc(100% - 40px - 4.6*var(--u));left:auto;right:-40px}.her .st-med .ava{left:auto;right:calc(39px - 14.15*var(--u))}`;
 
+/**
+ * Where a member shows no picture (CCB-S6-056): a letter that is drawn as carefully as a picture.
+ * The middle of the letter itself stands in the middle of the disc, not the middle of its line. The
+ * ring lies inside what the mask leaves, because the box reaches a pixel further on every side.
+ */
+const LETTER = '.ini b{display:block;font:inherit;transform:translateY(.018em)}@supports (text-box:trim-both cap alphabetic){.ini b{text-box:trim-both cap alphabetic;transform:none}}';
+
 const CUT = (x: string): string =>
   `radial-gradient(circle at ${x} calc(100% - 7.3*var(--u)),transparent calc(21.75*var(--u) - .3px),#000 calc(21.75*var(--u) + .3px))`;
 
@@ -63,6 +70,8 @@ const BUBBLE = `.st-m{--u:1.5px;--x:calc(4.6*var(--u));--bb:var(--bub);position:
 ${PICTURE}
 .ava{display:block;max-width:none;width:100%;height:100%;border-radius:50%;object-fit:cover}
 .ini{display:grid;place-items:center;border-radius:50%;background:var(--raised);color:var(--fg);font-weight:700;font-size:calc(17*var(--u,1.5px));line-height:1}
+.ava.ini{background:#0b0d18;color:#fff;font-weight:800}${LETTER}
+.st-med .ini{background:radial-gradient(circle,#0b0d18 calc(18.75*var(--u) - 2.3px),var(--accent) calc(18.75*var(--u) - 1.7px));font-size:calc(18*var(--u))}
 .vh{position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap}`;
 
 /* One conversation in the middle: question and answer equally wide, stepping apart mirrored; a

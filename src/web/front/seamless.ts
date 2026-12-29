@@ -64,7 +64,7 @@ export function renderSeamlessCards(
             ? html`<img class="ava" src="${basePath}/picture/${it.picture}" alt="" width="48" height="48" />`
           : it.look?.picture && it.channel
             ? html`<img class="ava" src="${sourceUrl(basePath, it.channel.publicId)}" alt="" width="48" height="48" />`
-            : html`<span class="ava ava-ini" aria-hidden="true">${initial(it.senderDisplayName)}</span>`}
+            : html`<span class="ava ava-ini" aria-hidden="true"><b>${initial(it.senderDisplayName)}</b></span>`}
         <div class="main">
           <div class="meta">
             <strong class="who">${senderName(it, opts.lang)}</strong>
@@ -119,6 +119,8 @@ form.filters a.reset{color:var(--muted);font-size:15px;min-height:44px;display:i
 .item{position:relative;display:grid;grid-template-columns:48px minmax(0,1fr) auto;column-gap:16px;align-items:start;padding:20px 0;border-top:1px solid var(--hair);overflow-wrap:anywhere}
 .ava{width:48px;height:48px;border-radius:50%;object-fit:cover;display:flex;align-items:center;justify-content:center;background:var(--bg-dark);color:var(--fg);font-weight:700}
 .from-bot img.ava{border:2px solid var(--accent)}
+.item:not(.from-channel) .ava-ini{background:#0b0d18;border:2px solid var(--accent);color:#fff;font-size:22px;font-weight:800;line-height:1}
+.ava-ini b{display:block;font:inherit;transform:translateY(.018em)}@supports (text-box:trim-both cap alphabetic){.ava-ini b{text-box:trim-both cap alphabetic;transform:none}}
 .from-channel .ava{border-radius:12px}
 .from-channel img.ava{${SIGN}}
 .main{min-width:0}

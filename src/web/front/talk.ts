@@ -169,7 +169,7 @@ function face(it: PublicItem, o: BubbleOpts): SafeHtml {
   const src = faceOf(it, o);
   return src
     ? html`<img class="ava" src="${src}" alt="" width="96" height="96" />`
-    : html`<span class="ava ini" aria-hidden="true">${initial(it.senderDisplayName)}</span>`;
+    : html`<span class="ava ini" aria-hidden="true"><b>${initial(it.senderDisplayName)}</b></span>`;
 }
 
 const ICONS = {
@@ -385,7 +385,7 @@ function loved(it: PublicItem, o: BubbleOpts): SafeHtml {
   const src = faceOf(it, o, 'large');
   const inner = src
     ? html`<img src="${src}" alt="" width="176" height="176" loading="lazy" />`
-    : html`<span class="ava ini" aria-hidden="true">${initial(it.senderDisplayName)}</span>`;
+    : html`<span class="ava ini" aria-hidden="true"><b>${initial(it.senderDisplayName)}</b></span>`;
   const t = talkWords(o.lang);
   return html`<a class="love" href="${o.basePath}/m/${String(it.id)}" target="_blank" rel="noopener"${raw(viewAttr(it))} aria-label="${t.loved(it.senderDisplayName)}">${inner}</a>`;
 }
