@@ -64,7 +64,7 @@ const textOf = (fragment: string): string =>
   unescape(fragment.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
 /** Never followed: they end the session, leave the panel, or are files. */
-const SKIP = [/^\/logout/, /^\/embed\//, /^\/assets\//, /^\/media\//, /^\/demo/, /\/audio$/, /\.jpg$/, /\/image$/, /\/avatar$/, /^\/preview-login/, /^\/login/];
+const SKIP = [/^\/logout/, /^\/embed\//, /^\/assets\//, /^\/media\//, /\/audio$/, /\.jpg$/, /\/image$/, /\/avatar$/, /^\/preview-login/, /^\/login/];
 
 /** Query parameters that only report the last action. */
 const NOISE = new Set(['saved', 'error', 'tested', 'notice', 'ok', 'msg', 'done', 'created', 'updated', 'deleted', 'returnTo']);

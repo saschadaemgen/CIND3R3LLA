@@ -1515,8 +1515,8 @@ neighbouring services, mapping `$ssl_preread_server_name` to a backend and defau
 than a public interface. The marketing vhost is an **allowlist** ending in
 `location / { return 404; }` — a blocklist was rejected because it fails open, silently
 exposing any admin route added later. Reserved hostnames need an explicit vhost, because
-unknown names fall through to the default; the demo hostname therefore has a deliberate
-`return 404` block, and the certificate already carries its SAN.
+unknown names fall through to the default; the demo hostname therefore had a deliberate
+`return 404` block until CCB-S6-037, and has the block of `deploy/nginx-demo.conf` in that place since.
 
 **This nginx configuration is now in the repository** (D-089), which closes the open item
 this paragraph used to record. `deploy/nginx-stream-splitter.conf` is the shared SNI
@@ -1526,29 +1526,43 @@ and would not have bound). The marketing vhost lives in the site repository's
 `deploy/nginx-site.conf` and points at `:8788`. All copies are sanitised: the operator's
 console hostname stays out of a public repository (CCB-S3-028).
 
-## 30. The public demo (CCB-S4-001, Phase 1)
+## 30. The public demo (CCB-S6-037, D-319)
 
-**Built:** the backend, the isolation guard, session handling, a seed script
-(`npm run demo:seed`) and `verify:demo`. **Not built:** the visitor-facing pane, the four
-guided prompts, the disclosure line and the mobile layout. The demo hostname answers 404 at
-the edge, which is correct until the pane exists.
+`demo.cind3r3lla.com` hands out plain files. The panel runs in the visitor's browser. The backend of CCB-S4-001 is removed.
 
-The security-relevant fact: `POST /demo/enter` mints an **ordinary admin session** for an
-anonymous visitor, and `/demo/*` carries a blanket CSRF exemption. The same session
-machinery that protects the real console is handed to strangers by design. That is safe only
-if the process can never be a production process, so the isolation is two independent keys
-that must agree — a `DEMO_INSTANCE` environment flag **and** a database marker row — checked
-in `src/demo/guard.ts`. Every direction fails closed and logs: `env && !marked` is the
-dangerous case (a process told it is the demo, pointed at a production database) and refuses
-at error level; `!env && marked` refuses at warning level; a marker read that throws refuses.
-The seed script will not mark a database that already holds real-looking content. See
-**D-082**.
+**What is built** (`npm run demo -- --out <folder>`, `demo/build.ts`; about 9 MB zipped, the first page about 130 KB):
 
-Usage is bounded per session (a message budget with an hourly reset) so the demo cannot be
-used as free compute.
+| File | What it is |
+|---|---|
+| `<address>.html` | every page of the menu, the search and the two sample streams, drawn once by the engine itself |
+| `page.html` | the empty page every other address is fetched as |
+| `files/` | drawn pictures, played songs, a small film, and the scripts a stream carries in its page |
+| `demo/panel-….js` | the engine: `src/web` and all it imports, bundled for a browser |
+| `demo/sample-….js`, `demo/database-….js` | the sample rows, and PGlite with pgvector, zipped and written as letters, because scripts are the only thing a worker may load |
+| `demo/boot.js`, `demo/shell.js` | the first script of every page, and the frame around the panel |
 
-Note for the seam: the demo is currently the **only production consumer of `src/adapter/`**,
-through `FakeChatAdapter`. Section 28's seam otherwise has no production caller.
+**The engine** (`demo/engine/`). `main.ts` starts the real `buildServer` with the real `registerAdminViews`. `demo/build/bundle.ts` puts a
+stand-in where the code names Node or a native package (`shims/`): Fastify's routes and hooks without a server, a file system in
+memory, real digests, pictures that pass unchanged. `core.ts` plays the SimpleX core, `internet.ts` answers for the model server, prices and
+search, `life.ts` fills what the program keeps in memory, `jobs.ts` gives the queue its needs. `database.ts` builds the sample database from
+the statements and rows `demo/build/snapshot.ts` read out, and moves every moment so that the data is from today. `finish.ts` names a picture
+by the plain file it lies in and takes inline scripts out of a page.
+
+**The frame.** Opened by itself a page becomes the frame (`shell.js`: the line at the top, the worker, the list of changes); inside it, it is
+the panel's page, and `boot.js` answers its `fetch`, its forms and its links from the engine. A page is loaded as a real document, so the
+page change is the browser's own. The page as it is now is written over the file that was fetched while the browser still reads it.
+The scripts of the panel read `location` and `history`; in the demo's copies the build puts `demoAt` and `demoHistory` there, because the
+browser's own address is only the name of a file. A script that uses the address in another way stops the build.
+
+**Adding to the panel.** A new page needs a line in `demo/sample/pages.ts` and what it shows in `demo/build/seed.ts`. A new part of Node needs
+a stand-in, a new address outside needs an answer in `internet.ts`, a new step that cannot really happen a line in `demo/sample/notes.ts`.
+
+**What a visitor would notice as different:** the line at the top; links to other sites say that they lead away and do not; the first
+answer waits until the engine is loaded; a chosen picture is not re-encoded, a made video is always the same sample; no model writes
+a text; signing in takes any name.
+
+**Checks.** The build's own refusals, and `verify:demo-browser`: every page opened and every step pressed in a real Chrome, with a list of
+everything the browser asked for.
 
 ## 31. The profile generator (CCB-S4-002, CCB-S4-003)
 

@@ -11,8 +11,11 @@
 # Run as root on the VPS (systemctl + the 0600 env file need it):
 #     sudo bash deploy.sh
 #
+# The public demo of the panel is built anew each time, BEFORE anything running is touched: a page the
+# demo has no sample data for stops the deploy here and is named (D-319). DEMO_DIR=skip leaves it out.
+#
 # Overridable via env: CINDERELLA_DIR, CINDERELLA_ENV, CINDERELLA_SERVICE,
-# ADMIN_PORT, HEALTH_TIMEOUT (seconds).
+# ADMIN_PORT, HEALTH_TIMEOUT (seconds), DEMO_DIR.
 set -euo pipefail
 
 APP_DIR="${CINDERELLA_DIR:-/opt/cinderella}"
@@ -21,6 +24,7 @@ SERVICE="${CINDERELLA_SERVICE:-cinderella}"
 PORT="${ADMIN_PORT:-8787}"
 HEALTH_URL="http://127.0.0.1:${PORT}/healthz"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"
+DEMO_DIR="${DEMO_DIR:-/var/www/cinderella-demo}"
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "deploy.sh must run as root (needs systemctl and the 0600 env file). Try: sudo bash deploy.sh" >&2
@@ -33,6 +37,7 @@ umask 022
 echo "→ pull";    git pull --ff-only
 echo "→ install"; npm ci
 echo "→ build";   npm run build
+if [ "$DEMO_DIR" = skip ]; then echo "→ demo: left as it is"; else echo "→ demo"; nice -n 10 npm run --silent demo -- --out "$DEMO_DIR"; fi
 # The SimpleX core is not part of the npm package (CCB-S6-019): fetched here, before the
 # restart, never by the running bot. A no-op when this version is already in native/.
 echo "→ core";    npm run native:install

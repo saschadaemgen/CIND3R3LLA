@@ -54,6 +54,7 @@ Members can ask her for a law from the Book; some rules are withheld from them.
 
 ## See it live
 
+- [Try the Admin Panel](https://demo.cind3r3lla.com) with sample data (nothing leaves your browser)
 - [Talk to Cinderella in her demo group](https://smp2.simplexonflux.com/g#Wz6TokXY1MGT-gwznzfY0JsLLXFNVtVN9bllnh_ZDEc) (open the link in SimpleX Chat)
 - [The activity stream](https://cind3r3lla.com/en/activity): what she posts there and what members chose to publish
 - [The website](https://cind3r3lla.com)
@@ -93,7 +94,6 @@ Alpha. It runs in production, and parts of it are not finished:
 - The welcome plugin is built, but its live cases are not proven.
 - Long-term memory about individual members is not built.
 - The embeddable web component is not built; embedding works through an iframe.
-- The visitor side of the public console demo is not built.
 - GPU telemetry is not integrated.
 - SimpleX is the only chat network.
 

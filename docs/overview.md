@@ -229,9 +229,8 @@ Stated because you will hit them:
 - **Losing `MEDIA_SECRET` destroys the archive.** Originals are encrypted at rest, there is no key history, and rotating the key makes every encrypted original permanently unreadable. Back it up separately from the media it decrypts, or the encryption is decorative.
 - **Moderation enforces nothing** until you arm it. See above.
 - **Child-safety screening is a foundation, not a feature.** Storage, custody, quarantine and the provider seam are built. **No screening provider is configured**, the null provider transmits nothing, and hash matching would find known material only - never new material, and a no-match is never a statement of safety. Reporting obligations, retention periods and the point of contact are legal questions for a lawyer and are deliberately absent from the code.
-- **SimpleX is the only transport.** A chat-adapter seam exists with the bot's own domain types and an in-memory fake, and it is enforced (nothing outside the adapter may import the SDK), but its only production consumer today is the demo.
+- **SimpleX is the only transport.** A chat-adapter seam exists with the bot's own domain types and an in-memory fake, and it is enforced (nothing outside the adapter may import the SDK), but it has no production consumer today.
 - **GPU telemetry is not integrated.** The console says so in those words and claims no utilisation, temperature or VRAM figures rather than showing plausible zeroes.
-- **The public demo's backend is built and its visitor pane is not.** The hostname answers 404, which is correct until the pane exists.
 - **Migration numbers 017, 018 and 019 each exist twice.** Nothing is broken - the runner keys on the full filename - but the number is a label, not an ordinal, and no applied migration may ever be renamed.
 
 The full list of what is open, including everything carried into Season 5, is in [`docs/feature-backlog.md`](feature-backlog.md).
@@ -342,7 +341,7 @@ Details, control by control, in [`docs/security.md`](security.md).
 | Moderation ladders | Built, shipped locked in observation mode |
 | Profile generator (names, traits, surface, bio, assembly) | Built as offline tooling, no runtime caller |
 | Child-safety screening | Foundation only, no provider connected |
-| Public demo | Backend built, visitor pane not |
+| Public demo of the Admin Panel | Live, plain files in the visitor's browser |
 | GPU telemetry | Not integrated |
 | Channel bridge plugin | Built, publishing to the website per channel |
 | Human-operated agent controls, NPC scheduling | Planned |

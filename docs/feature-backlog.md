@@ -1658,10 +1658,9 @@ wrong or already handled and are recorded here with the correction rather than t
       1.1.16 to 1.1.18, with `fastify` deliberately held at major 5. **Every nested copy was checked**, not
       only the top-level one. **Class B**, the `sharp` major bump to 0.35.3 closing four libvips CVEs,
       recorded as **D-119** with each of the three call sites verified by exercising it.
-- [ ] **The demo UI is not built.** Backend, isolation guard (D-082) and session handling are. The
-      visitor-facing pane, the four guided prompts, the disclosure line and the mobile layout are not. The
-      demo hostname answers 404 by deliberate nginx configuration (D-081), which is correct until the pane
-      exists.
+- [x] **The public demo** (CCB-S6-037, D-319): the complete Admin Panel with sample data at `demo.cind3r3lla.com`,
+      plain files that run in the visitor's browser. The unfinished backend of CCB-S4-001 is removed. **Open:** the button on
+      the website, which is an order in its own repository.
 - [ ] **Thirty-nine locales carry no translated child-safety copy** and fall back to English after the
       correction. Forty locale files ship; the English source is one of them.
 - [ ] **Integer overflow to 500 on the public route.** The bounded-id fix applied to the admin media and

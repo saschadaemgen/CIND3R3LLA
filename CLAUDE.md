@@ -842,6 +842,13 @@ in one database and broken in the one beside it is not a promise.
   **Read the whole working tree and not only `main`.** 047 and 048 were allocated within an hour
   of each other by two briefings running at once, both from a highest-on-disk of 046, which is
   the same parallel-allocation failure the decision numbers already have twice.
+- `demo/` — **the public demo of the Admin Panel** (CCB-S6-037, D-319): `npm run demo -- --out <folder>` starts the REAL server and views in
+  the form a browser runs them (`engine/`, stand-ins for Node in `engine/shims/`), over an invented world (`sample/world.ts`), and writes
+  plain files. It is built by every `deploy.sh`, BEFORE the service is touched, and stops it: **a new page of the panel needs a line in
+  `demo/sample/pages.ts` and what it shows in `demo/build/seed.ts`; a new part of Node or a new package a stand-in; a new address outside an
+  answer in `demo/engine/internet.ts`; a new step that cannot really happen a line in `demo/sample/notes.ts`.** Sample data is invented and never
+  taken from a deployment. A script of the panel uses `location` and `history` by those names, or the build refuses it. It has its own
+  `demo/tsconfig.json` (`npm run typecheck`), and is outside `npm run lint` like `scripts/`.
 - `scripts/` — PGlite verification harnesses + asset/password helpers.
 - `deploy/` — `cinderella.service`, `nginx-admin.conf`, `RUNBOOK.md`, `backup.sh`.
 - Git-ignored: `.env`, `state/`, `media/`, `public/` (built assets), `dist/`.
@@ -1116,6 +1123,10 @@ approval conversation; about ten seconds. **A question she asks goes out with `a
 options and never with a state of its own, or no reply can find it; a yes about a member's own words has one door,
 `answerConsent`. A check that answers her replies to her last message (`quotedFromBot`, `quotedText`): a loose yes does
 nothing, and that is not a fault. What a stored item replies to is stored without its words (`withoutQuotedWords`).**
+`verify:demo-browser` (CCB-S6-037, D-319): the public demo in a REAL Chrome under the very headers of `deploy/nginx-demo.conf`: every page
+opened, every step of the panel pressed, every request written down, one typed word looked for in all of them. About nine minutes;
+`PART=home|character|conversation|abilities|publishing|moderation|engine|system|stream|keeps` runs one part, `DEMO=<folder>` takes a demo that is
+built already. It needs Chrome and Node 22 and is not in the offline set. How it looks is seen by using it,
 `verify:asks` (CCB-S6-047, D-312): every step that asks, collected from the pages, with and without a
 script; no window of the browser's own anywhere in the panel; the pictures of channels and groups behind the
 sign-in. **A step that needs a question gets a `Question` (`web/panel/ask.ts`), never a script of its own,

@@ -14,6 +14,9 @@ export default tseslint.config(
       'media/**',
       'state/**',
       'scripts/**',
+      // The demo of the panel (D-319) has a TypeScript project of its own (demo/tsconfig.json), which
+      // `npm run typecheck` checks too. Like the scripts it is not part of the running program.
+      'demo/**',
       'public/**',
       'assets/**',
       // The git-ignored scratch directory the standing rule sends probe scripts to. A file

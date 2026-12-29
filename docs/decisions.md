@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 317 decisions</strong> — newest first. Highest allocated: <strong>D-318</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 318 decisions</strong> — newest first. Highest allocated: <strong>D-319</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-319 | The public demo is the panel itself, as plain files, running in the visitor's browser | IMPLEMENTED |
 | D-318 | The home page shows a window of a fixed height, and her bubble never leaves the portrait | IMPLEMENTED |
 | D-317 | Pictures in the conversation look are as large as their pixels, and her answer lies at the large portrait again | IMPLEMENTED |
 | D-316 | The conversation is drawn on one axis: one distance, a line that names what comes, and the clock of the ball | IMPLEMENTED |
@@ -254,7 +255,7 @@ This has gone wrong twice.
 | D-085 | Multi-profile runtime model and state machine (design only) | PLANNED |
 | D-084 | Four actor types, four automation modes, and the invariants between them | PLANNED |
 | D-083 | A SimpleX `groupId` identifies a membership, not a group | IMPLEMENTED |
-| D-082 | The demo is gated by two independent keys that must agree | IMPLEMENTED |
+| D-082 | The demo is gated by two independent keys that must agree | Superseded by D-319 |
 | D-093 | A CCB-S3-023 violation in member-facing copy, and the toggle that broke withdrawal | IMPLEMENTED |
 | D-081 | The marketing vhost is an allowlist, and reserved names answer 404 explicitly | IMPLEMENTED |
 | D-088 | Her name is CIND3R3LLA, and the plain spelling still addresses her | IMPLEMENTED |
@@ -346,6 +347,30 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-319 - The public demo is the panel itself, as plain files, running in the visitor's browser
+
+**Status: IMPLEMENTED** (CCB-S6-037, no migration). Supersedes [D-082](#d-082--the-demo-is-gated-by-two-independent-keys-that-must-agree).
+Anybody may try the complete Admin Panel at `demo.cind3r3lla.com`, with sample data.
+
+- **The demo is static now.** There is no server process, no database on a server, no session and no upload behind it, and the old
+  backend (`src/demo/`, its seed script and its check) is removed with everything only it used.
+- **The real panel answers, not a copy of it.** The panel's own server code, its pages and its handlers are bundled for a browser
+  and run in a worker of the tab, over the sample database in that tab's memory (PGlite, which the checks have used all along).
+  **Rejected:** pages drawn once with hand-written answers for each step. There are close to 200 steps, a change has to show on every
+  other page that shows it, and each release would have needed the same work twice. **Kept from that idea:** every page of the
+  menu is also drawn when the demo is built, so the first one is there before the engine is.
+- **It follows the panel by itself.** `deploy.sh` builds it anew before anything running is touched. A page with no entry in
+  `demo/sample/pages.ts`, a page that shows nothing of its sample data, a part of Node without a stand-in, an address without a
+  sample answer or a real name in the finished files stops the build and is named.
+- **Nothing leaves the browser, and the browser holds the site to it:** the policy allows its own files and `connect-src 'none'`.
+  The one door that would have been left is the address of a page, so a page is only ever fetched as a file with a fixed name;
+  what somebody searched for or named is handed on inside the browser (`history.state`) and stands in no address.
+- **What a visitor changed stays until the tab is closed.** The list of changes is kept in the tab's own storage and played again
+  when the page is loaded anew. **Not kept over that:** files the visitor chose, which live in memory.
+- **Texts of the rules the panel marks as withheld are sample texts**, replaced before the database is read out as statements and
+  rows; the database's own files are not shipped, because they would still hold what was replaced.
+- **Known differences:** see docs/architecture.md §30.
 
 ### D-318 - The home page shows a window of a fixed height, and her bubble never leaves the portrait
 
@@ -12809,7 +12834,7 @@ publication derivation behave. Each depends on the conversation identity above.
 
 ### D-082 — The demo is gated by two independent keys that must agree
 
-**Status: IMPLEMENTED** (CCB-S4-001)
+**Status: Superseded by D-319** (CCB-S4-001). The code it describes is gone since CCB-S6-037; the entry stays as history.
 
 The public demo mints an **ordinary admin session** for an anonymous visitor at
 `POST /demo/enter`. That is the whole risk: the same session machinery that protects the
@@ -12817,7 +12842,7 @@ real console is handed out to strangers by design. It is safe only if the proces
 in can never be a production process, so the isolation is not a flag.
 
 Two independent keys, both required, checked at
-[`demoEnabled`](../src/demo/guard.ts): a `DEMO_INSTANCE` environment flag **and** a marker
+`demoEnabled` (`src/demo/guard.ts`): a `DEMO_INSTANCE` environment flag **and** a marker
 row in the database. The direction that matters is `env && !marked` — a process told it is
 the demo, pointed at a database that is not one. That is the case that would otherwise put
 a stranger in the real console, and it **refuses and logs at error**. The inverse
@@ -12831,7 +12856,7 @@ content, which is the last line of defence against seeding production.
 
 Note for whoever documents the seam next: the demo is currently the **only production
 consumer of `src/adapter/`**, via `FakeChatAdapter` in
-[`routes.ts`](../src/demo/routes.ts). The seam otherwise has no production caller.
+`routes.ts`. The seam otherwise has no production caller.
 
 ### D-093 — A CCB-S3-023 violation in member-facing copy, and the toggle that broke withdrawal
 

@@ -19,8 +19,8 @@ had. It was read against the code and it is **substantially still correct**: eve
 stated once so a reader knows what they are holding.
 
 **This is a specification, not a description.** `ChatAdapter` has exactly **one implementation
-today, `FakeChatAdapter`**, and its only consumers are the demo routes and two harnesses
-(`verify:adapter-fake`, `verify:adapter-seam`). Production does not go through the interface: the bot
+today, `FakeChatAdapter`**, and its only consumers are two harnesses
+(`verify:adapter-fake`, `verify:adapter-seam`); the demo routes that used it are gone (CCB-S6-037). Production does not go through the interface: the bot
 drives the SDK directly inside `src/bot/`, and what it shares with the seam is `src/adapter/types.ts`,
 the **domain types**, which capture, parse, consent, moderation, erasure and onboarding all import.
 That is not drift. **D-078 shipped Phase A only and deferred B and C**, and Phase A was always the

@@ -2179,3 +2179,16 @@ under the same rules as the others: nothing for a group of fewer than five, no i
   2 MB bound, and is cleaned like every other picture before it is served. A post under an evidence hold is left alone.
 - **The reading sheet** shows the words of the post's own card, which passes the same publication gate as the page; the markup is
   the server's own escaped rendering. Its links open in a new tab that learns nothing of the page.
+
+## The public demo (CCB-S6-037, D-319)
+
+- **There is nothing behind it.** Plain files from a folder of their own, handed out by nginx: no process, no database, no key, no
+  upload, no way to the panel, the archive or the model server. Each visitor has their own copy, in their own tab.
+- **No connection, enforced by the browser.** `connect-src 'none'`, `form-action 'none'`, scripts and frames only from the site itself, with
+  `'wasm-unsafe-eval'` as the one addition, which allows compiled code of the site's own and no text as code. No cookie. Not indexed.
+  It cannot be framed by another site.
+- **What reaches the web server** is the name of the file a page is fetched as, one of a fixed list. Nothing a visitor typed, chose or
+  made is in it. `verify:demo-browser` types one word everywhere and looks for it in every request.
+- **Sample data is written for the demo** (`demo/sample/world.ts`) and never taken from a deployment. `demo/build/search.ts` searches the finished
+  files for names, addresses, keys and the withheld rule texts of the migrations, and stops the build on a find. The one real name it
+  allows is the copyright line and the link to the source, which the panel prints on every page.
