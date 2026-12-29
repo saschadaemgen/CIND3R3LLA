@@ -322,7 +322,7 @@ Evidence:
 
 - `parseGroupMessage` discards every non-group item (`src/capture/message.ts:119-123`), so no direct/DM message ever reaches consent handling.
 - A grep of `src/` finds no member-support scope, no `directRcv` handling, and no direct-contact message path (the only `src/` hit for any of these terms is `createAddress: false`). The only `contactConnected`/`contactDeletedByContact` handlers are the SDK's own log lines (`node_modules/simplex-chat/src/bot.ts:143-148`); the bot deliberately creates no contact address (`createAddress: false`, `src/bot/client.ts:92`).
-- The confirmation reply is sent with `apiSendTextReply(msg.raw, text)` (`src/consent/commands.ts:63`), where `msg.raw` is the original **group** chat item. So the `/publish` / `/unpublish` acknowledgements (`PUBLISH_REPLY`, `UNPUBLISH_REPLY`, `FAILURE_REPLY`; `src/consent/commands.ts:26`, `32`, `38`) are posted **into the group, visibly to everyone** — they are not private DMs.
+- The confirmation reply is sent with `apiSendTextReply(msg.raw, text)` (`src/consent/commands.ts:63`), where `msg.raw` is the original **group** chat item. So the `/publish` / `/unpublish` acknowledgements (`UNPUBLISH_REPLY`, `FAILURE_REPLY` in `src/consent/commands.ts`, and since CCB-S6-056 the question `/publish` asks) are posted **into the group, visibly to everyone** — they are not private DMs.
 
 > Divergence, explicit: outline says a private per-member support channel is the mechanism; the code has **no private per-member channel at all**. Consent is entirely group-scoped, and even the consent confirmations are public group replies. Treat "member-support / private DM" as _planned / not yet implemented_.
 
@@ -1136,3 +1136,10 @@ Read in the core's source (v7.1.5, the same on 7.2.0) and tried on the real one.
   `DragGesture`). Desktop has no swipe (`if (appPlatform.isDesktop ...) Modifier`): right-click, and "Reply" is the first entry. A bot's
   message is like any other.
 - **The first message of a direct chat** goes out with the invitation and has no number here; its question is known by its words.
+
+## Legal links on the public pages (CCB-S6-056, D-320)
+
+Every public page answers with a line of up to three links when it is opened by itself. A request with `Sec-Fetch-Dest: iframe` (or `frame`,
+`embed`, `object`) gets the page without it, so nothing changes inside a website's frame and the heights reported there stay what they were.
+Where the header is missing the line is in the page and a script removes it when the page is framed. The answer names `Sec-Fetch-Dest` in
+`Vary`. `GET` on an address that does not exist answers a browser with a small page; anything else gets the word or the JSON as before.

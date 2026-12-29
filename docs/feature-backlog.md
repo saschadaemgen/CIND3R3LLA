@@ -29,7 +29,7 @@ survives only in historical task labels and in-code comments).
 - [x] **`/publish` / `/unpublish`** parsed as exact ASCII commands and recorded against the **stable member id** (never the display name); commands are treated as control messages and are **not** persisted as archive content. See `parseConsentCommand` in [`src/consent/commands.ts:19`](../src/consent/commands.ts), consent-command detection at [`src/capture/handler.ts:102`](../src/capture/handler.ts), and dispatch through the `onCommand` hook at [`src/capture/handler.ts:125`](../src/capture/handler.ts).
 - [x] **Derived publish state** — publication is computed, never a stored flag, by the `message_publish_state` / `published_messages` views. A row publishes only when it is not admin-`deleted`, not `group_deleted`, `moderation_state <> 'rejected'`, the sender has an unrevoked `consent` row, and `sent_at >= opted_in_at` (forward-only). Introduced in [`migrations/002_consent.sql`](../migrations/002_consent.sql), then recreated to add the moderation gate in [`migrations/004_moderation.sql`](../migrations/004_moderation.sql) and the `group_deleted` split in [`migrations/005_deletion_provenance.sql`](../migrations/005_deletion_provenance.sql).
 - [x] **Deletion provenance split** — `group_deleted` (set only by in-group deletion, never clearable from the console) is separated from admin `deleted`, so an operator can never undelete a member's group deletion back into publication. See [`migrations/005_deletion_provenance.sql`](../migrations/005_deletion_provenance.sql).
-- [x] **Consent-first welcome / notice** — the verbatim group welcome (`WELCOME_MESSAGE` at [`src/consent/commands.ts:48`](../src/consent/commands.ts)) and the `/publish` / `/unpublish` confirmation replies (`PUBLISH_REPLY` [`:26`](../src/consent/commands.ts), `UNPUBLISH_REPLY` [`:32`](../src/consent/commands.ts)) live in [`src/consent/commands.ts`](../src/consent/commands.ts).
+- [x] **Consent-first welcome / notice** — the verbatim group welcome (`WELCOME_MESSAGE` at [`src/consent/commands.ts:48`](../src/consent/commands.ts)) and the `/publish` / `/unpublish` confirmation replies (`UNPUBLISH_REPLY`; `/publish` asks the engine's question since CCB-S6-056) live in [`src/consent/commands.ts`](../src/consent/commands.ts).
 
 ### Admin console — dashboard, messages + takedown, consent, settings, embeds
 
@@ -1037,8 +1037,7 @@ would settle the next one, and is a privacy decision of its own.
 
 - **Only the seamless view shows them**; the standalone pages have no avatar column.
 - **A changed or removed profile picture is followed at the member's next message.**
-- **A repeated /publish by a publishing member moves their start date** and takes earlier posts
-  off the stream. This predates the briefing and deserves its own decision.
+- A repeated /publish moved the start date until CCB-S6-023. Since CCB-S6-056 it asks for what is missing and moves nothing.
 
 ## The stream's movement (CCB-S6-007, D-272): what it leaves
 
@@ -2335,3 +2334,10 @@ has the same problem in the other direction (it suggests video channels).
   questions could go into the database.
 - **A message typed long ago on a phone that was offline** counts as sent when the phone came back. Nothing in SimpleX says more.
 - **The hint is given only when nobody else has written since the question.** In a busy group somebody who does not know it is not told.
+
+## The whole question at consent (CCB-S6-056, D-320): what it leaves
+
+- [ ] **The operator enters the addresses** on Publishing, Consent, Legal pages. Until then no question carries one and Home says that the
+  legal notice is missing.
+- **Restoring hidden words** makes them public again and asks first, but its question carries no address: it is no new consent.
+- **Not seen:** the private notice in a real member's app, a real phone, Firefox and Safari.

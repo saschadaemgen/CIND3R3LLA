@@ -33,6 +33,7 @@ function stateTag(): SafeHtml {
 export function registerHome(app: FastifyInstance, ctx: ViewContext): void {
   app.get('/home', async (req, reply) => {
     const { lines, stats } = await readAttention(ctx.db, {
+      legalPages: ctx.interaction.get().legalPages,
       fileAlertHours: ctx.settings.get().fileAlertHours,
       backupStatusPath: ctx.cfg.backupStatusPath,
     });

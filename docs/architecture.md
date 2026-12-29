@@ -5084,3 +5084,21 @@ that stand in a public stream.
 - **Songs** go through `MusicOps.inReplyTo`; of the two messages of a song without a cover the first is the reply. The first message of
   a recital is one too.
 - **Checks.** `verify:replies`, in both languages, through the parser, the engine and the approval conversation.
+
+## The whole question at consent, and the legal pages (CCB-S6-056, D-320)
+
+- **One way.** `InteractionEngine.askToPublish` is the question about publishing. "Publish me" reaches it from the dispatch and `/publish` from
+  `makeConsentHandler` through `askToPublishAfterSlash`; `Asked.bySlash` carries which, for the journal. The answer has the one door it had
+  (`answerConsent`, D-315). `answerToHerQuestion` lets a reply to such a question through where the policy or the switch for plain
+  language keeps everything else out; `src/index.ts` asks it only when the policy refused.
+- **`interaction/legal-pages.ts`** (pure) holds the six addresses (`legalPages` in the interaction settings, shared by all bots), the line for
+  the chat, and the question about one's own data with its answer. `ReplyOptions.privacy` puts the line last under a reply; the approval
+  conversation, the notices and the command handler use `withPrivacyLine`. `withoutHowLines` takes it out of what she is shown again (D-180).
+- **`web/front/legal-links.ts`** runs as an `onSend` hook over every answer to somebody who has not signed in, and over the public pages for
+  everybody. It puts one line after `<body>`, with the page's own nonce and in the page's language. An error that would be a bare word or
+  a line of JSON becomes a page when a browser asked for one (`Accept: text/html`); a script keeps what it had.
+- **`consent/picture-hint.ts`** is called after a message is stored and is not waited for. `claimPictureHint` takes the one notice in one statement:
+  publishing, no picture agreed, never asked, and this very post public.
+- **The letter** is drawn in `talk-css.ts`, `seamless.ts`, `full-view-client.ts` and `slideshow-client.ts`.
+- **Checks.** `verify:whole-question` (every way and state, with and without approval, the notice, the panel, every public route) and
+  `verify:legal-browser` (where the links and the letter stand, in a real Chrome).

@@ -23,8 +23,8 @@ here for five seasons; every other reference in the tree says SimpleGo).
 ## The one rule: consent-first
 
 **Nothing a member posts appears on the public archive unless that member opted
-in** — by sending `/publish`, or by asking her in plain language and confirming
-when she asks back (CCB-S3-002; both routes share one write path, and consent is
+in** — by sending `/publish` or asking her in plain language, and saying yes when she asks
+back (CCB-S6-056: one question for both, naming name, picture and reactions; consent is
 always first-person). This is the product's legal backbone. Publication is _derived_
 (never a stale flag) from the `consent` table, `sent_at` (forward-only from
 opt-in), `deleted`/`group_deleted`, `moderation_state`, and the `consent_gaps` a
@@ -823,7 +823,8 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **103**, a conversation goes by replies (D-315), so the next is 104;
+  (the highest on disk is currently **104**, who was asked about their picture (D-320), so the next is 105;
+  103, a conversation goes by replies (D-315);
   102, a channel goes into a group by a switch (D-313);
   101, which membership was a channel (D-311);
   100, a channel's picture and link (D-309);
@@ -1113,6 +1114,12 @@ carries `data-of`, or it stays when its post is withdrawn. A change of the list 
 using it. Its `dock` and `large` parts (CCB-S6-054, D-317) compare the centre of the opening in her bubble with the portrait's
 and hold the channel pictures and fans to their sizes. Its `scene` part (CCB-S6-055) samples her exchange every 50 ms while it
 changes and is red on the code before,
+`verify:whole-question` (CCB-S6-056, D-320): every way of agreeing in every state, with and without approval, what is asked and
+what is public after it, the one private notice, the Legal pages section, and every public route for its links; about ten seconds.
+**`/publish` asks through `askToPublish` and records nothing itself; whatever asks for consent sets `privacy: true` or uses
+`withPrivacyLine`. A new public page needs nothing: `web/front/legal-links.ts` puts the links into every answer.**
+`npm run verify:legal-browser` looks for the links at two widths and in a frame, and measures the letter without a picture; `PART=letters`
+runs a part; it needs Chrome and Node 22 and is not in the offline set,
 `npm run verify:window-browser` (CCB-S6-055, D-318): the window of a home page in a REAL Chrome, its heights, one line round it,
 one post whole in the middle, what it waits for, a new and a withdrawn post, reading a post whole, `head=1`, a channel's sign
 standing once and a small picture that arrives. It needs Chrome and Node 22 and is not in the offline set. **The window's heights

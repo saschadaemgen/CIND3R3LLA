@@ -2194,3 +2194,14 @@ under the same rules as the others: nothing for a group of fewer than five, no i
 - **Sample data is written for the demo** (`demo/sample/world.ts`) and never taken from a deployment. `demo/build/search.ts` searches the finished
   files for names, addresses, keys and the withheld rule texts of the migrations, and stops the build on a find. The one real name it
   allows is the copyright line and the link to the source, which the panel prints on every page.
+
+## What a yes covers, and where the rules stand (CCB-S6-056, D-320)
+
+- **Nothing is recorded by a command that agrees.** Before the yes there is no consent row, no request and no picture. A question nobody
+  answers ends after an hour and leaves nothing behind.
+- **`consent.picture_asked_at`** is a time and no permission: every read of a picture checks `picture_consented_at`. It is written only for members
+  who publish; about anybody else nothing is stored.
+- **The private notice** goes to a direct chat or the member's own support thread, never into the group, and once.
+- **The addresses of the legal pages** are https only and at most 200 characters; anything else is refused and not shortened. They are set by the
+  operator alone, escaped on the page, opened with `noopener`, and this program never calls them.
+- **The policy of the public pages is unchanged**: the line brings its style, and where it is needed its script, under the page's own nonce.

@@ -38,6 +38,7 @@ import { SettingsService } from '../../src/settings/service.js';
 import { SecurityService } from '../../src/security/settings.js';
 import { PluginService } from '../../src/plugins/service.js';
 import { ArchiveService, DEFAULT_ARCHIVE } from '../../src/archive/settings.js';
+import { InteractionService } from '../../src/interaction/settings.js';
 import type { AdminConfig, Config } from '../../src/config.js';
 import { setLogLevel } from '../../src/log.js';
 import { tempDir } from './temp.js';
@@ -69,6 +70,7 @@ export interface Stage {
   pg: PGlite;
   db: Queryable;
   archive: ArchiveService;
+  interaction: InteractionService;
   mediaRoot: string;
   musicRoot: string;
   /** The one track of the library. It is in no playlist until a check puts it in one. */
@@ -388,7 +390,9 @@ export async function buildStage(opts: StageOptions = {}): Promise<Stage> {
     logLevel: 'error',
   } as Config;
   registerNav();
+  const interaction = await InteractionService.load(db);
   const app = buildServer({
+    interaction,
     db,
     adminCfg,
     cfg,
@@ -405,6 +409,7 @@ export async function buildStage(opts: StageOptions = {}): Promise<Stage> {
     pg,
     db,
     archive,
+    interaction,
     mediaRoot,
     musicRoot,
     trackId: Number(track.rows[0]?.id),

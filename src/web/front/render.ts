@@ -1149,7 +1149,7 @@ export function renderEmbedPage(ctx: RenderContext): string {
             data-page-size="${ctx.cursorPageSize}"
             data-window-cap="${ctx.windowCap}"
           >
-            <div id="stream-top-spacer" style="height: 0"></div>
+            <div id="stream-top-spacer"></div>
             <div id="stream-top-sentinel" aria-hidden="true"></div>
             ${region}
             <div id="stream-bottom-sentinel" aria-hidden="true"></div>

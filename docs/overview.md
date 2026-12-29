@@ -58,7 +58,7 @@ She is one identity with capabilities, not a bag of features: the archive is the
 
 The product's legal backbone, and the one rule nothing may bend: **nothing a member posts appears publicly unless that member opted in.**
 
-Two gates always apply. The community enables publication, and each member opts in for themselves - by sending `/publish`, or by asking her in plain language and confirming when she asks back. Both routes share one write path and consent is always first-person.
+Two gates always apply. The community enables publication, and each member opts in for themselves - by sending `/publish` or asking her in plain language, and saying yes when she asks back. Both routes share one write path and consent is always first-person.
 
 Publication state is **derived, never a stored flag**. It is computed from the consent table, the message timestamp (forward-only from opt-in), deletion state, moderation state, and the gaps a hide/restore cycle leaves behind. There is no column anybody can flip to publish something retroactively.
 

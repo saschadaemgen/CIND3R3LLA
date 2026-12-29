@@ -125,7 +125,7 @@ export async function seed(folder: string): Promise<Seeded> {
   await SettingsService.load(db, 'info');
   const interaction = await InteractionService.load(db);
   const words = interaction.get();
-  await interaction.save({ ...words, archiveUrl: W.ORIGIN, projectUrl: 'https://example.org/project', siteUrl: 'https://example.org', runFacts: { bot: 'On a small computer in the back room of the café.', model: '', hardware: 'One graphics card with 24 GB.' } }, ACTOR);
+  await interaction.save({ ...words, archiveUrl: W.ORIGIN, projectUrl: 'https://example.org/project', siteUrl: 'https://example.org', runFacts: { bot: 'On a small computer in the back room of the café.', model: '', hardware: 'One graphics card with 24 GB.' }, legalPages: { notice: 'https://example.org/legal-notice', noticeDe: '', privacy: 'https://example.org/privacy', privacyDe: 'https://example.org/datenschutz', disclaimer: 'https://example.org/disclaimer', disclaimerDe: '' } }, ACTOR);
   const archive = await ArchiveService.load(db);
   await archive.save({ ...DEFAULT_ARCHIVE, publishBotMessages: true, categories: { ...DEFAULT_ARCHIVE.categories, conversation: true, music: true, bridge: true } }, ACTOR);
   const plugins = await PluginService.load(db);

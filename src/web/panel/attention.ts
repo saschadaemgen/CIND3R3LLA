@@ -16,6 +16,7 @@ import { captureRoomState } from '../../capture/room-service.js';
 import { conflictsOf } from '../../capture/rooms.js';
 import { STATE_WORDS } from '../../capture/channel-state.js';
 import { channelsInTrouble } from '../../plugins/channel-bridge/membership.js';
+import { legalAddress, type LegalPages } from '../../interaction/legal-pages.js';
 import { unknownScopeCount } from '../../capture/scope-diagnostics.js';
 import { recentMediaFailures } from '../../media/failures.js';
 import { status } from '../status.js';
@@ -83,7 +84,7 @@ function firstWords(message: string): string {
 
 export async function readAttention(
   db: Queryable,
-  opts: { fileAlertHours: number; backupStatusPath: string; now?: number },
+  opts: { fileAlertHours: number; backupStatusPath: string; legalPages: LegalPages; now?: number },
 ): Promise<Attention> {
   const now = opts.now ?? Date.now();
   const [stats, waiting, reports, quarantine, backup] = await Promise.all([
@@ -96,6 +97,10 @@ export async function readAttention(
     ),
     readBackupStatus(opts.backupStatusPath),
   ]);
+  const streams =
+    legalAddress(opts.legalPages, 'notice', 'de') === ''
+      ? Number((await db.query<{ n: string }>('SELECT count(*) AS n FROM embed_instances')).rows[0]?.n ?? 0)
+      : 0;
   const quarantined = Number(quarantine.rows[0]?.n ?? 0);
 
   const lines: AttentionLine[] = [];
@@ -134,6 +139,15 @@ export async function readAttention(
       text: 'A screening match or an escalated report. Served to nobody until it is settled.',
       href: '/publishing/media-safety#quarantine',
       action: 'Open',
+    });
+  }
+  if (streams > 0) {
+    lines.push({
+      id: 'legal-notice',
+      title: 'The legal notice of the public pages is missing',
+      text: 'Whoever opens a stream or a post by its own address finds nobody who answers for it.',
+      href: '/publishing/consent#legal-pages',
+      action: 'Enter the address',
     });
   }
   const fileTrouble = stats.mediaFailed + stats.mediaAtRisk;

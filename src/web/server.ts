@@ -27,7 +27,6 @@ import { status } from './status.js';
 import { log } from '../log.js';
 import { GlobalRateLimiter, LoginRateLimiter } from './auth.js';
 import {
-  escapeHtml,
   html,
   page,
   wordmark,
@@ -61,6 +60,7 @@ import { registerAuthRoutes, STEP_UP_WINDOW_MS } from './security/routes.js';
 import { countCredentials } from '../db/webauthn.js';
 import { SessionStore, csrfOk, readSession, type AuthedSession } from './session.js';
 import { registerPublicEmbed, isPublicFront } from './front/embed.js';
+import { plainPage, withLegalLinks } from './front/legal-links.js';
 import { countOpenReports } from '../db/reports.js';
 import { countPendingRequests } from '../db/publication.js';
 
@@ -151,7 +151,7 @@ const LOOPBACK = /^(?:127\.|::1$|::ffff:127\.)/;
 /** One plain page for a failure, for a browser. Everything else is told the same as JSON. */
 function failurePage(line: string, front: boolean): string {
   // On the public front only the sentence: it may stand in the frame of somebody's website.
-  if (front) return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Not available</title><p>${escapeHtml(line)}</p></html>`;
+  if (front) return plainPage(line);
   return page({
     title: 'That did not work',
     chrome: false,
@@ -328,6 +328,13 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       return out;
     }
     return payload;
+  });
+
+  // Legal notice, privacy and disclaimer, wherever somebody is who has not signed in.
+  app.addHook('onSend', async (req, reply, payload) => {
+    const front = isPublicFront(req.url.split('?')[0] ?? req.url);
+    if (typeof payload !== 'string' || (req.session && !front)) return payload;
+    return withLegalLinks(req, reply, payload, interaction.get().legalPages);
   });
 
   // What a form is answered with says it on the page and not in the address (CCB-S6-040), and
