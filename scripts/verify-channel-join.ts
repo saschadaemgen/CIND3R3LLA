@@ -226,7 +226,7 @@ async function main(): Promise<void> {
   check(
     '  and the id passed to connect is the one prepare returned',
     joinBlock.includes('const groupId = await host.runtime.prepareGroupFromLink') &&
-      joinBlock.includes('startConnecting(ready, botProfileId, groupId, hooks)') &&
+      /startConnecting\(ready, botProfileId, groupId, /.test(joinBlock) &&
       actions.includes('connectPreparedGroup(simplexUserId, groupId)'),
   );
   check(
@@ -236,7 +236,7 @@ async function main(): Promise<void> {
 
   check(
     '  and every argument comes from the plan, not from the pasted text',
-    joinBlock.includes('prepared,') && joinBlock.includes('answer.groupSLinkData_'),
+    joinBlock.includes('plan.prepared,') && joinBlock.includes('plan.open.groupSLinkData_'),
   );
   check(
     '  including direct, read from the link rather than assumed (D-200)',
@@ -263,7 +263,7 @@ async function main(): Promise<void> {
   );
   check(
     '  the refusal names the group so the operator can tell what he pasted',
-    /That is a group link\$\{named \? ` for "\$\{named\}"` : ''\}/.test(actions),
+    /That is a group link\$\{profile \? ` for "\$\{profile\.displayName\}"` : ''\}/.test(actions),
   );
   check(
     '  and says where a group IS joined, which a bare refusal does not',

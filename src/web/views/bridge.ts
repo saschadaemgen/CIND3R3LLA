@@ -644,7 +644,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       try {
         picture = `data:image/jpeg;base64,${(await cleanPicture(read.bytes)).toString('base64')}`;
       } catch (err) {
-        log.warn(`Channel bridge: the picture behind a link cannot be read, its first letter stands there (${err instanceof Error ? err.message : String(err)}).`);
+        log.warn(`Channel bridge: the picture behind a link cannot be read, its first letter stands there (${describeChatError(err)}).`);
       }
     }
     const before = [
