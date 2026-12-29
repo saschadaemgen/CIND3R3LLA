@@ -61,6 +61,10 @@ function state(box){return box.getAttribute('data-state');}
 function fail(box){box.setAttribute('data-state','failed');var bar=box.querySelector('.bar');if(bar)bar.parentNode.removeChild(bar);var note=box.querySelector('.note');if(note)note.textContent=box.getAttribute('data-failed');}
 function swap(box,next){
   var spare=box.nextElementSibling,button=next.nextElementSibling;
+  /* A channel's picture is as large as its own pixels, which are only known now that it is here:
+     its box takes that size at once, a small one is not left standing large (CCB-S6-055). */
+  var had=box.querySelector('.sizer'),has=next.querySelector('.sizer');
+  if(had&&has&&box.closest('.st-ch')){['width','height','viewBox'].forEach(function(a){had.setAttribute(a,has.getAttribute(a));});box.classList.toggle('tall',next.classList.contains('tall'));}
   Array.prototype.slice.call(next.children).forEach(function(node){
     if(node.classList.contains('sizer')||node.classList.contains('soft'))return;
     node.classList.add('fade');
