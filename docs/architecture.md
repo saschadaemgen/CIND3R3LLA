@@ -5032,11 +5032,20 @@ asks: the setting, or `?look=new`. The full view, the slideshow, sharing, report
 draws the signs, the waves and the clock marks and reads a channel's colour and a round picture; `talk-scene.ts` runs the clock of
 the ball and the tear; both only where there is a portrait. `decorateItems` puts `source`, `tint` and `round` on the posts. Routes
 `GET /embed/:id/portrait/:n` and `/avatar?size=mid`; the panel's `POST /embeds/:id/portraits` (nginx lets the body through).
-The teaser reads fourteen posts and shows six; it no longer runs by itself.
+The teaser reads up to thirty posts and runs through the newest twelve (CCB-S6-055, below).
 
 **Sizes (CCB-S6-054, D-317).** `MediaFrame.own` holds the real pixels of a picture or a video; `announced()` in `talk.ts` sizes a
-channel's box from it (at most 860 by 720, round 560), except in the teaser. A fan's pictures are sized in container units in
+channel's box from it (at most 860 by 720, round 560; in the window of a home page 600 by 330). A fan's pictures are sized in container units in
 `talk-css.ts`.
+
+**The window of a home page (CCB-S6-055, D-318).** `view=teaser` of this look is `talk-window.ts`: head, posts and foot around
+the SAME list, run by the same client. The window never moves a post in the document; the order is a CSS `order`, the track is
+translated, and `settle()` tells it about every change of the list, so a withdrawn post leaves in the same turn. A post that does
+not fit between the soft edges gets a smaller picture, then words cut at a line with a button, and as a last resort is shown
+smaller. "Read all of it" opens the full view as a reading sheet (`full-view-client.ts`, `readShow`): it asks for the post's card
+and shows its words, so the sheet shows nothing the card does not. Her large scene changes inside one bubble that stays at the
+portrait (`next()`, `dots()`, `answer()` in `talk-client.ts`). `media/video-stills.ts` renews, once, the small stills of videos
+that stand in a public stream.
 `capture/group-size.ts` also counts the bots (own ones by their member id from every record of the room, others by
 `memberProfile.peerType`).
 

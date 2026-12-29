@@ -27,6 +27,7 @@ import { ARRIVE_CSS } from './arrive.js';
 import { FOOT_CSS } from './message-text.js';
 import { PLAYER_CSS } from './player.js';
 import { SIZE_CSS } from './group-size.js';
+import { WINDOW_CSS } from './talk-window.js';
 
 /**
  * The picture is cut out by the same kind of mask as the space around it, in a box that lies whole
@@ -198,6 +199,8 @@ html:not(.js) .acts{position:static;justify-content:center;opacity:1;pointer-eve
 /* A channel announces from the middle: its sign, a quiet sound beside it, the time, its words. */
 const CHANNEL = `.st-ch{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center}
 .st-ch h3{margin:0}
+/* A further post of the same channel begins with its time: the sign stands at the first. */
+.items>li:not(.cut) .st-ch>.ch-top{display:none}.items>li:not(.cut) .st-ch>.by{margin-top:0}
 .st-ch>.ch-top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:22px;width:min(100%,760px)}
 .wv{display:block;height:44px;overflow:hidden;color:var(--t)}.wv svg{display:block}.wv.l{transform:scaleX(-1)}
 .sign{display:block;box-sizing:border-box;width:96px;height:96px;overflow:hidden;border:5px solid var(--t);border-radius:50%;background:#05060d}
@@ -213,7 +216,7 @@ html.js .st-ch.long .tx:not(.all)>.body{display:-webkit-box;-webkit-box-orient:v
 .st-ch .mbox{max-width:min(860px,100%);margin:0}.st-ch img.media{max-width:min(860px,100%);height:auto}
 .st-ch .st-seg .mbox>.sizer{max-height:720px}
 .st-ch.round .mbox{max-width:min(560px,100%)}.st-ch.round .mbox,.st-ch.round .mbox img,.st-ch.round .mbox a{border-radius:50%}
-.st-ch .video-card{max-width:860px}.st-ch .links{text-align:center}
+.st-ch .video-card{max-width:860px}.item .video-card.small-still{max-width:660px;margin-inline:auto}.st-ch .links{text-align:center}
 .ch-foot:not(:empty){margin-top:22px}`;
 
 /* Midnight: the clock, the words, the three. */
@@ -242,8 +245,9 @@ const NIGHT = `.st-mid{display:flex;flex-direction:column;align-items:center;tex
 const NOW = `#stage{position:relative}
 .st-now{--D:340px;--room:0px;position:relative;display:grid;grid-template-columns:minmax(0,1fr) var(--D);align-items:end;width:min(1060px,100% - 2*max(0px,var(--D)*.3 - var(--room)));margin:0 auto;padding:56px 0 84px}
 .v-page .st-now{--room:24px}.room .st-now{--room:60px}
-.talk{position:relative;z-index:6;grid-column:1;grid-row:1;display:flex;flex-direction:column;align-items:flex-start;gap:58px;min-width:0;padding-bottom:calc(var(--D)*.306)}
+.talk{position:relative;z-index:6;grid-column:1;grid-row:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:58px;min-width:0;padding-bottom:calc(var(--D)*.306)}
 .talk .st-m{--u:1.7px;max-width:100%;margin-left:calc(14.2*var(--u))}
+.talk .moving .st-txt{overflow:hidden}
 .talk .st-m.her{--u:1.9px;align-self:flex-end;max-width:calc(100% + var(--D)*.62);margin:0 calc(var(--D)*-.62) 0 0}.talk .st-m.her.much{--u:1.6px}
 .talk .her .st-txt{padding-right:calc(var(--D)*.72);font-weight:600;letter-spacing:-.01em}.talk .her .st-txt>*{max-width:560px}
 .talk .her.much .st-txt{font-weight:500;letter-spacing:0}
@@ -298,6 +302,9 @@ html:not(.js) .cdt{display:none}
 const TOP = `.own-head{position:relative;padding-top:44px}.theme-toggle{position:absolute;right:0;top:14px;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--bubble);color:var(--fg)}.theme-toggle svg{width:20px;height:20px}.theme-toggle .sun,[data-theme=dark] .theme-toggle .moon{display:none}[data-theme=dark] .theme-toggle .sun{display:block}
 .head{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:72px;align-items:end;padding-top:64px}.head.single{grid-template-columns:minmax(0,1fr);padding-top:52px}
 .head .in{min-width:0}.head h1{margin:10px 0 18px;font-size:clamp(44px,5.2vw,72px);line-height:1;letter-spacing:-.03em;overflow-wrap:anywhere}.head .in>p{margin:0 0 6px;font-size:20px;line-height:1.5;text-wrap:pretty}
+/* head=1: from 1000 px of content the bars stand right of the page's own heading, in one row. */
+.head-row{container:headrow/inline-size}
+@container headrow (min-width:1000px){.head.beside{grid-template-columns:minmax(0,5fr) minmax(0,7fr);column-gap:72px;align-content:end;height:240px;padding-top:0}.head.beside>*{grid-column:2}}
 .live{display:inline-flex;align-items:center;gap:9px;font-size:17px;font-weight:700}.live i{width:10px;height:10px;border-radius:50%;background:#2fbf71}
 ${SIZE_CSS}
 .size{--muted:var(--quiet);font-size:18px;line-height:28px}.size b{font-family:inherit;font-size:1em;line-height:inherit;color:var(--fg)}
@@ -365,36 +372,22 @@ const LIST = `#stream-list{--gap:84px;--over:17px;position:relative;display:flow
 .stream-status button{min-height:44px;padding:0 20px;background:var(--bubble);color:var(--fg);font-weight:700}.report-ok{margin:24px 0 0;padding:14px 18px;background:var(--bubble);clip-path:var(--cut)}
 .gone{pointer-events:none}`;
 
-/* The teaser stands in a column of a page: six whole posts, small, and nothing moves by itself.
-   The room under the last one is for a website that fades the frame's lower edge. */
-const MINI = `.v-teaser #stream-list{--gap:56px;--over:13px;padding:22px 0 48px}
-.v-teaser .song .plr-seek,.v-teaser .song .plr-time,.v-teaser .song a.plr-btn{display:none}
-.v-teaser .st-m{--u:1.18px}.v-teaser .turn{width:min(394px,calc(100% - 44px))}
-.v-teaser .turn.pair>.st-m{margin-right:44px}.v-teaser .turn.pair>.st-m.her{margin:0 0 0 44px}
-.v-teaser .ln{gap:16px;font-size:15px}.v-teaser .ln img,.v-teaser .ln .ini{width:28px;height:28px}.v-teaser .ln b{font-size:16px}.v-teaser .ln small{font-size:15px}.v-teaser .ln .horn svg{width:22px;height:22px}
-.v-teaser .fan{padding:24px 0 20px}.v-teaser .fan .p{width:106px;height:136px;margin:0 -12px}
-.v-teaser .item .song{width:330px;gap:16px;padding:6px 2px}.v-teaser .item .song-cover{width:72px;height:98px}.v-teaser .item .song-title{font-size:18px}.v-teaser .song .eq{display:none}.v-teaser .song button.plr-btn.plain{display:none}
-.v-teaser .st-seg .mbox.tall>.sizer{max-height:380px}
-.v-teaser .st-ch .mbox,.v-teaser .st-ch img.media{max-width:min(420px,100%)}.v-teaser .st-ch .video-card{max-width:660px}
-.v-teaser .st-ch>.ch-top{gap:14px}.v-teaser .wv{height:29px}.v-teaser .wv svg{width:151.5%;transform:scale(.66);transform-origin:0 0}
-.v-teaser .sign{width:60px;height:60px;border-width:4px}.v-teaser .sign .ini{font-size:26px}
-.v-teaser .st-ch .by{margin-top:10px;font-size:15px}.v-teaser .st-ch .tx{max-width:520px;margin-top:10px;font-size:16px}
-html.js.v-teaser .st-ch.long .tx:not(.all)>.body{-webkit-line-clamp:3}
-.v-teaser .st-ch .more{margin-top:6px;font-size:15px}.v-teaser .st-ch>.st-seg{margin-top:14px}.v-teaser .st-ch .st-seg .mbox>.sizer{max-height:170px}.v-teaser .ch-foot{display:none}
-.v-teaser .acts{left:auto;right:0;bottom:auto;top:calc(100% + 4px)}.v-teaser .her .acts{right:auto;left:0}.v-teaser .acts summary{width:34px;height:34px}.v-teaser .st-ch .acts{left:50%;right:auto;top:calc(100% + 4px)}`;
-
 /* Under this the actions of a bubble stand below it, under 1000 px the portrait is smaller, and
    at 820 and less it is a phone. The widths are the frame's own. */
 const NARROW = `/* A row of boxes that has to fit: the website's own column is a little over a thousand wide. */
 @media (max-width:1180px){.box{gap:10px;padding-left:14px;font-size:17px}.box .ch{width:40px}.st-bar,.boxes{gap:9px}.show-start{padding:0 18px 0 14px}.find{min-width:110px;padding:0 14px}}
 @media (max-width:999px){.st-now{--D:270px}.talk .st-m.her{--u:1.6px}.talk .st-m.her.much{--u:1.45px}
-.st-mid h2{font-size:56px}}
+.st-mid h2{font-size:56px}
+/* Beside the narrower portrait the bars of what is playing give way first, and a title takes a
+   second line instead of being cut to its first letters (CCB-S6-055). */
+.air{gap:14px}.air p{flex:1 1 13em}.air .eq{flex:0 1000 92px;min-width:0;overflow:hidden}
+.air p b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}}
 @media (max-width:920px){.acts{left:auto;right:0;bottom:auto;top:calc(100% + 4px);transform:none}.her .acts{right:auto;left:0;transform:none}.acts summary{width:36px;height:36px}.st-ch .acts{left:50%;right:auto;top:calc(100% + 4px);transform:translate(-50%,0)}
 .her .acts details>:not(summary){right:auto;left:0}.acts details>:not(summary){left:auto;right:0}.st-ch .acts details>:not(summary){right:auto;left:50%;transform:translateX(-50%)}}
-@media (max-width:820px){.st-m,.v-teaser .st-m,.talk .st-m{--u:1.3px}.st-foot{gap:calc(5*var(--u))}
-#stream-list,.v-teaser #stream-list{--gap:60px;--over:15px}
-.turn,.v-teaser .turn{width:100%}.turn.solo>.st-m,.v-teaser .turn.solo>.st-m{margin:0 18px}.turn.pair>.st-m,.v-teaser .turn.pair>.st-m{margin:0 26px 0 18px}.turn.pair>.st-m.her,.v-teaser .turn.pair>.st-m.her{margin:0 18px 0 26px}
-.ln,.v-teaser .ln{gap:14px;font-size:15px}.ln b{font-size:16px}.ln img,.ln .ini{width:30px;height:30px}.ln small{font-size:15px}
+@media (max-width:820px){.st-m,.talk .st-m{--u:1.3px}.st-foot{gap:calc(5*var(--u))}
+#stream-list{--gap:60px;--over:15px}
+.turn{width:100%}.turn.solo>.st-m{margin:0 18px}.turn.pair>.st-m{margin:0 26px 0 18px}.turn.pair>.st-m.her{margin:0 18px 0 26px}
+.ln{gap:14px;font-size:15px}.ln b{font-size:16px}.ln img,.ln .ini{width:30px;height:30px}.ln small{font-size:15px}
 .head{grid-template-columns:minmax(0,1fr);gap:40px;padding-top:32px}#bars{height:92px}#bars a{padding:0 1.5px}#bars a:nth-child(-n+30){display:none}
 .under .size{width:100%;justify-content:space-between;gap:8px;margin:0;font-size:15px}
 .st-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:32px}.boxes{display:contents}.dd,.box{width:100%;min-width:0}.box{justify-content:space-between;gap:6px;padding-left:13px;font-size:16px}.box .sl{min-width:0;text-overflow:ellipsis}.sl b{overflow:hidden;text-overflow:ellipsis}.dd:nth-child(even) .menu{left:auto;right:0}.menu{width:calc(200% + 10px)}.sw{width:100%;max-width:none}.find{min-width:0}.show-start{justify-content:center;padding:0 12px}.st-bar .show-start:first-of-type{margin-left:0}
@@ -404,17 +397,14 @@ const NARROW = `/* A row of boxes that has to fit: the website's own column is a
 .talk .her .st-in{-webkit-mask:${CUT('var(--x)')};mask:${CUT('var(--x)')}}.talk .her .st-med{display:block}.talk .her .st-txt{padding-right:calc(11*var(--u))}.talk .her .st-foot{padding-right:calc(30*var(--u))}
 .air{grid-row:4;gap:14px;margin-top:36px}.air .eq,.dock .eq{display:none}.air p,.dock p{flex:1;font-size:15px}.air p b,.dock p b{font-size:18px;white-space:nowrap}.air img{width:54px;height:74px}.play-too{padding:0 14px 0 11px;font-size:17px}
 .dock,.embedded .dock{left:0;right:0;gap:12px}.dock{left:12px;right:12px;bottom:12px}
-.fan,.v-teaser .fan{padding:20px 0 18px}.fan .p,.fan.n4 .p,.fan.n5 .p,.v-teaser .fan .p{width:114px;height:148px;margin:0 -14px}.fan.n4 .p{margin:0 -28px}.fan.n5 .p{margin:0 -38px}
+.fan{padding:20px 0 18px}.fan .p,.fan.n4 .p,.fan.n5 .p{width:114px;height:148px;margin:0 -14px}.fan.n4 .p{margin:0 -28px}.fan.n5 .p{margin:0 -38px}
 html:not(.v-teaser) .fan.n3{--w:41cqw}html:not(.v-teaser) .fan.n4{--w:37cqw}html:not(.v-teaser) .fan.n5{--w:35cqw}
 .st-seg .mbox.tall>.sizer,.st-ch .st-seg .mbox>.sizer{max-height:560px}
-.item .song,.v-teaser .item .song{width:auto;min-width:min(284px,100vw - 62px);gap:18px;padding:8px 6px}.botlabel{display:none}.item .song-cover{width:104px;height:142px}.item .song-title,.v-teaser .item .song-title{font-size:21px}.eq{min-height:26px;margin-bottom:8px}.item .plr>.plr-btn:first-child{min-width:0;padding:0 11px 0 8px;gap:6px}.item .plr-time{padding:0 0 0 7px;font-size:14px}.item .plr-btn.plain{width:28px}.item .song button.plr-btn.plain{display:none}.item .song .plr-time{order:-2;flex:1 0 100%;padding:0;line-height:18px}.item .song .plr{justify-content:space-between}
+.item .song{width:auto;min-width:min(284px,100vw - 62px);gap:18px;padding:8px 6px}.botlabel{display:none}.item .song-cover{width:104px;height:142px}.item .song-title{font-size:21px}.eq{min-height:26px;margin-bottom:8px}.item .plr>.plr-btn:first-child{min-width:0;padding:0 11px 0 8px;gap:6px}.item .plr-time{padding:0 0 0 7px;font-size:14px}.item .plr-btn.plain{width:28px}.item .song button.plr-btn.plain{display:none}.item .song .plr-time{order:-2;flex:1 0 100%;padding:0;line-height:18px}.item .song .plr{justify-content:space-between}
 .item .video-play-icon{width:72px;height:72px;margin:-36px}.item .video-play-icon::after{left:27px;top:22px;border-width:14px 0 14px 23px}
 .st-ch>.ch-top{gap:14px}.sign{width:96px;height:96px}
 .st-mid h2{font-size:44px}.clock{width:190px;height:190px}
 .top{gap:10px;margin-top:40px}.love{width:78px;height:78px}.first .love{width:112px;height:112px}.top figcaption{grid-template-rows:auto 5.6em 3.2em;font-size:14px}.mid-re{align-content:flex-start;gap:2px 8px}.top figcaption b{font-size:15px}.top q{-webkit-line-clamp:4}}`;
-
-/* On the teaser's own frame a phone begins later, and its bubbles are smaller still. */
-const TEASER_PHONE = `@media (max-width:480px){.v-teaser .st-m{--u:1.15px}.v-teaser .st-ch>.st-seg .mbox{max-width:100%}.v-teaser .item .song{min-width:0;width:auto}}`;
 
 const SHEET = `:root{--e:cubic-bezier(.32,.72,0,1);--d:560ms;--cut:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);--muted:var(--quiet);--border:var(--line);--bg-dark:var(--raised);--accent-bright:var(--accent)}
 *{box-sizing:border-box}
@@ -439,9 +429,7 @@ ${NOW}
 ${TOP}
 ${BAR}
 ${LIST}
-${MINI}
 ${NARROW}
-${TEASER_PHONE}
 @media (max-width:820px){.v-page .st,.room .st{padding-inline:18px}}
 @media (prefers-reduced-motion:reduce){.st *,.st *::before,.st *::after{animation:none!important;transition:none!important}}`;
 
@@ -450,4 +438,4 @@ ${TEASER_PHONE}
  * narrow as a tablet and is still a desktop's, so it becomes a phone's later.
  */
 export const talkCss = (teaser: boolean): string =>
-  teaser ? SHEET.replaceAll('(max-width:1180px)', '(max-width:480px)').replaceAll('(max-width:999px)', '(max-width:480px)').replaceAll('(max-width:920px)', '(max-width:480px)').replaceAll('(max-width:820px)', '(max-width:480px)') : SHEET;
+  teaser ? `${SHEET.replaceAll('(max-width:1180px)', '(max-width:480px)').replaceAll('(max-width:999px)', '(max-width:480px)').replaceAll('(max-width:920px)', '(max-width:480px)').replaceAll('(max-width:820px)', '(max-width:480px)')}\n${WINDOW_CSS}` : SHEET;

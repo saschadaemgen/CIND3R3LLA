@@ -418,5 +418,6 @@ function VIEW_MARKUP(w: (typeof VIEW_WORDS)[keyof typeof VIEW_WORDS]): string {
 <button class="sb-btn" type="button" id="lbSpk" aria-label="${w.sound}" aria-pressed="false">${ICONS.speaker}</button>
 </div>
 <div class="lb-pop" id="lbPop" hidden></div>
+<div class="lb-read" id="lbRead" hidden></div>
 </div>`;
 }

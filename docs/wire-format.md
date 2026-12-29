@@ -1096,6 +1096,23 @@ so the website's starfield shows between and through the bubbles. The website ha
 and the same `color-scheme` as the stream. Without the word the stream draws its own background, as before; on the stream's own page
 it always does.
 
+**The window of a home page (`view=teaser`, CCB-S6-055).** A stream with the conversation look answers with a window of a fixed
+height, and reports it as every view does (`cinderellaEmbedHeight`). The heights are a contract with the website:
+
+| frame width | without `room` | with `room=1` |
+| --- | --- | --- |
+| window wider than 660 px | 752 | 832 |
+| window 660 px and less, frame over 480 px | 782 | 862 |
+| frame 480 px and less (a phone) | 722 | 758 |
+
+Without `room` the window fills the frame's width. With `room=1` it keeps 40 px free around it (18 on a phone) for the glow of
+the light on its edge, and the reported height includes that margin. `sky=1` works here as in the frame.
+
+**`head=1` with `view=frame` (CCB-S6-055).** The website's own heading stands beside the bars: from 1000 px of content width the
+bars with their line take the right 7 of 12 columns (gap 72), the left 5 stay empty, and this row is exactly 240 px high with
+nothing above it, its content at the lower edge. Below 1000 px, and without the word, nothing changes. The word stays in the
+stream's own day and page links.
+
 ## A reply on the wire, and what is late (CCB-S6-050, D-315)
 
 Read in the core's source (v7.1.5, the same on 7.2.0) and tried on the real one.

@@ -50,6 +50,7 @@ import { talkCss } from './talk-css.js';
 import { TALK_SCRIPT, TALK_STREAM_SCRIPT, TALK_WORDS, talkWords } from './talk-client.js';
 import { SCENE_SCRIPT } from './talk-scene.js';
 import { COUNTDOWN_MARKS, SIGNS, wave } from './talk-art.js';
+import { WINDOW_SCRIPT, windowFrame } from './talk-window.js';
 import { THEME_TOGGLE, THEME_TOGGLE_SCRIPT } from '../theme.js';
 import type { EmbedSettings } from '../../db/embeds.js';
 
@@ -72,10 +73,10 @@ export function slim(code: string): string {
 }
 
 /**
- * How many posts the teaser reads. It shows six, each whole and standing still; a question that
- * stands above its answer and pictures sent together take more than one of these.
+ * How many posts the window of a home page reads. It runs through twelve; a question that stands
+ * above its answer and pictures sent together take more than one of these.
  */
-export const TALK_TEASER_SIZE = 14;
+export const TALK_TEASER_SIZE = 30;
 /** Longer than this, "right now" shows the beginning and the whole post stays in the stream. */
 const STAGE_MAX = 420;
 /** A channel's words longer than this are cut after four lines, with "Read all of it". */
@@ -98,6 +99,8 @@ export interface TalkContext {
   preview: boolean;
   /** The website left room beside the frame for what glows (`&room=1`). */
   room: boolean;
+  /** `&head=1`: the page's own heading stands beside the bars, so they take the right side. */
+  head: boolean;
   /** `&sky=1`: the page around the frame shows its own sky, so the stream draws no background. */
   sky: boolean;
   /** The label after her name stands on the stream's own pages only, as in the rows. */
@@ -144,7 +147,7 @@ export interface BubbleOpts extends CardOpts {
   labelled?: boolean;
   /** The stream shows one group: the line calls it a chat and not one group among several. */
   chat?: boolean;
-  /** The teaser on a website's home page, which keeps its own small sizes. */
+  /** The window on a website's home page (CCB-S6-055). */
   teaser?: boolean;
 }
 
@@ -289,31 +292,27 @@ export const tintClass = (it: PublicItem): string =>
 
 /** The most a channel's picture or video takes, in CSS pixels, and a round one. */
 const CHANNEL_MAX = { width: 860, height: 720, round: 560 } as const;
+/** The same in the window of a home page, where everything rests whole. */
+const WINDOW_MAX = { width: 600, height: 330, round: 330 } as const;
 
 /**
  * A channel's picture or video in the middle of its post: as large as its own pixels allow and
- * never larger, at most 860 wide and 720 high, a circle on an empty ground at most 560. The room
- * it takes is written into the card, so nothing jumps when it loads. The teaser keeps the small
- * sizes it had: at most 420, and half the pixels.
+ * never larger, at most 860 wide and 720 high, a circle on an empty ground at most 560; in the
+ * window of a home page 600 by 330. The room it takes is written into the card, so nothing jumps
+ * when it loads.
  */
 function announced(it: PublicItem, o: BubbleOpts): SafeHtml | null {
   const frame = it.frame;
   if (!frame || frame.state !== 'ready') return attachment(it, o);
   let width = frame.width;
   let height = frame.height;
-  if (o.teaser) {
-    if (frame.kind !== 'image' || !it.mediaSize) return attachment(it, o);
-    const scale = Math.min(1, Math.min(420, Math.max(1, Math.round(it.mediaSize.width / 2))) / width);
-    width = Math.round(width * scale);
-    height = Math.round(height * scale);
-  } else {
-    if (!frame.own) return attachment(it, o);
-    const widest = it.round ? CHANNEL_MAX.round : CHANNEL_MAX.width;
-    const highest = it.round ? CHANNEL_MAX.round : CHANNEL_MAX.height;
-    const scale = Math.min(1, widest / frame.own.width, highest / frame.own.height);
-    width = Math.round(frame.own.width * scale);
-    height = Math.round(frame.own.height * scale);
-  }
+  if (!frame.own) return attachment(it, o);
+  const max = o.teaser ? WINDOW_MAX : CHANNEL_MAX;
+  const widest = it.round ? max.round : max.width;
+  const highest = it.round ? max.round : max.height;
+  const scale = Math.min(1, widest / frame.own.width, highest / frame.own.height);
+  width = Math.round(frame.own.width * scale);
+  height = Math.round(frame.own.height * scale);
   return attachment({ ...it, frame: { ...frame, width, height } }, o);
 }
 
@@ -321,7 +320,8 @@ function announcement(it: PublicItem, o: BubbleOpts): SafeHtml {
   const seg = announced(it, o);
   const t = talkWords(o.lang);
   const text = it.textBody ?? '';
-  const long = text.length > LONG_WORDS || text.split('\n').length > 4;
+  // In the window a channel's words are shown whole, and cut only where they do not fit.
+  const long = !o.teaser && (text.length > LONG_WORDS || text.split('\n').length > 4);
   const picture = faceOf(it, o);
   const seed = `${String(it.id)}|${text}`;
   const sound = wave(seed);
@@ -496,7 +496,7 @@ function dayBars(ctx: RenderContext, talk: TalkContext, size: SafeHtml | null): 
   const f = ctx.filters;
   const chosen = (d: string): boolean => (f.since !== undefined || f.until !== undefined) && (!f.since || d >= f.since) && (!f.until || d <= f.until);
   const any = talk.days.some((d) => chosen(d.day));
-  const extra = `${talk.view === 'frame' ? '&view=frame' : ''}${talk.preview ? '&look=new' : ''}${ctx.lang === 'de' ? '&lang=de' : ''}`;
+  const extra = `${talk.view === 'frame' ? `&view=frame${talk.head ? '&head=1' : ''}` : ''}${talk.preview ? '&look=new' : ''}${ctx.lang === 'de' ? '&lang=de' : ''}`;
   // A height is a rule and not an attribute: the page's policy allows no style attribute.
   const rules = talk.days.map((d, i) => `#bars a:nth-child(${String(i + 1)}) i{height:${d.posts === 0 ? '3px' : `${((8 + (76 * d.posts) / max) / 1.28).toFixed(1)}%`}}`).join('');
   return html`<div class="days"><style nonce="${ctx.nonce}">${raw(rules)}</style>
@@ -600,6 +600,7 @@ export function renderTalkPage(ctx: RenderContext, talk: TalkContext, shipped: E
   const listen = !teaser && ctx.listenAlong === true;
   const days = !teaser && ctx.enabledFilters.byTime;
   const size = ctx.size === undefined ? null : sizeLine(ctx.basePath, ctx.lang, ctx.size, true);
+  const beside = talk.head && talk.view === 'frame';
   const mode = theme.mode === 'light' ? 'light' : 'dark';
   const link = (n: number): string => {
     const q = new URLSearchParams();
@@ -608,6 +609,7 @@ export function renderTalkPage(ctx: RenderContext, talk: TalkContext, shipped: E
     for (const s of f.from?.src ?? []) q.append('src', s);
     if (n > 1) q.set('page', String(n));
     if (!page) q.set('view', 'frame');
+    if (beside) q.set('head', '1');
     if (talk.preview) q.set('look', 'new');
     if (ctx.lang === 'de') q.set('lang', 'de');
     return `${ctx.basePath}?${q.toString()}`;
@@ -629,32 +631,53 @@ export function renderTalkPage(ctx: RenderContext, talk: TalkContext, shipped: E
   const stage = !teaser && talk.now !== null;
   const rules = tintRules(ctx.items);
 
-  return html`<!doctype html>
-<html lang="${lang}" data-theme="${mode}" class="v-${talk.view}${talk.room ? ' room' : ''}${talk.sky && !page ? ' sky' : ''}${talk.alwaysActs ? ' acts-on' : ''}">
-${documentHead(ctx.seo, ctx.nonce, `${FONT_FACE_CSS}\n${css}\n${talkCss(teaser)}\n${rules}`, theme.colorBackground, page && theme.mode === 'auto', '')}
-<body>${script(`${MOTION_HEAD}${FILTER_HEAD}`)}
-<div class="st" data-seamless><div id="stream-top-mark" aria-hidden="true"></div>
-${page
-    ? html`<header class="own-head">${switchable ? raw(THEME_TOGGLE) : null}<div class="head${days ? '' : ' single'}"><div class="in"><span class="live"><i aria-hidden="true"></i>${t.live}</span><h1>${ctx.seo.title}</h1><p>${ctx.seo.description}</p>${days ? null : size}</div>${days ? dayBars(ctx, talk, size) : null}</div></header>`
-    : days || size
-      ? html`<div class="head single">${days ? dayBars(ctx, talk, size) : html`<div class="in">${size}</div>`}</div>`
-      : null}
-${teaser ? null : bar(ctx)}${teaser ? null : filterBar(ctx, page ? undefined : 'frame')}
-${ctx.reported ? html`<p class="report-ok" role="status">${t.reported}</p>` : null}
-${stage ? rightNow(talk, o, listen) : null}
-<div id="stream-list" data-limit="${teaser ? TALK_TEASER_SIZE : ''}" data-hash="${ctx.streamHash ?? ''}" data-poll="18000" data-next-cursor="${ctx.nextCursor}" data-has-more="${ctx.hasMore ? '1' : '0'}" data-at-top="${ctx.page === 1 ? '1' : '0'}" data-page-size="${ctx.cursorPageSize}" data-window-cap="${ctx.windowCap}" data-as="${talk.view}">
+  // The list is one and the same in every view; a home page puts its window round it.
+  const list = html`<div id="stream-list" data-limit="${teaser ? TALK_TEASER_SIZE : ''}" data-hash="${ctx.streamHash ?? ''}" data-poll="18000" data-next-cursor="${ctx.nextCursor}" data-has-more="${ctx.hasMore ? '1' : '0'}" data-at-top="${ctx.page === 1 ? '1' : '0'}" data-page-size="${ctx.cursorPageSize}" data-window-cap="${ctx.windowCap}" data-as="${talk.view}">
 <div id="stream-top-spacer"></div><div id="stream-top-sentinel" aria-hidden="true"></div>
 ${ctx.items.length === 0 ? html`<p class="empty">${ctx.total === 0 && talk.chosen ? t.nothing : t.empty}</p>` : null}
 <ul class="items">${renderTalkCards(ctx.items, o)}</ul>${teaser ? null : nightTemplates(talk.nights, o)}
 ${pager}<div id="stream-bottom-sentinel" aria-hidden="true"></div>
 <p class="stream-status" role="status" hidden></p><button type="button" class="fresh" hidden></button>
-</div>
+</div>`;
+  const reported = ctx.reported ? html`<p class="report-ok" role="status">${t.reported}</p>` : null;
+  const headline = days || size
+    ? html`<div class="head single${beside ? ' beside' : ''}">${days ? dayBars(ctx, talk, size) : html`<div class="in">${size}</div>`}</div>`
+    : beside
+      ? html`<div class="head single beside"></div>`
+      : null;
+
+  return html`<!doctype html>
+<html lang="${lang}" data-theme="${mode}" class="v-${talk.view}${talk.room ? ' room' : ''}${talk.sky && !page ? ' sky' : ''}${talk.alwaysActs ? ' acts-on' : ''}">
+${documentHead(ctx.seo, ctx.nonce, `${FONT_FACE_CSS}\n${css}\n${talkCss(teaser)}\n${rules}`, theme.colorBackground, page && theme.mode === 'auto', '')}
+<body>${script(`${MOTION_HEAD}${FILTER_HEAD}`)}
+<div class="st" data-seamless><div id="stream-top-mark" aria-hidden="true"></div>
+${teaser
+    ? windowFrame({
+        basePath: ctx.basePath,
+        lang: ctx.lang,
+        title: ctx.seo.title,
+        size,
+        preview: talk.preview,
+        time: `${clockIn(new Date().toISOString(), talk.zone)}:00`,
+        nowIso: new Date().toISOString(),
+        list,
+        note: reported,
+      })
+    : html`${page
+        ? html`<header class="own-head">${switchable ? raw(THEME_TOGGLE) : null}<div class="head${days ? '' : ' single'}"><div class="in"><span class="live"><i aria-hidden="true"></i>${t.live}</span><h1>${ctx.seo.title}</h1><p>${ctx.seo.description}</p>${days ? null : size}</div>${days ? dayBars(ctx, talk, size) : null}</div></header>`
+        : beside
+          ? html`<div class="head-row">${headline}</div>`
+          : headline}
+${bar(ctx)}${filterBar(ctx, page ? undefined : 'frame')}
+${reported}
+${stage ? rightNow(talk, o, listen) : null}
+${list}`}
 ${listen ? html`<div class="dock" id="dock" hidden><img alt="" width="58" height="78" /><p><span class="say"></span><b></b></p>${equaliser(8)}<button type="button" class="play-too"></button><span class="hush" aria-live="polite"></span></div>` : null}
 ${page ? html`<footer class="own-foot">${t.consent} <a href="https://github.com/saschadaemgen/CIND3R3LLA" target="_blank" rel="noopener">CIND3R3LLA</a></footer>` : null}
 </div>
 <script type="application/json" id="talk-cfg" nonce="${ctx.nonce}">${raw(JSON.stringify(cfg).replace(/</g, '\\u003c'))}</script>
 ${script(SEAMLESS_HEIGHT_SCRIPT)}${page && switchable ? script(THEME_TOGGLE_SCRIPT) : null}${size ? script(SIZE_SCRIPT) : null}
-${script(PLAYER_SCRIPT)}${script(TALK_SCRIPT)}${stage ? script(SCENE_SCRIPT) : null}
+${script(PLAYER_SCRIPT)}${teaser ? script(WINDOW_SCRIPT) : null}${script(TALK_SCRIPT)}${stage ? script(SCENE_SCRIPT) : null}
 ${script(listen ? listeningStream(TALK_STREAM_SCRIPT) : TALK_STREAM_SCRIPT)}${teaser ? script(TEASER_REPORT_SCRIPT) : null}
 ${script('window.cinderellaTalk.start()')}
 ${script(`${VIDEO_SCRIPT}${ARRIVE_SCRIPT}`)}${script(`${COPY_SCRIPT}${SHARE_SCRIPT}`)}

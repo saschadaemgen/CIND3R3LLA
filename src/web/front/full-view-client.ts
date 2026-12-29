@@ -119,6 +119,16 @@ body{font:400 16px/1.4 'Source Sans 3','Segoe UI',system-ui,sans-serif;color:#ff
 .lb{position:fixed;inset:0;overflow:hidden;overflow:clip;touch-action:none;-webkit-user-select:none;user-select:none;outline:none;-webkit-tap-highlight-color:transparent}
 .lb[hidden],.lb [hidden]{display:none}
 .lb-dim{position:absolute;inset:0;background:var(--bg);opacity:0;cursor:zoom-out;will-change:opacity}
+/* A post of words that did not fit its place in the stream, read whole (CCB-S6-055). */
+.lb-read{position:absolute;z-index:6;inset:0;display:flex;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:64px 16px 32px;-webkit-user-select:text;user-select:text}
+.lb-read[hidden]{display:none}
+.lb-read-card{box-sizing:border-box;width:min(720px,100%);margin:auto;padding:28px 30px;border-radius:14px;background:#141727;background:color-mix(in srgb,var(--fg) 7%,var(--bg));color:var(--fg);font-size:19px;line-height:1.55;overflow-wrap:anywhere}
+.lb-read-part+.lb-read-part{margin-top:26px;padding-top:22px;border-top:2px solid var(--accent)}
+.lb-read-who{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:0 0 12px;font-size:16px;opacity:.75}.lb-read-who b{font-size:19px;opacity:1}
+.lb-read .body{margin:0;white-space:pre-wrap}.lb-read .body a{color:inherit}.lb-read .body code{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:.88em}
+.lb-read .body .foot{font-size:.82em;opacity:.7}
+.lb-read .body .secret{border-radius:3px;background:currentColor;-webkit-text-fill-color:transparent}.lb-read .body .secret:hover,.lb-read .body .secret:focus{background:transparent;-webkit-text-fill-color:currentColor}
+.lb-read .lb-read-close{position:fixed;top:12px;right:12px}
 .lb-aura{position:absolute;left:0;top:0;width:40px;height:40px;transform-origin:0 0;pointer-events:none;opacity:0;filter:blur(4px) saturate(1.9) brightness(1.5);-webkit-mask-image:radial-gradient(closest-side,#000 22%,transparent 96%);mask-image:radial-gradient(closest-side,#000 22%,transparent 96%);will-change:transform,opacity}
 .lb-aura canvas{display:block;width:40px;height:40px}
 .lb-flare{filter:blur(4px) saturate(1.9) brightness(2.7)}
@@ -485,6 +495,38 @@ function begin(rect){
   var gen=S.gen,item=S.item;
   requestAnimationFrame(function(){requestAnimationFrame(function(){if(S.gen===gen&&S.active)say('cinderellaLightboxShown',{item:item});});});
 }
+/* Words read whole: no flight and no picture, only the post's own words, as its card holds
+   them, on a sheet that scrolls. What the card does not show is not asked for. */
+var sheet=$('lbRead'),readFrom=null;
+function readShow(item){
+  S.reading=true;var gen=S.gen;
+  lb.classList.remove('ready','idle','dragging','below','is-video','playing');
+  frame.hidden=true;under.hidden=true;sheet.hidden=false;sheet.textContent='';dim.style.opacity='.95';
+  var close_=text('button','lb-btn lb-read-close','\u00d7');close_.type='button';close_.setAttribute('aria-label',T.close);close_.addEventListener('click',close);
+  var card=D.createElement('article');card.className='lb-read-card';sheet.appendChild(close_);sheet.appendChild(card);
+  lb.setAttribute('aria-label',T.title);if(D.hasFocus())try{close_.focus({preventScroll:true});}catch(e){}
+  say('cinderellaLightboxShown',{item:item});
+  var look='';try{if(new URLSearchParams(S.peer.location.search).get('look')==='new')look='&look=new';}catch(e){}
+  fetch(BASE+'/card/'+item.slice(1)+'?view=frame&lang='+CFG.lang+look,{credentials:'omit',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('gone');return r.json();}).then(function(d){
+    if(S.gen!==gen||!S.reading)return;var t=D.createElement('template');t.innerHTML=d.html||'';
+    Array.prototype.forEach.call(t.content.querySelectorAll('li.item .turn>.st-m,li.item .st-ch.own'),function(part){
+      var body=part.querySelector('.body');if(!body)return;
+      var box_=D.createElement('section');box_.className='lb-read-part';
+      var who=D.createElement('p');who.className='lb-read-who';
+      var name=part.querySelector('.who')||part.querySelector('h3'),time=part.querySelector('time');
+      if(name)who.appendChild(text('b','',name.textContent));if(time)who.appendChild(text('time','',time.textContent));
+      var words=D.createElement('p');words.className='body';words.innerHTML=body.innerHTML;
+      Array.prototype.forEach.call(words.querySelectorAll('a'),function(a){a.target='_blank';a.rel='nofollow noopener noreferrer';});
+      box_.appendChild(who);box_.appendChild(words);card.appendChild(box_);
+    });
+    if(!card.firstChild)close();
+  }).catch(function(){if(S.gen===gen&&S.reading)close();});
+}
+function readClose(){
+  var item=S.item;say('cinderellaLightboxClosing',{item:item});
+  S.reading=false;S.active=false;S.gen++;sheet.hidden=true;sheet.textContent='';dim.style.opacity='';frame.hidden=false;under.hidden=false;lb.hidden=true;
+  say('cinderellaLightboxClosed',{item:item});
+}
 function show(item,rect,direct){
   if(S.active)return;
   S.z=S.gs=1;S.gx=S.gy=0;S.lit=false;
@@ -494,6 +536,8 @@ function show(item,rect,direct){
   S.dx=S.dy=0;S.ds=1;S.mul=1;S.tx=S.ty=S.ttx=S.tty=0;
   S.landed=S.ready=S.fade=S.closing=S.flying=S.begun=S.exact=false;
   colours();
+  var read=false;try{read=!!S.peer&&S.peer.cinderellaStream.takeRead(item)===true;}catch(e){}
+  if(read){lb.hidden=false;readShow(item);return;}
   lb.classList.remove('ready','idle','dragging','below','is-video','playing');
   mediaBox.textContent='';$('lbText').textContent='';$('lbFoot').textContent='';$('lbAuthor').textContent='';$('lbChips').textContent='';
   ['lbShare','lbDown','lbPrev','lbNext'].forEach(function(id){$(id).hidden=true;});closePop();
@@ -531,6 +575,7 @@ function ready2(){if(S.ready||!S.landed||!S.it||S.closing)return;S.ready=true;lb
 /* close */
 function close(){
   if(!S.active||S.closing)return;
+  if(S.reading){readClose();return;}
   if(!S.begun){S.gen++;giveUp();return;}
   /* Out of the browser's full screen first, so that the way back has the page to land on. */
   if(D.fullscreenElement&&!S.leaving){S.leaving=true;var on=function(){requestAnimationFrame(function(){S.leaving=false;close();});};D.exitFullscreen().then(on,on);return;}
@@ -757,7 +802,7 @@ function say(m){if(!UP)return;try{UP.postMessage(m,'*');}catch(e){}}
 function opener(t){return t&&t.closest?t.closest('[data-view]'):null;}
 /* A post of words opens nothing by itself, but the slideshow comes past it: its words are what
    stands for it in the row. */
-function byToken(t){if(!isTok(t))return null;var all=D.querySelectorAll('[data-view="'+t+'"]'),el=null;/* A post can stand on the page twice: the one that is seen counts. */
+function byToken(t){if(!isTok(t))return null;var all=D.querySelectorAll('[data-view="'+t+'"]:not([data-read])'),el=null;/* A post can stand on the page twice: the one that is seen counts. */
   for(var i=0;i<all.length&&!el;i++)if(all[i].getClientRects().length)el=all[i];el=el||all[0];if(el)return el;
   var m=/^m([0-9]+)$/.exec(t);return m?D.querySelector('#msg-'+m[1]+' .own .body')||D.querySelector('#msg-'+m[1]+' .body'):null;}
 function pic(el){var b=el.closest('.fan .p')||el.closest('.love')||el.closest('.mbox');if(b)return b;return el.tagName==='A'?(el.querySelector('img')||el):el;}
@@ -780,11 +825,13 @@ function downgrade(){Array.prototype.forEach.call(D.querySelectorAll('.mbox>butt
   var v=b.parentNode.querySelector('video');if(v){v.setAttribute('controls','');v.removeAttribute('tabindex');v.lbUp=false;}b.parentNode.removeChild(b);});}
 
 function unhide(){Array.prototype.forEach.call(D.querySelectorAll('.lb-away'),function(n){n.classList.remove('lb-away');});}
-function shown(t){unhide();var el=byToken(t);if(el)pic(el).classList.add('lb-away');openTok=t;}
+function shown(t){unhide();openTok=t;if(reading===t)return;var el=byToken(t);if(el)pic(el).classList.add('lb-away');openTok=t;}
 function where(t){var el=byToken(t);if(!el)return null;var r=pic(el).getBoundingClientRect();
   return r.width>0&&r.height>0?{x:r.left,y:r.top,w:r.width,h:r.height}:null;}
 function closed(t){
-  unhide();openTok=null;SHOW=null;var el=byToken(t);if(!el){var s=D.querySelector('.show-start');if(s)try{s.focus({preventScroll:true});}catch(e){}return;}var p=pic(el);
+  unhide();openTok=null;SHOW=null;
+  if(reading===t){reading=null;var more=D.querySelector('[data-read][data-view="'+t+'"]');if(more)try{more.focus({preventScroll:true});}catch(e){}return;}
+  var el=byToken(t);if(!el){var s=D.querySelector('.show-start');if(s)try{s.focus({preventScroll:true});}catch(e){}return;}var p=pic(el);
   if(!RM&&p.animate)p.animate([{filter:'brightness(1.45)',transform:'scale(1.015)'},{filter:'brightness(1)',transform:'scale(1)'}],{duration:420,easing:'cubic-bezier(.2,.8,.2,1)'});
   var b=el.closest('.mbox'),f=(b&&b.querySelector('button.vplay'))||(el.hasAttribute('data-view')?el:D.querySelector('.show-start')||el);try{f.focus({preventScroll:true});}catch(e){}
 }
@@ -838,6 +885,7 @@ function fallback(p){
 function ask(el){openAt(el.getAttribute('data-view'),el,rectOf(el));}
 function openAt(t,el,r){
   if(!isTok(t)||openTok||pending)return;SHOW=el&&el.classList.contains('show-start')?t:null;
+  READ=el&&el.hasAttribute('data-read')?t:null;reading=READ;
   if(mode==='self'||mode==='band'){localOpen(t,r);return;}
   pending={t:t,el:SHOW?null:el,r:r};say({cinderellaEmbedLightbox:{item:t,rect:r}});
   /* A host that does not answer within 400 ms is not one. */
@@ -847,7 +895,7 @@ function openAt(t,el,r){
 /* The slideshow's button (CCB-S6-027): the newest picture opens the ordinary way, from its
    own row where that row is on the page and from the button where it is not. That this
    opening is a show the view asks here directly; no message says it. */
-var SHOW=null,starting=false;
+var SHOW=null,starting=false,READ=null,reading=null;
 function starter(t){return t&&t.closest?t.closest('.show-start'):null;}
 function firstPicture(){var q='lang='+(DE?'de':'en');try{var u=new URLSearchParams(location.search);['type','since','until','q','sort'].forEach(function(k){var v=u.get(k);if(v)q+='&'+k+'='+encodeURIComponent(v);});u.getAll('src').forEach(function(v){q+='&src='+encodeURIComponent(v);});}catch(e){}
   return fetch(base()+'/slideshow?'+q,{credentials:'omit',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('gone');return r.json();}).then(function(d){return isTok(d.first)?d.first:null;});}
@@ -908,7 +956,9 @@ W.addEventListener('message',function(e){
 
 /* What the view document may ask this one directly. Same origin only: nobody else can. */
 W.cinderellaStream={view:null,
-  has:function(t){return !!byToken(t)||(!!SHOW&&SHOW===t);},
+  has:function(t){return !!byToken(t)||(!!SHOW&&SHOW===t)||(!!READ&&READ===t);},
+  takeRead:function(t){if(!READ||READ!==t)return false;READ=null;return true;},
+  open:function(){return !!(openTok||pending);},
   takeShow:function(t){if(!SHOW||SHOW!==t)return false;SHOW=null;return true;},
   picture:function(t){var el=byToken(t);if(!el||!el.hasAttribute('data-view'))return null;var m=el.tagName==='A'?el.querySelector('img'):el;if(!m)return null;
     if(m.tagName==='IMG')return m.complete&&m.naturalWidth>0?{el:m,w:m.naturalWidth,h:m.naturalHeight}:null;

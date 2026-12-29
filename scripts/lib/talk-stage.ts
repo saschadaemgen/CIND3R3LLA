@@ -51,6 +51,8 @@ export interface TalkStage extends Stage {
   picture(member: string, name: string, width: number, height: number, at: number, text?: string): Promise<number>;
   /** A channel's post with a picture, a round one or a video of a given size. */
   channelFile(kind: 'picture' | 'round' | 'video', width: number, height: number, at: number): Promise<number>;
+  /** A channel's picture post whose file is still on its way; `arrive` brings it (CCB-S6-055). */
+  channelArriving(width: number, height: number, at: number): Promise<{ id: number; arrive(): Promise<void> }>;
 }
 
 /** A drawn picture that is not flat: a figure in a lit room. */
@@ -257,9 +259,31 @@ export async function buildTalkStage(opts: { origin?: string } = {}): Promise<Ta
     return id;
   };
 
+  const channelArriving = async (width: number, height: number, at: number): Promise<{ id: number; arrive(): Promise<void> }> => {
+    const id = await announce(crier, 'Town Crier', CRIER, `A picture of ${String(width)} by ${String(height)}, on its way.`, at);
+    const n = item;
+    const bytes = await portrait(40, width, height);
+    const preview = await sharp(bytes).resize(64).jpeg({ quality: 60 }).toBuffer();
+    await db.query(`UPDATE messages SET type = 'image', raw_json = $2::jsonb, captured_at = now() WHERE id = $1`, [
+      id,
+      JSON.stringify({ chatItem: { file: { fileId: 1 }, content: { msgContent: { image: `data:image/jpg;base64,${preview.toString('base64')}` } } } }),
+    ]);
+    return {
+      id,
+      arrive: async () => {
+        mkdirSync(join(mediaRoot, 'talk'), { recursive: true });
+        const rel = `talk/${String(id)}.jpg`;
+        writeFileSync(join(mediaRoot, rel), bytes);
+        await updateMedia(db, CRIER, n, { mediaPath: rel, mediaMime: 'image/jpeg', mediaSize: bytes.length });
+        await stripAndRecord(db, mediaRoot, id, rel, 'image/jpeg');
+      },
+    };
+  };
+
   return {
     ...stage,
     channelFile,
+    channelArriving,
     picture: async (member, name, width, height, at, text) =>
       message({ member, name, text: text ?? null, at, file: jpg(await portrait((width % 300) + 40, width, height)) }),
     talk: talk.id,

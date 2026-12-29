@@ -189,8 +189,11 @@ interface EmbedQuery {
   item?: string;
   /** 'new': the conversation look, before the stream itself has it (CCB-S6-048). */
   look?: string;
-  /** '1': the website left room beside the frame, so that what glows is not cut off. */
+  /** '1': the website left room beside the frame, so that what glows is not cut off. In the
+   * window of a home page the frame leaves the margin itself (CCB-S6-055). */
   room?: string;
+  /** '1' with `view=frame`: the page's own heading stands beside the bars (CCB-S6-055). */
+  head?: string;
   /** '1': the page around the frame shows its own sky, so the stream draws no background (S6-053). */
   sky?: string;
   /** `/state`: posts the page shows a second time, by id (CCB-S6-048). */
@@ -824,7 +827,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const rest = (async () => ({
       ogImageId: await latestPublishedImageId(ctx.db, enabledTypes, s),
       show: s.slideshow.enabled && !teaser ? { slideshow: (await buildShowStart(viewRequest(s, basePath, req.query))) !== null } : {},
-      size: s.groupSize.show && !teaser ? { size: await sizeNow(s) } : {},
+      size: s.groupSize.show ? { size: await sizeNow(s) } : {},
     }))();
     const [p, c, r] = await Promise.all([posts, chooser, rest]);
 
@@ -867,7 +870,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         kinds: filterKinds(s.media),
         sort: sortOffered(s),
         listenAlong: s.listenAlong && !teaser,
-        ...(preview ? { carry: { look: 'new' } } : {}),
+        ...(preview || (req.query.head === '1' && view === 'frame') ? { carry: { ...(preview ? { look: 'new' } : {}), ...(req.query.head === '1' && view === 'frame' ? { head: '1' } : {}) } } : {}),
         ...r.show,
         ...r.size,
       },
@@ -879,7 +882,8 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         now: p.now,
         chosen,
         preview,
-        room: req.query.room === '1' && view === 'frame',
+        room: req.query.room === '1' && view !== 'page',
+        head: req.query.head === '1' && view === 'frame',
         sky: req.query.sky === '1',
         alwaysActs: s.share.alwaysVisible,
         portraits: s.portraits.length,

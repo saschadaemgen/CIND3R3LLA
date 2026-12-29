@@ -8,7 +8,9 @@
  *
  *   settle()   after every change of the list: the question goes above its answer and is not shown
  *              a second time, pictures sent together become a fan, midnight goes between the days
- *   the stage  her latest exchange. A new one lets the old one down into the stream
+ *   the stage  her latest exchange. Her bubble stays at the portrait and changes what it says; the
+ *              old exchange stands in the stream from then on
+ *   the window on a home page (view=teaser) is talk-window.ts, over the same list
  *   the bar    boxes, days, search. A choice asks for new posts; what stays glides to its place
  *
  * WHAT IS SEEN. The frame is as tall as its content, so nothing in it knows what is on screen. An
@@ -20,6 +22,7 @@
 import { RADIO_CORE } from './player.js';
 import { MOTION_STRINGS, PAGER_CORE } from './motion.js';
 import { SEAMLESS_STREAM_SCRIPT } from './seamless.js';
+import { WINDOW_POSTS } from './talk-window.js';
 
 /** Everything the page says. No dashes: visitors read it. */
 export const TALK_WORDS = {
@@ -199,17 +202,19 @@ function settle(){
   items.forEach(function(li){
     var id=idOf(li),up=!!on&&on.whole&&(on.id===id||(on.q===id&&held[id]===on.id));
     li.hidden=closed(li)||up;
-    // The teaser is the newest six posts, each whole.
-    if(TEASER&&!li.hidden&&++kept>6)li.hidden=true;
+    // The window of a home page runs through the newest twelve posts.
+    if(TEASER&&!li.hidden&&++kept>/*WINDOW_POSTS*/0)li.hidden=true;
     var turn=$(':scope>.turn',li);if(turn){var pair=!!$('.asked',turn);turn.classList.toggle('pair',pair);turn.classList.toggle('solo',!pair);}
     tint(li);
   });
   midnights(items.filter(function(li){return !li.hidden;}));
-  cuts();
+  // In the window the order goes round, so the window says where a line stands.
+  if(!TEASER)cuts();
   // Far down the page nothing above may change its height.
   var s=parseInt(spacer.style.height,10)||0;if(s>0)spacer.style.height=Math.max(0,s-(L.offsetHeight-h0))+'px';
   var empty=root.querySelector('p.empty');if(empty&&items.length)empty.remove();
-  $$(':scope>li',L).forEach(function(x){light(x);if(!x.classList.contains('gone')&&!x.hidden&&!met[key(x)]){met[key(x)]=1;if(!ready)x.classList.add('new');else if(TEASER)slide(x);else later(x);}else if(met[key(x)]&&!x.classList.contains('new'))x.classList.add('in');});
+  if(TEASER){$$(':scope>li',L).forEach(function(x){x.classList.add('in');light(x);});fitSigns();if(W.cinderellaWindow)W.cinderellaWindow.sync();return;}
+  $$(':scope>li',L).forEach(function(x){light(x);if(!x.classList.contains('gone')&&!x.hidden&&!met[key(x)]){met[key(x)]=1;if(!ready)x.classList.add('new');else later(x);}else if(met[key(x)]&&!x.classList.contains('new'))x.classList.add('in');});
   fitSigns();longWords();
 }
 /* A line stands wherever the source changes, and before the first post of all. */
@@ -223,17 +228,9 @@ function cuts(){
 }
 /* A channel's colour comes with its post. */
 function tint(x){var v=x.getAttribute('data-tc');if(!v||x.style.getPropertyValue('--td'))return;var p=v.split('|');x.style.setProperty('--td',p[0]);x.style.setProperty('--tl',p[1]);}
-/* In the teaser a really new post slides in at the top once, and what stood there moves down. */
-function slide(x){
-  x.classList.add('in');if(!ANIM)return;
-  var all=$$(':scope>li',L).filter(function(o){return !o.hidden&&o!==x&&!o.classList.contains('gone');});
-  if(all.length&&all[0].compareDocumentPosition(x)&Node.DOCUMENT_POSITION_PRECEDING){
-    var g=x.offsetHeight;all.forEach(function(o){go(o,[{transform:'translateY(-'+g+'px)'},{transform:'none'}],{duration:900});});
-  }
-  go(x,[{opacity:0,transform:'translateY(-40px)'},{opacity:1,transform:'none'}],{delay:120,duration:900});
-}
 /* Long words of a channel are cut after four lines; the button is there where they are. */
 function longWords(){
+  if(TEASER)return;
   $$('.st-ch.long',L).forEach(function(c){
     var body=$('.tx>.body',c),btn=$(':scope>.more',c);if(!body||!btn||$('.tx.all',c))return;
     var need=body.scrollHeight>body.clientHeight+1;if(btn.hidden===need)btn.hidden=!need;
@@ -338,7 +335,7 @@ function dayNow(){try{return new Intl.DateTimeFormat('en-CA',{timeZone:CFG.zone}
 var talk=stage&&$('.talk',stage),leaving=false,busy=false,nextUp=null;
 function talkOf(){if(!talk)return null;var q=$('.asked',talk);return {id:talk.getAttribute('data-id'),q:q?q.getAttribute('data-of'):'',whole:talk.getAttribute('data-whole')==='1'};}
 function newestExchange(){
-  var found=null;$$(':scope>li.from-bot[data-q]',L).forEach(function(li){if($('.own .song',li)||!$('.own .body',li)||!$('.asked .body',li)||!li.hasAttribute('data-q'))return;if(!found||+li.getAttribute('data-at')>+found.getAttribute('data-at'))found=li;});
+  var found=null;$$(':scope>li.from-bot[data-q]',L).forEach(function(li){if(li.stale||$('.own .song',li)||!$('.own .body',li)||!$('.asked .body',li)||!li.hasAttribute('data-q'))return;if(!found||+li.getAttribute('data-at')>+found.getAttribute('data-at'))found=li;});
   return found;
 }
 function big(m,cls){
@@ -350,30 +347,94 @@ function big(m,cls){
 function wordsOf(m){var b=$('.body',m);if(!b)return '';b=b.cloneNode(true);$$('.foot',b).forEach(function(f){f.remove();});return b.textContent.trim();}
 function fits(li){return wordsOf($('.own',li)).length<=420&&wordsOf($('.asked',li)).length<=420;}
 function shorten(m){var b=$('.body',m),t=wordsOf(m);if(t.length>420)b.textContent=Array.from(t).slice(0,419).join('').trimEnd()+'\u2026';}
-/* A new exchange: the old one glides down into the stream, the question comes, and the dots stand
-   only until this answer, which has really just come in, is there. */
-async function next(li){
-  if(!talk)return;if(busy){nextUp=li;return;}busy=true;
-  var ask=big($('.asked',li),'asked'),ans=big($('.own',li),'own');shorten(ask);shorten(ans);
-  ans.setAttribute('data-of',idOf(li));ans.setAttribute('data-c',li.getAttribute('data-content'));
-  var old=Array.prototype.slice.call(talk.children),h=talk.offsetHeight;
-  talk.setAttribute('data-id',idOf(li));talk.setAttribute('data-whole',fits(li)?'1':'0');
-  old.forEach(function(c,i){go(c,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(90px)'}],{duration:460,delay:(1-i)*60,fill:'forwards'});});
-  settle();await wait(ANIM?440:0);
-  talk.replaceChildren(ask);go(talk,[{height:h+'px'},{height:talk.offsetHeight+'px'}],{duration:720});come(ask,0,90);
-  if(!ANIM){talk.appendChild(ans);busy=false;after();return;}
-  await wait(900);
-  var h1=talk.offsetHeight,body=$('.st-in',ans),rest=Array.prototype.slice.call(body.children).filter(function(c){return !c.classList.contains('st-foot');}),rx=$('.rx',ans);
-  var dots=D.createElement('div');dots.className='st-txt';dots.innerHTML='<div class="dotty"><i></i><i></i><i></i></div>';
-  rest.forEach(function(c){c.remove();});if(rx)rx.hidden=true;body.insertBefore(dots,body.firstChild);
-  talk.appendChild(ans);go(talk,[{height:h1+'px'},{height:talk.offsetHeight+'px'}],{duration:620});come(ans,0,90);
-  await wait(1300);
-  if(!ans.isConnected){busy=false;after();return;}
-  var w=body.offsetWidth,b=body.offsetHeight,h2=talk.offsetHeight;dots.remove();rest.slice().reverse().forEach(function(c){body.insertBefore(c,body.firstChild);});if(rx)rx.hidden=false;
-  go(body,[{width:w+'px',height:b+'px',marginLeft:'auto'},{width:body.offsetWidth+'px',height:body.offsetHeight+'px',marginLeft:'auto'}],{duration:720});
-  rest.forEach(function(c){go(c.firstElementChild,[{opacity:0,transform:'translateY(30px)'},{opacity:1,transform:'none'}],{delay:200,duration:660});});
-  go(talk,[{height:h2+'px'},{height:talk.offsetHeight+'px'}],{duration:720});
-  await wait(760);busy=false;after();
+/* HER BUBBLE NEVER LEAVES THE PORTRAIT (CCB-S6-055). A new exchange changes what it says and
+   nothing about where it is: its old words give way to the dots, it draws together to their size,
+   and from the dots it grows to the new answer. The new question comes in from below while the old
+   one leaves upwards. The talk is held at its lower edge, so the round opening stays around her
+   portrait while the height changes. */
+var turn=0;
+function inBubble(h){return $('.st-in',h);}
+function glideTalk(was){go(talk,[{height:was+'px'},{height:talk.offsetHeight+'px'}],{duration:720});}
+/* The bubble's own size from one to the other. The words are laid out once, in their final width,
+   and shown as the bubble reaches them. */
+function glideBubble(h,w0,h0,ms){
+  var b=inBubble(h),w1=b.offsetWidth,h1=b.offsetHeight,t=$('.st-txt',b);if(!ANIM)return;
+  if(t)t.style.width=px(t.offsetWidth);h.classList.add('moving');
+  var a=go(b,[{width:w0+'px',height:h0+'px'},{width:w1+'px',height:h1+'px'}],{duration:ms});
+  var over=function(){if(t)t.style.width='';h.classList.remove('moving');};
+  if(a)a.onfinish=a.oncancel=over;else over();
+}
+/* Nothing of the old answer stays: not its words, its time, its reactions or its buttons. */
+function dots(h){
+  var b=inBubble(h);if($('.dotty',b))return;
+  var w0=b.offsetWidth,h0=b.offsetHeight,was=talk.offsetHeight,foot=$('.st-foot',b);
+  Array.prototype.slice.call(b.children).forEach(function(c){if(c!==foot)c.remove();});
+  var d=D.createElement('div');d.className='st-txt';d.innerHTML='<div class="dotty"><i></i><i></i><i></i></div>';b.insertBefore(d,foot);
+  $$('time',foot).forEach(function(t){t.remove();});
+  $$('.rx,.acts',h).forEach(function(x){x.remove();});
+  h.removeAttribute('data-of');h.removeAttribute('data-c');h.classList.remove('much','wide');talk.style.paddingBottom='';
+  glideBubble(h,w0,h0,520);glideTalk(was);
+}
+/* The answer of that post into her bubble, as it is now. False when it is no longer there. */
+function answer(h,id){
+  var li=D.getElementById('msg-'+id);if(!li||li.stale||!$('.own .st-in',li))return false;
+  var ans=big($('.own',li),'own');shorten(ans);
+  var b=inBubble(h),w0=b.offsetWidth,h0=b.offsetHeight,was=talk.offsetHeight,bub=$('.st-bub',h);
+  h.className=ans.className+(h.classList.contains('tap')?' tap':'');h.setAttribute('data-of',id);h.setAttribute('data-c',li.getAttribute('data-content'));
+  b.replaceChildren.apply(b,Array.prototype.slice.call($('.st-in',ans).children));
+  $$('.rx',bub).forEach(function(x){x.remove();});var rx=$('.rx',ans);if(rx)bub.insertBefore(rx,$('.st-med',bub));
+  var old=$('.acts',h),acts=$('.acts',ans);if(old)old.remove();if(acts)h.appendChild(acts);
+  relabel();fitSigns();
+  if(!ANIM)return true;
+  glideBubble(h,w0,h0,720);glideTalk(was);
+  Array.prototype.slice.call(b.children).forEach(function(c){if(!c.classList.contains('st-foot')&&c.firstElementChild)go(c.firstElementChild,[{opacity:0,transform:'translateY(30px)'},{opacity:1,transform:'none'}],{delay:200,duration:660});});
+  var time=$('.st-foot time',b);if(time)go(time,[{opacity:0},{opacity:1}],{delay:200,duration:500});
+  $$('.rx i',h).forEach(function(r,n){go(r,[{opacity:0,transform:'translateY(-26px)'},{opacity:1,transform:'none'}],{delay:700+n*120});});
+  return true;
+}
+/* The old question leaves upwards as a copy lying where it was, the new one comes from below. */
+function question(ask,h){
+  var was=$('.asked:not(.gone)',talk),at=null;
+  if(was&&ANIM){
+    var r=was.getBoundingClientRect(),t=talk.getBoundingClientRect();at={left:r.left-t.left,bottom:t.bottom-r.bottom,width:r.width};
+  }
+  talk.insertBefore(ask,h);
+  if(!was)at=null;
+  if(at){
+    was.classList.add('gone');was.setAttribute('aria-hidden','true');was.inert=true;
+    was.style.cssText='position:absolute;margin:0;left:'+px(at.left)+';bottom:'+px(at.bottom)+';width:'+px(at.width);
+    var a=go(was,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-60px)'}],{duration:520,fill:'forwards'});
+    a.onfinish=function(){was.remove();};
+    go(ask,[{opacity:0,transform:'translateY(60px)'},{opacity:1,transform:'none'}],{duration:760,delay:60});dock2(ask,60);
+  }else{
+    if(was)was.remove();
+    go(ask,[{opacity:0,transform:'translateY(60px)'},{opacity:1,transform:'none'}],{duration:760});dock2(ask,0);
+  }
+}
+/* A new exchange. 'now': the one that stood there is no longer public, so nothing of it is
+   shown on the way. */
+async function next(li,now){
+  if(!talk)return;if(busy&&!now){nextUp=li;return;}
+  var mine=++turn,id=idOf(li),h=$('.st-m.her',talk);if(!h)return;
+  busy=true;nextUp=null;
+  var ask=big($('.asked',li),'asked');shorten(ask);
+  var was=talk.offsetHeight,old=$('.asked:not(.gone)',talk);
+  talk.setAttribute('data-id',id);talk.setAttribute('data-whole',fits(li)?'1':'0');
+  if(!old||old.getAttribute('data-of')!==ask.getAttribute('data-of')){question(ask,h);glideTalk(was);}
+  settle();relabel();
+  if(!ANIM){if(!answer(h,id)){busy=false;offStage();return;}settle();busy=false;after();return;}
+  var b=inBubble(h);
+  if(!now&&!$('.dotty',b)){
+    // Her old words and their reactions leave; the bubble itself stays where it is.
+    $$('.st-txt>*,.st-seg>*',b).concat($$('.rx',h)).forEach(function(c){go(c,[{opacity:1},{opacity:0}],{duration:220,fill:'forwards'});});
+    await wait(220);if(mine!==turn)return;
+  }
+  dots(h);
+  await wait(now?900:1100);if(mine!==turn)return;
+  if(!answer(h,id)){busy=false;offStage();return;}
+  settle();
+  await wait(760);if(mine!==turn)return;
+  busy=false;after();
 }
 function after(){if(nextUp){var n=nextUp;nextUp=null;if(n.isConnected)next(n);}}
 function look(){
@@ -429,7 +490,7 @@ function glide(){
 function eyeOff(x){if(eye)eye.unobserve(x);var i=queue.indexOf(x);if(i>=0)queue.splice(i,1);}
 
 /* ── what is no longer public leaves at once ── */
-function gone(id,li){withdrawn[id]=1;if(was)delete was.el[li.id];delete met['msg-'+id];}
+function gone(id,li){withdrawn[id]=1;li.stale=1;if(was)delete was.el[li.id];delete met['msg-'+id];}
 function copies(){var ids={};$$('[data-of]').forEach(function(e){if(!e.closest('li.gone'))ids[e.getAttribute('data-of')]=1;});return Object.keys(ids).slice(0,120).join(',');}
 function still(map){
   var redo=false;
@@ -438,7 +499,13 @@ function still(map){
     if(map[id]===undefined){
       redo=true;
       if(e.tagName==='FIGURE'){night(e);return;}
-      if(talk&&talk.contains(e)){if(e.classList.contains('own')){talk.setAttribute('data-id','');offStage();}else e.remove();return;}
+      if(talk&&talk.contains(e)){
+        if(!e.classList.contains('own')){e.remove();return;}
+        var was=D.getElementById('msg-'+id),target=talk.getAttribute('data-id');if(was)was.stale=1;
+        // Its words are gone in this moment; what stands there next comes into the same bubble.
+        dots(e);if(!busy||id===target){talk.setAttribute('data-id','');offStage();}
+        return;
+      }
       if(li)li.removeAttribute('data-q');e.remove();return;
     }
     if(e.hasAttribute('data-c')&&e.getAttribute('data-c')!==map[id]&&li)again(li,id);
@@ -458,7 +525,7 @@ function again(li,id){
     if(!d||!d.html)return;var t=D.createElement('template');t.innerHTML=d.html;var a=$('.asked',t.content),b=$('.asked',li);if(b&&(!a||a.getAttribute('data-of')===id)){if(a)b.replaceWith(a);else b.remove();heights();}
   }).catch(function(){});
 }
-function offStage(){var li=newestExchange();if(li)next(li);else{stage.remove();stage=null;talk=null;}}
+function offStage(){var li=newestExchange();if(li)next(li,true);else{turn++;busy=false;stage.remove();stage=null;talk=null;}}
 function query(){var q=location.search;return /[?&]view=/.test(q)?q:q+(q?'&':'?')+'view='+CFG.view;}
 function heights(){W.dispatchEvent(new Event('resize'));}
 /* Only the counts changed: wherever the post stands, its numbers follow. */
@@ -605,13 +672,14 @@ D.addEventListener('click',function(e){
 
 /* ── what opens beside a bubble gets its room below it, so a frame never cuts it off ── */
 D.addEventListener('toggle',function(e){
-  var d=e.target;if(!d.closest||!d.closest('.acts'))return;var box=d.closest('li.item,.talk,.mini-in>*'),p=d.querySelector(':scope>:not(summary)');if(!box||!p)return;
+  var d=e.target;if(!d.closest||!d.closest('.acts'))return;var box=d.closest('li.item,.talk'),p=d.querySelector(':scope>:not(summary)');if(!box||!p)return;
   if(d.open)$$('.acts details[open]').forEach(function(o){if(o!==d)o.open=false;});
   p.style.transform='';
   if(d.open){
     var r=p.getBoundingClientRect(),w=H.clientWidth,x=r.left<8?8-r.left:r.right>w-8?w-8-r.right:0;if(x)p.style.transform='translateX('+Math.round(x)+'px)';
+    // The window keeps its height: there what opens stands inside it.
     var need=Math.max(0,p.getBoundingClientRect().bottom+20-(box.getBoundingClientRect().bottom-parseFloat(getComputedStyle(box).paddingBottom)));
-    box.style.paddingBottom=px(Math.max(need,parseFloat(getComputedStyle(box).paddingBottom)));
+    if(!TEASER)box.style.paddingBottom=px(Math.max(need,parseFloat(getComputedStyle(box).paddingBottom)));
     go(p,[{opacity:0,transform:(p.style.transform||'')+' translateY(-14px)'},{opacity:1,transform:p.style.transform||'none'}],{duration:420});
   }else if(!$('.acts details[open]',box))box.style.paddingBottom='';
   heights();
@@ -749,7 +817,7 @@ W.cinderellaTalk={night:function(n){nights[n.getAttribute('data-day')]=n;},befor
     if(D.fonts&&D.fonts.ready)first.push(D.fonts.ready);setTimeout(done,2500);Promise.all(first).then(done,done);
   }};
 function begin(){
-  ready=true;fitSigns();longWords();if(TEASER){$$(':scope>li',L).forEach(function(x){x.classList.remove('new');if(x.hidden){delete met[key(x)];return;}x.classList.add('in');});return;}
+  ready=true;fitSigns();longWords();if(TEASER){if(W.cinderellaWindow)W.cinderellaWindow.start();return;}
   if(ANIM&&W.IntersectionObserver)eye=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;eye.unobserve(e.target);if(!e.target.classList.contains('in'))queue.push(e.target);});if(queue.length&&!timer)drain();});
   if(talk&&!stage.hidden){$$('.st-m',talk).forEach(function(m,i){come(m,i*420,90);});go($('.ring',stage),[{opacity:0,transform:'scale(.9)'},{opacity:1,transform:'none'}],{duration:900});}
   if(bars)$$('i',bars).forEach(function(i,n){go(i,[{transform:'scaleY(0)'},{transform:'scaleY(1)'}],{delay:n*12,duration:800});});
@@ -768,4 +836,5 @@ function isPost(n){return n.nodeType===1&&n.classList.contains('item')&&!n.class
 })();`
   .replace('/*MOTION_STRINGS*/', () => JSON.stringify(MOTION_STRINGS))
   .replace('/*RADIO_CORE*/', () => RADIO_CORE)
-  .replace('/*PAGER_CORE*/', () => PAGER_CORE);
+  .replace('/*PAGER_CORE*/', () => PAGER_CORE)
+  .replace('/*WINDOW_POSTS*/0', () => String(WINDOW_POSTS));

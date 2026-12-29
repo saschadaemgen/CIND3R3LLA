@@ -2,7 +2,7 @@
  * The conversation look in a REAL Chrome (CCB-S6-048, D-314).
  *
  *   npx tsx scripts/verify-talk-browser.ts                all parts, about two minutes
- *   PART=measure|order|dock|large|choose|arrive|listen|quiet  npx tsx ...   one of them
+ *   PART=measure|order|dock|large|scene|choose|arrive|listen|quiet  npx tsx ...   one of them
  *   SHOTS=<folder>                                        keeps pictures of what it saw
  *
  * `measure` holds the bubble against the operator's own table at three widths and in the teaser:
@@ -12,7 +12,9 @@
  * line exactly where the source changes, naming it. `dock` (CCB-S6-054) holds her bubble to the
  * large portrait: the round opening in it and the portrait have one centre, for short and long
  * answers, with and without a question above, at three widths. `large` holds the pictures of
- * channels and the fans to their sizes, and nothing sticks out of a bubble. The other parts operate the page inside a frame of ANOTHER origin, as
+ * channels and the fans to their sizes, and nothing sticks out of a bubble. `scene` (CCB-S6-055)
+ * samples her exchange every 50 ms while it changes: one question and one bubble of hers, that
+ * bubble opaque and at the portrait, also when an answer is withdrawn. The other parts operate the page inside a frame of ANOTHER origin, as
  * a website has it: a choice, an answer that comes in, listening, and a page without motion and
  * without scripts.
  *
@@ -36,7 +38,7 @@ function check(label: string, ok: boolean, detail = ''): void {
 const PORT = 8896;
 const HOST = 8897;
 const origin = `http://127.0.0.1:${String(PORT)}`;
-const PART = process.env['PART'] ?? 'measure,order,dock,large,choose,arrive,listen,quiet';
+const PART = process.env['PART'] ?? 'measure,order,dock,large,scene,choose,arrive,listen,quiet';
 const SHOTS = process.env['SHOTS'];
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 let debug = 9510;
@@ -109,7 +111,7 @@ async function measure(stage: TalkStage): Promise<void> {
   console.log("\nThe bubble against the operator's table");
   const table = new Map<string, string[]>();
   const heads: string[] = [];
-  for (const [name, view, width, mobile, u] of [['desktop 1232', 'frame', 1232, false, 1.5], ['tablet 900', 'frame', 900, false, 1.5], ['phone 390', 'frame', 390, true, 1.3], ['phone 354', 'frame', 354, true, 1.3], ['teaser 612', 'teaser', 612, false, 1.18]] as const) {
+  for (const [name, view, width, mobile, u] of [['desktop 1232', 'frame', 1232, false, 1.5], ['tablet 900', 'frame', 900, false, 1.5], ['phone 390', 'frame', 390, true, 1.3], ['phone 354', 'frame', 354, true, 1.3]] as const) {
     if (process.env['AT'] && !name.startsWith(process.env['AT'])) continue;
     // Drawn three times as fine, as a phone does it. By the browser's own switch and not by its
     // emulation, which moves every box to whole CSS pixels and makes the cut half a pixel narrow.
@@ -208,7 +210,7 @@ interface Stood {
 async function order(stage: TalkStage): Promise<void> {
   console.log('\nOne order for all posts');
   for (const [name, view, width, mobile, gap, pair, solo, step] of [
-    ['1400', '', 1400, false, 84, 560, 680, 120], ['1024', 'view=frame', 1024, false, 84, 560, 680, 120], ['390', 'view=frame', 390, true, 60, 346, 354, 8], ['teaser 697', 'view=teaser', 697, false, 56, 350, 394, 44],
+    ['1400', '', 1400, false, 84, 560, 680, 120], ['1024', 'view=frame', 1024, false, 84, 560, 680, 120], ['390', 'view=frame', 390, true, 60, 346, 354, 8],
   ] as const) {
     const b = await launch({ port: debug++, width, height: 900, mobile, extra: ['--force-prefers-reduced-motion'] });
     await b.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?${view}` }, b.page);
@@ -347,8 +349,9 @@ async function large(stage: TalkStage): Promise<void> {
     const s = await b.run<Sizes>(b.page, SIZES);
     check(`${name}: nothing is wider than the page`, s.wide <= 0, String(s.wide));
     if (view === 'teaser') {
-      check('teaser: a channel picture keeps its small size', s.channel.every((c) => c.w <= 420 && c.h <= 170), JSON.stringify(s.channel));
-      check('teaser: the fans keep their sizes', s.fans.length > 0 && s.fans.every((f) => f.w === 106 && f.h === 136), JSON.stringify(s.fans));
+      // The window of a home page (CCB-S6-055): its own limits, held by verify-window-browser too.
+      check('window: a channel picture is at most 600 by 330', s.channel.every((c) => c.w <= 600 && c.h <= 330), JSON.stringify(s.channel));
+      check('window: the fans are at most 190 by 242 and inside their bubble', s.fans.length > 0 && s.fans.every((f) => f.w <= 190 && f.h <= 242 && f.out <= 0.5), JSON.stringify(s.fans));
     } else {
       const column = await b.run<number>(b.page, "document.querySelector('li.from-channel .st-ch').getBoundingClientRect().width");
       check(`${name}: all five channel pictures are there`, s.channel.length === 5, String(s.channel.length));
@@ -388,6 +391,86 @@ async function large(stage: TalkStage): Promise<void> {
     }
     b.close();
   }
+}
+
+/* ── her bubble never leaves the portrait (CCB-S6-055) ─────────────────────── */
+
+/** Runs in the page: from now on a sample of the scene every 50 ms. */
+const WATCH = String.raw`(()=>{
+  window.samples=[];clearInterval(window.watcher);
+  const opacity=(e)=>{let o=1;for(;e&&e!==document.documentElement;e=e.parentElement)o*=parseFloat(getComputedStyle(e).opacity);return o;};
+  const take=()=>{
+    const talk=document.querySelector('.st-now .talk');if(!talk){window.samples.push({gone:true});return;}
+    const hers=talk.querySelectorAll(':scope>.st-m.her'),asked=talk.querySelectorAll(':scope>.asked:not(.gone)'),h=hers[0];
+    const bub=h&&h.querySelector('.st-in'),ring=document.querySelector('.st-now .ring').getBoundingClientRect(),s=bub&&getComputedStyle(bub);
+    const mask=s?(s.maskImage!=='none'?s.maskImage:s.webkitMaskImage):'',at=mask.match(/at calc\(100% - ([\d.]+)px\) calc\(100% - ([\d.]+)px\)/),b=bub&&bub.getBoundingClientRect();
+    const face=h&&h.querySelector('.st-med');
+    window.samples.push({hers:hers.length,asked:asked.length,opacity:bub?Math.min(opacity(bub),opacity(h)):0,height:b?b.height:0,
+      dx:at&&ring.width?(b.right-+at[1])-(ring.left+ring.width/2):null,dy:at&&ring.width?(b.bottom-+at[2])-(ring.top+ring.height/2):null,
+      face:face?getComputedStyle(face).display:'none',dots:!!talk.querySelector('.dotty'),text:(h&&h.querySelector('.body')||{}).textContent||''});
+  };
+  take();window.watcher=setInterval(take,50);
+})()`;
+interface Sample { gone?: boolean; hers: number; asked: number; opacity: number; height: number; dx: number | null; dy: number | null; face: string; dots: boolean; text: string }
+
+async function scene(stage: TalkStage): Promise<void> {
+  console.log('\nHer bubble never leaves the portrait');
+  const long = 'The tower clock strikes and the whole ballroom looks up at once, because nobody wants to be the first to leave. '.repeat(3);
+  let turn = 0;
+  for (const [name, width, mobile] of [['1440', 1440, false], ['390', 390, true]] as const) {
+    const who = `member-scene-${String(width).padEnd(8, '0')}-000000`;
+    const b = await launch({ port: debug++, width, height: 900, mobile });
+    await b.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=frame` }, b.page);
+    await until(b, b.page, "document.querySelector('.talk .st-m.her')&&document.querySelector('li.item.in')", 20000);
+    await sleep(3500);
+    const change = async (what: string, run: () => Promise<unknown>, done: string, ms = 9000): Promise<Sample[]> => {
+      await b.run(b.page, WATCH);
+      await run();
+      await wake(b, b.page);
+      const came = await until(b, b.page, done, ms);
+      await sleep(1200);
+      const samples = await b.run<Sample[]>(b.page, '(clearInterval(window.watcher),window.samples)');
+      check(`${name}, ${what}: it happens`, came && samples.length > 20, `${String(samples.length)} samples`);
+      const bad = samples.filter((x) => x.gone || x.hers !== 1 || x.asked !== 1);
+      check(`${name}, ${what}: in every sample one question and one bubble of hers`, bad.length === 0, `${String(bad.length)} of ${String(samples.length)}: ${JSON.stringify(bad[0])}`);
+      const faint = samples.filter((x) => x.opacity < 0.999);
+      check(`${name}, ${what}: her bubble is never anything but opaque`, faint.length === 0, `${String(faint.length)}: ${String(faint[0]?.opacity)}`);
+      if (mobile) check(`${name}, ${what}: and keeps her small picture`, samples.every((x) => x.face !== 'none'), String(samples.filter((x) => x.face === 'none').length));
+      else {
+        const off = samples.filter((x) => x.dx === null || x.dy === null || Math.abs(x.dx) > 0.5 || Math.abs(x.dy) > 0.5);
+        console.log(`      the opening drifted at most ${Math.max(...samples.map((x) => Math.hypot(x.dx ?? 99, x.dy ?? 99))).toFixed(2)} px over ${String(samples.length)} samples`);
+        check(`${name}, ${what}: the opening stays around the portrait, also while the height changes`, off.length === 0, `${String(off.length)}: ${JSON.stringify(off[0])}`);
+      }
+      return samples;
+    };
+    let q = await stage.ask(who, 'Cleo', 'And what happens after that?');
+    turn++;
+    const first = await change('a long answer comes', () => stage.say(`Turn ${String(turn)}. ${long}`, q), `/Turn ${String(turn)}\\./.test(document.querySelector('.talk .her .body')?.textContent||'')&&!document.querySelector('.talk .dotty')`);
+    check(`${name}: between the two there are the dots, and the bubble draws together to them`, first.some((x) => x.dots) && Math.min(...first.map((x) => x.height)) < Math.max(...first.map((x) => x.height)) - 40);
+    q = await stage.ask(who, 'Cleo', 'Shorter, please.');
+    turn++;
+    await change('a short one after it', () => stage.say(`Turn ${String(turn)}. No.`, q), `/Turn ${String(turn)}\\./.test(document.querySelector('.talk .her .body')?.textContent||'')&&!document.querySelector('.talk .dotty')`);
+    const withdrawn = turn;
+    const gone = await change('its asker takes consent back', () => recordOptOut(stage.db, who, new Date().toISOString()), `!/Turn ${String(withdrawn)}\\./.test(document.querySelector('.talk')?.textContent||'x')&&!document.querySelector('.talk .dotty')&&!/Cleo/.test(document.querySelector('.talk').textContent)`, 30000);
+    // Once a word of it has gone, none comes back.
+    const last = gone.map((x) => x.text).join('\n');
+    const at = gone.findIndex((x) => !new RegExp(`Turn ${String(withdrawn)}\\.`).test(x.text));
+    check(`${name}: the withdrawn words leave at once and stay gone`, at >= 0 && gone.slice(at).every((x) => !new RegExp(`Turn ${String(withdrawn)}\\.`).test(x.text)), last.slice(0, 120));
+    check(`${name}: no errors`, b.errors.filter((e) => !/404 .*part=audio$/.test(e)).length === 0, b.errors.join(' | '));
+    b.close();
+  }
+  const r = await launch({ port: debug++, width: 1440, height: 900, extra: ['--force-prefers-reduced-motion'] });
+  await r.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=frame` }, r.page);
+  await until(r, r.page, "document.querySelector('.talk .st-m.her')&&document.querySelector('li.item.in')", 20000);
+  await sleep(1500);
+  await r.run(r.page, WATCH);
+  const q = await stage.ask(BOB, 'Bob', 'Without any movement?');
+  await stage.say('At once.', q);
+  await wake(r, r.page);
+  check('with reduced motion the new answer is there', await until(r, r.page, "/At once/.test(document.querySelector('.talk .her .body')?.textContent||'')", 9000));
+  const still = await r.run<Sample[]>(r.page, '(clearInterval(window.watcher),window.samples)');
+  check('and was exchanged at once, without dots or an empty moment', still.every((x) => !x.dots && x.hers === 1 && x.asked === 1 && x.text !== ''), JSON.stringify(still.find((x) => x.dots || x.hers !== 1 || x.text === '')));
+  r.close();
 }
 
 const framed = async (b: Browser, id: string, q = ''): Promise<string> => {
@@ -587,25 +670,7 @@ async function listen(stage: TalkStage): Promise<void> {
 }
 
 async function quiet(stage: TalkStage): Promise<void> {
-  console.log('\nThe teaser, no motion, no scripts');
-  const t = await launch({ port: debug++, width: 697, height: 900 });
-  await t.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=teaser` }, t.page);
-  await until(t, t.page, "document.querySelectorAll('li.item.in').length>3", 15000);
-  await sleep(600);
-  const posts = "[...document.querySelectorAll('ul.items>li')].filter(x=>!x.hidden&&x.getClientRects().length).map(x=>x.id)";
-  const first = await t.run<string[]>(t.page, posts);
-  await sleep(4000);
-  check('the teaser shows six whole posts and stands still', first.length === 6 && (await t.run<string[]>(t.page, posts)).join() === first.join(), first.join());
-  check('nothing is faded or cut over them', (await t.run(t.page, "[...document.querySelectorAll('#stream-list,#stream-list ul')].every(x=>{const s=getComputedStyle(x);return s.maskImage==='none'&&s.overflow!=='hidden'})")) === true);
-  check('each post says when it was', (await t.run(t.page, "[...document.querySelectorAll('li.item:not([hidden]) time')].every(x=>/\\d\\d:\\d\\d/.test(x.innerText))")) === true);
-  check('no dots: nothing there is only just coming in', (await t.run(t.page, "document.querySelectorAll('.dotty').length")) === 0);
-  const fresh = await stage.ask(ADA, 'Ada', 'A really new post for the teaser.');
-  await wake(t, t.page);
-  check('a new post comes in at the top and the oldest leaves', await until(t, t.page, `(()=>{const l=${posts};return l[0]==='msg-${String(fresh)}'&&l.length===6})()`, 9000), (await t.run<string[]>(t.page, posts)).join());
-  await shot(t, 'teaser');
-  check('no errors', t.errors.length === 0, t.errors.join(' | '));
-  t.close();
-
+  console.log('\nNo motion, no scripts');
   const r = await launch({ port: debug++, width: 1232, height: 900, extra: ['--force-prefers-reduced-motion'] });
   await r.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=frame` }, r.page);
   await until(r, r.page, "document.querySelectorAll('li.item').length>5");
@@ -625,7 +690,7 @@ async function quiet(stage: TalkStage): Promise<void> {
 
 async function main(): Promise<void> {
   const server = await website();
-  for (const [name, part] of [['measure', measure], ['order', order], ['dock', dock], ['large', large], ['choose', choose], ['arrive', arrive], ['listen', listen], ['quiet', quiet]] as const) {
+  for (const [name, part] of [['measure', measure], ['order', order], ['dock', dock], ['large', large], ['scene', scene], ['choose', choose], ['arrive', arrive], ['listen', listen], ['quiet', quiet]] as const) {
     if (!PART.split(',').includes(name)) continue;
     // A stream of its own for each: one part withdraws what another one looks at.
     const stage = await buildTalkStage({ origin });

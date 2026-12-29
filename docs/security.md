@@ -2170,3 +2170,12 @@ under the same rules as the others: nothing for a group of fewer than five, no i
 - **What cannot be called back** is the copy inside her reply on the members' own devices. Deleting a message removes the message there and
   leaves what replies to it, hers like anybody's.
 - **`reply_hints`** holds a member's id and a time, and is emptied of everything older than a day.
+
+## Stills of linked videos, and reading a post whole (CCB-S6-055, D-318)
+
+- **Who learns of a video.** YouTube's image host is asked for a larger still only for videos in messages that stand in a public
+  stream, the same set this server already asks YouTube about (D-291), one after the other, each once. A message nobody published
+  is never named to it. The picture is accepted only as a JPEG, PNG or WebP of exactly the size asked for, under the existing
+  2 MB bound, and is cleaned like every other picture before it is served. A post under an evidence hold is left alone.
+- **The reading sheet** shows the words of the post's own card, which passes the same publication gate as the page; the markup is
+  the server's own escaped rendering. Its links open in a new tab that learns nothing of the page.

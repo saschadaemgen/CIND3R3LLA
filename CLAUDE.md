@@ -1104,7 +1104,12 @@ set. Its `order` part (CCB-S6-053, D-316) holds the
 middle axis, the one distance and where lines stand and what they name. **The measures of the bubble are the operator's and binding: only `--u` changes. A post that is drawn a second time on a page
 carries `data-of`, or it stays when its post is withdrawn. A change of the list goes through `settle()`.** How it feels is seen by
 using it. Its `dock` and `large` parts (CCB-S6-054, D-317) compare the centre of the opening in her bubble with the portrait's
-and hold the channel pictures and fans to their sizes,
+and hold the channel pictures and fans to their sizes. Its `scene` part (CCB-S6-055) samples her exchange every 50 ms while it
+changes and is red on the code before,
+`npm run verify:window-browser` (CCB-S6-055, D-318): the window of a home page in a REAL Chrome, its heights, one line round it,
+one post whole in the middle, what it waits for, a new and a withdrawn post, reading a post whole, `head=1`, a channel's sign
+standing once and a small picture that arrives. It needs Chrome and Node 22 and is not in the offline set. **The window's heights
+are a contract with the website** (docs/wire-format.md). How it moves is seen by using it,
 `verify:replies` (CCB-S6-050, D-315): she is heard by her name or a reply to her and by nothing else, an answer
 goes to the question in the message it replies to, in both languages, through the parser, the engine and the
 approval conversation; about ten seconds. **A question she asks goes out with `asks` and `how` in the reply's

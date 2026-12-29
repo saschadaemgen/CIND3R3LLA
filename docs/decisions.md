@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 316 decisions</strong> — newest first. Highest allocated: <strong>D-317</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 317 decisions</strong> — newest first. Highest allocated: <strong>D-318</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-318 | The home page shows a window of a fixed height, and her bubble never leaves the portrait | IMPLEMENTED |
 | D-317 | Pictures in the conversation look are as large as their pixels, and her answer lies at the large portrait again | IMPLEMENTED |
 | D-316 | The conversation is drawn on one axis: one distance, a line that names what comes, and the clock of the ball | IMPLEMENTED |
 | D-315 | A conversation with her goes by replies, and an answer belongs to the question it replies to | IMPLEMENTED |
@@ -345,6 +346,29 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-318 - The home page shows a window of a fixed height, and her bubble never leaves the portrait
+
+**Status: IMPLEMENTED** (CCB-S6-055, no migration). The operator built the preview; visitors have the conversation look since
+2026-12-29, so this is what they see.
+
+- **The window replaces the column of six standing posts**, which made the home page about 2000 px high. It is the stream's own
+  list and the stream's own client, so publication, withdrawing and the live check are the ones that exist. **Rejected:** a second
+  list of its own built for the window, which would have been a second path for a withdrawn post to stay on the screen.
+- **The heights are a contract** (752, 782, 722, with `room=1` 40 px or 18 px more on every side), so the website can set its frame
+  before the page answers.
+- **Everything resting is whole.** A picture becomes smaller first, then words are cut at a line with "Read all of it", and only if
+  that is not enough the post is shown smaller as a whole.
+- **"Read all of it" opens a reading sheet in the full view**, not a new page: the full view showed pictures, videos and, in a
+  slideshow, words drawn on a card, and none of these can hold a long post. **Chosen:** the sheet asks for the post's own card.
+  **Not changed:** the slideshow.
+- **The stream's picture in the window's head is her portrait**, because a stream has no picture of its own. **Open** to a setting.
+- **Her bubble stays where it is** and changes what it says: old words to dots, the dots to the new answer. A withdrawn answer's
+  words leave before anything moves.
+- **Stills of linked videos:** the large one is asked for (`maxresdefault`, then `sddefault`, then `hqdefault`), only a picture of
+  exactly that size is taken, and the small ones already stored are renewed once. **Chosen:** capture still takes the preview the
+  sender's app delivered, so that nothing leaves this server for a message nobody published; the renewal asks only for videos that
+  stand in a public stream, which YouTube is already asked about (D-291). A small one is shown at most 660 wide.
 
 ### D-317 - Pictures in the conversation look are as large as their pixels, and her answer lies at the large portrait again
 
