@@ -161,9 +161,36 @@ async function hasConsentRow(db: Queryable, memberId: string): Promise<boolean> 
   return (await getConsent(db, memberId)) !== null;
 }
 
+/** What the commands need of the engine that asks, and takes the answer. */
+export interface ConsentAsker {
+  noteExternalReply(groupId: number, memberId: string): void;
+  askToPublishAfterSlash(msg: CapturedMessage): Promise<unknown>;
+  askRevokeChoiceAfterSlash(msg: CapturedMessage): Promise<void>;
+}
+
+/**
+ * The commands joined to the engine, the one way production and the checks both do it
+ * (CCB-S6-060). Four checks joined them by hand and left `onReplied` empty, so all of them were
+ * green while no `/publish` could be answered.
+ */
+export function consentCommandsFor(
+  engine: ConsentAsker,
+  interaction: { get(): InteractionSettings } | undefined,
+  opts: Pick<Parameters<typeof makeConsentHandler>[2], 'send' | 'answersCommands' | 'db'>,
+): ReturnType<typeof makeConsentHandler> {
+  return makeConsentHandler(interaction, (g, m) => engine.noteExternalReply(g, m), {
+    ...opts,
+    askToPublish: (msg) => engine.askToPublishAfterSlash(msg),
+    askRevokeChoice: (msg) => engine.askRevokeChoiceAfterSlash(msg),
+  });
+}
+
 export function makeConsentHandler(
   interaction: { get(): InteractionSettings } | undefined,
-  /** Called after a confirmation is sent, so the follow-up window opens (§7c). */
+  /**
+   * Called after a confirmation is sent, so the follow-up window opens (§7c). It also ends every
+   * open question about the member's words, so it is never called after a question was asked.
+   */
   onReplied: ((groupId: number, memberId: string) => void) | undefined,
   opts: {
     /**
@@ -245,9 +272,11 @@ export function makeConsentHandler(
     const german = lang.toLowerCase().startsWith('de');
     try {
       if (command === 'publish') {
+        // Nothing after it: `onReplied` ends every open question about this member's words, and
+        // the newest of them is the one just asked (CCB-S6-060). The engine ends the older ones
+        // and opens the follow-up window itself, BEFORE it asks.
         await opts.askToPublish(msg);
         log.info(`Consent: /publish from member ${msg.senderMemberId}; asked.`);
-        onReplied?.(msg.groupId, msg.senderMemberId);
       } else {
         // Somebody who only had a request waiting has nothing to hide or delete.
         const nothingGiven =

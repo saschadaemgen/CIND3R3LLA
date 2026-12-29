@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 320 decisions</strong> — newest first. Highest allocated: <strong>D-321</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 321 decisions</strong> — newest first. Highest allocated: <strong>D-322</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-322 | A question she just asked is never closed by the command that asked it | IMPLEMENTED |
 | D-321 | A conversation in the stream reads from top to bottom | IMPLEMENTED |
 | D-320 | Whoever agrees is asked one whole question, on every way, and can read the rules first | IMPLEMENTED |
 | D-319 | The public demo is the panel itself, as plain files, running in the visitor's browser | IMPLEMENTED |
@@ -349,6 +350,30 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-322 - A question she just asked is never closed by the command that asked it
+
+**Status: IMPLEMENTED** (CCB-S6-060, no migration). Repairs D-320, and changes when the hint of D-315 is given.
+
+- **The defect.** After `/publish` the command handler reported "answered" to the engine (`onReplied`, `noteExternalReply`), which ends every
+  open question about that member's words. That was right while the command acted at once. Since D-320 it asks, so the question was
+  closed in the moment it was asked, and every yes was told that it is no longer open. Nothing was published wrongly; consents were lost.
+- **What ends older questions now runs before the question** (`askToPublishAfterSlash`), also where she then asks nothing because the
+  member already publishes. A yes to an older question still cannot undo what the command was for.
+- **The other callers were looked at:** `/unpublish` reports first and asks hide or delete afterwards, "undo" ends the questions before it
+  acts, and `HerMessages.note` ends the older ones before it keeps the new one. All three are in the right order.
+- **Why every check was green:** `verify:whole-question`, `verify:approval` and `verify:visitor` ran the real handler and the real engine, but joined
+  the two by hand and passed an empty function for `onReplied`. The one call that was wrong was the one they left out. So the joining is a
+  function now, `consentCommandsFor`, which production and the checks both call. **Rejected:** only adding the call to the three checks, because the
+  next check would leave it out again.
+- **A yes or no without a reply gets the hint once for each open question about somebody's words**, however long ago it was asked, whoever wrote
+  since, and also when that member had today's hint already. **Why:** silence there loses a consent. In the case that was reported
+  the silence had the same cause as above: there was no open question left to hint at. Everywhere else the hint stays as D-315 has it.
+- **A yes or no among other words, in reply to such a question, is neither an answer nor small talk.** "cindy my dear, yes" gets one sentence that
+  asks for a plain *yes* or *no*, and the question stays open. It is not taken as a yes, a wrong name in it earns no retort and counts
+  for nothing in moderation, and a wish to take something back is let through as before.
+- **Not covered:** where she answers nobody (plain language off, or a silent group) a yes without a reply still gets nothing, because the hint
+  would promise that saying her name works there.
 
 ### D-321 - A conversation in the stream reads from top to bottom
 

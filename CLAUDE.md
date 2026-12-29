@@ -1117,6 +1117,8 @@ and hold the channel pictures and fans to their sizes. Its `scene` part (CCB-S6-
 changes and is red on the code before,
 `verify:whole-question` (CCB-S6-056, D-320): every way of agreeing in every state, with and without approval, what is asked and
 what is public after it, the one private notice, the Legal pages section, and every public route for its links; about ten seconds.
+**A check joins the commands to the engine with `consentCommandsFor`, as production does, and
+never by hand (CCB-S6-060, D-322): done by hand it left out the one call that closed every question.**
 **`/publish` asks through `askToPublish` and records nothing itself; whatever asks for consent sets `privacy: true` or uses
 `withPrivacyLine`. A new public page needs nothing: `web/front/legal-links.ts` puts the links into every answer.**
 `npm run verify:legal-browser` looks for the links at two widths and in a frame, and measures the letter without a picture; `PART=letters`

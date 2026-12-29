@@ -25,7 +25,7 @@ import {
 } from '../src/db/publication.js';
 import { SWEEPABLE } from '../src/archive/retention.js';
 import { registerCapture, type CaptureHost, type CaptureHooks } from '../src/capture/handler.js';
-import { makeConsentHandler } from '../src/consent/commands.js';
+import { consentCommandsFor } from '../src/consent/commands.js';
 import { ApprovalChat } from '../src/consent/approval-chat.js';
 import { runNotices, NOTIFY_SETTING } from '../src/consent/approval-notices.js';
 import { decide } from '../src/consent/approval.js';
@@ -181,9 +181,8 @@ async function main(): Promise<void> {
     },
     transport,
   });
-  const consentHandler = makeConsentHandler(interaction, () => undefined, {
+  const consentHandler = consentCommandsFor(engine, interaction, {
     db,
-    askToPublish: (msg) => engine.askToPublishAfterSlash(msg),
     send: async (_msg, text, meta) => {
       said.push(text);
       await herLine(text, meta?.category ?? 'consent');

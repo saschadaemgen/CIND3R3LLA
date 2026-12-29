@@ -25,8 +25,9 @@ import { listRequests, setNeedsApproval } from '../src/db/publication.js';
 import { createEmbedInstance, DEFAULT_EMBED_SETTINGS } from '../src/db/embeds.js';
 import { registerCapture, type CaptureHost, type CaptureHooks } from '../src/capture/handler.js';
 import type { CapturedMessage } from '../src/capture/message.js';
-import { arrivalNotice, makeConsentHandler } from '../src/consent/commands.js';
+import { arrivalNotice, consentCommandsFor } from '../src/consent/commands.js';
 import { ApprovalChat } from '../src/consent/approval-chat.js';
+import { approvalLine } from '../src/consent/approval-copy.js';
 import { runNotices } from '../src/consent/approval-notices.js';
 import { decide } from '../src/consent/approval.js';
 import { hintAboutPicture, pictureHintText } from '../src/consent/picture-hint.js';
@@ -41,6 +42,7 @@ import { SecurityService } from '../src/security/settings.js';
 import { setLogLevel } from '../src/log.js';
 import { seededPromptRules } from './seeded-rules.js';
 import { tempDir } from './lib/temp.js';
+import { readFileSync } from 'node:fs';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -113,15 +115,18 @@ async function main(): Promise<void> {
     legalPages: () => pages,
     addressed: (m) => m.quotedFromBot || engine.isExplicitAddress(m),
     afterHerName: (m) => engine.afterHerName(m),
-    sayInGroup: (_m, text) => Promise.resolve(out(text)),
+    hint: (m) => engine.hintToReply(m),
+    sayInGroup: (m, text, asks) => {
+      const ref = out(text);
+      engine.noteSent(m, ref, text, lang, asks === true ? { kind: 'approval' } : null);
+      return Promise.resolve(ref);
+    },
     transport,
   });
-  const onCommand = makeConsentHandler({ get: settings } as unknown as InteractionService, () => undefined, {
+  const onCommand = consentCommandsFor(engine, { get: settings } as unknown as InteractionService, {
     db,
     answersCommands: () => answersHere,
     send: (_m, text) => Promise.resolve(out(text)),
-    askToPublish: (m) => engine.askToPublishAfterSlash(m),
-    askRevokeChoice: (m) => engine.askRevokeChoiceAfterSlash(m),
   });
   const hooks: CaptureHooks = {
     onMessage: async (m) => {
@@ -357,6 +362,97 @@ async function main(): Promise<void> {
   await oldYes(between);
   await answer(between, 'yes');
   check('the yes still counts for what it named', (await consent(between)).picture && (await stored(between)));
+
+  console.log('\n5b. The yes after /publish, the whole way (CCB-S6-060)');
+  check('production joins the commands to the engine with the function this check uses',
+    /hooks\.onCommand = consentCommandsFor\(engine, interaction,/.test(readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')));
+  const requests = async (m: string): Promise<string> =>
+    (await listRequests(db, { memberId: m, state: 'pending' })).map((r) => `${String(r.withName)} ${String(r.withPicture)} ${String(r.withReactions)}`).join();
+  const T = {
+    en: { yes: 'yes', no: 'no', mixed: 'cindy my dear :P yes', long: 'yes but what about all of my pictures', loose: 'yes and yes', waits: approvalLine('asksFirst', 'en'),
+      plain: 'For this I need a plain *yes* or *no* as a reply to my question.', off: 'cinderella take it back', on: 'cinderella publish me' },
+    de: { yes: 'ja', no: 'nein', mixed: 'cindy meine Liebe :P ja', long: 'ja aber was ist mit allen meinen Bildern', loose: 'ja und ja', waits: approvalLine('asksFirst', 'de'),
+      plain: 'Dafür brauche ich ein einfaches *ja* oder *nein* als Antwort auf meine Frage.', off: 'cinderella nimm es zurück', on: 'cinderella veröffentliche mich' },
+  } as const;
+  const over = normalizeInteraction(DEFAULT_INTERACTION).persona;
+  for (const l of ['en', 'de'] as const) {
+    lang = l;
+    const w = T[l];
+    const isOver = (): boolean => said.join() === over[l]?.questionOver;
+    const isHint = (): boolean => said.join() === over[l]?.replyHint;
+    await setNeedsApproval(db, GROUP, true);
+
+    const a = `f${l}-yes`;
+    await say(a, '/publish');
+    check(`${l}: she says that the operator looks at it first`, said[0]?.includes(w.waits) === true, said[0]);
+    await answer(a, w.yes);
+    check(`${l}: a yes makes one request with name, picture and reactions, and she confirms it`, (await requests(a)) === 'true true true' && said.length === 1 && !isOver(), [await requests(a), ...said].join(' | '));
+
+    const b = `f${l}-no`;
+    await say(b, '/publish');
+    const asked = { ...hers };
+    await answer(b, w.no);
+    check(`${l}: a no makes none, and she says so`, (await requests(b)) === '' && said.join() === over[l]?.cancelled, said.join());
+    await say(b, w.yes, asked);
+    check('  and a yes to it after that does nothing', (await requests(b)) === '' && isOver(), said.join());
+
+    const c = `f${l}-twice`;
+    await say(c, '/publish');
+    const first = { ...hers };
+    await say(c, '/publish');
+    const second = { ...hers };
+    await say(c, w.yes, first);
+    check(`${l}: asked twice, the first question is over`, isOver() && (await requests(c)) === '', said.join());
+    await say(c, w.yes, second);
+    check('  and the second one takes the yes', (await requests(c)) === 'true true true', said.join());
+
+    const d = `f${l}-older`;
+    await say(d, w.on);
+    await answer(d, w.yes);
+    await approve(d);
+    await say(d, w.off);
+    const withdraw = { ...hers };
+    const wasAsked = (await consent(d)).words;
+    await say(d, '/publish');
+    await say(d, w.yes, withdraw);
+    check(`${l}: a yes to an OLDER question does not undo what /publish was for`, wasAsked && isOver() && (await consent(d)).words, [wasAsked, ...said].join(' | '));
+
+    const e = `f${l}-mixed`;
+    await say(e, '/publish');
+    const question = { ...hers };
+    await say(e, w.loose);
+    check(`${l}: "${w.loose}" to nobody: her hint, and nothing is done`, isHint() && (await requests(e)) === '', said.join());
+    await say(e, w.loose);
+    check('  once', said.length === 0, said.join());
+    await say(e, w.mixed, question);
+    check(`${l}: "${w.mixed}" is no small talk: she needs a plain one`, said.join() === w.plain && (await requests(e)) === '', said.join());
+    await answer(e, w.yes);
+    check('  a yes to THAT sentence is not taken either, and is told where it goes', (await requests(e)) === '' && said.length === 1 && !isOver(), said.join());
+    await say(e, w.long, question);
+    check(`${l}: "${w.long}" neither`, said.join() === w.plain && (await requests(e)) === '', said.join());
+    await say(`f${l}-other`, w.mixed, question);
+    check('  from somebody else: it was not their question', said.join() === over[l]?.questionNotYours, said.join());
+    await say(e, l === 'de' ? 'cindy, hallo' : 'cindy, hello', question);
+    check('  CONTROL: the wrong name without a yes gets the retort', said.length === 1 && said.join() !== w.plain && !isOver(), said.join());
+    await say(e, w.yes, question);
+    check('  and the question was open all the time', (await requests(e)) === 'true true true', said.join());
+
+    await say(e, '/publish');
+    now += 5 * 60_000;
+    await say('somebody', 'a remark');
+    await say(e, w.loose);
+    check(`${l}: the next question has a hint of its own, also when others wrote since`, isHint(), said.join());
+
+    await setNeedsApproval(db, GROUP, false);
+    const g = `f${l}-direct`;
+    await say(g, '/publish');
+    check(`${l}: without approval she does not speak of one`, said[0]?.includes(w.waits) === false);
+    await answer(g, w.yes);
+    const now1 = await consent(g);
+    check('  and the yes counts at once, for all of it', now1.words && now1.picture && now1.reactions && !isOver(), said.join());
+  }
+  await setNeedsApproval(db, GROUP, true);
+  lang = 'en';
 
   console.log('\n6. Those who were never asked');
   const sent: { route: string; text: string; groupMemberId: number }[] = [];

@@ -105,6 +105,8 @@ export interface Question {
   expiresAt: number;
   /** Why it takes no answer any more, before its time was up. */
   ended: 'answered' | 'replaced' | null;
+  /** Somebody answered it without replying and was told how. Once for each question. */
+  hinted?: boolean;
 }
 
 /** What a later "and Tokyo?" or "tell me another" can be about. */
@@ -272,6 +274,37 @@ const HOW: Record<'en' | 'de', Record<How, string>> = {
  */
 export function howLine(how: How, lang: string): string {
   return HOW[lang.toLowerCase().startsWith('de') ? 'de' : 'en'][how];
+}
+
+const PLAIN: Record<'en' | 'de', Record<'yes-no' | 'hide-delete' | 'delete-no', string>> = {
+  en: {
+    'yes-no': 'For this I need a plain *yes* or *no* as a reply to my question.',
+    'hide-delete': 'For this I need a plain *hide* or *delete* as a reply to my question.',
+    'delete-no': 'For this I need a plain *delete* or *no* as a reply to my question.',
+  },
+  de: {
+    'yes-no': 'Dafür brauche ich ein einfaches *ja* oder *nein* als Antwort auf meine Frage.',
+    'hide-delete': 'Dafür brauche ich ein einfaches *verbergen* oder *löschen* als Antwort auf meine Frage.',
+    'delete-no': 'Dafür brauche ich ein einfaches *löschen* oder *nein* als Antwort auf meine Frage.',
+  },
+};
+
+/** What she says to an answer about somebody's own words that says more than the answer. */
+export function plainAnswerLine(how: keyof (typeof PLAIN)['en'], lang: string): string {
+  return PLAIN[lang.toLowerCase().startsWith('de') ? 'de' : 'en'][how];
+}
+
+/** The words that are a yes or a no and nothing else. "Sure" and "ok" stand in too many sentences. */
+const CLEAR = /^(?:y+e+s+|yeah|yep|yup|ja+|jo|jup|jep|jawohl|no+|nope|nah|nei+n|nee|noe)$/u;
+
+/**
+ * Is there a clear yes or no among other words (CCB-S6-060)? Never an answer by itself: it only
+ * says that this was meant as one. A question is none, unless it begins with the yes or no.
+ */
+export function holdsYesOrNo(text: string): boolean {
+  const words = normTokens(text);
+  if (/\?\s*$/u.test(text)) return CLEAR.test(words[0] ?? '');
+  return words.some((w) => CLEAR.test(w));
 }
 
 /** Every such line ends or starts a line of hers with these words, the approval's own included. */

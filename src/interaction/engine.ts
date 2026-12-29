@@ -73,8 +73,8 @@ import {
 } from './resolver.js';
 import { ConversationState, readingAllowanceMs } from './state.js';
 import {
-  asksForAReply, HerMessages, howLine, isConsentKind, isOpen, isPersonal, isPlainMatter, openFor, placeNamed,
-  withoutHowLines, yesAndRest,
+  asksForAReply, HerMessages, holdsYesOrNo, howLine, isConsentKind, isOpen, isPersonal, isPlainMatter, openFor,
+  placeNamed, plainAnswerLine, withoutHowLines, yesAndRest,
   type Asked, type AssetOption, type ConsentKind, type HerMessage, type How, type MusicList, type Question,
   type SentRef, type Topic,
 } from './her-messages.js';
@@ -1231,6 +1231,9 @@ export class InteractionEngine {
     // Nicknames (§6): a retort, and nothing else. Never resolved, never acted
     // on, never opens the follow-up window.
     if (address.kind === 'nickname') {
+      // "Cindy my dear, yes" in reply to a question about their own words is an answer to it,
+      // however they call her (CCB-S6-060).
+      if (this.repliesAboutConsent(msg) && (await this.takeReply(msg, s, msg.text, this.sentAt(msg), now))) return true;
       this.handledCategory = 'nickname';
       return this.handleNickname(msg, s, now);
     }
@@ -1543,6 +1546,44 @@ export class InteractionEngine {
     return m.memberId === memberId && moved <= m.at && now - m.at < WITHOUT_REPLY_MS;
   }
 
+  /** Does this reply to a question about a member's own words, or to her hint about one? */
+  private repliesAboutConsent(msg: CapturedMessage): boolean {
+    if (!msg.quotedFromBot) return false;
+    const m = this.her.repliedTo(msg);
+    if (m === null) return asksForAReply(msg.quotedText ?? '') && holdsYesOrNo(msg.text);
+    const asked = m.question?.asked;
+    const kind = asked?.kind === 'hint' ? asked.about?.question?.asked.kind : asked?.kind;
+    return kind !== undefined && (isConsentKind(kind) || kind === 'approval');
+  }
+
+  /**
+   * A yes or no among other words, in reply to a question about their own words (CCB-S6-060). It
+   * is no answer and it is no small talk either: she says what she needs. Taking something back
+   * is let through, because that is never made harder than giving it.
+   */
+  private async isUnclearAnswer(m: HerMessage, text: string, s: InteractionSettings): Promise<boolean> {
+    const kind = m.question?.asked.kind;
+    if (kind === undefined || !holdsYesOrNo(text)) return false;
+    // Which of several posts is asked for a number, and there a yes says nothing.
+    if (kind === 'approval') return /\*(?:yes|ja)\*/iu.test(m.text);
+    if (!isConsentKind(kind)) return false;
+    const meant = await ruleResolver.resolve(text, {
+      threshold: s.confidenceThreshold,
+      defaultLanguage: s.defaultLanguage,
+      intents: ['PUBLISH', 'UNPUBLISH', 'RESTORE'],
+    });
+    return meant.intent !== 'UNPUBLISH';
+  }
+
+  private async askForAPlainAnswer(msg: CapturedMessage, s: InteractionSettings, m: HerMessage): Promise<boolean> {
+    this.handledCategory = 'confirmation';
+    const kind = m.question?.asked.kind;
+    const how = kind === 'revokeChoice' ? 'hide-delete' : kind === 'deleteConfirm' ? 'delete-no' : 'yes-no';
+    log.info('Interaction: an answer about their own words was not plain; asked for a plain one, the question stays open.');
+    await this.sayOwn(msg, s, plainAnswerLine(how, this.langOf(m)), { kind: 'hint', about: m });
+    return true;
+  }
+
   private langOf(m: HerMessage): string {
     return m.question?.lang ?? m.lang;
   }
@@ -1553,7 +1594,8 @@ export class InteractionEngine {
       // They did what the hint said and swiped the hint. It leads on to what it was about,
       // except for a yes about their own words: that goes to that question itself.
       const about = m.question.asked.about;
-      if (!about?.question || !(await this.answers(about.question.asked, text, s))) return false;
+      if (!about?.question) return false;
+      if (!(await this.answers(about.question.asked, text, s)) && !(await this.isUnclearAnswer(about, text, s))) return false;
       const { kind } = about.question.asked;
       if (isConsentKind(kind) || kind === 'approval') {
         this.handledCategory = 'confirmation';
@@ -1564,7 +1606,9 @@ export class InteractionEngine {
     }
     if (m === null) return this.replyToAForgottenOne(msg, s, text, now);
     const { question } = m;
-    if (question === null || !(await this.answers(question.asked, text, s))) return false;
+    if (question === null) return false;
+    const unclear = !(await this.answers(question.asked, text, s));
+    if (unclear && !(await this.isUnclearAnswer(m, text, s))) return false;
     const { kind } = question.asked;
     const personal = isPersonal(kind);
     if (personal && m.memberId !== msg.senderMemberId) {
@@ -1573,6 +1617,7 @@ export class InteractionEngine {
       await this.reply(msg, s, this.replyLanguage(msg, s, text, now), 'questionNotYours', {});
       return true;
     }
+    if (unclear && isOpen(question, at)) return this.askForAPlainAnswer(msg, s, m);
     // An approval that is still open was answered before this engine was asked.
     if (kind === 'approval' || !isOpen(question, at)) return this.sayItIsOver(msg, s, question.lang, personal);
     return this.act(msg, s, m, text, now);
@@ -1599,7 +1644,8 @@ export class InteractionEngine {
     if (!asksForAReply(quote)) return false;
     const answer =
       this.matchesList(text, s.affirmations) || this.matchesList(text, s.declines) || this.matchesList(text, s.hideWords) ||
-      this.matchesLiteral(text, s.deleteWords) || placeNamed(text, 9) !== null;
+      this.matchesLiteral(text, s.deleteWords) || placeNamed(text, 9) !== null ||
+      (/\*(?:yes|ja)\*/iu.test(quote) && holdsYesOrNo(text));
     if (!answer) return false;
     return this.sayItIsOver(msg, s, this.replyLanguage({ ...msg, text: quote }, s, quote, now), true);
   }
@@ -1627,7 +1673,8 @@ export class InteractionEngine {
             : asked?.kind === 'consent' && asked.intent === 'UNPUBLISH'
               ? de ? 'ja, nimm mich raus' : 'yes, unpublish me'
               : de ? 'ja, veröffentliche mich' : 'yes, publish me';
-    await this.reply(msg, s, lang, 'consentHow', { say });
+    // A yes to THIS message is told the same once more, and is never small talk.
+    await this.reply(msg, s, lang, 'consentHow', { say }, { asks: { kind: 'hint', about: m } });
   }
 
   /** The answer is one, the question is open, and it is this member's to give. */
@@ -1738,10 +1785,17 @@ export class InteractionEngine {
     let consentTalk = false;
     for (const m of this.her.open(msg.groupId, this.sentAt(msg), (q, h) => h.memberId === msg.senderMemberId && q.asked.kind !== 'hint')) {
       if (!m.question || !(await this.answers(m.question.asked, msg.text, s))) continue;
-      about = m;
-      if (isConsentKind(m.question.asked.kind) || m.question.asked.kind === 'approval') consentTalk = true;
+      const own = isConsentKind(m.question.asked.kind) || m.question.asked.kind === 'approval';
+      // Beside a list or an offer it is the question about their words that matters.
+      if (own || !consentTalk) about = m;
+      if (own) consentTalk = true;
     }
-    const hinted = this.lateBy(msg, s) === 0 && this.goesOnWithHer(msg, now, about) && (await this.hint(msg, s, now, about));
+    // An answer about their own words is told so once for EACH question, however long ago it was
+    // asked and whoever wrote since: without it a consent is lost in silence (CCB-S6-060).
+    const lost = consentTalk && about?.question?.hinted !== true;
+    const hinted = lost
+      ? await this.hint(msg, s, now, about)
+      : this.lateBy(msg, s) === 0 && !consentTalk && this.goesOnWithHer(msg, now, about) && (await this.hint(msg, s, now, about));
     if (consentTalk) this.handledCategory = 'confirmation';
     return consentTalk || hinted;
   }
@@ -1765,13 +1819,19 @@ export class InteractionEngine {
   }
 
   private async hint(msg: CapturedMessage, s: InteractionSettings, now: number, about: HerMessage | null): Promise<boolean> {
+    // The hint about a question of consent is that question's own, so the one a day that a member
+    // may have had already does not count against it. It still counts as today's.
+    const question = about?.question ?? null;
+    const own = question !== null && (isConsentKind(question.asked.kind) || question.asked.kind === 'approval');
     try {
-      if (!(await claimReplyHint(this.deps.db, msg.senderMemberId, new Date(now)))) return false;
+      const first = await claimReplyHint(this.deps.db, msg.senderMemberId, new Date(now));
+      if (!first && !own) return false;
     } catch (error) {
       // Said twice is worse than not said: without the record there is no hint.
-      log.warn(`Interaction: could not read who was told how to go on (${error instanceof Error ? error.message : String(error)}); saying nothing.`);
-      return false;
+      log.warn(`Interaction: could not read who was told how to go on (${error instanceof Error ? error.message : String(error)}).`);
+      if (!own) return false;
     }
+    if (own) question.hinted = true;
     const lang = about ? this.langOf(about) : (this.her.last(msg.groupId)?.lang ?? this.replyLanguage(msg, s, msg.text, now));
     const kind = about?.question?.asked.kind;
     const sent = await this.reply(msg, s, lang, 'replyHint', {}, {
@@ -1781,6 +1841,7 @@ export class InteractionEngine {
       ...(kind !== undefined && (isConsentKind(kind) || kind === 'approval') ? { category: 'consent' as const } : {}),
     });
     if (sent) return true;
+    if (own) question.hinted = false;
     await releaseReplyHint(this.deps.db, msg.senderMemberId).catch(() => undefined);
     return false;
   }
@@ -3044,7 +3105,8 @@ export class InteractionEngine {
     const s = this.deps.settings();
     this.state.openFollowUp(groupId, memberId, this.now(), s.followUpSeconds * 1000);
     // A command about their words settles what she had asked about them. A yes to that question
-    // may still be on its way, and it must not undo what they did after it.
+    // may still be on its way, and it must not undo what they did after it. So never call this
+    // after ASKING something: it would end that question too (CCB-S6-060).
     this.her.endConsent(groupId, memberId);
   }
 
@@ -5294,6 +5356,9 @@ export class InteractionEngine {
   async askToPublishAfterSlash(msg: CapturedMessage): Promise<void> {
     const s = this.deps.settings();
     this.heard(msg, s);
+    // BEFORE the question and never after it (CCB-S6-060): this ends whatever was asked of them
+    // before, also where she then asks nothing, and opens the window.
+    this.noteExternalReply(msg.groupId, msg.senderMemberId);
     const lang = this.state.rememberedLanguage(msg.groupId, msg.senderMemberId, this.now()) ?? s.defaultLanguage;
     await this.askToPublish(msg, s, lang, true);
   }
@@ -5408,7 +5473,7 @@ export class InteractionEngine {
    * One of the application's own consent sentences, sent like any consent line: never dropped by
    * the limiter, archived as consent talk and so never public.
    */
-  private async sayOwn(msg: CapturedMessage, s: InteractionSettings, text: string): Promise<void> {
+  private async sayOwn(msg: CapturedMessage, s: InteractionSettings, text: string, asks: Asked | null = null): Promise<void> {
     const out = formatOutbound(text, {
       mode: s.replyMode,
       prefixTemplate: s.namePrefix.enabled
@@ -5425,7 +5490,7 @@ export class InteractionEngine {
         ? [{ displayName: out.prefixName, memberId: msg.senderMemberId }]
         : [],
     });
-    this.remember(msg, ref ?? null, out.text, s.defaultLanguage, null, null);
+    this.remember(msg, ref ?? null, out.text, s.defaultLanguage, null, asks);
   }
 
   /** A no to a question that named the picture, so that nobody writes to them about it again. */

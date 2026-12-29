@@ -31,7 +31,7 @@ import { insertBotMessage } from '../src/db/bot-messages.js';
 import { countPendingRequests, listRequests, setNeedsApproval } from '../src/db/publication.js';
 import { registerCapture, type CaptureHost, type CaptureHooks } from '../src/capture/handler.js';
 import type { CapturedMessage } from '../src/capture/message.js';
-import { makeConsentHandler, arrivalNotice } from '../src/consent/commands.js';
+import { consentCommandsFor, arrivalNotice } from '../src/consent/commands.js';
 import { ApprovalChat } from '../src/consent/approval-chat.js';
 import { decide } from '../src/consent/approval.js';
 import { InteractionEngine, type InteractionDeps } from '../src/interaction/engine.js';
@@ -315,11 +315,9 @@ async function main(): Promise<void> {
       openDirect: (_g: number, member: number) => Promise.resolve(1000 + member),
     },
   });
-  const consentHandler = makeConsentHandler(interaction, () => undefined, {
+  const consentHandler = consentCommandsFor(engine, interaction, {
     db,
-    askToPublish: (msg) => engine.askToPublishAfterSlash(msg),
     send: async (msg, text, meta) => send(msg, text, meta),
-    askRevokeChoice: (msg) => engine.askRevokeChoiceAfterSlash(msg),
   });
 
   const handled = new Set<number>();

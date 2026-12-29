@@ -5108,6 +5108,8 @@ that stand in a public stream.
   `makeConsentHandler` through `askToPublishAfterSlash`; `Asked.bySlash` carries which, for the journal. The answer has the one door it had
   (`answerConsent`, D-315). `answerToHerQuestion` lets a reply to such a question through where the policy or the switch for plain
   language keeps everything else out; `src/index.ts` asks it only when the policy refused.
+- **`consentCommandsFor`** (`consent/commands.ts`) joins the two commands to the engine, in production and in the checks (CCB-S6-060, D-322). `noteExternalReply`
+  ends every open question about a member's words, so it runs before a question and never after one.
 - **`interaction/legal-pages.ts`** (pure) holds the six addresses (`legalPages` in the interaction settings, shared by all bots), the line for
   the chat, and the question about one's own data with its answer. `ReplyOptions.privacy` puts the line last under a reply; the approval
   conversation, the notices and the command handler use `withPrivacyLine`. `withoutHowLines` takes it out of what she is shown again (D-180).

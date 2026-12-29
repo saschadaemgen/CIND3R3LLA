@@ -384,7 +384,9 @@ async function main(): Promise<void> {
       const [q] = await r.say('Ann', ask);
       await r.say('Bob', w.chat);
       const said = [...(await r.say('Ann', w.yes, { after: 2 })), ...(await r.say('Ann', '1', { after: 2 }))];
-      check(`after ${what}: silent, nothing published, searched or played`, said.length === 0 && r.searched.length === 0 && r.played.length === 0 && (await r.consent('Ann')) === 'none', said);
+      // About her own words Ann is told how to answer, once for that question (CCB-S6-060).
+      const quiet = ask === w.publish ? said.length === 1 && is(said[0], p.replyHint) : said.length === 0;
+      check(`after ${what}: ${ask === w.publish ? 'one hint' : 'silent'}, nothing published, searched or played`, quiet && r.searched.length === 0 && r.played.length === 0 && (await r.consent('Ann')) === 'none', said);
       await r.say('Ann', ask === w.lists ? '1' : w.yes, { to: q!.id });
       check('  CONTROL: the same as a reply does it', ask === w.publish ? (await r.consent('Ann')) === 'public' : ask === w.ask ? r.searched.length === 1 : r.hers.at(-1)?.text.includes('Evening') === true);
     }
@@ -393,7 +395,7 @@ async function main(): Promise<void> {
       await r.say('Ann', w.publish);
       await r.say('Bob', w.chat);
       const said = await r.say('Ann', w.yes, { after: 2 });
-      check('nor does it about consent where a conversation may go on without a reply', (await r.consent('Ann')) === 'none' && said.length === 0, said);
+      check('nor does it about consent where a conversation may go on without a reply', (await r.consent('Ann')) === 'none' && said.length === 1 && is(said[0], p.replyHint), said);
       check('  and it stays out of the public stream', r.handled && r.category === 'confirmation' && r.held, r.category);
       await r.say('Bob', w.lists);
       check('  CONTROL: there a number without a reply does open a list', (await r.say('Bob', '1', { after: 2 }))[0]?.text.includes('Evening') === true);

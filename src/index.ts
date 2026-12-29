@@ -104,7 +104,7 @@ import { hintAboutReactions, reactionHintText, type PrivateSend } from './consen
 import { attemptPrivate } from './bot/welcome-port.js';
 import { describeMediaEncryption } from './media/at-rest.js';
 import { sampleEncryptedOriginal } from './media/at-rest-check.js';
-import { makeConsentHandler } from './consent/commands.js';
+import { consentCommandsFor } from './consent/commands.js';
 import type { CapturedMessage } from './capture/message.js';
 import { assertDbReachable, closePool, getPool, withTransaction } from './db/pool.js';
 import { markInterruptedMediaReceipts, setMemberCategory } from './db/messages.js';
@@ -640,14 +640,6 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     return withBotCapture(placeholderFor, (t, o: { quote: boolean }) => sendOut(msg, t, o))(text, opts);
   };
 
-  // The engine is created below; the callback is late-bound so the slash path
-  // can refresh the same follow-up window the engine owns.
-  let noteReply: (g: number, m: string) => void = () => undefined;
-  // Late-bound like noteReply, for the same reason: the engine is built below,
-  // and the slash path needs it to ask the hide-or-delete question (CCB-S3-013).
-  let askRevokeChoice: (msg: CapturedMessage) => Promise<void> = () => Promise.resolve();
-  let askToPublish: (msg: CapturedMessage) => Promise<void> = () =>
-    Promise.reject(new Error('she is not ready to ask yet'));
   /**
    * One bot answers a command that names nobody (CCB-S5-027, D-182).
    *
@@ -657,13 +649,6 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
    */
   const answersCommands = (groupId: number): boolean =>
     deps.host.runtime.ownership.answersCommands(groupId);
-
-  hooks.onCommand = makeConsentHandler(interaction, (g, m) => noteReply(g, m), {
-    send: sendAndArchive,
-    askToPublish: (msg) => askToPublish(msg),
-    askRevokeChoice: (msg) => askRevokeChoice(msg),
-    answersCommands,
-  });
 
   /**
    * Reading the Book out loud (CCB-S4-047).
@@ -787,10 +772,8 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     // what they send (CCB-S3-007).
     send: sendAndArchive,
   });
-  noteReply = (g, m) => engine.noteExternalReply(g, m);
   answersDeleted = (msg) => engine.answersDeleted(msg);
-  askRevokeChoice = (msg) => engine.askRevokeChoiceAfterSlash(msg);
-  askToPublish = (msg) => engine.askToPublishAfterSlash(msg);
+  hooks.onCommand = consentCommandsFor(engine, interaction, { send: sendAndArchive, answersCommands });
 
   const runtimePolicy = new RuntimePolicyService(getPool());
   hooks.onInteraction = async (msg) => {
