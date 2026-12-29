@@ -2205,3 +2205,11 @@ under the same rules as the others: nothing for a group of fewer than five, no i
 - **The addresses of the legal pages** are https only and at most 200 characters; anything else is refused and not shortened. They are set by the
   operator alone, escaped on the page, opened with `noopener`, and this program never calls them.
 - **The policy of the public pages is unchanged**: the line brings its style, and where it is needed its script, under the page's own nonce.
+
+## Conversations tell nothing about what is not public (CCB-S6-058, D-321)
+
+- **Only published posts of this stream take part** in deciding what hangs together. A message somebody did not agree to publish breaks no conversation,
+  joins none and is in no number. `verify:conversation` compares a page after a withdrawal with the page of a database in which
+  the posts had never been, byte for byte.
+- **`data-up` names public posts of the same page or stream and nothing else.** `quoted_shared_id`, the core's id of a message, is read on the server only.
+- **The live check answers about named posts through the same gate** as the list, with the visitor's filters and the stream's selection.

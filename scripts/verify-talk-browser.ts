@@ -35,13 +35,15 @@ function check(label: string, ok: boolean, detail = ''): void {
   console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${!ok && detail ? `: ${detail}` : ''}`);
 }
 
-const PORT = 8896;
-const HOST = 8897;
+// SLOT=1 to 6 gives a part its own ports, so that a few can run beside each other.
+const SLOT = Number(process.env['SLOT'] ?? 0);
+const PORT = 8896 + 2 * SLOT;
+const HOST = PORT + 1;
 const origin = `http://127.0.0.1:${String(PORT)}`;
 const PART = process.env['PART'] ?? 'measure,order,dock,large,scene,choose,arrive,listen,quiet';
 const SHOTS = process.env['SHOTS'];
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-let debug = 9510;
+let debug = 9510 + 30 * SLOT;
 
 const shot = async (b: Browser, name?: string): Promise<Buffer> => {
   const r = await b.send('Page.captureScreenshot', { format: 'png' }, b.page);
@@ -427,8 +429,12 @@ async function scene(stage: TalkStage): Promise<void> {
     const change = async (what: string, run: () => Promise<unknown>, done: string, ms = 9000): Promise<Sample[]> => {
       await b.run(b.page, WATCH);
       await run();
-      await wake(b, b.page);
-      const came = await until(b, b.page, done, ms);
+      // The answer of the live check may be five seconds old, so it is asked again.
+      let came = false;
+      for (let left = ms; !came && left > 0; left -= 5600) {
+        await wake(b, b.page);
+        came = await until(b, b.page, done, 5600);
+      }
       await sleep(1200);
       const samples = await b.run<Sample[]>(b.page, '(clearInterval(window.watcher),window.samples)');
       check(`${name}, ${what}: it happens`, came && samples.length > 20, `${String(samples.length)} samples`);
@@ -694,7 +700,7 @@ async function quiet(stage: TalkStage): Promise<void> {
   await n.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=frame` }, n.page);
   await sleep(1500);
   await n.send('Emulation.setScriptExecutionDisabled', { value: false }, n.page);
-  check('without scripts: posts, a form, the days as links, and the buttons in reach', (await n.run(n.page, "getComputedStyle(document.querySelector('form.filters')).display!=='none'&&getComputedStyle(document.querySelector('.st-bar')).display==='none'&&[...document.querySelectorAll('li.item')].every(x=>x.getClientRects().length>0&&getComputedStyle(x).opacity==='1')&&getComputedStyle(document.querySelector('.own .acts')).opacity==='1'&&document.querySelectorAll('#bars a[href]').length===60")) === true);
+  check('without scripts: posts, a form, the days as links, and the buttons in reach', (await n.run(n.page, "getComputedStyle(document.querySelector('form.filters')).display!=='none'&&getComputedStyle(document.querySelector('.st-bar')).display==='none'&&[...document.querySelectorAll('li.item')].every(x=>x.hidden?!!document.querySelector('[data-of=\"'+x.id.slice(4)+'\"]:not([hidden])'):x.getClientRects().length>0&&getComputedStyle(x).opacity==='1')&&getComputedStyle(document.querySelector('.own .acts')).opacity==='1'&&document.querySelectorAll('#bars a[href]').length===60")) === true);
   await shot(n, 'no-scripts');
   n.close();
 }

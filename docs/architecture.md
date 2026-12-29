@@ -5085,6 +5085,23 @@ that stand in a public stream.
   a recital is one too.
 - **Checks.** `verify:replies`, in both languages, through the parser, the engine and the approval conversation.
 
+## Conversations in the stream (CCB-S6-058, D-321)
+
+- **`db/conversations.ts`** is the whole of it on the server. `read` takes one light read of `published_message_index` (whole days, the number of posts and
+  whether there are more), `linkUp` sets for each post the one before it, `arrange` makes conversations of exchanges, and a page is
+  made of pieces of at most twelve exchanges: `listTalkPage` for an address with a page number, `listTalkByCursor` for scrolling, `talkState` for
+  the live check, `upOf` for a single card. The posts themselves are then read by id through `published_messages` like every other.
+- **`joins(filters)`** in `web/front/embed.ts` decides whether posts stand together at all: not by rating, not in a search. The old reads serve those.
+- **`web/front/talk.ts`**, `inOrder`: the order of a page without scripts, and for each post whether it stands above its answer already (`hidden`), whether
+  its question stands above it already, and whether the conversation goes on below it (`goes`, 42 px instead of the large distance).
+- **`web/front/talk-client.ts`**: `talks` groups the posts by `data-up`, `toOrder` puts the list in order and moves nothing that plays, `together` folds a long
+  conversation, `mark` and `slide` let the posts around a change glide. The shared stream client keeps its list of loaded posts through
+  `cinderellaTalk.order` in the same order; there the cursor of a post is that of its conversation, so the window of loaded posts is cut between
+  conversations and never inside one.
+- **`decorateItems`** no longer reads a question that is on the page itself a second time. The first page asks the database 16 times instead of 18.
+- **Checks.** `verify:conversation` (the rules, the order on both sides, every page of a full stream, one evening, the live check, midnight) and
+  `verify:conversation-browser` in a real Chrome. Both on `evening()` of `scripts/lib/talk-stage.ts`.
+
 ## The whole question at consent, and the legal pages (CCB-S6-056, D-320)
 
 - **One way.** `InteractionEngine.askToPublish` is the question about publishing. "Publish me" reaches it from the dispatch and `/publish` from

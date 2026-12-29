@@ -31,6 +31,7 @@ import { songLevels } from '../../plugins/music/levels.js';
 import { getPlayableTrack, getTrack } from '../../plugins/music/store.js';
 import type { Track } from '../../plugins/music/store.js';
 import { DEFAULT_EMBED_SETTINGS, getEmbedInstance, listEmbedInstances, noteStreamVisit, type EmbedSettings } from '../../db/embeds.js';
+import { listTalkByCursor, listTalkPage, talkHash, talkState, upOf, type TalkPage } from '../../db/conversations.js';
 import { bestOfDays, dayIn, herNewest, postsPerDay, stillThere } from '../../db/stream-days.js';
 import { VIDEO_FRAME_ORIGIN } from '../../media/video.js';
 import { ensureDerivative } from '../../media/pipeline.js';
@@ -41,6 +42,7 @@ import {
   ARCHIVE_TYPES,
   decodeCursor,
   getPublishedItem,
+  getPublishedItemsById,
   getPublishedMedia,
   isPublished,
   latestPublishedImageId,
@@ -52,6 +54,7 @@ import {
   listPublishedItemsByCursor,
   listPublishedSpanState,
   listRatedState,
+  markersOf,
   publishedLastmod,
   selectionFilters,
   streamHash as hashOfItems,
@@ -133,6 +136,8 @@ const WINDOW_CAP = 200;
 /** `/state` span LIMIT — WINDOW_CAP plus margin. The client always sends `top`, so
  * the span is bounded to the loaded band (≤ WINDOW_CAP) and this never truncates. */
 const SPAN_CAP = WINDOW_CAP + 50;
+/** The same where posts are named and conversations stay whole, which can hold a few more. */
+const TALK_IDS = WINDOW_CAP * 2;
 /** Per-IP ceiling for the cursor `/page` endpoint. Its OWN bucket (not the poll's),
  * so a scroll burst can't 429 the consent-critical `/state` poll. */
 const PAGE_RATE_PER_MIN = 240;
@@ -571,7 +576,11 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     });
     const render = seamless ? renderSeamlessCards : renderCards;
     if (talk) {
-      const o = bubbleOpts(instance.settings, req.query as EmbedQuery, `${origin}/embed/${instance.id}`);
+      const s = instance.settings;
+      const { filters } = resolveView(s, req.query as EmbedQuery);
+      const own = decodeCursor(item.cursor);
+      if (own && joins(filters)) item.up = (await upOf(ctx.db, enabledTypes, filters, own)) ?? undefined;
+      const o = bubbleOpts(s, req.query as EmbedQuery, `${origin}/embed/${instance.id}`);
       reply.header('cache-control', 'no-store');
       reply.header('x-content-type-options', 'nosniff');
       reply.type('application/json; charset=utf-8');
@@ -665,6 +674,24 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       const bottom = typeof req.query.cursor === 'string' ? decodeCursor(req.query.cursor) : null;
       if (bottom) {
         const top = typeof req.query.top === 'string' ? decodeCursor(req.query.top) : null;
+        // The conversation look names the posts it holds: a conversation reaches beyond the span
+        // between two posts, and one that goes on moves to the top as a whole (CCB-S6-058).
+        if (top && typeof req.query.ids === 'string' && talks(instance.settings, req.query) && joins(filters)) {
+          const held = shownIds(req.query.ids, TALK_IDS);
+          const [rows, talk] = await Promise.all([
+            markersOf(ctx.db, enabledTypes, filters, held),
+            talkState(ctx.db, enabledTypes, filters, held, bottom, top),
+          ]);
+          const up = new Map(Object.entries(talk.up).map(([id, to]) => [Number(id), to]));
+          return {
+            hash: talkHash([...rows, ...talk.missing.map((id) => ({ id, marker: '' }))], up),
+            ids: [...rows.map((r) => r.id), ...talk.missing],
+            markers: rows.map((r) => r.marker),
+            hasNewer: talk.hasNewer,
+            up: talk.up,
+            ...also,
+          };
+        }
         const span = await listPublishedSpanState(
           ctx.db,
           enabledTypes,
@@ -700,16 +727,19 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
           return reply.code(400).type('application/json').send({ error: 'bad_cursor' });
       }
       const dir: CursorDir = req.query.dir === 'newer' ? 'newer' : 'older';
-      const chunk = await listPublishedItemsByCursor(
-        ctx.db,
-        enabledTypes,
-        filters,
-        cursor,
-        dir,
+      const joined = talks(instance.settings, req.query) && joins(filters);
+      const size =
         !talks(instance.settings, req.query) && seamlessView(instance.settings, req.query, undefined) === null
           ? CURSOR_PAGE_SIZE
-          : SEAMLESS_PAGE_SIZE,
-      );
+          : SEAMLESS_PAGE_SIZE;
+      const chunk = joined
+        ? await wholeTalks(
+            instance.settings,
+            cursor === null
+              ? await listTalkPage(ctx.db, enabledTypes, filters, 1, size)
+              : await listTalkByCursor(ctx.db, enabledTypes, filters, cursor, dir, size),
+          )
+        : { total: undefined, ...(await listPublishedItemsByCursor(ctx.db, enabledTypes, filters, cursor, dir, size)) };
       reply.header('cache-control', 'no-store');
       reply.header('x-content-type-options', 'nosniff');
       reply.type('application/json; charset=utf-8');
@@ -726,7 +756,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
       };
       if (talks(instance.settings, req.query)) {
         const s = instance.settings;
-        const o = bubbleOpts(s, req.query, `${origin}/embed/${instance.id}`);
+        const o = { ...bubbleOpts(s, req.query, `${origin}/embed/${instance.id}`), joined };
         const posts = [...chunk.items];
         const [, nights] = await Promise.all([
           decorateItems(ctx.db, ctx.cfg.mediaRoot, chunk.items, s, true, { asked: true, lang: o.lang, stripOn: ctx.archive.get().stripMediaMetadata }),
@@ -734,7 +764,8 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         ]);
         withoutDropped(nights, posts, chunk.items);
         return {
-          ...(cursor === null ? { total: await countPublished(ctx.db, enabledTypes, filters) } : {}),
+          ...(cursor === null ? { total: chunk.total ?? (await countPublished(ctx.db, enabledTypes, filters)) } : {}),
+          joined,
           html: `${renderTalkCards(chunk.items, o).toString()}${nightTemplates(nights, o).toString()}`,
           nextCursor: chunk.nextCursor,
           hasMore: chunk.hasMore,
@@ -757,6 +788,14 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
   );
 
   // --- The conversation look (CCB-S6-048, D-314) ---
+
+  /** The posts of a page in full, the newest first. Through the published view like every read. */
+  const wholeTalks = async (s: EmbedSettings, page: TalkPage): Promise<TalkPage & { items: PublicItem[] }> => {
+    const found = await getPublishedItemsById(ctx.db, page.ids, s);
+    const items = [...found.values()].sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt) || b.id - a.id);
+    for (const it of items) it.up = page.up.get(it.id);
+    return { ...page, items };
+  };
 
   /** The best rated posts of the days these moments lie in, without today's, which is not over. */
   const nightsOf = async (
@@ -793,16 +832,18 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
     const o = { ...bubbleOpts(s, req.query, basePath), labelled: view === 'page' };
     const stripOn = ctx.archive.get().stripMediaMetadata;
     const chosen = isChosen(filters);
+    const joined = joins(filters);
 
     // Three lanes beside each other and not eight questions one after the other: a page waits for
     // the longest and leaves most of the database's connections to everybody else.
     const posts = (async () => {
-      const { items, total } = await listPublishedItems(ctx.db, enabledTypes, filters);
+      const talk = joined ? await wholeTalks(s, await listTalkPage(ctx.db, enabledTypes, filters, filters.page, filters.pageSize)) : null;
+      const { items, total } = talk ?? (await listPublishedItems(ctx.db, enabledTypes, filters));
       // The same value the live check gives for these rows, without asking for them again.
-      const hash = hashOfItems(items);
+      const hash = talk ? talkHash(items, talk.up) : hashOfItems(items);
       const all = [...items];
-      const last = items[items.length - 1]?.cursor ?? '';
-      const listed = items.length;
+      const last = talk ? (talk.nextCursor ?? '') : (items[items.length - 1]?.cursor ?? '');
+      const hasMore = talk ? talk.hasMore : (filters.page - 1) * filters.pageSize + items.length < total;
       const plain = !teaser && !chosen;
       const [, nights] = await Promise.all([
         decorateItems(ctx.db, ctx.cfg.mediaRoot, items, s, true, { asked: true, lang: o.lang, stripOn }),
@@ -818,7 +859,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
           now = older.find(speaks) ?? null;
         }
       }
-      return { items, total, hash, last, listed, nights, now };
+      return { items, total, hash, last, hasMore, nights, now };
     })();
     const chooser = (async () => ({
       sources: teaser ? [] : await offeredSources(ctx.db, s, enabledTypes),
@@ -860,7 +901,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         attribution: s.attribution,
         streamHash: p.hash,
         nextCursor: p.last,
-        hasMore: (filters.page - 1) * filters.pageSize + p.listed < p.total,
+        hasMore: p.hasMore,
         windowCap: WINDOW_CAP,
         cursorPageSize: SEAMLESS_PAGE_SIZE,
         reported: req.query.reported === '1',
@@ -881,6 +922,7 @@ export function registerPublicEmbed(app: FastifyInstance, ctx: ViewContext): voi
         nights: p.nights,
         now: p.now,
         chosen,
+        joined,
         preview,
         room: req.query.room === '1' && view !== 'page',
         head: req.query.head === '1' && view === 'frame',
@@ -1552,6 +1594,14 @@ function talks(s: EmbedSettings, qs: EmbedQuery): boolean {
   return s.look === 'conversation' || qs.look === 'new';
 }
 
+/**
+ * Whether posts that hang together stand as a conversation (CCB-S6-058): not where a visitor asked
+ * for the best rated first or for the hits of a search.
+ */
+function joins(f: PublicFilters): boolean {
+  return f.rated === undefined && f.q === undefined;
+}
+
 /** Whether a visitor narrowed or reordered the stream. */
 function isChosen(f: PublicFilters): boolean {
   return !!(f.type ?? f.since ?? f.until ?? f.q ?? f.rated ?? f.from) || (f.channels?.length ?? 0) > 0;
@@ -1668,8 +1718,8 @@ function sortOffered(s: EmbedSettings): boolean {
 }
 
 /** The ids a page names, in its order: up to one page window, whole numbers only. */
-function shownIds(raw: string): number[] {
-  return [...new Set(raw.split(',').slice(0, SPAN_CAP).filter((v) => /^\d{1,15}$/.test(v)).map(Number))];
+function shownIds(raw: string, most = SPAN_CAP): number[] {
+  return [...new Set(raw.split(',').slice(0, most).filter((v) => /^\d{1,15}$/.test(v)).map(Number))];
 }
 
 function resolveView(

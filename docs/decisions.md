@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 319 decisions</strong> — newest first. Highest allocated: <strong>D-320</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 320 decisions</strong> — newest first. Highest allocated: <strong>D-321</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-321 | A conversation in the stream reads from top to bottom | IMPLEMENTED |
 | D-320 | Whoever agrees is asked one whole question, on every way, and can read the rules first | IMPLEMENTED |
 | D-319 | The public demo is the panel itself, as plain files, running in the visitor's browser | IMPLEMENTED |
 | D-318 | The home page shows a window of a fixed height, and her bubble never leaves the portrait | IMPLEMENTED |
@@ -348,6 +349,35 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-321 - A conversation in the stream reads from top to bottom
+
+**Status: IMPLEMENTED** (CCB-S6-058, migration 105). The conversation look (D-314, D-316) put every question with its answer in the order
+"newest first", so whoever talked with her in several turns was read backwards. Now posts that hang together stand as one
+conversation, oldest first inside it, and conversations stand newest first by their last post.
+
+- **What hangs together** is worked out on the server from public posts alone: a reply, or the same member speaking to her again within ten
+  minutes of the last word between them while nothing else was posted in that chat. That a member spoke to her is read off her answer.
+  **A message that is not public takes no part in any of it**, so nothing on a page tells of one.
+- **One day at a time, in the stream's zone.** Nothing hangs together across midnight, so every request comes to the same result whichever days
+  it reads. A reply to a word of the day before therefore stands above it, on its own day.
+- **Her answer stands right under what it answers**, also when two questions came before the first answer. By time alone they would
+  stand question, question, answer, answer.
+- **The page carries links and not a finished grouping** (`data-up`: the post before this one). The page's script puts the posts in order from them
+  whenever the list changes, so a conversation that goes on, grows upwards or falls apart needs no request. The order is therefore
+  written twice, `arrange` in `db/conversations.ts` and `ARRANGE_CORE`, and `verify:conversation` holds them against each other.
+- **The page names its posts in the live check** (`ids=`), as the list by rating does (D-296). **Rejected:** the span of time between the first
+  and the last post, because a conversation reaches beyond it, and one that goes on moves to the top with posts older than others.
+- **Paging goes by conversations.** A long one is taken in pieces of twelve exchanges counted from its beginning, so a new word changes only the last
+  piece. **Rejected:** counting from the end, where every new word moves a post into the next piece.
+- **A member's reply is a column now** (`quoted_shared_id`, generated from `raw_json`). **Rejected:** writing it into `reply_to_id`, which decides
+  publication (`message_publish_state`) and deletes a row together with the one it names: right for her answers, wrong for a member's words.
+- **More than four exchanges** show the last four and a button above them. The button stays where it was pressed and the others open below it,
+  because a frame cannot scroll the website around it. **What was once in view does not close by itself** when a new turn comes.
+- **No conversations** where a visitor asked for the best rated or searched. A kind, a source or days keep them.
+- **What plays is not moved.** An element that is moved in a page stops, so everything else goes round it.
+- **Not changed:** the slideshow, the full view, share pictures, a post's own page, the sitemap and the rows. There is no order "oldest first" to
+  choose in the stream, so there was nothing to do for it.
 
 ### D-320 - Whoever agrees is asked one whole question, on every way, and can read the rules first
 

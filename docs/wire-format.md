@@ -1143,3 +1143,15 @@ Every public page answers with a line of up to three links when it is opened by 
 `embed`, `object`) gets the page without it, so nothing changes inside a website's frame and the heights reported there stay what they were.
 Where the header is missing the line is in the page and a script removes it when the page is framed. The answer names `Sec-Fetch-Dest` in
 `Vary`. `GET` on an address that does not exist answers a browser with a small page; anything else gets the word or the JSON as before.
+
+## Conversations in the stream's list (CCB-S6-058, D-321)
+
+Only in the conversation look, and not in a list by rating or in a search (`joined` false).
+
+- **A card** carries `data-up="<id>"`, the post before it in its conversation, when there is one. `hidden` on a card means that it stands above its
+  answer already, `hidden` on `.asked` that the question stands above this card already.
+- **`GET /embed/:id/page`** also answers `joined`. A page holds whole conversations, or pieces of twelve exchanges of a long one, so it can hold more posts
+  than its size; none of them comes again on the next page. The cursor is that of the last post of a piece.
+- **`GET /embed/:id/state?ids=<ids>&cursor=<bottom>&top=<top>`** answers which of the named posts are still public (`ids`, `markers`), followed by posts that
+  belong in between and are missing on the page, `hasNewer`, and `up`: for each post the one before it, as it is now. At most 400 ids.
+- **A member's reply in `raw_json`** names the message it replies to in `chatItem.quotedItem.sharedMsgId`; `messages.quoted_shared_id` is generated from it.

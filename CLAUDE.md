@@ -823,7 +823,8 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **104**, who was asked about their picture (D-320), so the next is 105;
+  (the highest on disk is currently **105**, which message a member's reply replies to (D-321), so the next is 106;
+  104, who was asked about their picture (D-320);
   103, a conversation goes by replies (D-315);
   102, a channel goes into a group by a switch (D-313);
   101, which membership was a channel (D-311);
@@ -1120,6 +1121,12 @@ what is public after it, the one private notice, the Legal pages section, and ev
 `withPrivacyLine`. A new public page needs nothing: `web/front/legal-links.ts` puts the links into every answer.**
 `npm run verify:legal-browser` looks for the links at two widths and in a frame, and measures the letter without a picture; `PART=letters`
 runs a part; it needs Chrome and Node 22 and is not in the offline set,
+`verify:conversation` (CCB-S6-058, D-321): what hangs together, the order on the server and in the page's script over the same dice, every
+page of a full stream against the list by time, one evening without scripts, the live check and midnight; `PART=rules|pages|evening`, a minute
+in all. `npm run verify:conversation-browser` reads it as a visitor in a REAL Chrome, folds it, lets it go on while something plays, and scrolls
+through every page (`PART=order|fold|live|more|window`); it needs Chrome and Node 22 and is not in the offline set. **The order is written twice**,
+`arrange` in `db/conversations.ts` and `ARRANGE_CORE` in `talk-client.ts`: a change goes into both. **Only public posts may decide what hangs together. A
+member's reply is `quoted_shared_id` and never `reply_to_id`, which decides publication.**
 `npm run verify:window-browser` (CCB-S6-055, D-318): the window of a home page in a REAL Chrome, its heights, one line round it,
 one post whole in the middle, what it waits for, a new and a withdrawn post, reading a post whole, `head=1`, a channel's sign
 standing once and a small picture that arrives. It needs Chrome and Node 22 and is not in the offline set. **The window's heights

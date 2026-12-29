@@ -371,6 +371,10 @@ const LIST = `#stream-list{--gap:84px;--over:17px;position:relative;display:flow
 .items>li{position:relative;margin:0;padding:0 0 var(--gap)}
 .items>li.tk{padding-bottom:calc(var(--gap) + var(--over))}
 .items>li.cut{padding-top:var(--gap)}
+/* Inside a conversation the distance is the one between a question and its answer (CCB-S6-058). */
+.items>li.goes{padding-bottom:42px}
+.earlier{display:block;margin:0 auto 42px;padding:8px 14px;font-size:17px;font-weight:700;line-height:1.4;color:var(--mark);text-align:center}
+@media (hover:hover){.earlier:hover{color:var(--fg)}}
 #stream-top-sentinel,#stream-bottom-sentinel{height:1200px;margin-top:-1200px;pointer-events:none;visibility:hidden}#stream-top-mark{height:1px;margin-bottom:-1px}
 .item[hidden],.st [hidden]{display:none!important}
 .dated .items .d{display:none}

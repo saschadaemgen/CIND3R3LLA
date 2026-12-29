@@ -83,6 +83,7 @@ export const WINDOW_CSS = `.v-teaser .st{overflow-x:clip}
 .tv .report-ok{position:absolute;z-index:8;left:0;right:0;top:0;margin:12px}
 .tv #stream-list{--gap:64px;--over:16px;position:static;display:flow-root;padding:0}
 .tv .items{position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;will-change:transform}
+.tv .items>li.goes{padding-bottom:36px}
 .tv .items>li{opacity:.34;transition:opacity 1000ms var(--e)}.tv .items>li.on{opacity:1}
 .tv .pager,.tv .fresh,.tv .stream-status{display:none}
 .tv .empty{position:absolute;inset:0;display:grid;place-items:center;padding:24px}
@@ -116,7 +117,7 @@ export const WINDOW_CSS = `.v-teaser .st{overflow-x:clip}
 @media (max-width:480px){.v-teaser.room .st{padding:18px}
 .tv-h{padding:0 14px}.tv-f{gap:14px;padding:0 16px 0 14px}.tv-ticks{gap:4px}.tv-run{height:580px;margin:0 6px}
 .tv-spark{width:36px;height:36px}
-.tv #stream-list{--gap:52px}
+.tv #stream-list{--gap:52px}.tv .items>li.goes{padding-bottom:30px}
 .v-teaser .tv .st-m{--u:1.3px}
 .v-teaser .tv .turn{gap:30px;align-items:stretch}
 .v-teaser .tv .turn.solo>.st-m{width:auto;margin:0 18px}
@@ -125,7 +126,7 @@ export const WINDOW_CSS = `.v-teaser .st{overflow-x:clip}
 .tv .st-ch .tx{font-size:17px}
 .tv .fan .p{width:114px;height:148px;margin:0 -14px}.tv .fan.n4 .p{margin:0 -28px}.tv .fan.n5 .p{margin:0 -38px}}
 html:not(.js) .tv-run{height:auto;-webkit-mask:none;mask:none}
-html:not(.js) .tv .items{position:static}html:not(.js) .tv .items>li{opacity:1}html:not(.js) .tv .items>li:not(:first-child){display:none}
+html:not(.js) .tv .items{position:static}html:not(.js) .tv .items>li{opacity:1}html:not(.js) .tv .items>li:not([hidden])~li{display:none}
 html:not(.js) .tv-f{display:none}`;
 
 export const WINDOW_SCRIPT = String.raw`(function(){'use strict';
@@ -232,8 +233,13 @@ function sync(){
       var x=el(ring[cur]);total=left=x?stay(x):total;
     }else{
       cur=Math.max(0,ring.indexOf(was));
-      // A really new post takes the next place.
-      ring.splice.apply(ring,[cur+1,0].concat(fresh));
+      // A really new post takes the next place. One that goes on with a conversation stands behind
+      // the word before it, so that nobody reads an answer before its question.
+      fresh.slice().reverse().filter(function(i){
+        var t=(el(i).talk||[]),n=t.indexOf(i),k=n;while(--k>=0){var a=ring.indexOf(t[k]);if(a>=0){ring.splice(a+1,0,i);if(a<cur)cur++;return false;}}
+        for(k=n+1;k<t.length;k++){a=ring.indexOf(t[k]);if(a>=0){ring.splice(a,0,i);if(a<=cur)cur++;return false;}}
+        return true;
+      }).forEach(function(i){ring.splice(cur+1,0,i);});
       if(fresh.length)left=Math.min(left,900);
     }
   }

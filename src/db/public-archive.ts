@@ -254,6 +254,8 @@ export interface PublicItem {
   replyTo?: { name: string; text: string } | null;
   /** The same message in full, for the conversation look (CCB-S6-048). Only while it is public. */
   asked?: PublicItem | undefined;
+  /** The post before this one in its conversation (CCB-S6-058), in the conversation look. */
+  up?: number | undefined;
 }
 
 export interface PublicSong {
@@ -529,9 +531,10 @@ export function buildPublishedWhere(
   enabledTypes: readonly ArchiveType[],
   f: ViewFilters,
   scope: PublicScope = 'stream',
+  /** Those of another clause of the same query, which this one goes on numbering. */
+  params: unknown[] = [],
 ): { whereSql: string; params: unknown[] } {
   const where: string[] = [];
-  const params: unknown[] = [];
   const add = (clause: string, value: unknown): void => {
     params.push(value);
     where.push(clause.replace('?', `$${params.length}`));
@@ -730,6 +733,28 @@ export interface CursorPage {
   hasMore: boolean;
   /** Cursor to fetch the NEXT slice in the same direction; null when exhausted. */
   nextCursor: string | null;
+}
+
+/**
+ * Which of the posts a page holds are still public under its filters, with the marker of each
+ * (CCB-S6-058): the live check of the conversation look, whose posts lie in no span of time.
+ */
+export async function markersOf(
+  db: Queryable,
+  enabledTypes: readonly ArchiveType[],
+  f: ViewFilters,
+  ids: readonly number[],
+): Promise<{ id: number; marker: string }[]> {
+  if (enabledTypes.length === 0 || ids.length === 0) return [];
+  const { whereSql, params } = buildPublishedWhere(enabledTypes, f);
+  params.push([...ids]);
+  const { rows } = await db.query<StateRow>(
+    `SELECT m.id,
+            md5(concat_ws(':', m.text_body, m.media_path, m.media_derived_path, m.media_error, ARRAY(SELECT r.reaction || r.total FROM message_reaction_totals r WHERE r.message_id = m.id ORDER BY r.reaction)::text)) AS marker
+       FROM published_messages m ${whereSql} AND m.id = ANY($${String(params.length)}::bigint[])`,
+    params,
+  );
+  return rows.map((r) => ({ id: Number(r.id), marker: r.marker }));
 }
 
 /**

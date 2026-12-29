@@ -207,6 +207,8 @@
     "verify:smooth": "tsx scripts/verify-smooth.ts",
     "verify:seamless": "tsx scripts/verify-seamless.ts",
     "verify:talk": "tsx scripts/verify-talk.ts",
+    "verify:conversation": "tsx scripts/verify-conversation.ts",
+    "verify:conversation-browser": "tsx scripts/verify-conversation-browser.ts",
     "verify:talk-browser": "tsx scripts/verify-talk-browser.ts",
     "verify:window-browser": "tsx scripts/verify-window-browser.ts",
     "verify:full-view": "tsx scripts/verify-full-view.ts",

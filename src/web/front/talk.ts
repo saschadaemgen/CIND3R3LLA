@@ -19,6 +19,7 @@ import { html, raw, type SafeHtml } from '../html.js';
 import type { PublicItem } from '../../db/public-archive.js';
 import type { StreamDay } from '../../db/stream-days.js';
 import { dayIn } from '../../db/stream-days.js';
+import { arrange, type Standing } from '../../db/conversations.js';
 import { cut } from './cut.js';
 import { FONT_FACE_CSS } from './fonts.js';
 import { sizeLine, SIZE_SCRIPT } from './group-size.js';
@@ -89,6 +90,8 @@ export interface TalkContext {
   view: TalkView;
   zone: string;
   days: readonly StreamDay[];
+  /** Posts that hang together stand as a conversation. */
+  joined: boolean;
   /** The best rated of each ended day the first page reaches into. */
   nights: ReadonlyMap<string, readonly PublicItem[]>;
   /** Her latest exchange, or null while she said nothing public. */
@@ -149,6 +152,8 @@ export interface BubbleOpts extends CardOpts {
   chat?: boolean;
   /** The window on a website's home page (CCB-S6-055). */
   teaser?: boolean;
+  /** Posts that hang together stand as a conversation (CCB-S6-058): not by rating, not in a search. */
+  joined?: boolean;
 }
 
 function initial(name: string): string {
@@ -277,9 +282,9 @@ function foot(it: PublicItem, o: BubbleOpts): SafeHtml {
 const marked = (it: PublicItem): SafeHtml => raw(` data-of="${String(it.id)}" data-c="${it.contentMarker}"`);
 
 /** One message. `asked` is the question above an answer: a copy, so it says whose. */
-export function bubble(it: PublicItem, o: BubbleOpts, part: 'own' | 'asked'): SafeHtml {
+export function bubble(it: PublicItem, o: BubbleOpts, part: 'own' | 'asked', hidden = false): SafeHtml {
   const seg = attachment(it, o);
-  return html`<div class="st-m ${it.isBot ? 'her ' : ''}${seg ? 'wide ' : ''}${part}"${part === 'asked' ? marked(it) : null}>
+  return html`<div class="st-m ${it.isBot ? 'her ' : ''}${seg ? 'wide ' : ''}${part}"${part === 'asked' ? marked(it) : null}${hidden ? raw(' hidden') : null}>
       <div class="st-bub"><div class="st-in">${words(it)}${seg}${foot(it, o)}</div>${signs(it, o.lang, 'rx')}<span class="st-med">${face(it, o)}</span></div>
       ${acts(it, o)}</div>`;
 }
@@ -358,17 +363,63 @@ function line(it: PublicItem, o: BubbleOpts): SafeHtml {
     : html`<b>${kind}</b>`}</span><i aria-hidden="true"></i></div>`;
 }
 
-export function renderTalkCards(items: readonly PublicItem[], o: BubbleOpts): SafeHtml {
+/** Where a post stands on a page, as far as it is not by itself. */
+interface Stands {
+  /** It stands above its answer and has no place of its own. */
+  closed?: boolean;
+  /** What it answers stands above it already and is not shown again. */
+  bare?: boolean;
+  /** One of several of a conversation, and whether the conversation goes on below it. */
+  among?: boolean;
+  goes?: boolean;
+}
+
+/**
+ * The posts of a page in the order a visitor reads them: conversations with the newest last post
+ * first, and inside a conversation what was said first stands first (CCB-S6-058, D-321). The page's
+ * script does the same whenever the list changes (`settle()` in `talk-client.ts`).
+ */
+export function inOrder(items: readonly PublicItem[]): { items: PublicItem[]; stands: Map<number, Stands> } {
+  const posts = items.map((it): Standing & { it: PublicItem } => ({ id: it.id, at: Date.parse(it.sentAt), up: it.up ?? null, hers: it.isBot, it }));
+  const stands = new Map<number, Stands>();
+  const talks = arrange(posts);
+  const alone = new Set(talks.filter((t) => t.flat().length === 1).map((t) => t[0]?.[0]?.id ?? 0));
+  for (const it of items) {
+    const q = it.asked;
+    if (q && alone.has(q.id) && !(q.isBot && items.find((x) => x.id === q.id)?.asked)) stands.set(q.id, { closed: true });
+  }
+  for (const talk of talks) {
+    const seen: number[] = [];
+    for (const exchange of talk) {
+      const [head, ...answers] = exchange;
+      if (!head) continue;
+      const shows = answers.find((a) => a.it.asked?.id === head.id);
+      for (const p of exchange) {
+        if (p === head && shows) stands.set(p.id, { closed: true });
+        else {
+          seen.push(p.id);
+          stands.set(p.id, { ...stands.get(p.id), ...(p !== head && p !== shows ? { bare: true } : {}) });
+        }
+      }
+    }
+    if (seen.length > 1) seen.forEach((id, i) => stands.set(id, { ...stands.get(id), among: true, goes: i < seen.length - 1 }));
+  }
+  return { items: talks.flat(2).map((p) => p.it), stands };
+}
+
+export function renderTalkCards(all: readonly PublicItem[], o: BubbleOpts): SafeHtml {
   let previous: string | null = null;
+  const { items, stands } = o.joined ? inOrder(all) : { items: all, stands: new Map<number, Stands>() };
   return html`${items.map((it) => {
+    const at = stands.get(it.id) ?? {};
     const asked = it.asked;
     const picture = it.type === 'image' && it.frame?.state === 'ready' && !asked && !it.isBot && !it.channelPost;
     const key = it.source?.key ?? 'g:';
-    const starts = key !== previous;
-    previous = key;
+    const starts = !at.closed && key !== previous;
+    if (!at.closed) previous = key;
     const tint = tintClass(it);
-    return html`<li class="item${it.channelPost ? ' from-channel' : it.isBot ? ' from-bot tk' : ' tk'}${starts ? ' cut' : ''}${tint ? ` ${tint}` : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}" data-content="${it.contentMarker}" data-day="${dayIn(new Date(it.sentAt), o.zone)}" data-at="${String(Date.parse(it.sentAt))}" data-src="${key}"${it.tint ? raw(` data-tc="${it.tint.dark}|${it.tint.light}"`) : null}${asked ? raw(` data-q="${String(asked.id)}"`) : null}${picture ? raw(` data-pic="${it.textBody ? '1' : '0'}"`) : null}>
-        ${line(it, o)}${it.channelPost ? announcement(it, o) : html`<div class="turn ${asked ? 'pair' : 'solo'}">${asked ? bubble(asked, o, 'asked') : null}${bubble(it, o, 'own')}</div>`}
+    return html`<li class="item${it.channelPost ? ' from-channel' : it.isBot ? ' from-bot tk' : ' tk'}${starts ? ' cut' : ''}${at.goes ? ' goes' : ''}${tint ? ` ${tint}` : ''}" id="msg-${it.id}" data-cursor="${it.cursor}" data-marker="${it.marker}" data-content="${it.contentMarker}" data-day="${dayIn(new Date(it.sentAt), o.zone)}" data-at="${String(Date.parse(it.sentAt))}" data-src="${key}"${it.tint ? raw(` data-tc="${it.tint.dark}|${it.tint.light}"`) : null}${it.up === undefined ? null : raw(` data-up="${String(it.up)}"`)}${at.closed ? raw(' hidden') : null}${asked ? raw(` data-q="${String(asked.id)}"`) : null}${picture ? raw(` data-pic="${it.textBody ? '1' : '0'}"`) : null}>
+        ${line(it, o)}${it.channelPost ? announcement(it, o) : html`<div class="turn ${at.among || (asked && !at.bare) ? 'pair' : 'solo'}">${asked ? bubble(asked, o, 'asked', at.bare) : null}${bubble(it, o, 'own')}</div>`}
       </li>`;
   })}`;
 }
@@ -595,6 +646,7 @@ export function renderTalkPage(ctx: RenderContext, talk: TalkContext, shipped: E
     labelled: page,
     chat,
     teaser,
+    joined: talk.joined,
   };
   const { css, switchable } = colours(theme, talk.view, shipped);
   const listen = !teaser && ctx.listenAlong === true;
@@ -632,9 +684,9 @@ export function renderTalkPage(ctx: RenderContext, talk: TalkContext, shipped: E
   const rules = tintRules(ctx.items);
 
   // The list is one and the same in every view; a home page puts its window round it.
-  const list = html`<div id="stream-list" data-limit="${teaser ? TALK_TEASER_SIZE : ''}" data-hash="${ctx.streamHash ?? ''}" data-poll="18000" data-next-cursor="${ctx.nextCursor}" data-has-more="${ctx.hasMore ? '1' : '0'}" data-at-top="${ctx.page === 1 ? '1' : '0'}" data-page-size="${ctx.cursorPageSize}" data-window-cap="${ctx.windowCap}" data-as="${talk.view}">
+  const list = html`<div id="stream-list" data-limit="${teaser ? TALK_TEASER_SIZE : ''}" data-hash="${ctx.streamHash ?? ''}" data-poll="18000" data-next-cursor="${ctx.nextCursor}" data-has-more="${ctx.hasMore ? '1' : '0'}" data-at-top="${ctx.page === 1 ? '1' : '0'}" data-page-size="${ctx.cursorPageSize}" data-window-cap="${ctx.windowCap}" data-as="${talk.view}"${talk.joined ? raw(' data-joined="1"') : null}>
 <div id="stream-top-spacer"></div><div id="stream-top-sentinel" aria-hidden="true"></div>
-${ctx.items.length === 0 ? html`<p class="empty">${ctx.total === 0 && talk.chosen ? t.nothing : t.empty}</p>` : null}
+${ctx.items.length === 0 && (ctx.page === 1 || ctx.total === 0) ? html`<p class="empty">${ctx.total === 0 && talk.chosen ? t.nothing : t.empty}</p>` : null}
 <ul class="items">${renderTalkCards(ctx.items, o)}</ul>${teaser ? null : nightTemplates(talk.nights, o)}
 ${pager}<div id="stream-bottom-sentinel" aria-hidden="true"></div>
 <p class="stream-status" role="status" hidden></p><button type="button" class="fresh" hidden></button>

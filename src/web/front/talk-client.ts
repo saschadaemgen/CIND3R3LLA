@@ -6,8 +6,9 @@
  * in the shared stream client, which this look runs with a few seams ({@link TALK_STREAM_SCRIPT}).
  * Here is only where each post stands and how it gets there:
  *
- *   settle()   after every change of the list: the question goes above its answer and is not shown
- *              a second time, pictures sent together become a fan, midnight goes between the days
+ *   settle()   after every change of the list: what hangs together stands as a conversation, read
+ *              downwards (CCB-S6-058), the question above its answer and not shown a second time,
+ *              pictures sent together become a fan, midnight goes between the days
  *   the stage  her latest exchange. Her bubble stays at the portrait and changes what it says; the
  *              old exchange stands in the stream from then on
  *   the window on a home page (view=teaser) is talk-window.ts, over the same list
@@ -38,6 +39,7 @@ export const TALK_WORDS = {
     report: 'Report', reason: 'Reason', note: 'Note (optional)', send: 'Submit report', reported: 'Thank you, your report was received and will be reviewed.',
     midnight: 'Midnight', playing: 'Playing in the chat', hearing: 'You are listening too', next: 'You hear the next song she plays', listen: 'Listen too', stop: 'Stop', tap: 'Tap to keep listening',
     consent: 'Published with consent. Powered by',
+    earlier: 'Show the {n} earlier', earlier1: 'Show the one before',
     chat: 'Chat', group: 'Group', best: 'Best posts', readAll: 'Read all of it', less: 'Show less', reactions: 'Reactions', moreSigns: '{n} more reactions',
     aPicture: 'A picture', aVideo: 'A video', aVoice: 'A voice message', aFile: 'A file', aLink: 'A link',
     until: 'until midnight at the ball', untilTitle: 'Midnight in the time of the stream', left: '{h} hours and {m} minutes until midnight at the ball',
@@ -55,6 +57,7 @@ export const TALK_WORDS = {
     report: 'Melden', reason: 'Grund', note: 'Notiz (freiwillig)', send: 'Meldung absenden', reported: 'Danke, deine Meldung ist angekommen und wird geprüft.',
     midnight: 'Mitternacht', playing: 'Läuft gerade im Chat', hearing: 'Du hörst mit', next: 'Du hörst das nächste Lied, das sie spielt', listen: 'Mithören', stop: 'Stopp', tap: 'Antippen und weiterhören',
     consent: 'Mit Einwilligung veröffentlicht. Dahinter steht',
+    earlier: 'Die {n} früheren anzeigen', earlier1: 'Den früheren anzeigen',
     chat: 'Chat', group: 'Gruppe', best: 'Beste Beiträge', readAll: 'Alles lesen', less: 'Weniger zeigen', reactions: 'Reaktionen', moreSigns: '{n} weitere Reaktionen',
     aPicture: 'Ein Bild', aVideo: 'Ein Video', aVoice: 'Eine Sprachnachricht', aFile: 'Eine Datei', aLink: 'Ein Link',
     until: 'bis Mitternacht auf dem Ball', untilTitle: 'Mitternacht in der Zeit des Streams', left: 'Noch {h} Stunden und {m} Minuten bis Mitternacht auf dem Ball',
@@ -110,8 +113,44 @@ export const TALK_STREAM_SCRIPT: string = [
   ['function stateUrl(){', "function stateUrl(){var u=stateOf(),w=window.cinderellaTalk.copies();return w?u+'&also='+w:u;}\n  function stateOf(){"],
   ["if(!s||typeof s.hash!=='string')return;\n      if(rated())", "if(!s||typeof s.hash!=='string')return;\n      if(s.also)window.cinderellaTalk.still(s.also);\n      if(rated())"],
   ['if(!live[it.id]){if(it.el.parentNode)', 'if(!live[it.id]){window.cinderellaTalk.gone(it.id,it.el);if(it.el.parentNode)'],
+  // Where conversations stand together, a place in the list is a conversation's and not a post's:
+  // the page names its posts in the live check, and keeps or gives away whole conversations.
+  ['function trimTop(){', "function relist(){if(window.cinderellaTalk.joined())loaded=window.cinderellaTalk.order(loaded);}\n  function trimTop(){relist();"],
+  ['var remove=loaded.length-KEEP,h=0;', 'var remove=loaded.length-KEEP,h=0;while(remove<loaded.length&&loaded[remove].cursor===loaded[remove-1].cursor)remove++;if(remove>=loaded.length)return;'],
+  ['function trimBottom(){', 'function trimBottom(){relist();'],
+  ['var remove=loaded.length-KEEP,i;', 'var remove=loaded.length-KEEP,i;while(remove>0&&loaded[loaded.length-remove].cursor===loaded[loaded.length-remove-1].cursor)remove--;if(!remove)return;'],
+  ['loaded=loaded.slice(0,KEEP);', 'loaded=loaded.slice(0,loaded.length-remove);'],
+  ['function capNewest(){\n    if(!LIMIT)return;\n    while(loaded.length>LIMIT){', "function capNewest(){\n    relist();if(!LIMIT)return;var cut=loaded.length>LIMIT;\n    while(loaded.length>LIMIT&&(!window.cinderellaTalk.joined()||loaded[LIMIT-1].cursor!==loaded[loaded.length-1].cursor)){"],
+  // A page of a long conversation can hold nothing new, so the place it was read to counts.
+  ['nextCursor=loaded[loaded.length-1].cursor;\n    if(loaded.length<LIMIT', 'if(cut||!window.cinderellaTalk.joined())nextCursor=loaded[loaded.length-1].cursor;\n    if(loaded.length<LIMIT'],
+  ["if(rated())return fwd('/state',", "if(window.cinderellaTalk.joined()){relist();return fwd('/state','ids='+loaded.map(function(it){return it.id;}).join(',')+'&cursor='+encodeURIComponent(loaded[loaded.length-1].cursor)+'&top='+encodeURIComponent(loaded[0].cursor));}\n    if(rated())return fwd('/state',"],
+  ['lastHash=s.hash;reconcile(s);', 'lastHash=s.hash;if(s.up)window.cinderellaTalk.links(s.up);reconcile(s);'],
+  ["if(!idset[String(ids[i])])due.push(i);", "if(!idset[String(ids[i])])due.push(i);if(due.length>4)lastHash='';"],
+  ['if(!li||idset[id])return;\n        for(', "if(!li||idset[id])return;\n        if(window.cinderellaTalk.joined()){li.className+=' card-in';ul.appendChild(li);idset[id]=1;loaded.push({id:id,cursor:li.getAttribute('data-cursor'),marker:li.getAttribute('data-marker'),el:li});watchMedia(li);trimBottom();capNewest();postHeight();return;}\n        for("],
+  ["if(wanted!==query)return;", "if(wanted!==query)return;window.cinderellaTalk.joined(!!d.joined);"],
+  // What is on the screen glides to its new place when a conversation goes on.
+  ['if(fresh.length){ul.insertBefore(frag,ul.firstChild);', 'if(fresh.length){if(!restore)window.cinderellaTalk.mark();ul.insertBefore(frag,ul.firstChild);'],
   ['function swapReactions(old,fresh){', "function swapReactions(old,fresh){if(window.cinderellaTalk.counts(old,fresh))return;"],
 ].reduce((script, [find, replace]) => patch(script, find as string, replace as string), SEAMLESS_STREAM_SCRIPT);
+
+/** `arrange` of `src/db/conversations.ts` for the page. `verify:conversation` runs the two side by side. */
+export const ARRANGE_CORE = String.raw`function arrange(posts){
+  var byId={},eff={},roots={},groups={},out=[];posts.forEach(function(p){byId[p.id]=p;roots[p.id]=p.id;});
+  function above(p){return p.up===null||p.up===p.id?undefined:byId[p.up];}
+  function when(p,depth){
+    if(eff[p.id]!==undefined)return eff[p.id];eff[p.id]=p.at;var to=depth>400?undefined:above(p);
+    return eff[p.id]=to?Math.max(p.at,when(to,depth+1)+.001):p.at;
+  }
+  function root(id){var r=id;while(roots[r]!==r)r=roots[r];roots[id]=r;return r;}
+  posts.forEach(function(p){when(p,0);var to=above(p);if(to)roots[root(p.id)]=root(to.id);});
+  posts.slice().sort(function(a,b){return eff[a.id]-eff[b.id]||a.id-b.id;}).forEach(function(p){
+    var r=root(p.id),g=groups[r];if(!g){g=groups[r]={heads:{},list:[],at:-Infinity,id:0};out.push(g);}
+    if(p.at>g.at||p.at===g.at&&p.id>g.id){g.at=p.at;g.id=p.id;}
+    var to=above(p),under=p.hers&&to&&!to.hers?g.heads[to.id]:undefined;
+    if(under)under.push(p);else{g.heads[p.id]=[p];g.list.push(g.heads[p.id]);}
+  });
+  return out.sort(function(a,b){return b.at-a.at||b.id-a.id;}).map(function(g){return g.list;});
+}`;
 
 export const TALK_SCRIPT = String.raw`(function(){'use strict';
 window.cinderellaMotion=true;
@@ -188,25 +227,76 @@ function key(x){return x.id||'n'+x.getAttribute('data-day');}
 /* ── where each post stands ── */
 var nights={},put={},held={},withdrawn={},plain=true,ready=false;
 function closed(li){return !!held[idOf(li)]||li.classList.contains('album');}
+/* What hangs together, the conversation with the newest post first and inside it what was said
+   first (CCB-S6-058): one word and her answers to it after the other. The server does the same
+   (arrange in conversations.ts), and verify:conversation holds the two against each other. */
+/*ARRANGE*/
+var joined=root.getAttribute('data-joined')==='1',seenOpen={},wide={};
+function stamp(li){return +li.getAttribute('data-at');}
+function byTime(items){return items.slice().sort(function(a,b){return stamp(b)-stamp(a)||idOf(b)-idOf(a);});}
+/* The posts of the list as conversations. A picture that lies in a fan stands with its fan. */
+function talks(items){
+  var host={};items.forEach(function(li){if(li.fan&&!li.classList.contains('album'))li.fan.forEach(function(x){if(x!==li)host[idOf(x)]=idOf(li);});});
+  function rep(id){return host[id]||id;}
+  var posts=[],at={},more={};
+  items.forEach(function(li){
+    var id=idOf(li),up=joined?li.getAttribute('data-up'):null,to=up?rep(up):null;
+    if(host[id]){(more[host[id]]=more[host[id]]||[]).push(li);if(to&&to!==host[id])more['up'+host[id]]=to;return;}
+    posts.push(at[id]={id:+id,at:stamp(li),up:to?+to:null,hers:li.classList.contains('from-bot'),li:li});
+  });
+  posts.forEach(function(p){if(p.up===null&&more['up'+p.id])p.up=+more['up'+p.id];});
+  var out=arrange(posts);
+  out.forEach(function(t){t.forEach(function(x){x.with=more[x[0].id]||[];});});
+  return out;
+}
+/* Puts the list into that order and moves as little as it can. What is playing is not touched,
+   everything else goes round it: an element that is moved stops. */
+function busyLi(li){return !!$('iframe.video-frame',li)||$$('audio,video:not(.gif-video)',li).some(function(m){return !m.paused&&!m.ended;});}
+function put2(li,before){if(L.moveBefore&&li.isConnected)L.moveBefore(li,before);else L.insertBefore(li,before);}
+function item(e,on){while(e&&!(e.classList.contains('item')&&!e.classList.contains('gone')))e=on?e.nextElementSibling:e.previousElementSibling;return e;}
+function toOrder(want){
+  var at=want.findIndex(busyLi),i,c;
+  for(i=at-1;i>=0;i--)if(item(want[i+1].previousElementSibling,false)!==want[i])put2(want[i],want[i+1]);
+  for(i=at+1;i<want.length;i++){c=item(i?want[i-1].nextElementSibling:L.firstElementChild,true);if(c!==want[i])put2(want[i],c);}
+}
+function inOrder(items){
+  if(!joined)return null;var t=talks(items),want=[];
+  t.forEach(function(x){x.forEach(function(e){e.forEach(function(p,i){want.push(p.li);if(!i)e.with.forEach(function(li){want.push(li);});});});});
+  toOrder(want);return t;
+}
 function settle(){
   var h0=L.offsetHeight,items=$$(':scope>li.item',L);
   // The question stands above its answer, so it is not shown a second time. Hers stay where they
   // answered somebody themselves.
-  var order=items.slice().sort(function(a,b){return b.getAttribute('data-at')-a.getAttribute('data-at')||idOf(b)-idOf(a);}),hide={};
+  var order=byTime(items),hide={},alone={},groups,on=stage&&!stage.hidden&&!leaving?talkOf():null;
+  albums(order);groups=inOrder(items);if(groups)items=$$(':scope>li.item',L);
   for(var q in held)if(!withdrawn[held[q]]&&!D.getElementById('msg-'+held[q]))hide[q]=held[q];
-  order.forEach(function(li){var a=li.getAttribute('data-q');if(a&&!hide[idOf(li)]&&$('.asked',li))hide[a]=idOf(li);});
+  items.forEach(function(li){var a=$('.asked',li);if(a)a.hidden=false;li.talk=null;li.head=li;});
+  function isUp(id){return !!on&&on.whole&&on.id===String(id);}
+  (groups||[]).forEach(function(t){
+    if(t.length>1||t[0].length>1)t.forEach(function(e){
+      var head=e[0],answers=e.slice(1),shows=null;alone[head.id]=0;
+      answers.forEach(function(p){
+        alone[p.id]=0;p.li.head=head.li;var copy=$('.asked',p.li);if(!copy)return;
+        // A fan is more than the one picture she answered: it stays, and her answer stands below it.
+        if(shows||head.li.fan&&!TEASER)copy.hidden=true;else if(!isUp(p.id)){shows=p;hide[head.id]=String(p.id);}
+      });
+      if(!shows&&answers.length&&answers.every(function(p){return isUp(p.id);})){hide[head.id]=on.id;e.with.forEach(function(li){hide[idOf(li)]=on.id;});}
+    });
+  });
+  order.forEach(function(li){var a=li.getAttribute('data-q');if(a&&alone[a]===undefined&&!hide[idOf(li)]&&$('.asked',li))hide[a]=idOf(li);});
   order.forEach(function(li){if(li.classList.contains('from-bot')&&li.getAttribute('data-q'))delete hide[idOf(li)];});
   held=hide;
-  albums(items);
-  var on=stage&&!stage.hidden&&!leaving?talkOf():null,kept=0;
   items.forEach(function(li){
     var id=idOf(li),up=!!on&&on.whole&&(on.id===id||(on.q===id&&held[id]===on.id));
-    li.hidden=closed(li)||up;
-    // The window of a home page runs through the newest twelve posts.
-    if(TEASER&&!li.hidden&&++kept>/*WINDOW_POSTS*/0)li.hidden=true;
-    var turn=$(':scope>.turn',li);if(turn){var pair=!!$('.asked',turn);turn.classList.toggle('pair',pair);turn.classList.toggle('solo',!pair);}
+    li.hidden=closed(li)||up;li.classList.remove('goes');
+    var turn=$(':scope>.turn',li);if(turn){var pair=!!$('.asked:not([hidden])',turn);turn.classList.toggle('pair',pair);turn.classList.toggle('solo',!pair);}
     tint(li);
   });
+  // The window of a home page runs through the newest twelve posts, a question with its answer as one.
+  if(TEASER)byTime(items).filter(function(li){return !li.hidden;}).slice(/*WINDOW_POSTS*/0).forEach(function(li){li.hidden=true;});
+  (groups||[]).forEach(together);
+  if(!groups)$$('.earlier',L).forEach(function(b){b.remove();});
   midnights(items.filter(function(li){return !li.hidden;}));
   // In the window the order goes round, so the window says where a line stands.
   if(!TEASER)cuts();
@@ -217,6 +307,58 @@ function settle(){
   $$(':scope>li',L).forEach(function(x){light(x);if(!x.classList.contains('gone')&&!x.hidden&&!met[key(x)]){met[key(x)]=1;if(!ready)x.classList.add('new');else later(x);}else if(met[key(x)]&&!x.classList.contains('new'))x.classList.add('in');});
   fitSigns();longWords();
 }
+/* A conversation of more than four exchanges shows the last four, and a button above them that
+   opens the others. An exchange that was once in view stays: nothing closes by itself. */
+var OPEN=4;
+function together(t){
+  var shown=t.map(function(e){return [e[0].li].concat(e.with,e.slice(1).map(function(p){return p.li;})).filter(function(li){return !li.hidden;});}).filter(function(x){return x.length;}),all=[].concat.apply([],shown);
+  var n=0,from=0,isWide=all.some(function(li){return wide[idOf(li)];});
+  if(!TEASER&&shown.length>OPEN){
+    from=shown.length-OPEN;shown.forEach(function(x,i){if(i<from&&x.some(function(li){return seenOpen[idOf(li)];}))from=i;});
+    if(isWide)from=0;
+  }
+  shown.slice(0,from).forEach(function(x){x.forEach(function(li){li.hidden=true;n+=$('.asked:not([hidden])',li)?2:1;});});
+  shown.slice(from).forEach(function(x){x.forEach(function(li){if(!isWide)seenOpen[idOf(li)]=1;});});
+  var seenLis=[].concat.apply([],shown.slice(from));
+  all.forEach(function(li){li.talk=all.map(idOf);});
+  if(all.length>1)seenLis.forEach(function(li,i){
+    li.classList.toggle('goes',i<seenLis.length-1);var turn=$(':scope>.turn',li);if(turn){turn.classList.add('pair');turn.classList.remove('solo');}
+  });
+  all.forEach(function(li){
+    var b=$(':scope>.earlier',li),want=li===seenLis[0]&&(n>0||isWide&&shown.length>OPEN);
+    if(!want){if(b)b.remove();return;}
+    if(!b){b=D.createElement('button');b.type='button';b.className='earlier';li.insertBefore(b,$(':scope>.turn',li));}
+    var w=isWide?T.less:n===1?T.earlier1:T.earlier.replace('{n}',n);if(b.textContent!==w)b.textContent=w;b.setAttribute('aria-expanded',String(isWide));
+  });
+}
+/* Where the posts stand, and afterwards from there to where they stand then: those around the
+   place of the change. A frame does not know what of it is on the screen, so it is not asked. */
+var marks=null,NEAR=20;
+function placed(){return $$(':scope>li',L).filter(function(x){return !x.hidden&&!x.classList.contains('gone');});}
+function mark(){
+  if(!ANIM||!ready||TEASER)return;marks={};var t=L.getBoundingClientRect().top;
+  placed().forEach(function(x){if(x.classList.contains('in'))marks[key(x)]=x.getBoundingClientRect().top-t;});
+}
+function slide(around){
+  var m=marks;marks=null;if(!m)return;var t=L.getBoundingClientRect().top,all=placed(),n=Math.max(0,all.indexOf(around));
+  all.slice(Math.max(0,n-NEAR),n+NEAR).forEach(function(x){
+    var a=m[key(x)];if(a===undefined)return;var y=a-(x.getBoundingClientRect().top-t);
+    if(Math.abs(y)>1)go(x,[{transform:'translateY('+y+'px)'},{transform:'none'}],{duration:760});
+  });
+}
+D.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('.earlier');if(!b)return;
+  var li=b.closest('li.item'),ids=li.talk||[],open=b.getAttribute('aria-expanded')!=='true',was={};
+  ids.forEach(function(id){var x=D.getElementById('msg-'+id);if(x&&!x.hidden)was[id]=1;if(open)wide[id]=1;else{delete wide[id];delete seenOpen[id];}});
+  mark();settle();
+  var lis=ids.map(function(id){return D.getElementById('msg-'+id);}).filter(function(x){return x&&!x.hidden;}),n=0;slide(lis[lis.length-1]);
+  lis.forEach(function(x){
+    x.classList.add('in');eyeOff(x);
+    if(open&&!was[idOf(x)])$$('.st-m',x).forEach(function(m){go(m,[{opacity:0,transform:'translateY(-60px)'},{opacity:1,transform:'none'}],{duration:760,delay:Math.min(n++,8)*50});});
+  });
+  var now=lis[0]&&$(':scope>.earlier',lis[0]);if(now)now.focus({preventScroll:true});
+  heights();
+});
 /* A line stands wherever the source changes, and before the first post of all. */
 function cuts(){
   var prev=null;
@@ -339,7 +481,7 @@ function newestExchange(){
   return found;
 }
 function big(m,cls){
-  var c=m.cloneNode(true);c.classList.remove('wide');c.querySelectorAll('details[open]').forEach(function(d){d.open=false;});
+  var c=m.cloneNode(true);c.hidden=false;c.classList.remove('wide');c.querySelectorAll('details[open]').forEach(function(d){d.open=false;});
   if(cls==='own')c.classList.toggle('much',wordsOf(c).length>160);
   return c;
 }
@@ -470,7 +612,7 @@ function before(){
   });
 }
 /* The same post as before is the same element: its picture is there, and a sound goes on. */
-function keep(li){var o=was&&was.el[li.id];if(!o||o.getAttribute('data-marker')!==li.getAttribute('data-marker'))return li;o.setAttribute('data-cursor',li.getAttribute('data-cursor'));return o;}
+function keep(li){var o=was&&was.el[li.id];if(!o||o.getAttribute('data-marker')!==li.getAttribute('data-marker'))return li;['data-cursor','data-up'].forEach(function(n){var v=li.getAttribute(n);if(v===null)o.removeAttribute(n);else o.setAttribute(n,v);});return o;}
 function glide(){
   var w=was;was=null;settle();if(!w)return;
   var now={};$$(':scope>li',L).forEach(function(x){if(!x.hidden)now[key(x)]=x;});
@@ -793,7 +935,21 @@ function relabel(){
   $$('.d[data-day]').forEach(function(s){var d=s.getAttribute('data-day'),near=TEASER||!!s.closest('.talk');if(d===t)s.textContent=near?'':T.today.toLowerCase()+', ';else if(d===y)s.textContent=T.yesterday+', ';});
 }
 
-W.cinderellaTalk={night:function(n){nights[n.getAttribute('data-day')]=n;},before:before,keep:keep,copies:copies,still:still,gone:gone,counts:counts,settle:settle,
+W.cinderellaTalk={night:function(n){nights[n.getAttribute('data-day')]=n;},before:before,keep:keep,copies:copies,still:still,gone:gone,counts:counts,settle:settle,mark:mark,
+  joined:function(on){if(on!==undefined)joined=on;return joined;},
+  // The posts the shared client holds, in the order they stand; each with the place of its
+  // conversation, which is that of its newest post.
+  order:function(loaded){
+    var by={},out=[];loaded.forEach(function(it){by[it.id]=it;});albums(byTime($$(':scope>li.item',L)));
+    inOrder($$(':scope>li.item',L)).forEach(function(t){
+      var its=[],last=null;t.forEach(function(e){e.forEach(function(p){its.push(p.li);if(!last||p.at>last.at||p.at===last.at&&p.id>last.id)last=p;});e.with.forEach(function(li){its.push(li);});});
+      its.forEach(function(li){var it=by[idOf(li)];if(it){it.cursor=last.li.getAttribute('data-cursor');out.push(it);}});
+    });
+    return out;
+  },
+  // What hangs together can change without a post of this page changing: one between two was
+  // withdrawn, or she answered.
+  links:function(up){$$(':scope>li.item',L).forEach(function(li){var to=up[idOf(li)];if(to)li.setAttribute('data-up',to);else li.removeAttribute('data-up');});settle();},
   // The clock of the ball reads the server's time, and tells the list when a day has ended.
   skew:function(ms){skew=ms;},dayOf:function(day){return nights[day];},rm:RM,
   newDay:function(day){
@@ -830,11 +986,12 @@ plain=!chosen();
 settle();relabel();setInterval(function(){relabel();},60000);
 new MutationObserver(function(rs){
   if(was)return;var hit=rs.some(function(r){return Array.prototype.some.call(r.addedNodes,isPost)||Array.prototype.some.call(r.removedNodes,isPost);});if(!hit)return;
-  settle();relabel();look();
+  settle();slide();relabel();look();
 }).observe(L,{childList:true});
 function isPost(n){return n.nodeType===1&&n.classList.contains('item')&&!n.classList.contains('gone');}
 })();`
   .replace('/*MOTION_STRINGS*/', () => JSON.stringify(MOTION_STRINGS))
   .replace('/*RADIO_CORE*/', () => RADIO_CORE)
   .replace('/*PAGER_CORE*/', () => PAGER_CORE)
+  .replace('/*ARRANGE*/', () => ARRANGE_CORE)
   .replace('/*WINDOW_POSTS*/0', () => String(WINDOW_POSTS));

@@ -95,6 +95,19 @@ export const TODAY: [number, keyof typeof GROUPS, Who, string, string?][] = [
   [0.86, 'cafe', 'luca', 'Cinderella, are you awake?', 'Always. Somebody has to keep an eye on the kettle.'],
 ];
 
+/**
+ * One conversation of six turns with two members (CCB-S6-058), a minute apart: who, how they speak
+ * to her, what they say, and her answer.
+ */
+export const CONVERSATION: [Who, 'name' | 'reply', string, string][] = [
+  ['carla', 'name', 'Cinderella, what shall I bring to the open evening?', 'Something broken. The lamp from your window counts.'],
+  ['carla', 'reply', 'It is not broken, it only flickers.', 'Then it is a lamp with opinions. Bring it, Farid likes a discussion.'],
+  ['carla', 'name', 'Cinderella, and what do I bring to eat?', 'Bread. There is soup for thirty and bread for nine.'],
+  ['bruno', 'reply', 'I can bake two loaves.', 'Then it is bread for fifteen, and you are on the list Luca made.'],
+  ['bruno', 'reply', 'What list?', 'Everybody who can bake. It was a short one until now.'],
+  ['carla', 'reply', 'I will bring butter and stay out of it.', 'A wise choice. Seven on Thursday, the door beside the vice.'],
+];
+
 export const CHANNEL_POSTS: { channel: 0 | 1; days: number; hour: number; text: string; picture?: number }[] = [
   { channel: 0, days: 6, hour: 9, text: 'The library opens until eight on Wednesdays from this week on.' },
   { channel: 1, days: 5, hour: 7, text: 'The small pier is closed until Friday while the planks are changed.', picture: 210 },

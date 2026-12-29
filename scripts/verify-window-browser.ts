@@ -198,7 +198,7 @@ async function still(stage: TalkStage): Promise<void> {
   await n.send('Page.navigate', { url: `${origin}/embed/${stage.talk}?view=teaser` }, n.page);
   await sleep(1500);
   await n.send('Emulation.setScriptExecutionDisabled', { value: false }, n.page);
-  const seen = await n.run<{ shown: number; first: boolean; cut: boolean; foot: string }>(n.page, "(()=>{const l=[...document.querySelectorAll('.tv .items>li')],x=l.filter(e=>e.getClientRects().length),run=document.getElementById('tv-run').getBoundingClientRect(),r=x[0].getBoundingClientRect();return {shown:x.length,first:x[0]===l[0],cut:r.bottom>run.bottom+1,foot:getComputedStyle(document.querySelector('.tv-f')).display}})()");
+  const seen = await n.run<{ shown: number; first: boolean; cut: boolean; foot: string }>(n.page, "(()=>{const l=[...document.querySelectorAll('.tv .items>li')],x=l.filter(e=>e.getClientRects().length),run=document.getElementById('tv-run').getBoundingClientRect(),r=x[0].getBoundingClientRect();return {shown:x.length,first:x[0]===l.find(e=>!e.hidden),cut:r.bottom>run.bottom+1,foot:getComputedStyle(document.querySelector('.tv-f')).display}})()");
   check('without scripts the newest post stands whole, and no foot', seen.shown === 1 && seen.first && !seen.cut && seen.foot === 'none', JSON.stringify(seen));
   await shot(n, 'window-no-scripts');
   n.close();

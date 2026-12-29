@@ -44,7 +44,9 @@ export interface TalkStage extends Stage {
   posts: Record<'question' | 'answer' | 'older' | 'olderAnswer' | 'song' | 'album1' | 'album2' | 'album3' | 'crier' | 'harbour' | 'other' | 'loved' | 'private' | 'privateAnswer' | 'loner', number>;
   crier: string;
   /** Puts one more in, as the group would. */
-  ask(member: string, name: string, text: string, at?: number): Promise<number>;
+  ask(member: string, name: string, text: string, at?: number, replyTo?: number): Promise<number>;
+  /** Nine turns with her, with another member's post and a channel's in between (CCB-S6-058). */
+  evening(): Promise<Evening>;
   say(text: string, replyTo: number | null, at?: number): Promise<number>;
   react(id: number, reaction: Reaction, times: number): Promise<void>;
   /** A member's picture of a given size (CCB-S6-054). */
@@ -53,6 +55,15 @@ export interface TalkStage extends Stage {
   channelFile(kind: 'picture' | 'round' | 'video', width: number, height: number, at: number): Promise<number>;
   /** A channel's picture post whose file is still on its way; `arrive` brings it (CCB-S6-055). */
   channelArriving(width: number, height: number, at: number): Promise<{ id: number; arrive(): Promise<void> }>;
+}
+
+/** One evening: `order` is how it has to be read, `turns` the member's word and her answer. */
+export interface Evening {
+  turns: { q: number; a: number | null }[];
+  order: number[];
+  between: { bob: number; channel: number };
+  /** Her answer to the last word, which is not there yet. */
+  answerLast(): Promise<number>;
 }
 
 /** A drawn picture that is not flat: a figure in a lit room. */
@@ -86,17 +97,23 @@ export async function buildTalkStage(opts: { origin?: string } = {}): Promise<Ta
   const trackId = Number(track.rows[0]?.id);
 
   let item = 40_000;
+  const sharedOf = new Map<number, string>();
   const message = async (o: {
-    group?: number; member: string; name: string; text: string | null; at: number;
+    group?: number; member: string; name: string; text: string | null; at: number; replyTo?: number | undefined;
     file?: { bytes: Buffer; type: 'image' | 'video' | 'voice' | 'file'; ext: string; mime: string };
   }): Promise<number> => {
     item += 1;
     const groupId = o.group ?? DEMO;
     const id = await upsertMessage(db, {
-      groupId, groupMsgId: item, sharedMsgId: null, senderMemberId: o.member, senderDisplayName: o.name,
+      groupId, groupMsgId: item, sharedMsgId: `shared-${String(item)}`, senderMemberId: o.member, senderDisplayName: o.name,
       sentAt: new Date(o.at).toISOString(), type: o.file?.type ?? 'text', textBody: o.text, linksText: null,
-      rawJson: o.file ? { chatItem: { content: { msgContent: {} }, file: { fileId: 1 } } } : {},
+      // As the core reports a member's reply: the message is named, its words are not stored.
+      rawJson: { chatItem: {
+        ...(o.file ? { content: { msgContent: {} }, file: { fileId: 1 } } : {}),
+        ...(o.replyTo === undefined ? {} : { quotedItem: { sharedMsgId: sharedOf.get(o.replyTo), chatDir: { type: 'groupSnd' } } }),
+      } },
     });
+    sharedOf.set(id, `shared-${String(item)}`);
     if (o.file) {
       mkdirSync(join(mediaRoot, 'talk'), { recursive: true });
       const rel = `talk/${String(id)}.${o.file.ext}`;
@@ -108,11 +125,14 @@ export async function buildTalkStage(opts: { origin?: string } = {}): Promise<Ta
   };
   const hers = async (text: string, replyTo: number | null, at: number, song = false): Promise<number> => {
     item += 1;
-    return insertBotMessage(db, {
-      groupId: DEMO, groupMsgId: item, sharedMsgId: null, senderMemberId: 'bot', senderDisplayName: 'Cinderella',
+    const shared = `shared-${String(item)}`;
+    const id = await insertBotMessage(db, {
+      groupId: DEMO, groupMsgId: item, sharedMsgId: shared, senderMemberId: 'bot', senderDisplayName: 'Cinderella',
       sentAt: new Date(at).toISOString(), text, category: song ? 'music' : 'conversation', lang: 'en', searchBody: text,
       mentions: [], replyToId: replyTo, ...(song ? { musicTrackId: trackId } : {}), rawJson: {},
     });
+    sharedOf.set(id, shared);
+    return id;
   };
   const voters = Array.from({ length: 9 }, (_, i) => `member-voter-${String(i)}-000000000000`);
   for (const v of voters) {
@@ -291,9 +311,45 @@ export async function buildTalkStage(opts: { origin?: string } = {}): Promise<Ta
     light: light.id,
     crier: crier.id,
     posts: { question, answer, older, olderAnswer, song, album1, album2, album3, crier: crierPost, harbour: harbourPost, other, loved, private: secret, privateAnswer, loner },
-    ask: async (member, name, text, at = Date.now()) => {
+    ask: async (member, name, text, at = Date.now(), replyTo = undefined) => {
       if (member !== ADA && member !== BOB) await recordOptIn(db, member, '2026-07-01T00:00:00Z');
-      return message({ member, name, text, at });
+      return message({ member, name, text, at, replyTo });
+    },
+    evening: async () => {
+      // The same member asked for a song a moment ago, which would go on with this evening.
+      await db.query(`UPDATE messages SET sent_at = sent_at - interval '3 hours' WHERE id = ANY($1::bigint[])`, [[wish, song]]);
+      // Minutes, or less where today is not that old yet.
+      const unit = Math.min(60_000, (Date.now() - midnight) / 14);
+      const start = Date.now() - 10 * unit;
+      const at = (n: number): number => Math.round(start + n * unit);
+      const words: [string, string, string, number, 'reply' | 'name', string][] = [
+        [ADA, 'Ada', 'Cinderella, memory test. What did I order at the bar?', 0, 'name', 'A lemonade, no ice. You said ice is for skating.'],
+        [ADA, 'Ada', 'Fair. And the time before that?', 1, 'reply', 'Before that I was not listening. I will not make something up.'],
+        [ADA, 'Ada', 'Cinderella, wie spät ist es?', 2, 'name', 'Spät genug für ein letztes Lied.'],
+        [ADA, 'Ada', 'Only one?', 3, 'reply', 'One good one. Quality has a clock too.'],
+        [ADA, 'Ada', 'Cinderella, quelle heure est-il ?', 4, 'name', 'L’heure de danser.'],
+        [BOB, 'Bob', 'Do you do that in every language?', 5, 'reply', 'In the ones people ask me in.'],
+        [ADA, 'Ada', 'She showed off, I love it.', 6, 'reply', 'Showing off would be a waltz.'],
+        [ADA, 'Ada', 'Cinderella, are you tired?', 7, 'name', 'I am a program with good shoes.'],
+        [ADA, 'Ada', 'Then one more round.', 8, 'reply', ''],
+      ];
+      const turns: Evening['turns'] = [];
+      let bob = 0;
+      let paper = 0;
+      for (const [member, name, text, minute, how, reply] of words) {
+        const last = turns[turns.length - 1]?.a;
+        const q = await message({ member, name, text, at: at(minute), replyTo: how === 'reply' && last ? last : undefined });
+        turns.push({ q, a: reply ? await hers(reply, q, at(minute + 0.1)) : null });
+        if (minute === 2) paper = await announce(harbour, 'Harbour News', HARBOUR, 'The last boat leaves at midnight.', at(2.5));
+        if (minute === 6) bob = await message({ member: BOB, name: 'Bob', text: 'Has anybody seen my hat?', at: at(5.5) });
+      }
+      const end = turns[turns.length - 1];
+      return {
+        turns,
+        order: turns.flatMap((t) => (t.a === null ? [t.q] : [t.q, t.a])),
+        between: { bob, channel: paper },
+        answerLast: async () => hers('One more. Then the coach.', end?.q ?? 0, Date.now() - 1000),
+      };
     },
     say: (text, replyTo, at = Date.now()) => hers(text, replyTo, at),
     react,

@@ -2341,3 +2341,10 @@ has the same problem in the other direction (it suggests video channels).
   legal notice is missing.
 - **Restoring hidden words** makes them public again and asks first, but its question carries no address: it is no new consent.
 - **Not seen:** the private notice in a real member's app, a real phone, Firefox and Safari.
+
+## Conversations in the stream (CCB-S6-058, D-321): what it leaves
+
+- **Replies across midnight** stand above what they answer, on their own day. Her answers carry the question with them; a member's reply does not.
+- **Her "speaking to her" is known from her answer.** A word by name that she did not answer stands by itself.
+- **There is no order "oldest first"** in the stream. If it comes, conversations go in that order too.
+- **Not seen:** a real phone, Firefox and Safari, a screen reader.

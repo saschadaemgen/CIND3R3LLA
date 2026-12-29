@@ -72,7 +72,9 @@ export async function decorateItems(
   seamless: boolean,
   opts: { stripOn: boolean; lang?: unknown; live?: boolean; now?: number; asked?: boolean },
 ): Promise<PublicItem[]> {
-  const parentIds = seamless ? items.flatMap((i) => (i.replyToId === null ? [] : [i.replyToId])) : [];
+  // In the conversation look a question that is on the page itself is not read a second time.
+  const here = new Set(opts.asked === true ? items.map((i) => i.id) : []);
+  const parentIds = seamless ? items.flatMap((i) => (i.replyToId === null || here.has(i.replyToId) ? [] : [i.replyToId])) : [];
   // Through the same gate as everything else: an unpublished parent is not quoted.
   const [parents, pictures] = await Promise.all([
     getPublishedItemsById(db, parentIds, s),
@@ -124,6 +126,12 @@ export async function decorateItems(
     for (const it of items) if (it.video && it.type === 'link') it.video.smallStill = (rows.find((r) => Number(r.id) === it.id)?.media_width ?? 0) < 1000;
   }
   await frameMedia(db, mediaRoot, items, s, opts);
+  if (opts.asked === true) {
+    for (const it of items) {
+      const own = it.replyToId === null || !here.has(it.replyToId) ? undefined : items.find((p) => p.id === it.replyToId);
+      if (own) it.asked = { ...own, replyToId: null, asked: undefined };
+    }
+  }
   return items;
 }
 

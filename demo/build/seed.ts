@@ -151,9 +151,9 @@ export async function seed(folder: string): Promise<Seeded> {
 
   /* ── what was said ── */
   let item = 5_000;
-  const say = async (group: number, who: W.Who, text: string | null, t: number, file?: { bytes: Buffer; type: 'image' | 'video' | 'voice' | 'file'; ext: string }): Promise<number> => {
+  const say = async (group: number, who: W.Who, text: string | null, t: number, file?: { bytes: Buffer; type: 'image' | 'video' | 'voice' | 'file'; ext: string }, replyTo?: string): Promise<number> => {
     item += 1;
-    const id = await upsertMessage(db, { groupId: group, groupMsgId: item, sharedMsgId: null, senderMemberId: W.memberId(who), senderDisplayName: W.MEMBERS[who], sentAt: iso(t), type: file?.type ?? 'text', textBody: text, linksText: null, rawJson: {} });
+    const id = await upsertMessage(db, { groupId: group, groupMsgId: item, sharedMsgId: null, senderMemberId: W.memberId(who), senderDisplayName: W.MEMBERS[who], sentAt: iso(t), type: file?.type ?? 'text', textBody: text, linksText: null, rawJson: replyTo ? { chatItem: { quotedItem: { sharedMsgId: replyTo } } } : {} });
     if (file) {
       const rel = `${iso(t).slice(0, 7).replace('-', '/')}/${String(id)}${file.ext}`;
       mkdirSync(join(roots.media, rel, '..'), { recursive: true });
@@ -182,6 +182,13 @@ export async function seed(folder: string): Promise<Seeded> {
     const id = await say(W.GROUPS[g], w, q, t);
     ids.push(id);
     if (a) answers.push(await answer(W.GROUPS[g], a, id, Math.min(now - 1000, t + 9_000)));
+  }
+  // One conversation that goes on for a while, by name and by replies.
+  const minute = Math.min(60_000, (now - midnight) * 0.01);
+  for (const [i, [w, how, q, a]] of W.CONVERSATION.entries()) {
+    const t = midnight + (now - midnight) * 0.7 + i * minute;
+    const id = await say(W.GROUPS.cafe, w, q, t, undefined, how === 'reply' ? `sample-turn-${String(i - 1)}` : undefined);
+    await answer(W.GROUPS.cafe, a, id, t + minute / 6, { sharedMsgId: `sample-turn-${String(i)}` });
   }
   const pictures = [
     await say(W.GROUPS.cafe, 'alva', 'The harbour, just after five.', at(1, 17), { bytes: await landscape(20, 1200, 800, true), type: 'image', ext: '.jpg' }),
