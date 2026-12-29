@@ -645,6 +645,8 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
   // Late-bound like noteReply, for the same reason: the engine is built below,
   // and the slash path needs it to ask the hide-or-delete question (CCB-S3-013).
   let askRevokeChoice: (msg: CapturedMessage) => Promise<void> = () => Promise.resolve();
+  let askToPublish: (msg: CapturedMessage) => Promise<void> = () =>
+    Promise.reject(new Error('she is not ready to ask yet'));
   /**
    * One bot answers a command that names nobody (CCB-S5-027, D-182).
    *
@@ -656,8 +658,8 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     deps.host.runtime.ownership.answersCommands(groupId);
 
   hooks.onCommand = makeConsentHandler(interaction, (g, m) => noteReply(g, m), {
-    botProfileId,
     send: sendAndArchive,
+    askToPublish: (msg) => askToPublish(msg),
     askRevokeChoice: (msg) => askRevokeChoice(msg),
     answersCommands,
   });
@@ -787,10 +789,13 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
   noteReply = (g, m) => engine.noteExternalReply(g, m);
   answersDeleted = (msg) => engine.answersDeleted(msg);
   askRevokeChoice = (msg) => engine.askRevokeChoiceAfterSlash(msg);
+  askToPublish = (msg) => engine.askToPublishAfterSlash(msg);
 
   const runtimePolicy = new RuntimePolicyService(getPool());
-  hooks.onInteraction = (msg) =>
-    runtimePolicy.handleInteraction(msg, async () => {
+  hooks.onInteraction = async (msg) => {
+    let allowed = false;
+    const handled = await runtimePolicy.handleInteraction(msg, async () => {
+      allowed = true;
       // One bot speaks for a group, as with the consent commands.
       if (answersCommands(msg.groupId) && (await approval.handleGroup(msg))) {
         approvalItems.add(`${msg.groupId}:${msg.itemId}`);
@@ -798,6 +803,9 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
       }
       return pulse.handling(msg.groupId, () => engine.handle(msg));
     });
+    // Where she answers nobody, /publish and /unpublish still work and both ask something.
+    return handled || (!allowed && (await engine.answerToHerQuestion(msg)));
+  };
   // CCB-S3-009: the message is already archived by now; this records what kind
   // of instruction it was, which is what the category switches act on.
   hooks.onInstruction = async (msg, category) => {

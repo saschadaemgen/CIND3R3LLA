@@ -1,20 +1,20 @@
 /**
  * Consent commands: `/publish` and `/unpublish` (ASCII only, briefing §9).
  *
- * Commands arrive as plain group messages to the bot. On `/publish` the sender's
- * stable member id is recorded as opted-in; on `/unpublish` it is revoked. Every
- * confirmation reply states what publishing means and how to revoke.
+ * `/publish` RECORDS NOTHING (CCB-S6-056). It asks the question that "{wake}, publish me" asks,
+ * through the same method of the engine, and the member answers by replying. It used to record a
+ * consent for words alone, and where the operator approves requests nobody told the member that
+ * their picture was not in it.
+ *
+ * `/unpublish` stays immediate: taking back is never made to wait for an answer.
  */
 
 import { log } from '../log.js';
 import { getPool, type Queryable } from '../db/pool.js';
 import { getConsent } from '../db/consent.js';
 import { applyConsentChange } from './apply.js';
-import { requestStanding } from './approval.js';
 import { approvalLine } from './approval-copy.js';
 import { listRequests } from '../db/publication.js';
-import { hasPictureConsent } from '../db/member-pictures.js';
-import { hasReactionConsent } from '../db/reactions.js';
 import { status } from '../web/status.js';
 import { formatOutbound } from '../interaction/reply.js';
 import { DEFAULT_INTERACTION, type InteractionSettings } from '../interaction/settings.js';
@@ -40,13 +40,6 @@ export function parseConsentCommand(text: string): ConsentCommand | null {
   if (t === '/unpublish') return 'unpublish';
   return null;
 }
-
-const PUBLISH_REPLY =
-  "You're opted in. From now on, the messages you post in this group may appear " +
-  'on the public web archive. This applies only to messages you send from this ' +
-  'point onward - nothing you posted earlier. You can opt out at any time: just ' +
-  'tell me to take it back, or send /unpublish as the quick way. That also removes ' +
-  'your messages from the archive.';
 
 const UNPUBLISH_REPLY =
   "You're opted out. Your messages will not appear on the public web archive, and " +
@@ -74,7 +67,7 @@ const ARRIVAL_TEMPLATE = `I'm {wake}, and yes, I run this place.
 
 Before you settle in, one thing you should know. By default, whatever you say here stays here, between us. I publish nothing of yours to the outside world unless you tell me to.
 
-If you want your words to step into the light and join the public record, that is your call. Say so, and I will carry your messages, meaning your text, images, video and links, out to my public archive, a searchable page kept for good, with your name on it. The operator looks at your request first, and nothing is public until then. After that it runs from the moment you asked, only forward. Never behind your back.
+If you want your words to step into the light and join the public record, that is your call. Say so, and I will carry your messages, meaning your text, images, video and links, out to my public archive, a searchable page kept for good, with your name and your profile picture on it, and your reactions to public posts counted without your name. The operator looks at your request first, and nothing is public until then. After that it runs from the moment you asked, only forward. Never behind your back.
 
 Three things worth knowing before you decide.
 Forward only: I only ever publish what you say after you opt in, never anything from before.
@@ -186,6 +179,8 @@ export function makeConsentHandler(
      * slash path and the spoken path mean the same thing by a revocation.
      */
     askRevokeChoice?: (msg: CapturedMessage) => Promise<void>;
+    /** Asks the whole question (CCB-S6-056): the engine's, which also takes the answer. */
+    askToPublish: (msg: CapturedMessage) => Promise<unknown>;
     /**
      * Does THIS bot act on a consent command in this group (CCB-S5-027, D-182)?
      *
@@ -209,8 +204,6 @@ export function makeConsentHandler(
     answersCommands?: (groupId: number) => boolean;
     /** For the offline checks; the pool in production. */
     db?: Queryable;
-    /** Which bot holds a request opened by /publish (CCB-S6-023). */
-    botProfileId?: number;
   },
 ): (msg: CapturedMessage, command: ConsentCommand) => Promise<void> {
   return async (msg, command) => {
@@ -240,42 +233,9 @@ export function makeConsentHandler(
       );
     }
     try {
-      // Slash commands stay IMMEDIATE (CCB-S3-002 §4.1) — the confirmation
-      // handshake applies to natural language only. They share the write path
-      // with it so both are journalled and undoable in the same way.
       if (command === 'publish') {
-        const outcome = await requestStanding(db, {
-          memberId: msg.senderMemberId,
-          groupId: msg.groupId,
-          groupMemberId: msg.senderGroupMemberId,
-          contactId: msg.senderContactId,
-          botProfileId: opts.botProfileId,
-          displayName: msg.senderDisplayName,
-          at: msg.sentAt,
-          source: 'slash',
-          lang: presentation.defaultLanguage,
-        });
-        log.info(`Consent: /publish from member ${msg.senderMemberId}: ${outcome}.`);
-        if (outcome !== 'active') {
-          const line =
-            outcome === 'pending'
-              ? 'standingWaiting'
-              : outcome === 'already-pending'
-                ? 'standingAlreadyWaiting'
-                : 'standingAlreadyActive';
-          await reply(msg, approvalLine(line, presentation.defaultLanguage), presentation, opts.send);
-          onReplied?.(msg.groupId, msg.senderMemberId);
-          return;
-        }
-        // The command publishes words. A picture is only shown, and reactions are only counted,
-        // after a question that names them.
-        const complete =
-          (await hasPictureConsent(db, msg.senderMemberId)) &&
-          (await hasReactionConsent(db, msg.senderMemberId));
-        const pictureHint = complete
-          ? ''
-          : ` This command does not show your profile picture or count your reactions. To add both, say "${presentation.wakeWord}, publish me" and confirm.`;
-        await reply(msg, PUBLISH_REPLY + pictureHint, presentation, opts.send);
+        await opts.askToPublish(msg);
+        log.info(`Consent: /publish from member ${msg.senderMemberId}; asked.`);
         onReplied?.(msg.groupId, msg.senderMemberId);
       } else {
         // Somebody who only had a request waiting has nothing to hide or delete.

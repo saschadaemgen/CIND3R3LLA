@@ -181,7 +181,7 @@ async function main(): Promise<void> {
   });
   const consentHandler = makeConsentHandler(interaction, () => undefined, {
     db,
-    botProfileId: 1,
+    askToPublish: (msg) => engine.askToPublishAfterSlash(msg),
     send: async (_msg, text, meta) => {
       said.push(text);
       await herLine(text, meta?.category ?? 'consent');
@@ -242,6 +242,11 @@ async function main(): Promise<void> {
   });
   /** Answers her last message by replying to it, which is how an answer is given. */
   const answer = (text: string, member: string): Promise<number> => say(text, member, { ...hers, by: 'bot' });
+  /** `/publish` asks, and the yes is a reply to that (CCB-S6-056). */
+  const publish = async (member: string): Promise<void> => {
+    await say('/publish', member);
+    await answer('yes', member);
+  };
   const answerDirect = async (member: string, text: string): Promise<void> => {
     nowMs += 20_000;
     await approval.handleDirect({
@@ -298,7 +303,7 @@ async function main(): Promise<void> {
   /* ── 2. a standing request ───────────────────────────────────────────────── */
   console.log('\n2. A standing request waits for the operator');
   await say('before asking', 'ann');
-  await say('/publish', 'ann');
+  await publish('ann');
   await say('written while waiting', 'ann');
   check('she says the operator looks first', said.some((t) => t.includes('operator')), said.at(-1) ?? '');
   check('nothing of the member is public', (await publicTexts('ann')).length === 0);
@@ -311,7 +316,7 @@ async function main(): Promise<void> {
   const shown = await page();
   check('the page shows who, and the held post', shown.includes('ann') && shown.includes('written while waiting'));
   check('the bar is on other pages too', (await page('/publishing/archive')).includes('publication request'));
-  await say('/publish', 'ann');
+  await publish('ann');
   check('asking again while waiting makes no second request', (await countPendingRequests(db)) === 1);
 
   const req = (await listRequests(db, { state: 'pending' }))[0]!;
@@ -351,7 +356,7 @@ async function main(): Promise<void> {
   check('the member is told, with the reason', groupSent.some((t) => t.includes('not approved') && t.includes('Too soon')), groupSent.join(' | '));
 
   console.log('\n5. Withdrawals are immediate');
-  await say('/publish', 'cy');
+  await publish('cy');
   await say('cy posts while waiting', 'cy');
   await say('/unpublish', 'cy');
   check('a waiting request is cancelled', (await listRequests(db, { state: 'pending', memberId: 'cy' })).length === 0);
@@ -437,7 +442,7 @@ async function main(): Promise<void> {
 
   console.log('\n11. With the group switch off it works as before');
   await press(`/approvals/groups/${GROUP}`, 'needsApproval=off');
-  await say('/publish', 'hal');
+  await publish('hal');
   await say('hal speaks', 'hal');
   check('published at once', (await publicTexts('hal')).includes('hal speaks'));
   await press(`/approvals/groups/${GROUP}`, 'needsApproval=on');
@@ -457,7 +462,7 @@ async function main(): Promise<void> {
 
   console.log('\n11b. Retention leaves what is waiting or released');
   await setNeedsApproval(db, GROUP, true);
-  await say('/publish', 'jo');
+  await publish('jo');
   await say('jo waits for an answer', 'jo');
   const keptSingle = await say('kim released post', 'kim');
   const unasked = await say('kim never asked for this', 'kim');
@@ -476,7 +481,7 @@ async function main(): Promise<void> {
 
   console.log('\n12. The gate removed, the cases go red');
   await setNeedsApproval(db, GROUP, true);
-  await say('/publish', 'ivy');
+  await publish('ivy');
   await say('ivy while waiting', 'ivy');
   await recordOptIn(db, 'ivy', '2026-12-26T00:00:00Z');
   check('a consent written without approval publishes nothing', (await publicTexts('ivy')).length === 0);
@@ -516,7 +521,7 @@ async function main(): Promise<void> {
 
   // Somebody approved who asks again: the request says why, from the records.
   const leeOld = await say('lee wrote this before asking', 'lee');
-  await say('/publish', 'lee');
+  await publish('lee');
   const leeStanding = (await listRequests(db, { state: 'pending', memberId: 'lee' }))[0]!;
   const blockOf = (body: string, id: number): string =>
     new RegExp(`data-request="${String(id)}"[\\s\\S]*?(?=data-request="|id="approved")`).exec(body)?.[0] ?? '';
@@ -537,10 +542,10 @@ async function main(): Promise<void> {
   );
   // A standing request that outlived the approval: asked while approval was needed, then
   // agreed again while it was switched off, which takes effect without the operator.
-  await say('/publish', 'max');
+  await publish('max');
   const maxAsk = (await listRequests(db, { state: 'pending', memberId: 'max' }))[0];
   await setNeedsApproval(db, GROUP, false);
-  await say('/publish', 'max');
+  await publish('max');
   await setNeedsApproval(db, GROUP, true);
   const leftOpen = blockOf(await page(), maxAsk?.id ?? 0);
   check(
@@ -549,7 +554,7 @@ async function main(): Promise<void> {
     leftOpen.replace(/\s+/g, ' ').slice(0, 400),
   );
   check('  and does not promise that approving makes its posts public', !leftOpen.includes('Public if you approve'));
-  await db.query('UPDATE publication_requests SET with_picture = TRUE, with_reactions = TRUE WHERE id = $1', [maxAsk?.id ?? 0]);
+  await db.query("UPDATE consent SET picture_consented_at = NULL, reactions_consented_at = NULL WHERE member_id = 'max'");
   const adds = blockOf(await page(), maxAsk?.id ?? 0);
   check(
     'a request that asks for more than the member has agreed to names what is new',

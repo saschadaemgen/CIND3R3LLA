@@ -35,9 +35,10 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
       title: 'Who agreed',
       id: 'who-agreed',
       scope: 'all',
-      purpose: html`Only members give consent and take it back, so nothing here can be changed. Their
-        words: with /publish, or by asking her and saying yes. Their picture and their reactions: only
-        by saying yes when she asks about them. A member who agreed and is not approved yet waits under
+      purpose: html`Only members give consent and take it back, so nothing here can be changed. They
+        ask with /publish or in words, she asks back once, and one yes covers their words, their name,
+        their picture and their reactions. A "No" beside a picture is from before that was one question.
+        A member who agreed and is not approved yet waits under
         <a href="/publishing/approvals">Approvals</a>.`,
       body: html`${byGroup.length > 0
           ? table(
@@ -81,7 +82,7 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
       id: 'words',
       scope: 'all',
       purpose:
-        'Before she publishes a member or takes them off the public archive, she asks and waits for an answer. These are the answers she accepts. /publish and /unpublish need no answer and always work.',
+        'Before she publishes a member or takes them off the public archive, she asks and waits for an answer. These are the answers she accepts. /publish asks the same question as words do. /unpublish needs no answer and always works.',
       form: consentWordsForm(csrf),
       rows: wordRows.rows,
       advanced: wordRows.advanced,

@@ -599,6 +599,7 @@ async function main(): Promise<void> {
           consentSends.push(text);
           return Promise.resolve();
         },
+        askToPublish: () => Promise.resolve(consentSends.push('asked')),
         answersCommands: () => answers,
       });
       try {

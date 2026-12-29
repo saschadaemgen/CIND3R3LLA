@@ -24,8 +24,8 @@ import {
   type PublicationRequest,
   type RequestChannel,
 } from '../db/publication.js';
-import { grantPictureConsent, noteMemberPicture, releaseMemberPicture } from '../db/member-pictures.js';
-import { grantReactionConsent } from '../db/reactions.js';
+import { grantPictureConsent, hasPictureConsent, noteMemberPicture, releaseMemberPicture } from '../db/member-pictures.js';
+import { grantReactionConsent, hasReactionConsent } from '../db/reactions.js';
 import { log } from '../log.js';
 import { isPlainMatter, placeNamed } from '../interaction/her-messages.js';
 
@@ -52,11 +52,19 @@ export interface StandingAsk {
   picture?: string | undefined;
 }
 
-export type StandingOutcome = 'active' | 'pending' | 'already-pending' | 'already-active';
+export type StandingOutcome = 'active' | 'pending' | 'already-pending' | 'already-active' | 'extras-added';
 
 export async function requestStanding(db: Queryable, ask: StandingAsk): Promise<StandingOutcome> {
   // A second request from somebody publishing moves nothing (their start date stays).
-  if (await isPublishing(db, ask.memberId)) return 'already-active';
+  if (await isPublishing(db, ask.memberId)) {
+    // Approved for their words between the question and the yes: the yes named the rest too.
+    const lacks =
+      ask.extras === true &&
+      !((await hasPictureConsent(db, ask.memberId)) && (await hasReactionConsent(db, ask.memberId)));
+    if (!lacks) return 'already-active';
+    await grantExtras(db, ask.memberId, ask.at, ask.picture);
+    return 'extras-added';
+  }
 
   if (!(await needsApproval(db, ask.groupId))) {
     await applyConsentChange(db, {

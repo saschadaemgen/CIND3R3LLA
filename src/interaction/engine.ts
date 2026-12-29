@@ -1004,6 +1004,7 @@ interface ConsentQuestion {
   kind: ConsentKind;
   intent: Extract<Intent, 'PUBLISH' | 'UNPUBLISH'>;
   extrasOnly?: boolean | undefined;
+  bySlash?: boolean | undefined;
   lang: string;
   /** The open question itself, closed once it was acted on. Absent for a slash command. */
   question?: Question;
@@ -1094,7 +1095,7 @@ export class InteractionEngine {
   async handle(msg: CapturedMessage): Promise<boolean> {
     this.handledCategory = null;
     const s = this.deps.settings();
-    if (!s.naturalAddressing) return false;
+    if (!s.naturalAddressing) return this.answerToHerQuestion(msg);
     this.heard(msg, s);
     // Media and files are content, never instructions — a caption that happens
     // to say "publish me" is not a consent decision.
@@ -2206,59 +2207,17 @@ export class InteractionEngine {
     let named: NamedThing | null = null;
     switch (result.intent) {
       case 'PUBLISH':
-      case 'UNPUBLISH': {
         // §4.2 — refuse, take no action, regardless of who is asking.
         if (await this.notTheirOwnConsent(msg, s, lang, instruction, result)) return true;
-        // A member who already publishes is asked only for what their yes did not name yet
-        // (CCB-S6-008, CCB-S6-013): opting in again would move their start date and take
-        // earlier posts off the stream.
-        const current =
-          result.intent === 'PUBLISH' ? await getConsent(this.deps.db, msg.senderMemberId) : null;
-        // Not approved is not publishing: an approval the operator took back is asked for anew.
-        const active =
-          current !== null &&
-          current.revokedAt === null &&
-          (await isPublishing(this.deps.db, msg.senderMemberId));
-        const lacksPicture =
-          active && !(await hasPictureConsent(this.deps.db, msg.senderMemberId));
-        const lacksReactions =
-          active && !(await hasReactionConsent(this.deps.db, msg.senderMemberId));
-        const extrasOnly = lacksPicture || lacksReactions;
-        if (active && !extrasOnly) {
-          // Asking again changes nothing: the start date stays where it was (CCB-S6-023).
-          await this.sayOwn(msg, s, approvalLine('standingAlreadyActive', lang));
-          return true;
-        }
-        // IT IS A REPLY TO THEIR REQUEST since CCB-S6-050, so everybody sees whose question it is
-        // and they answer by replying to it. It was sent without one so that she would not
-        // repeat a member's words to the group; what that protected is kept in `sendReply`
-        // and `withoutQuotedWords`.
-        await this.reply(
-          msg,
-          s,
-          lang,
-          result.intent === 'UNPUBLISH'
-            ? 'unpublishConfirm'
-            : extrasOnly
-              ? 'extrasConfirm'
-              : 'publishConfirm',
-          {},
-          // The sentences naming picture and reactions are the application's own, so that no
-          // edited confirmation can ask for a yes without saying them.
-          result.intent === 'PUBLISH'
-            ? {
-                asks: { kind: 'consent', intent: result.intent, extrasOnly },
-                how: 'yes-no',
-                suffix: extrasOnly
-                  ? extrasNotice(lang, lacksPicture, lacksReactions)
-                  : (await needsApproval(this.deps.db, msg.groupId))
-                    ? `${publishNotice(lang)} ${approvalLine('asksFirst', lang)}`
-                    : publishNotice(lang),
-              }
-            : { asks: { kind: 'consent', intent: 'UNPUBLISH' }, how: 'yes-no' },
-        );
+        return this.askToPublish(msg, s, lang, false);
+
+      case 'UNPUBLISH':
+        if (await this.notTheirOwnConsent(msg, s, lang, instruction, result)) return true;
+        await this.reply(msg, s, lang, 'unpublishConfirm', {}, {
+          asks: { kind: 'consent', intent: 'UNPUBLISH' },
+          how: 'yes-no',
+        });
         return true;
-      }
 
       case 'STATUS': {
         // Kept to one line on purpose (§4.6): there is no private channel to
@@ -5261,6 +5220,72 @@ export class InteractionEngine {
 
   /* ── Actions ───────────────────────────────────────────────────────────── */
 
+  /**
+   * The one question about publishing (CCB-S6-008, CCB-S6-056): "publish me" and `/publish` both
+   * end here, so neither can ask for less than the other, and nothing is recorded before the yes.
+   *
+   * A member who already publishes is asked only for what their yes did not name yet: opting in
+   * again would move their start date and take earlier posts off the stream.
+   */
+  private async askToPublish(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    lang: string,
+    bySlash: boolean,
+  ): Promise<boolean> {
+    const db = this.deps.db;
+    const member = msg.senderMemberId;
+    // Not approved is not publishing: an approval the operator took back is asked for anew.
+    const active = await isPublishing(db, member);
+    const lacksPicture = active && !(await hasPictureConsent(db, member));
+    const lacksReactions = active && !(await hasReactionConsent(db, member));
+    const extrasOnly = lacksPicture || lacksReactions;
+    if (active && !extrasOnly) {
+      // Asking again changes nothing: the start date stays where it was (CCB-S6-023).
+      await this.sayOwn(msg, s, approvalLine('standingAlreadyActive', lang));
+      return true;
+    }
+    // The sentences naming picture and reactions are the application's own, so that no edited
+    // confirmation can ask for a yes without saying them.
+    const notice = extrasOnly
+      ? extrasNotice(lang, lacksPicture, lacksReactions)
+      : (await needsApproval(db, msg.groupId))
+        ? `${publishNotice(lang)} ${approvalLine('asksFirst', lang)}`
+        : publishNotice(lang);
+    // IT IS A REPLY TO THEIR REQUEST since CCB-S6-050, so everybody sees whose question it is and
+    // they answer by replying to it. What that must not repeat to the group is kept in
+    // `sendReply` and `withoutQuotedWords`.
+    await this.reply(msg, s, lang, extrasOnly ? 'extrasConfirm' : 'publishConfirm', {}, {
+      asks: { kind: 'consent', intent: 'PUBLISH', extrasOnly, bySlash },
+      how: 'yes-no',
+      suffix: notice,
+      // The command was always answered, and it did something before: silence would read as done.
+      bypassLimit: bySlash,
+    });
+    return true;
+  }
+
+  /** `/publish`: the consent handler's command, asked with the same question (CCB-S6-056). */
+  async askToPublishAfterSlash(msg: CapturedMessage): Promise<void> {
+    const s = this.deps.settings();
+    this.heard(msg, s);
+    const lang = this.state.rememberedLanguage(msg.groupId, msg.senderMemberId, this.now()) ?? s.defaultLanguage;
+    await this.askToPublish(msg, s, lang, true);
+  }
+
+  /**
+   * The answer to a question of hers about a member's own words, where she answers nothing else:
+   * plain language switched off, or this group. `/publish` and `/unpublish` work there, and both
+   * ask something, so a reply to that question has to be heard there too (CCB-S6-056).
+   */
+  async answerToHerQuestion(msg: CapturedMessage): Promise<boolean> {
+    if (msg.type !== 'text' || msg.file || msg.forwarded || !msg.quotedFromBot) return false;
+    const kind = this.her.repliedTo(msg)?.question?.asked.kind;
+    if (kind === undefined || !isConsentKind(kind)) return false;
+    this.handledCategory = null;
+    return this.takeReply(msg, this.deps.settings(), msg.text, this.sentAt(msg), this.now());
+  }
+
   private async performConsentChange(
     msg: CapturedMessage,
     s: InteractionSettings,
@@ -5284,7 +5309,7 @@ export class InteractionEngine {
           botProfileId: this.deps.botProfileId ?? undefined,
           displayName: msg.senderDisplayName,
           at: msg.sentAt,
-          source: 'natural',
+          source: pending.bySlash === true ? 'slash' : 'natural',
           lang: pending.lang,
           extras: true,
           picture: msg.senderPicture,
@@ -5315,6 +5340,10 @@ export class InteractionEngine {
     }
 
     if (pending.question) pending.question.ended = 'answered';
+    if (outcome === 'extras-added') {
+      await this.reply(msg, s, pending.lang, 'extrasShown', {}, { bypassLimit: true });
+      return true;
+    }
     if (outcome !== 'active' && outcome !== 'out') {
       const line =
         outcome === 'pending'
@@ -5328,7 +5357,7 @@ export class InteractionEngine {
       return true;
     }
     log.info(
-      `Interaction: ${action} recorded for member ${msg.senderMemberId} via natural language.`,
+      `Interaction: ${action} recorded for member ${msg.senderMemberId} (${pending.bySlash === true ? 'after /publish' : 'in words'}).`,
     );
 
     // A revocation does not end here any more (CCB-S3-013). The outcome is

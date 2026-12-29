@@ -71,6 +71,8 @@ export type Asked =
       intent: Extract<Intent, 'PUBLISH' | 'UNPUBLISH'>;
       /** The member already publishes; the yes adds picture and reactions and nothing else. */
       extrasOnly?: boolean;
+      /** Asked after `/publish` and not after words: the record says which. */
+      bySlash?: boolean;
     }
   | { kind: 'asset'; symbol: string; options: AssetOption[] }
   | { kind: 'coin'; symbol: string; option: AssetOption; slots: PriceSlots; asked: string }

@@ -137,7 +137,7 @@ const D = DEFAULT_INTERACTION;
 const PERSONA_TEXT: Record<PersonaKey, { label: string; hint: string }> = {
   publishConfirm: {
     label: 'Asking before she publishes a member',
-    hint: 'Asked when a member says "publish me" in their own words. /publish does not ask.',
+    hint: 'Asked when a member says "publish me" or sends /publish. She adds herself what it covers: name, picture and reactions.',
   },
   extrasConfirm: {
     label: 'Asking a published member about picture and reactions',

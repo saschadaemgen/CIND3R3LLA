@@ -316,7 +316,7 @@ async function main(): Promise<void> {
   });
   const consentHandler = makeConsentHandler(interaction, () => undefined, {
     db,
-    botProfileId: bot,
+    askToPublish: (msg) => engine.askToPublishAfterSlash(msg),
     send: async (msg, text, meta) => send(msg, text, meta),
     askRevokeChoice: (msg) => engine.askRevokeChoiceAfterSlash(msg),
   });
@@ -389,6 +389,11 @@ async function main(): Promise<void> {
     said.length = 0;
     await listeners.get('newChatItems')?.({ chatItems: [groupItem(text, opts.member ?? VISITOR, itemId, quote)] });
     return { replies: [...said], itemId };
+  };
+  /** `/publish` asks, and the yes is a reply to that (CCB-S6-056). */
+  const publish = async (member: string): Promise<Said> => {
+    await say('/publish', { member, gap: 3600 });
+    return say('yes', { member });
   };
   const HOUR = 3600;
   /** Opens a conversation with her, so the next message needs no name. */
@@ -647,7 +652,7 @@ async function main(): Promise<void> {
   r = await say('/hide', { gap: HOUR });
   check('D2 "/hide" with nothing withdrawn is answered, and truthfully', r.replies.length === 1 && r.replies[0]?.startsWith(opens(EN['choiceNotRevoked'] ?? '')) === true, short(r.replies[0]));
   // The whole road: publish, approve, take it back, and answer her question with the slash.
-  await say('/publish', { member: 'hank', gap: HOUR });
+  await publish('hank');
   const hankRequest = (await listRequests(db)).find((q) => q.memberId === 'hank');
   if (hankRequest) await decide(async (fn) => fn(db) as never, hankRequest.id, true, 'operator', null);
   await say('a post of mine', { member: 'hank', post: true });
@@ -665,7 +670,7 @@ async function main(): Promise<void> {
   check('   and that is true: after "yes" the post is public again, with no second approval', (await publicNow('hank')) === 1);
 
   // `/delete` is the other answer to the same question, and it keeps its second step.
-  await say('/publish', { member: 'gus', gap: HOUR });
+  await publish('gus');
   const gusRequest = (await listRequests(db)).find((q) => q.memberId === 'gus');
   if (gusRequest) await decide(async (fn) => fn(db) as never, gusRequest.id, true, 'operator', null);
   await say('a post gus will destroy', { member: 'gus', post: true });
@@ -721,7 +726,7 @@ async function main(): Promise<void> {
   await say('Cinderella, look up what is the best model to use?', { gap: HOUR });
   check('   and the sentence it offers does look it up', searches.length === webCount + 1);
   // CONTROL: something that IS public is counted.
-  await say('/publish', { member: 'jo', gap: HOUR });
+  await publish('jo');
   const joRequest = (await listRequests(db)).find((q) => q.memberId === 'jo');
   if (joRequest) await decide(async (fn) => fn(db) as never, joRequest.id, true, 'operator', null);
   await say('the glass slipper was left on the stairs', { member: 'jo', post: true });
@@ -908,7 +913,7 @@ async function main(): Promise<void> {
   /* ════════════════════════════════════════════════════════════════════════ */
   console.log('\nE. The approval switch, and what it does to requests that are waiting');
   const waitingBefore = await countPendingRequests(db);
-  await say('/publish', { member: 'kim', gap: HOUR });
+  await publish('kim');
   check('E1 with approval on, a request waits', (await countPendingRequests(db)) === waitingBefore + 1);
   await setNeedsApproval(db, GROUP, false);
   check('   switching approval off approves nothing: it still waits', (await countPendingRequests(db)) === waitingBefore + 1);
@@ -916,7 +921,7 @@ async function main(): Promise<void> {
   const publicOf = async (member: string): Promise<number> =>
     Number(((await db.query<{ n: string }>(`SELECT count(*)::text AS n FROM published_messages WHERE sender_member_id = $1`, [member])).rows[0]?.n) ?? '0');
   check('   and nothing of that member is public', (await publicOf('kim')) === 0);
-  r = await say('/publish', { member: 'lea', gap: HOUR });
+  r = await publish('lea');
   await say('written after asking', { member: 'lea', post: true });
   check('   a NEW request takes effect at once', (await countPendingRequests(db)) === waitingBefore + 1 && (await publicOf('lea')) === 1, short(r.replies[0]));
   check('   and she no longer says the operator approves first', !/operator/i.test(r.replies.join(' ')), short(r.replies[0], 160));

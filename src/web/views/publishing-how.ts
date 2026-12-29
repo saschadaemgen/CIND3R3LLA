@@ -167,7 +167,7 @@ export function registerPublishingHow(app: FastifyInstance, ctx: ViewContext): v
       title: 'Key 2: the member asked',
       id: 'key-member',
       purpose:
-        'Only the member turns this one, and only for their own words: by sending /publish, or by asking her in plain words and confirming when she asks back. It counts from that moment on; nothing they said before becomes public. A member can also ask for one single post. The member can take it back at any time, at once, and needs nobody for that.',
+        'Only the member turns this one, and only for their own words: by sending /publish or asking her in plain words, and saying yes when she asks back. It counts from that moment on; nothing they said before becomes public. A member can also ask for one single post. The member can take it back at any time, at once, and needs nobody for that.',
       scope: 'all',
       rows: [
         row({
