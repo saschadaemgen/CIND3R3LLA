@@ -27,6 +27,8 @@ $defaults = @{
 }
 foreach ($key in $defaults.Keys) { if (-not $cfg.ContainsKey($key)) { $cfg[$key] = $defaults[$key] } }
 
+# What starts a model. The server runs, lists its models and answers its version without it.
+if (-not $cfg.ContainsKey('runner')) { $cfg.runner = Join-Path (Split-Path $cfg.exe) 'lib\ollama\llama-server.exe' }
 $logPath = Join-Path $cfg.logDir 'ollama-watchdog.log'
 $statePath = Join-Path $cfg.logDir 'watchdog-state.json'
 $serverLog = Join-Path $cfg.logDir 'ollama-server.log'
@@ -197,7 +199,20 @@ try {
     $models = Join-Path $cfg.userProfile '.ollama\models'
     if (Test-Path -LiteralPath $models) { $env:OLLAMA_MODELS = $models }
 
+    # An update that stops half way can take this file away (CCB-S6-057): then every call to a
+    # model fails and the list of models still comes. A restart cannot bring the file back, and
+    # would only unload what is loaded.
+    $complete = Test-Path -LiteralPath $cfg.runner -PathType Leaf
+    if (-not $complete) {
+        Write-Log "FAILED CHECK where=program-folder what='program file missing' detail='$($cfg.runner)'"
+        Write-Log 'NOT restarting: a restart cannot repair it. Install the model server again, see update-ollama.ps1.'
+    }
+
     $local = Test-Api $cfg.localUrl
+    if (-not $complete) {
+        if (-not $local.Ok) { Write-Failure 'local-address' $local }
+        exit 1
+    }
     $private = if ($local.Ok -and $cfg.privateUrl) { Test-Api $cfg.privateUrl } else { $null }
 
     if ($local.Ok -and ($null -eq $private -or $private.Ok)) {

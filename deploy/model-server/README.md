@@ -7,7 +7,25 @@ These run on the machine with the graphics card, not on the production host.
 | `ollama-watchdog.ps1` | Runs every minute from a scheduled task. Records every failed check and restarts a server that is gone or has not answered for 30 seconds. |
 | `ollama-serve.ps1` | Starts the server and writes its output to a log of bounded size. |
 | `install.ps1` | Installs both, restarts the server once, then checks a stopped and a frozen server. Needs an elevated PowerShell 7. Safe to run again. |
+| `update-ollama.ps1` | Updates or repairs the model server by hand: pauses the watchdog, stops the server, runs the signed installer, switches the tray app's autostart off, starts the watchdog again and asks the model for one sentence. Needs an elevated PowerShell 7. |
 | `watchdog.config.example.json` | The shape of `watchdog.config.json`. The real one stays on the machine; the installer writes it from the watchdog already there. |
+
+## Updates, and the tray app
+
+The Ollama tray app updates itself when somebody signs in. On this machine it is not what runs
+the server, the watchdog is, so the two collide: the installer replaces files of a server that
+is running, or that the watchdog starts again in the middle of it. On 2026-12-29 an update
+stopped half way like that and left `lib\ollama\llama-server.exe` missing. The server went on
+listing its models and could start none of them, for eight hours.
+
+- **The tray app's autostart must be off** on a machine with this watchdog. `update-ollama.ps1`
+  switches it off; after an update made in any other way, look again (Task Manager, Startup apps).
+- **An update is done by hand**, in this order: watchdog paused, server and tray app stopped, the
+  signed installer, watchdog started again. `update-ollama.ps1` does exactly that. Download
+  `OllamaSetup.exe` from ollama.com first; without `-Setup` it takes the one the tray app has
+  already downloaded.
+- **Each run of the watchdog checks that the file is there.** When it is missing it writes
+  `FAILED CHECK ... what='program file missing'` and does not restart anything.
 
 ## Priority
 
@@ -40,9 +58,11 @@ card's memory and the processes using it, processor load and free memory.
 
 A server that has never answered is left alone for its first 5 minutes: finding the
 graphics card once took over two minutes. The watchdog does **not** restart when the server answers locally but not on its private
-address, or when the required model is not installed. A restart cannot repair either.
+address, when the required model is not installed, or when a program file is missing. A restart
+cannot repair any of them.
 
 A restart leaves no model loaded, so the next question pays for loading it. The check itself
-only lists models; it neither loads nor unloads one.
+only lists models; it neither loads nor unloads one. Whether a model really answers is known to
+the application, which learns it from its own calls (D-324).
 
 A server started by the Ollama tray app instead of the watchdog writes no log here.
