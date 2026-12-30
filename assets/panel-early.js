@@ -38,6 +38,8 @@
 
   var KEY = 'panel-left';
   var STEPS = 10;
+  /** How long a change of page moves at the most: the last part begins at 90 ms and takes 220. */
+  var MOVES_MS = 340;
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var carries = 'onpagereveal' in window && 'onpageswap' in window;
   var MOVES = ['goes-back', 'carried', 'tab-moves', 'rail-moves', 'rail-grows'];
@@ -52,6 +54,103 @@
       return '';
     }
   }
+
+  /* ── The menu under the pointer (CCB-S6-059) ─────────────────────────────
+
+     A press can come at any moment, also while a page is still changing. What stands under the
+     pointer must not move then: a hand presses the place it has seen. Five presses of two hundred
+     hit the wrong line or none, every one because a group above it was sliding open or shut. */
+
+  var mouse = null;
+  document.addEventListener(
+    'pointermove',
+    function (event) {
+      mouse = event.pointerType === 'mouse' ? { x: event.clientX, y: event.clientY } : null;
+    },
+    { passive: true, capture: true },
+  );
+  function inMenu(at) {
+    var side = document.querySelector('[data-side]');
+    if (!at || !side) return false;
+    var box = side.getBoundingClientRect();
+    return at.x >= box.left && at.x < box.right && at.y >= box.top && at.y < box.bottom;
+  }
+
+  /** Shuts the groups of the pages one was on, once the pointer has left the menu. */
+  function shutLater(groups) {
+    if (groups.length === 0) return;
+    var look = function (event) {
+      if (event.type === 'pointermove' && event.target instanceof Element && event.target.closest('[data-side]')) return;
+      document.removeEventListener('pointermove', look, true);
+      document.documentElement.removeEventListener('pointerleave', look);
+      groups.forEach(function (d) {
+        // Pressed meanwhile, it does what it was told.
+        if (d.classList.contains('dz-stays')) shut(d);
+      });
+    };
+    groups.forEach(function (d) {
+      d.open = true;
+      d.classList.add('on', 'dz-stays');
+      d.addEventListener('click', function (event) {
+        if (event.target instanceof Element && event.target.closest('summary')) d.classList.remove('dz-stays');
+      });
+    });
+    document.addEventListener('pointermove', look, true);
+    document.documentElement.addEventListener('pointerleave', look);
+  }
+  function shut(d) {
+    d.classList.remove('on', 'dz-stays');
+    d.classList.add('dz-out');
+    d.open = true;
+    setTimeout(function () {
+      if (!d.classList.contains('on')) d.open = false;
+      d.classList.remove('dz-out');
+    }, 270);
+  }
+
+  /* ── A press is taken at once ────────────────────────────────────────────
+
+     The line that was pressed is marked before the server has answered, and the line beside the menu
+     sets off to it. Pressing it again does not begin the request anew. */
+
+  var going = '';
+  function arrives() {
+    going = '';
+    root.classList.remove('going');
+    each('.at', function (link) {
+      link.classList.remove('at');
+      link.removeAttribute('aria-busy');
+    });
+  }
+  document.addEventListener('click', function (event) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    var link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!link || link.hasAttribute('download') || link.hasAttribute('data-add') || (link.target && link.target !== '_self')) return;
+    var to = new URL(link.href, location.href);
+    if (to.origin !== location.origin || (to.pathname === location.pathname && to.search === location.search)) return;
+    var menu = link.matches('.nv, .gh-home, .tab');
+    if (!menu && !link.matches('.bt, .tb, .lv')) return;
+    if (menu && going === to.href) {
+      event.preventDefault();
+      return;
+    }
+    arrives();
+    link.classList.add('at');
+    link.setAttribute('aria-busy', 'true');
+    if (!menu) return;
+    going = to.href;
+    root.classList.add('going');
+    var rail = link.matches('.nv') ? link.closest('.grp').querySelector('.rail') : null;
+    if (rail) rail.className = 'rail rail-' + Array.prototype.indexOf.call(link.parentElement.children, link);
+    // A page that never comes leaves the line free to be pressed again.
+    var mine = going;
+    setTimeout(function () {
+      if (going === mine) arrives();
+    }, 15000);
+  });
+  window.addEventListener('pageshow', function (event) {
+    if (event.persisted) arrives();
+  });
 
   function writeDown() {
     try {
@@ -82,6 +181,7 @@
           h: rail ? rail.offsetHeight : 0,
           open: open,
           side: side ? side.scrollTop : 0,
+          mouse: mouse,
         }),
       );
     } catch (e) {
@@ -112,18 +212,28 @@
 
   function menuFollows(left) {
     var side = document.querySelector('[data-side-scroll]');
+    var pointed = Boolean(left) && inMenu(left.mouse);
+    if (pointed) mouse = left.mouse;
     if (side) {
       if (left && left.side > 0) side.scrollTop = left.side;
       // The page one is on is in view, wherever the menu was left.
       var at = side.querySelector('.nv[aria-current=page]');
-      if (at && at.offsetParent) {
+      if (at && at.offsetParent && !pointed) {
         var box = side.getBoundingClientRect();
         var row = at.getBoundingClientRect();
         if (row.bottom > box.bottom) side.scrollTop += row.bottom - box.bottom + 8;
         else if (row.top < box.top) side.scrollTop -= box.top - row.top + 60;
       }
     }
-    if (!left || left.path === location.pathname || reduced) return;
+    if (!left || left.path === location.pathname) return;
+    var stay = [];
+    if (pointed) {
+      each('.grp', function (d) {
+        if (!d.classList.contains('grp-here') && left.open.indexOf(d.dataset.g) !== -1) stay.push(d);
+      });
+      shutLater(stay);
+    }
+    if (reduced) return;
     var rail = document.querySelector('.rail');
     var g = rail ? rail.parentElement.dataset.g : '';
     if (rail) {
@@ -140,15 +250,8 @@
         d.classList.add('dz-in');
         setTimeout(function () {
           d.classList.remove('dz-in');
-        }, 800);
-      } else if (d.dataset.g !== g && was) {
-        d.classList.add('dz-out');
-        d.open = true;
-        setTimeout(function () {
-          if (!d.classList.contains('on')) d.open = false;
-          d.classList.remove('dz-out');
-        }, 760);
-      }
+        }, 280);
+      } else if (d.dataset.g !== g && was && stay.indexOf(d) === -1) shut(d);
     });
   }
 
@@ -198,7 +301,7 @@
         MOVES.forEach(function (name) {
           root.classList.remove(name);
         });
-      }, 260 + STEPS * 85 + 1050);
+      }, MOVES_MS + 60);
     } catch (e) {
       // Whatever goes wrong here, the page is there and does not move.
       each('.in', function (part) {
@@ -220,10 +323,23 @@
   }
   wentBack = wayBack();
 
+  /** The browser calls a change that was skipped, or that a new press cut short, a failure. It is none. */
+  function quietly(change) {
+    [change.ready, change.finished, change.updateCallbackDone].forEach(function (done) {
+      if (done) done.catch(function () {});
+    });
+  }
+  window.addEventListener('unhandledrejection', function (event) {
+    // One that was cut short before this page could take hold of it says so here.
+    if (event.reason && event.reason.name === 'InvalidStateError' && /^Transition was/.test(event.reason.message)) event.preventDefault();
+  });
   if (carries) {
     window.addEventListener('pageswap', function (event) {
       writeDown();
-      if (event.viewTransition) root.classList.add('leaving');
+      if (event.viewTransition) {
+        quietly(event.viewTransition);
+        root.classList.add('leaving');
+      }
     });
     window.addEventListener('pagereveal', function (event) {
       root.classList.remove('leaving');
@@ -231,6 +347,7 @@
       // A page kept whole by the browser comes back with its old marks.
       if (arrived && event.viewTransition) arrived = false;
       if (event.viewTransition) {
+        quietly(event.viewTransition);
         var left = null;
         try {
           left = JSON.parse(sessionStorage.getItem(KEY) || 'null');
@@ -238,8 +355,6 @@
           /* private mode */
         }
         if (!left || left.path === location.pathname) {
-          // The browser calls a skipped change a failure, and it is none.
-          event.viewTransition.ready.catch(function () {});
           event.viewTransition.skipTransition();
         } else {
           event.viewTransition.ready.catch(function () {
