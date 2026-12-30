@@ -1264,6 +1264,12 @@ same scripts but filters and "listen along", and what an open teaser is told),
 program, refusals not carried on, nothing repeated, rare names found. `npm run verify:thread-live -- <scene> [runs]`
 asks the real model and also runs against older code; it needs Ollama and is not in the offline set. **A new
 line of the application's goes into `isPlainLine` or a persona text**, or she learns it from the thread),
+`npm run verify:talk-live -- --model <model>` (CCB-S6-052): 40 made-up conversations, 20 in English and 20 in German, three times each through the
+real engine with the model NAMED for the check, never the bot's setting; what a good answer has and has not is written beside each. `measure:talk-series`
+asks many of one kind (taste, her life, greetings, languages, the clock, talk about her), `measure:talk-laws` whether a law of hers does anything. It is the
+measure for every change to a prompt, a law, a filter or the model: run it before and after. **READ THE ANSWERS; the count is a pattern's opinion.** On a
+deployment they run from the git-ignored `tmp/` with the database read-only. They need Ollama and are not in the offline set. **No example in them is
+written by a member or close to what one wrote.**
 `verify:group-size` (CCB-S6-032, D-297: who is counted, small groups, a role held by one, streams of
 several groups, a group she left, a core that cannot say, both switches. Seventeen guards were
 removed one at a time, each turning it or its companion `verify:group-size-browser` red, which

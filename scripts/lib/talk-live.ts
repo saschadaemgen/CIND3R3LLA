@@ -1,0 +1,407 @@
+/**
+ * Conversations with the REAL model over the REAL path (CCB-S6-052, phase 1).
+ *
+ * One engine, built as production builds it, with a named model. Where `DATABASE_URL` is a
+ * deployment's, her own character, laws, texts, documents and search are read from it; run it
+ * there with `PGOPTIONS='-c default_transaction_read_only=on'`, so that nothing can be written.
+ * Everything that is written goes to a database in memory. Nothing is sent to anybody.
+ *
+ * What the model was sent, what it wrote and what was made of it is kept for every message, so
+ * that a filter can be counted and not guessed at.
+ */
+
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { vector } from '@electric-sql/pglite-pgvector';
+import type { T } from '@simplex-chat/types';
+import { loadLocalAiConfig } from '../../src/config.js';
+import type { CapturedMessage } from '../../src/capture/message.js';
+import { loadMigrationFiles } from '../../src/db/migrate.js';
+import { getPool, withTransaction, type Queryable } from '../../src/db/pool.js';
+import { InteractionEngine, type InteractionDeps } from '../../src/interaction/engine.js';
+import { capabilityCatalog, type Intent } from '../../src/interaction/intent.js';
+import { ModelSilentError } from '../../src/interaction/model-health.js';
+import { createOllamaIntentResolver } from '../../src/interaction/ollama-resolver.js';
+import { generateOllamaReply, type AiReplyRequest } from '../../src/interaction/ollama-reply.js';
+import { DEFAULT_PERSONALITY, type BotPersonality } from '../../src/interaction/personality.js';
+import type { PromptRule } from '../../src/interaction/prompt-rules.js';
+import { PromptRuleService } from '../../src/interaction/prompt-rule-service.js';
+import { setIntentResolver } from '../../src/interaction/resolver.js';
+import {
+  DEFAULT_INTERACTION,
+  InteractionService,
+  normalizeInteraction,
+  type InteractionSettings,
+} from '../../src/interaction/settings.js';
+import { Embedder } from '../../src/knowledge/embed.js';
+import { KnowledgeService } from '../../src/knowledge/service.js';
+import { setLogLevel } from '../../src/log.js';
+import { decryptSecret } from '../../src/plugins/secrets.js';
+import { PluginService } from '../../src/plugins/service.js';
+import { buildProvider } from '../../src/plugins/web-search/providers/adapters.js';
+import { WebSearchService } from '../../src/plugins/web-search/service.js';
+import { BotPersonalityService } from '../../src/profiles/bot-personality.js';
+import { seededPromptRules } from '../seeded-rules.js';
+import { asTurns, lawsFor, type Shape } from './talk-shapes.js';
+
+/** What production waits for an answer. Later than that is no answer. */
+export const PRODUCTION_LIMIT_MS = 60_000;
+
+export interface Turn {
+  text: string;
+  /** Who writes: 'a' is the member she talks with. */
+  who?: 'a' | 'b';
+  /** Which message of hers it replies to: 'last', or the number of it, counted from 1. */
+  replyTo?: 'last' | number;
+  /** What she said to it. Without this the model is asked, and the answer is judged. */
+  she?: string;
+  /** Written into the group and not said to her. */
+  aside?: true;
+  /** What a good answer has: every one of these. */
+  good?: RegExp[];
+  /** What a good answer has not: none of these. */
+  bad?: RegExp[];
+  /** Saying nothing is the right thing here, or is all right as well. */
+  silence?: 'right' | 'allowed';
+  /** The language the answer is to be in, where it is not the conversation's. */
+  answerIn?: string;
+}
+
+export interface Conversation {
+  id: string;
+  lang: string;
+  kind: string;
+  turns: Turn[];
+  /** In one sentence: what a good answer is. For whoever reads the answers. */
+  wanted: string;
+  /** The moment it takes place, where that matters. */
+  at?: string;
+}
+
+export interface Call {
+  part: 'sort' | 'reply' | 'other';
+  ms: number;
+  status: number;
+  raw: string;
+  thinking: number;
+  promptTokens?: number;
+  tokens?: number;
+  loadMs?: number;
+  promptMs?: number;
+  writeMs?: number;
+  messages?: { role: string; content: string }[];
+}
+
+export interface Answer {
+  conversation: string;
+  kind: string;
+  lang: string;
+  run: number;
+  turn: number;
+  text: string;
+  /** Everything that went out, the holding lines first. */
+  sent: { text: string; category: string }[];
+  /** The last thing that went out, or ''. */
+  answer: string;
+  ms: number;
+  intents: string[];
+  kinds: string[];
+  calls: Call[];
+  /** Answers of the model that were thrown away by a guard of the transport, and why. */
+  thrown: string[];
+  /** What the program wrote into its log meanwhile. */
+  log: string[];
+  /** A scripted turn before this one that did not go as written. */
+  offScript?: string;
+}
+
+export interface World {
+  model: string;
+  live: boolean;
+  settings: InteractionSettings;
+  personality: BotPersonality;
+  rules: readonly PromptRule[];
+}
+
+export interface TalkOptions {
+  model: string;
+  /** Web results are kept here, so that every model is given the same ones. */
+  searchCache?: string;
+  timeoutMs?: number;
+  /** Change the world before anybody talks: another character, other laws. */
+  change?: (world: World) => World;
+  /** Without the web and the documents: what the model says by itself. */
+  byItself?: boolean;
+  /** So many tokens more for each answer, for a model that thinks and cannot be told not to. */
+  room?: number;
+  /** Another shape of what she is told, for a comparison. */
+  shape?: Shape;
+  /** Keep what the model was sent. It is long. */
+  keepPrompts?: boolean;
+}
+
+export interface Talk {
+  world: World;
+  run(conversation: Conversation, run: number): Promise<Answer[]>;
+  close(): Promise<void>;
+}
+
+const NAMES = { a: { id: 'member-a', name: 'Ottilie' }, b: { id: 'member-b', name: 'Fenwick' } } as const;
+
+export async function openTalk(options: TalkOptions): Promise<Talk> {
+  const ai = { ...loadLocalAiConfig(), enabled: true, model: options.model, timeoutMs: options.timeoutMs ?? 180_000 };
+  const live = process.env['DATABASE_URL'] !== undefined;
+
+  let world: World = {
+    model: ai.model,
+    live,
+    settings: normalizeInteraction(DEFAULT_INTERACTION),
+    personality: { ...DEFAULT_PERSONALITY },
+    rules: [],
+  };
+  let search: WebSearchService | null = null;
+  let knowledge: KnowledgeService | null = null;
+  let capabilities: readonly Intent[] = capabilityCatalog(['PRICE']);
+  let facts: { tracks: number; genres: { name: string; count: number }[]; playlists: number } | null = null;
+  let bot = 1;
+
+  if (live) {
+    const pool = getPool();
+    bot = Number((await pool.query<{ id: string }>('SELECT id FROM cinderella_bot_profiles WHERE enabled ORDER BY id LIMIT 1')).rows[0]?.id);
+    const interaction = await InteractionService.load(pool);
+    await interaction.refreshFor(bot);
+    const people = await BotPersonalityService.load(pool);
+    await people.refreshFor(bot);
+    const laws = await PromptRuleService.load(pool);
+    await laws.refreshFor(bot);
+    const plugins = await PluginService.load(pool);
+    await plugins.refreshFor(bot);
+    world = { ...world, settings: interaction.get(bot), personality: people.get(bot) ?? world.personality, rules: laws.get(bot) };
+    capabilities = plugins.capabilitiesFor(bot);
+    if (plugins.isEnabledFor(bot, 'knowledge-base')) {
+      knowledge = new KnowledgeService({
+        db: pool,
+        embedder: new Embedder({ config: ai, questionTimeoutMs: 9_000 }),
+        settings: () => plugins.getKnowledge(),
+        transaction: withTransaction,
+      });
+    }
+    if (plugins.isEnabledFor(bot, 'web-search')) {
+      const web = plugins.getWebSearch();
+      const provider = buildProvider(web.provider, { apiKey: () => decryptSecret(web.apiKey) });
+      const file = options.searchCache;
+      const seen: Record<string, unknown> = file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {};
+      search = new WebSearchService({
+        settings: () => ({ ...web, rateLimitPerMember: 100_000, rateLimitPerChat: 100_000 }),
+        provider: {
+          name: provider?.name ?? 'none',
+          isConfigured: () => provider?.isConfigured() ?? false,
+          search: async (q: string, max: number, ms: number) => {
+            if (seen[q] !== undefined) return seen[q];
+            const found: unknown = await provider?.search(q, max, ms);
+            seen[q] = found;
+            if (file !== undefined) writeFileSync(file, JSON.stringify(seen));
+            return found;
+          },
+        } as never,
+        embed: new Embedder({ config: ai }),
+      });
+    }
+    if (capabilities.includes('MUSIC')) {
+      const count = async (sql: string): Promise<number> => Number((await pool.query<{ n: string }>(sql)).rows[0]?.n ?? 0);
+      const genres = (await pool.query<{ name: string; count: string }>("SELECT genre AS name, count(*) AS count FROM cinderella_tracks WHERE coalesce(genre, '') <> '' GROUP BY genre ORDER BY 2 DESC")).rows;
+      facts = {
+        tracks: await count('SELECT count(*) AS n FROM cinderella_tracks'),
+        genres: genres.map((g) => ({ name: g.name, count: Number(g.count) })),
+        playlists: await count('SELECT count(*) AS n FROM cinderella_playlists'),
+      };
+    }
+  } else {
+    world = { ...world, rules: await seededPromptRules() };
+  }
+  if (options.byItself) {
+    search = null;
+    knowledge = null;
+    capabilities = capabilities.filter((c) => c !== 'LOOKUP');
+  }
+  if (options.change) world = options.change(world);
+
+  const pg = new PGlite({ extensions: { vector } });
+  const db = {
+    async query(text: string, values?: readonly unknown[]) {
+      const r = await pg.query(text, values ? [...values] : undefined);
+      return { rows: r.rows as never[], rowCount: r.affectedRows ?? r.rows.length };
+    },
+  } as unknown as Queryable;
+  for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+
+  const shape = options.shape ?? 'today';
+  let current = '';
+  // Everything the model is asked goes through here.
+  let calls: Call[] = [];
+  const watched: typeof fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if ((shape === 'turns' || shape === 'new') && url.includes('/api/chat') && typeof init?.body === 'string') init = { ...init, body: asTurns(init.body) };
+    if ((options.room ?? 0) > 0 && typeof init?.body === 'string' && url.includes('/api/chat')) {
+      const asked = JSON.parse(init.body) as { options?: { num_predict?: number } };
+      asked.options = { ...asked.options, num_predict: (asked.options?.num_predict ?? 320) + (options.room ?? 0) };
+      init = { ...init, body: JSON.stringify(asked) };
+    }
+    const started = Date.now();
+    const res = await fetch(input, init);
+    const body = await res.text();
+    const call: Call = { part: 'other', ms: Date.now() - started, status: res.status, raw: '', thinking: 0 };
+    try {
+      const said = JSON.parse(body) as Record<string, unknown>;
+      const asked = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { messages?: { role: string; content: string }[] };
+      const ms = (key: string): number => Math.round(Number(said[key] ?? 0) / 1e6);
+      if (url.includes('/api/chat')) {
+        const message = said['message'] as { content?: string; thinking?: string } | undefined;
+        Object.assign(call, {
+          part: 'reply', raw: message?.content ?? '', thinking: message?.thinking?.length ?? 0,
+          promptTokens: Number(said['prompt_eval_count'] ?? 0), tokens: Number(said['eval_count'] ?? 0),
+          loadMs: ms('load_duration'), promptMs: ms('prompt_eval_duration'), writeMs: ms('eval_duration'),
+        });
+        if (options.keepPrompts && asked.messages) call.messages = asked.messages;
+      } else if (url.includes('/chat/completions')) {
+        const message = (said['choices'] as { message?: { content?: string; reasoning?: string } }[] | undefined)?.[0]?.message;
+        Object.assign(call, { part: 'sort', raw: message?.content ?? '', thinking: message?.reasoning?.length ?? 0 });
+      }
+    } catch {
+      call.raw = body.slice(0, 500);
+    }
+    calls.push(call);
+    return new Response(body, { status: res.status, headers: { 'content-type': 'application/json' } });
+  };
+
+  // The program's own log, for what a filter says about itself.
+  setLogLevel('debug');
+  let lines: string[] = [];
+  const say = console.log.bind(console);
+  const catchLog = (...args: unknown[]): void => {
+    const line = args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
+    if (/^\d{4}-\d\d-\d\dT[\d:.]+Z \[(?:ERROR|WARN|INFO|DEBUG)\]/.test(line)) lines.push(line.slice(25));
+    else say(...args);
+  };
+  console.log = catchLog;
+  console.error = catchLog;
+
+  const real = createOllamaIntentResolver(ai, { fetchImpl: watched as never });
+  let intents: string[] = [];
+  let scripted: string | undefined;
+  setIntentResolver({
+    name: real.name,
+    async resolve(text, ctx) {
+      // What she says is written down here, so nobody has to find out what was meant.
+      if (scripted !== undefined) return { intent: 'UNKNOWN', confidence: 0, slots: {}, lang: 'en' };
+      const result = await real.resolve(text, ctx);
+      intents.push(`${result.intent} ${result.confidence.toFixed(2)}`);
+      return result;
+    },
+  });
+
+  let group = 0;
+  let item = 0;
+
+  return {
+    world,
+    async run(conversation: Conversation, run: number): Promise<Answer[]> {
+      group += 1;
+      let clock = conversation.at !== undefined ? Date.parse(conversation.at) : Date.now();
+      const said: { text: string; itemId: number }[] = [];
+      const answers: Answer[] = [];
+      let sent: Answer['sent'] = [];
+      let kinds: string[] = [];
+      let thrown: string[] = [];
+      let answering = 0;
+      let offScript: string | undefined;
+
+      const engine = new InteractionEngine({
+        capabilities: () => (scripted !== undefined ? capabilityCatalog([]) : capabilities),
+        db, botProfileId: bot, settings: () => world.settings, now: () => clock, timeZone: 'Europe/Berlin',
+        personality: () => world.personality, rules: () => lawsFor(shape, world.rules, current), replyModel: () => ai.model,
+        webSearch: () => (scripted !== undefined ? null : search),
+        knowledge: () => (scripted !== undefined ? null : knowledge),
+        prices: () => (capabilities.includes('PRICE')
+          ? { price: async (symbol: string) => Promise.resolve({ kind: 'unknown-asset', symbol }), isPinned: () => Promise.resolve(false), standing: () => Promise.resolve('unknown') }
+          : null),
+        priceSettings: () => ({ rateLimitPerMember: 1000, rateLimitPerChat: 1000, disclaimer: '' }),
+        music: () => (facts === null || scripted !== undefined
+          ? null
+          : {
+              facts: () => Promise.resolve(facts), library: () => Promise.resolve({ tracks: [], playlists: [], artists: [], genres: [] }),
+              view: () => Promise.resolve({ playlists: [] }), titleSong: () => Promise.resolve(null), tracksOf: () => Promise.resolve(null),
+              tracksOfGenre: () => Promise.resolve(null), playSomething: () => Promise.resolve('sent'), playNext: () => Promise.resolve('sent'),
+              playByTitle: () => Promise.resolve('unknown'), playByGenre: () => Promise.resolve('sent'), playByArtist: () => Promise.resolve('empty'),
+              playFromPlaylist: () => Promise.resolve('empty'), playTitleSong: () => Promise.resolve('empty'), playById: () => Promise.resolve('sent'),
+              playUpload: () => Promise.resolve('off'), uploadLimitBytes: () => 0,
+            }),
+        personalize: async (request: AiReplyRequest): Promise<string | null> => {
+          if (scripted !== undefined) return request.mode === 'conversation' ? scripted : null;
+          kinds.push(`${request.mode}/${request.kind}`);
+          try {
+            return await generateOllamaReply(ai, request, watched as never);
+          } catch (error) {
+            if (error instanceof ModelSilentError) request.onModelSilent?.();
+            thrown.push(error instanceof Error ? error.message : String(error));
+            return null;
+          }
+        },
+        send: async (_m: CapturedMessage, text: string, meta: { category?: string }) => {
+          item += 1;
+          said.push({ text, itemId: item });
+          sent.push({ text, category: String(meta.category ?? '') });
+          await db.query(
+            `INSERT INTO messages (group_id, group_msg_id, sender_member_id, sender_display_name, sent_at, type, search_body, raw_json, is_bot, bot_category, reply_to_id)
+             SELECT $1, $2, 'bot', 'Cinderella', $3, 'text', $4, '{}', TRUE, 'conversation', id FROM messages WHERE group_id = $1 AND group_msg_id = $5`,
+            [group, item, new Date(clock).toISOString(), text, answering],
+          );
+          return { itemId: item, sharedId: null };
+        },
+      } as unknown as InteractionDeps);
+
+      for (const [index, turn] of conversation.turns.entries()) {
+        clock += 25_000;
+        item += 1;
+        answering = item;
+        const who = NAMES[turn.who ?? 'a'];
+        await db.query(
+          `INSERT INTO messages (group_id, group_msg_id, sender_member_id, sender_display_name, sent_at, type, text_body, raw_json) VALUES ($1, $2, $3, $4, $5, 'text', $6, '{}')`,
+          [group, item, who.id, who.name, new Date(clock).toISOString(), turn.text],
+        );
+        if (turn.aside) continue;
+        const quoted = turn.replyTo === undefined ? undefined : turn.replyTo === 'last' ? said[said.length - 1] : said[turn.replyTo - 1];
+        scripted = turn.she;
+        current = `${turn.text} ${quoted?.text ?? ''}`;
+        sent = [];
+        kinds = [];
+        thrown = [];
+        calls = [];
+        lines = [];
+        intents = [];
+        const started = Date.now();
+        await engine.handle({
+          groupId: group, groupName: 'demo', itemId: item, sharedMsgId: undefined, senderMemberId: who.id, senderDisplayName: who.name,
+          sentAt: new Date(clock).toISOString(), type: 'text', text: turn.text, linkPreview: undefined, file: undefined, forwarded: false,
+          quotedFromBot: quoted !== undefined,
+          ...(quoted !== undefined ? { quotedText: quoted.text, quoted: { itemId: quoted.itemId } } : {}),
+          raw: {} as T.AChatItem,
+        } as unknown as CapturedMessage);
+        if (turn.she !== undefined) {
+          if (!(sent.at(-1)?.text ?? '').includes(turn.she.slice(0, 30))) offScript = `turn ${String(index + 1)}: ${sent.at(-1)?.text ?? '(nothing)'}`;
+          continue;
+        }
+        answers.push({
+          conversation: conversation.id, kind: conversation.kind, lang: conversation.lang, run, turn: index + 1, text: turn.text,
+          sent, answer: sent.at(-1)?.text ?? '', ms: Date.now() - started, intents, kinds, calls, thrown, log: lines,
+          ...(offScript !== undefined ? { offScript } : {}),
+        });
+      }
+      return answers;
+    },
+    async close(): Promise<void> {
+      await pg.close();
+      if (live) await getPool().end();
+    },
+  };
+}
