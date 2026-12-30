@@ -381,6 +381,45 @@ export function withoutGivenFacts(reply: string, given: readonly string[]): stri
 }
 
 /**
+ * Does this ask for a fact of the WORLD (CCB-S6-052)?
+ *
+ * THE DEFECT. The line "this is from memory" stood under 81 of 509 answers and belonged under some
+ * twenty: it stood under greetings because of the time in them, under a name the member had just
+ * told her, under "I made that up". So the question is asked for first. Not a question about her,
+ * about the one who asks or about this chat, and not one of taste.
+ */
+export function asksAboutTheWorld(question: string, ownNames: readonly string[] = []): boolean {
+  const names = ownNames.filter((n) => n.length > 1).map(escapeRe).join('|');
+  const t = question
+    .normalize('NFC')
+    .replace(names === '' ? /(?!)/u : new RegExp(`(?<![\\p{L}])(?:${names})(?![\\p{L}])`, 'giu'), ' ')
+    // "Can you tell me ..." and "do you know ..." are politeness and not about her.
+    .replace(/\b(?:(?:can|could|would) you (?:please )?(?:tell|explain|say)(?: to)?(?: me| us)?|do you know|tell me|(?:kannst|könntest|koenntest) du (?:mir |uns )?(?:bitte )?(?:sagen|erklären|erklaeren|verraten)|weißt du|weisst du|sag mir|erklär mir|erklaer mir)\b/giu, ' ')
+    .trim();
+  if (t === '' || asksForAView(t)) return false;
+  const asks =
+    // "Any thoughts?" asks for nothing that could be looked up.
+    (/[?？]/u.test(t) && (t.match(/[\p{L}\p{N}]+/gu) ?? []).length >= 3 && !/^\P{L}*(?:any|some|more|and|noch|irgend\p{L}*|und)(?![\p{L}])/iu.test(t)) ||
+    /^\P{L}*(?:what|who|whose|which|when|where|why|how|explain|define|describe|was|wer|wessen|welche[rsnm]?|wann|wo|woher|wohin|warum|wieso|weshalb|wie|erkl(?:ä|ae)re?|definiere|beschreibe?)(?![\p{L}])/iu.test(t);
+  if (!asks) return false;
+  // Her, the member, the two of them, and what stands in this chat.
+  if (/(?<![\p{L}])(?:you|your|yours|yourself|u|me|my|mine|we|us|our|du|dich|dir|dein\p{L}*|ich|mich|mir|mein\p{L}*|wir|uns|unser\p{L}*|here|hier|earlier|vorhin|today|heute|ihr|euch|euer|eure)(?![\p{L}])/iu.test(t)) return false;
+  // English "I"; a small one may be the Italian article.
+  if (/(?<![\p{L}])I(?![\p{L}])|(?<![\p{L}])i(?:'m|'ve|'d|'ll| (?:am|have|do|did|can|get|should|need|want|was|will|could|would|had|said|told))(?![\p{L}])/u.test(t)) return false;
+  // "Pick one: mountains or the sea?"
+  return !/\b(?:pick|choose|prefer|favou?rite|better|best|lieber|entscheide?|besser|beste[rsn]?|eins von)\b/iu.test(t) && !/^\P{L}*(?:\p{L}+\s){0,4}\p{L}+\s(?:or|oder)\s(?:\p{L}+\s?){1,4}\?/iu.test(t);
+}
+
+/**
+ * Takes out what stood in front of her: a figure or a name that is in the message, in what it
+ * replies to or in the chat she was shown is not from memory (CCB-S6-052).
+ */
+export function withoutWhatStoodThere(reply: string, stood: readonly string[]): string {
+  const there = new Set((stood.join(' ').normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []));
+  return reply.normalize('NFC').replace(/[\p{L}\p{N}]+/gu, (word) => (/\d|\p{Lu}/u.test(word) && there.has(word.toLowerCase()) ? 'that' : word));
+}
+
+/**
  * Does this reply state something from memory that a reader should be told is from memory?
  *
  * Asked only of a reply that is hers alone. The note belongs to a checkable fact; it does not
@@ -394,8 +433,11 @@ export function claimFromMemory(input: {
   ownNames: readonly string[];
   /** What the application gave her about herself. */
   given: readonly string[];
+  /** The message, what it replies to, and the chat she was shown. */
+  stood?: readonly string[];
 }): boolean {
-  const reply = withoutGivenFacts(input.reply, input.given);
+  if (!asksForAView(input.question) && !asksAboutTheWorld(input.question, input.ownNames)) return false;
+  const reply = withoutWhatStoodThere(withoutGivenFacts(input.reply, input.given), input.stood ?? []);
   if (asksForAView(input.question)) return SPECIFIC.test(reply.replace(FIGURE_OF_SPEECH, ' '));
   return carriesCheckableClaim(reply, input.lang, input.ownNames);
 }

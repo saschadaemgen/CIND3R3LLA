@@ -279,10 +279,10 @@ async function main(): Promise<void> {
   clearBlockedNames();
   check('the log starts empty', blockedNameCount() === 0);
 
-  // The two shapes the count showed were being destroyed: the vocative and the inline
-  // mention. Both now ship, with the name gone, and both are recorded.
+  // Called by name in front and behind: both ship with the name gone, and both are recorded.
+  // Inside a sentence the name stays since CCB-S6-052, see below.
   await speak('Alice, the archive has three of those.', 'Alice', '');
-  await speak('I asked Alice for patience.', 'Alice', 'The archive has three.');
+  await speak('That took patience, Alice.', 'Alice', 'The archive has three.');
 
   const events = recentBlockedNames();
   check('both catches were recorded', blockedNameCount() === 2, `count=${String(blockedNameCount())}`);
@@ -300,18 +300,18 @@ async function main(): Promise<void> {
     events.every((e) => /alice/i.test(e.text)),
   );
 
-  // The strip's grammar: an inline mention becomes second person, a possessive becomes
-  // "your", and German gets its own words.
+  // INSIDE A SENTENCE IT STAYS (CCB-S6-052). A pattern put "du" in its place and left "du hilft
+  // dabei" behind. The archive is told whom the reply names: `verify:plain-talk` drives that.
   const inline = await guarded('I asked Alice for patience.', 'Alice');
   check(
-    'an inline mention becomes second person',
-    inline.text === 'I asked you for patience.',
+    'an inline mention stays, and the sentence with it',
+    inline.text === 'I asked Alice for patience.',
     inline.text ?? '',
   );
   const possessive = await guarded("That was Alice's idea all along.", 'Alice');
   check(
-    "a possessive becomes 'your'",
-    possessive.text === 'That was your idea all along.',
+    'so does a possessive',
+    possessive.text === "That was Alice's idea all along.",
     possessive.text ?? '',
   );
 
@@ -325,8 +325,8 @@ async function main(): Promise<void> {
       'utf8',
     );
     check(
-      'the reject fallback survives for a strip that fails',
-      src.includes('stripped.length < 2 || matchesBlockedName(stripped, literal)') &&
+      'the reject fallback survives for a reply that is only the name',
+      src.includes('stripped.length < 2 || onlyTheName') &&
         src.includes('noteBlockedName(literal, current, request);'),
     );
   }

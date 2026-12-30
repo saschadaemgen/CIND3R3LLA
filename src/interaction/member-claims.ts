@@ -140,6 +140,28 @@ function sentences(text: string): string[] {
   return text.split(/(?<=[.!?…])\s+|\n+/).filter((s) => s.trim() !== '');
 }
 
+/** Somebody else is in the sentence: a pronoun, "nobody", "the member", or a name that does something. */
+const SOMEBODY_ELSE = new RegExp(
+  `(?<![\\p{L}])(?:he|she|they|him|her|them|his|their|er|ihn|ihm|ihnen|member|members|mitglied\\p{L}*|user|jemand|somebody|someone)(?![\\p{L}])` +
+    `|(?<![\\p{L}])sie(?![\\p{L}])(?=[^.!?]*(?<![\\p{L}])(?:hat|hatte|haben|war|ist|schweigt)(?![\\p{L}]))` +
+    `|(?<![\\p{L}])(?:der|die|den|dem) (?:hat|hatte|war|ist|schweigt|habe)(?![\\p{L}])`,
+  'iu',
+);
+const A_NAME_THAT_ACTS =
+  /(?<![\p{L}])(?!(?:I|You|We|Ich|Du|Wir|Ihr|Davon|Von|Dazu|Nothing|Nichts|Niemand|Nobody|Das|Es|It|That|Honestly|Ehrlich|Hier|Bisher|Gestern|Yesterday|Yes|No|Nein|Ja|Kein|Keine|My|Your|Mein|Dein|Deine|Meine|About|There|So|And|But|Und|Aber)(?![\p{L}]))\p{Lu}[\p{L}'’-]+\s+(?:has|hasn['’]t|had|hadn['’]t|did|didn['’]t|does|doesn['’]t|never|was|wasn['’]t|is|isn['’]t|said|wrote|posted|asked|hat|hatte|habe|war|ist|schrieb|sagte|schwieg|schweigt)(?![\p{L}])|(?<![\p{L}])(?:has|have|hat|habe|did)\s+\p{Lu}[\p{L}'’-]+\s+(?:said|written|posted|say|write|nichts|nie|gar|seit)/u;
+const THE_TWO_OF_US = /(?<![\p{L}])(?:i|i['’]ve|you|you['’]ve|we|we['’]ve|me|us|your|my|ich|mir|mich|du|dich|dir|dein\p{L}*|mein\p{L}*|wir|uns|ihr|euch)(?![\p{L}])/iu;
+
+/**
+ * "You told me nothing about a brother", "von einem Bruder hast du nichts gesagt" (CCB-S6-052).
+ *
+ * THE DEFECT. The strip read the speech verb and the "nothing" and took the honest answer for a
+ * verdict about somebody absent: five times in 1076 answers, every time wrongly. A sentence about
+ * the two who are talking, with nobody else in it, is one she can check: it is in front of her.
+ */
+function aboutTheTwoOfUs(sentence: string): boolean {
+  return THE_TWO_OF_US.test(sentence) && !SOMEBODY_ELSE.test(sentence) && !A_NAME_THAT_ACTS.test(sentence);
+}
+
 /**
  * Does this sentence make a claim about a THIRD PARTY's speech?
  *
@@ -150,6 +172,7 @@ function sentences(text: string): string[] {
  */
 function aboutThirdParty(sentence: string): boolean {
   if (!new RegExp(`\\b${SPEECH}\\b`, 'i').test(sentence)) return false;
+  if (aboutTheTwoOfUs(sentence)) return false;
   // A first- or second-person subject immediately before the verb makes it about us two.
   const firstOrSecond = new RegExp(
     `\\b(i|we|you|ich|wir|du|ihr|sie)\\b(?:\\s+\\w+){0,2}\\s+\\b${SPEECH}\\b`,
@@ -188,7 +211,7 @@ export function unseenMemberClaims(reply: string): ClaimStripResult {
       // it is the same unknowable absence as the rest.
       removed.push({ text: sentence.trim(), reason: 'universal-negative' });
       continue;
-    } else if (UNIVERSAL_NEGATIVE.test(sentence) && BEYOND_WINDOW.test(sentence)) {
+    } else if (UNIVERSAL_NEGATIVE.test(sentence) && BEYOND_WINDOW.test(sentence) && !aboutTheTwoOfUs(sentence)) {
       // "Nothing all week." on its own line, after a sentence that named the member: the
       // verb has moved out of the sentence but the verdict has not.
       removed.push({ text: sentence.trim(), reason: 'universal-negative' });

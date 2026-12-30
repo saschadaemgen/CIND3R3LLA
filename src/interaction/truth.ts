@@ -161,8 +161,10 @@ export function truthAsked(
   const madeUp = MADE_UP.test(t);
   const honestly = HONESTLY.test(t);
   if (WHAT_SHE_IS.test(t)) return life ? 'made-up' : 'what-she-is';
-  if (life && (madeUp || honestly)) return 'made-up';
-  if (answered && DOUBTS.test(t)) return 'made-up';
+  // She has said it already. "I made that up" about an honest answer would be the next untruth.
+  const honestAlready = said !== '' && !claimsALife(said) && (admitsIt(said, 'en') || admitsIt(said, 'de'));
+  if (life && (madeUp || honestly)) return honestAlready ? 'what-she-is' : 'made-up';
+  if (answered && DOUBTS.test(t)) return honestAlready ? 'life' : 'made-up';
   if (asksAboutHerLife(t)) return honestly || madeUp ? 'made-up' : 'life';
   // "Honestly, do you like me?" wants an honest answer and gets one without help.
   return madeUp && said !== '' ? 'her-claim' : null;

@@ -107,8 +107,12 @@ async function main(): Promise<void> {
     !isNearDuplicate('Mesh networks are spiderwebs with opinions. Ask me a harder one.', [THE_486]),
   );
   check(
-    `a reply under ${String(REPETITION_MIN_CHARS)} chars is exempt, the measured short-line class`,
-    !isNearDuplicate('Looking it up now.', ['Looking it up now.']),
+    `under ${String(REPETITION_MIN_CHARS)} chars an answer of a word or two may come twice`,
+    !isNearDuplicate('All quiet.', ['All quiet.']) && !isNearDuplicate('Yes.', ['Yes.']),
+  );
+  check(
+    '  a phrase may not (CCB-S6-052): it went out twice within a minute, to two different messages',
+    isNearDuplicate('Bother that noise!', ['Bother that noise.']) && !isNearDuplicate('Bother that rain.', ['Bother that noise.']),
   );
   check(
     '  and a SHORT prior is no witness against a long reply either',
@@ -240,7 +244,7 @@ async function main(): Promise<void> {
   // the shipped-defect behaviour surviving exactly where the measurement said it should
   // (two short confirmations agreeing is conversation), and it proves the refusal above
   // comes from the gate's criterion rather than from anything else in the engine.
-  modelReply = () => 'Ping received. All quiet.';
+  modelReply = () => 'All quiet.';
   const beforeShort = sent.length;
   await engine.handle(message('Cinderella ping', 30));
   await engine.handle(message('Cinderella ping again', 31));
@@ -252,7 +256,7 @@ async function main(): Promise<void> {
   );
   check(
     '  and the floor is why',
-    'Ping received. All quiet.'.length < REPETITION_MIN_CHARS,
+    'All quiet.'.length < REPETITION_MIN_CHARS,
   );
 
   await pg.close();

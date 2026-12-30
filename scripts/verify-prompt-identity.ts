@@ -73,6 +73,7 @@ import {
   type PromptRuleContext,
   type PromptRuleSet,
 } from '../src/interaction/prompt-rules.js';
+import type { TruthAsked } from '../src/interaction/truth.js';
 import { seededPromptRules } from './seeded-rules.js';
 import { applyOverrides } from '../src/interaction/rule-scope.js';
 
@@ -153,6 +154,9 @@ interface Case {
   /** Heard by a reply or her name only, and a message that came late (CCB-S6-050). */
   goesByReply?: boolean;
   lateBy?: string;
+  /** What of the truth is wanted, and a name nobody has written under (CCB-S6-052). */
+  truth?: TruthAsked;
+  unknownName?: boolean;
 }
 
 /**
@@ -316,7 +320,26 @@ const CASES: Case[] = [
     goesByReply: true,
     lateBy: '14 minutes',
   },
+  // CCB-S6-052. Each hands her one fact, and each is critical.
+  ...(['life', 'made-up', 'what-she-is', 'her-claim'] as const).map((truth): Case => ({
+    id: `conversation.truth-${truth}`,
+    mode: 'conversation',
+    personality: personality(),
+    identity: IDENTITY_FULL,
+    now: NOW,
+    truth,
+  })),
+  {
+    id: 'conversation.unknown-name',
+    mode: 'conversation',
+    personality: personality(),
+    identity: IDENTITY_FULL,
+    now: NOW,
+    unknownName: true,
+    historyWindowMinutes: 30,
+  },
 ];
+const CAME_FROM = 'It came out of your own memory. Nobody gave it to you and nobody checked it.';
 
 /** The output bound this case's dial earns, which is also what the length rule interpolates. */
 function maxCharsFor(testCase: Case): number {
@@ -352,6 +375,8 @@ function render(testCase: Case, rules: PromptRuleSet): string {
     ...(testCase.counted ? { counted: testCase.counted } : {}),
     ...(testCase.goesByReply ? { goesByReply: true } : {}),
     ...(testCase.lateBy ? { lateBy: testCase.lateBy } : {}),
+    ...(testCase.truth ? { truth: testCase.truth, claimCameFrom: CAME_FROM } : {}),
+    ...(testCase.unknownName ? { askedForUnknownName: true } : {}),
     ...(testCase.historyWindowMinutes !== undefined
       ? { historyWindowMinutes: testCase.historyWindowMinutes }
       : {}),
@@ -398,6 +423,11 @@ function selectionFor(
     hasCounted: (testCase.counted?.length ?? 0) > 0,
     goesByReply: testCase.goesByReply === true,
     arrivedLate: testCase.lateBy !== undefined,
+    askedForUnknownName: testCase.unknownName === true,
+    askedHerLife: testCase.truth === 'life',
+    askedMadeUp: testCase.truth === 'made-up',
+    askedWhatSheIs: testCase.truth === 'what-she-is',
+    askedHerClaim: testCase.truth === 'her-claim',
   };
   const values: Record<string, string> = {
     ...base.values,
@@ -408,6 +438,8 @@ function selectionFor(
     repliedToFence: REPLIED_TO_FENCE,
     countedFacts: (testCase.counted ?? []).join(' '),
     lateBy: testCase.lateBy ?? '',
+    claimCameFrom: testCase.truth ? CAME_FROM : '',
+    memoryMinutes: String(testCase.historyWindowMinutes ?? 0),
     historyCount: String(testCase.history?.length ?? 0),
     historyMinutes: String(testCase.historyWindowMinutes ?? 0),
     ruleTotal: String(testCase.ruleOverview?.total ?? 0),

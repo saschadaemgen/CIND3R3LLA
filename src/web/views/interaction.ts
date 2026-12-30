@@ -321,6 +321,10 @@ const PERSONA_TEXT: Record<PersonaKey, { label: string; hint: string }> = {
     label: 'A lookup found something, and the answer was then lost',
     hint: 'The lookup worked and the model failed after it, or a check threw her answer away.',
   },
+  lookingUp: {
+    label: 'While a web search takes longer than two seconds',
+    hint: 'One of these lines, a different one each time. Each line of the text is one of them. A fast search needs none and gets none.',
+  },
   snippetNote: {
     label: 'Under a web answer whose figure came from a search preview',
     hint: 'Added under the answer when a version or a price in it also stands in a preview she was handed, because a preview can be out of date.',
@@ -571,7 +575,7 @@ const PERSONA_GROUPS: { id: string; title: string; purpose: string; keys: Person
     id: 'web',
     title: 'Looking things up on the web',
     purpose: 'The lines around a web search: its sources, and every way it can come back with nothing.',
-    keys: ['searchSources', 'snippetNote', 'searchEmpty', 'searchIrrelevant', 'searchRefused'],
+    keys: ['searchSources', 'lookingUp', 'snippetNote', 'searchEmpty', 'searchIrrelevant', 'searchRefused'],
     rare: ['searchUnavailable', 'searchUnchecked', 'searchNoWords'],
   },
   {

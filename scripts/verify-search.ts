@@ -363,6 +363,7 @@ async function main(): Promise<void> {
   };
 
   const engine = new InteractionEngine({
+    searchIsSlowMs: 0,
     capabilities: () => catalog,
     db,
     settings: () => interaction,
@@ -508,6 +509,7 @@ async function main(): Promise<void> {
 
   sent.length = 0;
   const sourced = new InteractionEngine({
+    searchIsSlowMs: 0,
     capabilities: () => catalog,
     db,
     settings: () => interaction,
@@ -1026,6 +1028,7 @@ async function main(): Promise<void> {
   await db.query(`DELETE FROM consent`);
   await db.query(`DELETE FROM cinderella_sanctions`);
   const serperEngine = new InteractionEngine({
+    searchIsSlowMs: 0,
     capabilities: () => catalog,
     db,
     settings: () => interaction,
@@ -1078,8 +1081,10 @@ async function main(): Promise<void> {
   const announcingEngine = (
     lookup: WebSearchLookup,
     canSpeak = true,
+    slow = true,
   ): InteractionEngine =>
     new InteractionEngine({
+      ...(slow ? { searchIsSlowMs: 0 } : {}),
       capabilities: () => catalog,
       db,
       settings: () => interaction,
@@ -1123,15 +1128,20 @@ async function main(): Promise<void> {
   check('a lookup produces two messages', spoken.length === 2, `${spoken.length} sends`);
   check(
     'the announcement comes FIRST',
-    spoken[0]?.text === 'Not in my head. Going out to the web for it.',
+    DEFAULT_INTERACTION.persona['en']?.lookingUp.split('\n').includes(spoken[0]?.text ?? '') === true,
     spoken[0]?.text ?? '(nothing)',
   );
   check('and the sourced answer second', (spoken[1]?.text ?? '').includes('simplex.chat'));
   check(
-    'the announcement went through the dialled searching mode',
-    seenModes[0] === 'searching',
+    // CCB-S6-052: worded by the model it took up to three seconds and never went out.
+    'the announcement asked no model',
+    !seenModes.includes('searching') && seenModes.length === 1,
     seenModes.join(', '),
   );
+
+  spoken.length = 0;
+  await announcingEngine(goodResults, true, false).handle(makeMessage('Cinderella look up the simplex protocol'));
+  check('CONTROL: a search that is back at once is not announced', spoken.length === 1, `${spoken.length} sends`);
 
   /* 9b. It is emitted ONLY when a search actually fires. */
 
@@ -1143,7 +1153,7 @@ async function main(): Promise<void> {
     available: () => false,
     search: () => Promise.reject(new Error('never called')),
   }).handle(makeMessage('Cinderella look up the simplex protocol'));
-  check('an unavailable search announces nothing', !seenModes.includes('searching'));
+  check('an unavailable search announces nothing', !spoken.some((m) => /looking on|Off to the web|Checking online/.test(m.text)));
   check('and says only the honest failure line', spoken.length === 1);
 
   // NEGATIVE CONTROL. An ordinary conversation must not announce a search either.
@@ -1178,7 +1188,7 @@ async function main(): Promise<void> {
   /* 9d. A model that cannot speak stays silent rather than saying a canned line. */
 
   spoken.length = 0;
-  await announcingEngine(goodResults, false).handle(
+  await announcingEngine(goodResults, false, false).handle(
     makeMessage('Cinderella look up the simplex protocol'),
   );
   // The property is that NO HOLDING LINE was sent, which is one message rather than two.

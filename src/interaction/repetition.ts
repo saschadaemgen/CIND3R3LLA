@@ -94,6 +94,17 @@ export function asksForTheSameWords(text: string): boolean {
   );
 }
 
+/**
+ * A short line said again word for word (CCB-S6-052). "Fuck that noise." went out twice within a
+ * minute, to two different messages, because everything under the floor below was let through.
+ * One word and two may well be the answer twice ("Yes.", "Cat."), from three on it is a phrase.
+ */
+function isSameShortLine(text: string, priors: readonly string[]): boolean {
+  const mine = wordsOf(text);
+  if (mine.split(' ').length < 3) return false;
+  return priors.some((prior) => wordsOf(prior) === mine);
+}
+
 export const REPETITION_THRESHOLD = 0.8;
 export const REPETITION_MIN_CHARS = 40;
 export const REPETITION_WINDOW = 5;
@@ -107,7 +118,7 @@ export const REPETITION_RESAMPLES = 2;
  * direction.
  */
 export function isNearDuplicate(text: string, priors: readonly string[]): boolean {
-  if (text.length < REPETITION_MIN_CHARS) return false;
+  if (text.length < REPETITION_MIN_CHARS) return isSameShortLine(text, priors);
   const candidate = shingles(text);
   for (const prior of priors) {
     if (prior.length < REPETITION_MIN_CHARS) continue;

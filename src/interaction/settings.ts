@@ -162,6 +162,9 @@ export const PERSONA_KEYS = [
   // every line above because those all describe the lookup failing, and saying one of them
   // here tells the member the opposite of what happened.
   'searchNoWords',
+  // CCB-S6-052. Said while a web search takes longer than two seconds. One line of it at a time,
+  // each line of the text is one of them.
+  'lookingUp',
   // CCB-S5-032. The two lines the bridge appends to a forwarded channel post: the
   // attribution under each post, and the remainder line a digest ends with when more
   // posts are pending than it shows. APPLICATION-WRITTEN, filled with fillPersona and
@@ -324,6 +327,7 @@ export const PERSONA_CATEGORY: Record<PersonaKey, ReplyCategory> = {
   snippetNote: 'lookup',
   searchUnchecked: 'lookup',
   searchNoWords: 'lookup',
+  lookingUp: 'lookup',
   bridgeAttribution: 'bridge',
   bridgeMore: 'bridge',
   // Never sent to a chat at all - it is only ever substituted INTO an already-archived
@@ -765,6 +769,12 @@ const PERSONA_EN: PersonaStrings = {
   searchNoWords:
     '🤐 I did the looking and found something, and then lost the words for it. Ask me again ' +
     'and I will have another go.',
+  lookingUp:
+    'One moment, I am looking on the web.\n' +
+    'I will not guess that one. Off to the web.\n' +
+    'Hold on, the internet is thinking.\n' +
+    'Checking online, back in a moment.\n' +
+    'Not in my head. Let me see what the web says.',
   // CCB-S4-042. No search ran, so this says she will not, rather than that she could not.
   searchRefused:
     '🚫 I am not searching the web for that. Ask me something else.',
@@ -1043,6 +1053,12 @@ const PERSONA_DE: PersonaStrings = {
   searchNoWords:
     '🤐 Ich habe nachgeschaut und etwas gefunden, und dann sind mir die Worte dafuer ' +
     'abhanden gekommen. Frag mich noch mal, dann nehme ich einen neuen Anlauf.',
+  lookingUp:
+    'Moment, ich schaue im Netz nach.\n' +
+    'Das rate ich nicht. Ab ins Netz.\n' +
+    'Kurz warten, das Internet denkt nach.\n' +
+    'Ich sehe online nach, bin gleich wieder da.\n' +
+    'Das habe ich nicht im Kopf. Mal sehen, was das Netz sagt.',
   searchRefused:
     '🚫 Dafuer suche ich nicht im Netz. Frag mich was anderes.',
   rulesNoElimination:

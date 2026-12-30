@@ -931,10 +931,6 @@ function matchesBlockedName(text: string, literal: string): boolean {
   }
 }
 
-function containsBlockedLiteral(text: string, request: AiReplyRequest): string | undefined {
-  return blockedLiterals(request).find((literal) => matchesBlockedName(text, literal));
-}
-
 /**
  * Books a rejection so it reaches the operator (CCB-S5-031, CCB-S3-023).
  *
@@ -961,18 +957,16 @@ function noteBlockedName(literal: string, text: string, request: AiReplyRequest)
  * CCB-S5-031 built the whole-word match and the floor and left strip-versus-reject open
  * on purpose, with the count as the instrument for deciding it. The count decided: every
  * recorded rejection was a reply the member would have wanted, thrown away for a vocative
- * ("Alice, good question") or an ordinary second-person reference wearing the name. So a
- * vocative disappears whole, a possessive becomes "your"/"dein", and an inline mention
- * becomes "you"/"du" in the member's language - she is talking TO the member, so second
- * person is what the sentence meant.
+ * ("Alice, good question") or an ordinary reference wearing the name. A vocative disappears
+ * whole, because the application names the member itself where it wants to.
  *
- * REJECTION REMAINS THE FALLBACK, not a removed case: if the strip leaves nothing worth
- * sending, or the name still matches afterwards (the substring fallback in
- * `matchesBlockedName` can match what a whole-word replacement cannot remove), the reply
- * is rejected exactly as before. The guard's failure direction is unchanged; only the
- * cheap case got cheaper.
+ * A name inside a sentence stays since CCB-S6-052: put into the second person by a pattern, the
+ * sentence no longer held together. Nothing is given away by it, the member wrote the message
+ * under that name, and what is published of it goes through the archive's own redaction.
+ *
+ * REJECTION REMAINS THE FALLBACK: a reply that was nothing but the name is thrown away.
  */
-function stripBlockedName(text: string, literal: string, lang: string): string {
+function stripBlockedName(text: string, literal: string): string {
   const esc = escapeRegExp(literal);
   let out = text;
   // Vocative forms disappear whole: leading "Alice, ...", trailing "..., Alice." and
@@ -980,16 +974,10 @@ function stripBlockedName(text: string, literal: string, lang: string): string {
   out = out.replace(new RegExp(`^\\s*${esc}\\s*[,:!]\\s*`, 'iu'), '');
   out = out.replace(new RegExp(`\\s*,\\s*${esc}(?=\\s*[.!?\u2026]|\\s*$)`, 'giu'), '');
   out = out.replace(new RegExp(`\\s*,\\s*${esc}\\s*,`, 'giu'), ',');
-  // The possessive first, then the plain mention, both as whole words (the same Unicode
-  // boundaries the detector uses, so what is detected is what is replaced).
-  out = out.replace(
-    new RegExp(`(?<![\\p{L}\\p{N}_])${esc}['\u2019]s(?![\\p{L}\\p{N}_])`, 'giu'),
-    lang === 'de' ? 'dein' : 'your',
-  );
-  out = out.replace(
-    new RegExp(`(?<![\\p{L}\\p{N}_])${esc}(?![\\p{L}\\p{N}_])`, 'giu'),
-    lang === 'de' ? 'du' : 'you',
-  );
+  // INSIDE a sentence the name stays (CCB-S6-052). Turned into "du" it left "du hilft dabei" behind.
+  // It is written the way the member writes it, because that is what the archive looks for when it
+  // hides the name of somebody who did not agree to be named: see `mentionsOf` in the engine.
+  out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${esc}(?![\\p{L}\\p{N}_])`, 'giu'), () => literal);
   out = out.replace(/[ \t]{2,}/gu, ' ').trim();
   // A removed leading vocative leaves the sentence starting lowercase.
   return out.length > 0 ? out.charAt(0).toLocaleUpperCase() + out.slice(1) : out;
@@ -998,15 +986,16 @@ function stripBlockedName(text: string, literal: string, lang: string): string {
 /**
  * Every blocked literal, stripped or rejected, always counted. Returns the text that may
  * ship; throws when rejection is the only honest option, with the cost recorded either
- * way. The loop bound is a backstop: today the list holds one name, the speaker's.
+ * way. Today the list holds one name, the speaker's.
  */
 function applyBlockedNameGuard(text: string, request: AiReplyRequest): string {
   let current = text;
-  for (let i = 0; i < 4; i += 1) {
-    const literal = containsBlockedLiteral(current, request);
-    if (!literal) return current;
-    const stripped = stripBlockedName(current, literal, request.lang);
-    if (stripped.length < 2 || matchesBlockedName(stripped, literal)) {
+  for (const literal of blockedLiterals(request)) {
+    if (!matchesBlockedName(current, literal)) continue;
+    const stripped = stripBlockedName(current, literal);
+    const onlyTheName = stripped.replace(/[^\p{L}\p{N}]/gu, '').toLocaleLowerCase() === literal.replace(/[^\p{L}\p{N}]/gu, '').toLocaleLowerCase();
+    if (stripped === current && !onlyTheName) continue;
+    if (stripped.length < 2 || onlyTheName) {
       noteBlockedName(literal, current, request);
       // The message deliberately does NOT carry the literal: it is the member's display
       // name, this error's one consumer logs it at warn level, and the standing rule is
@@ -1024,13 +1013,6 @@ function applyBlockedNameGuard(text: string, request: AiReplyRequest): string {
       text: current,
     });
     current = stripped;
-  }
-  const still = containsBlockedLiteral(current, request);
-  if (still) {
-    noteBlockedName(still, current, request);
-    // Same redaction as above: the literal is the member's name and this message is
-    // headed for an ordinary log line.
-    throw new Error('Ollama reply exposed blocked text.');
   }
   return current;
 }

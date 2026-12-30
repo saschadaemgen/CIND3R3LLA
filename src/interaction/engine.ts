@@ -451,6 +451,8 @@ export interface InteractionDeps {
   now?: () => number;
   /** Injectable randomness for retort rotation (harness). */
   random?: () => number;
+  /** From when on a web search is told of; two seconds. For the checks: 0 tells of every one. */
+  searchIsSlowMs?: number;
   /**
    * WHAT THIS BOT CAN BE ASKED FOR (CCB-S5-021, D-175).
    *
@@ -919,6 +921,12 @@ export function isInterjection(text: string, stopWords: readonly string[]): bool
 /** A follow-up that addresses her in the second person, in either language (CCB-S6-003). */
 const SPEAKS_TO_HER = /(?<![\p{L}\p{N}])(you|your|yours|du|dich|dir|dein(e|en|em|er|es)?)(?![\p{L}\p{N}])/iu;
 
+/** A question of a few words that is about her last answer and carries no subject of its own. */
+const HANGS_ON_THE_ANSWER =
+  /^\P{L}*(?:(?:and|but|und|aber)\s+)?(?:why|why not|how so|how come|really|are you sure|sure|warum|wieso|weshalb|warum nicht|wirklich|echt|(?:bist du (?:dir )?)?sicher)(?![\p{L}])/iu;
+/** A search that takes longer than this is told of. */
+const SEARCH_IS_SLOW_MS = 2_000;
+
 /** One line in one chat for this long while her model does not answer (CCB-S6-057). */
 const UNREACHABLE_EVERY_MS = 10 * 60_000;
 
@@ -1046,6 +1054,13 @@ function inWords(ms: number, lang: string): string {
         ? [Math.round(minutes / 60), de ? 'Stunde' : 'hour', de ? 'Stunden' : 'hours']
         : [Math.round(minutes / 1440), de ? 'Tag' : 'day', de ? 'Tage' : 'days'];
   return `${String(n)} ${n === 1 ? one : many}`;
+}
+
+/** Does the text name the member it answers, as a whole word? */
+function namesTheMember(text: string, msg: CapturedMessage): boolean {
+  const name = msg.senderDisplayName.trim();
+  if (name === '') return false;
+  return new RegExp(`(?<![\\p{L}\\p{N}_])${musicEscapeRegExp(name)}(?![\\p{L}\\p{N}_])`, 'u').test(text);
 }
 
 /** How long a deletion is remembered. Far longer than any reply takes to compose. */
@@ -2346,6 +2361,7 @@ export class InteractionEngine {
     }
 
     let named: NamedThing | null = null;
+    let again: string | null = null;
     switch (result.intent) {
       case 'PUBLISH':
         // §4.2 — refuse, take no action, regardless of who is asking.
@@ -2534,7 +2550,7 @@ export class InteractionEngine {
         // ── "AND X?" GOES THE WAY OF THE QUESTION BEFORE IT (CCB-S6-052) ──
         //
         // And a first name nobody knows is not looked up: on the web it is a figure in a novel.
-        const again = await this.sameQuestion(msg, s, instruction, now);
+        again = await this.sameQuestion(msg, s, instruction, now);
         if (again !== null) named = namedThing(again);
         else if (await this.asksAboutSomebody(msg, s, instruction)) named = null;
         else named =
@@ -3069,6 +3085,8 @@ export class InteractionEngine {
         // A bare refusal of hers teaches her to refuse the next thing too (CCB-S6-041, D-307):
         // "Nope. Not happening." stood in the thread twice, and came back three times to
         // questions that had nothing to do with it. What was asked stays in.
+        // The lines for a slow search are the application's too (D-180).
+        .filter((row) => !(row.fromBot && Object.keys(s.persona).some((l) => this.holdingLines(s, l).includes(row.text.trim()))))
         .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text) || isPrivacyAnswer(row.text))));
       return trimHistory(rows, limits, now);
     } catch (error) {
@@ -3583,6 +3601,24 @@ export class InteractionEngine {
     });
   }
 
+  /** One of the lines for a slow search, and not the one this chat had last. */
+  private readonly lastHolding = new Map<number, string>();
+  private async sayWhatTakesSoLong(msg: CapturedMessage, s: InteractionSettings, lang: string): Promise<boolean> {
+    // Not when the answer itself would be dropped: "one moment" and then nothing is worse than a wait.
+    if (!this.state.wouldAllowReply(msg.groupId, msg.senderMemberId, this.now(), s.replyLimitPerMember, s.replyLimitPerChat)) return false;
+    const all = this.holdingLines(s, lang);
+    const last = this.lastHolding.get(msg.groupId);
+    const lines = all.length > 1 ? all.filter((l) => l !== last) : all;
+    const line = lines[Math.min(lines.length - 1, Math.floor(this.random() * lines.length))];
+    if (line === undefined) return false;
+    this.lastHolding.set(msg.groupId, line);
+    return this.replyWithText(msg, s, lang, line, 'lookup', { bypassLimit: true, uncounted: true });
+  }
+
+  private holdingLines(s: InteractionSettings, lang: string): string[] {
+    return this.persona(s, lang, 'lookingUp').split('\n').map((l) => l.trim()).filter((l) => l !== '');
+  }
+
   private async answerLookup(
     msg: CapturedMessage,
     s: InteractionSettings,
@@ -3675,12 +3711,18 @@ export class InteractionEngine {
     // announcement goes out, consumes the last of the allowance, and the ANSWER is the
     // message that gets dropped. A member left with "let me look that up" and nothing
     // else is worse off than one who waited in silence.
-    await this.announceLookup(msg, s, lang, 'web');
+    //
+    // ── AND ONLY WHEN SHE REALLY TAKES HER TIME (CCB-S6-052) ───────────────
+    //
+    // The model used to word it: 32 times in the measurement, 1.3 to 3.1 seconds each, and not one
+    // of them went out, because the line has to name the place and the law tells her not to talk of
+    // looking things up. So the search starts at once, a fast one gets no line, and a slow one gets
+    // one of the operator's lines, which costs nothing and is there when it is needed.
 
     // The name in the question, so a page that carries it is known for one (CCB-S6-041, D-306).
     const name = nameToFind(query);
     const corrected = name?.corrected ?? query;
-    const outcome = await search.search(query, {
+    const searching = search.search(query, {
       groupId: msg.groupId,
       memberId: msg.senderMemberId,
       // Whose budget this comes out of (CCB-S5-021). Absent in a harness that builds an
@@ -3692,6 +3734,17 @@ export class InteractionEngine {
       spellings: [corrected, plainLetters(corrected)],
       ...(name !== null ? { carriesTheName: (page: string) => carriesTheName(page, name) } : {}),
     });
+    let timer: NodeJS.Timeout | undefined;
+    const patience = this.deps.searchIsSlowMs ?? SEARCH_IS_SLOW_MS;
+    const slow = patience <= 0 || await Promise.race([
+      searching.then(() => false, () => false),
+      new Promise<boolean>((done) => {
+        timer = setTimeout(() => done(true), patience);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (slow) await this.sayWhatTakesSoLong(msg, s, lang);
+    const outcome = await searching;
 
     if (outcome.kind === 'failed') {
       // EVERY failure says the same honest thing, and none of them falls through to
@@ -5063,6 +5116,13 @@ export class InteractionEngine {
       );
       return null;
     }
+  }
+
+  /** "Why?" and "are you sure?" ask about what was asked before them (CCB-S6-052). */
+  private async whatWasReallyAsked(msg: CapturedMessage, s: InteractionSettings): Promise<string> {
+    const own = this.instructionOf(msg.text, s);
+    if (!msg.quotedFromBot || !HANGS_ON_THE_ANSWER.test(own)) return own;
+    return (await this.askedBefore(msg, s))?.asked ?? own;
   }
 
   /** What her offer was made for. "What about AMD?" is searched with the question before it. */
@@ -7122,7 +7182,8 @@ export class InteractionEngine {
     // absence-of-evidence can never establish it; a claim reaching beyond the window goes
     // too. What survives is sent; if that is a fragment, the application's own honest line
     // goes instead, because a verdict about a person is not something to leave half of.
-    if (spoken !== null) {
+    // Not over the truth about herself, which is full of "never" and is about nobody else.
+    if (spoken !== null && (truth === null || truth === 'her-claim')) {
       const claims = unseenMemberClaims(spoken);
       if (claims.removed.length > 0) {
         const survives = claims.text.trim().length >= MIN_SURVIVING_CHARS;
@@ -7339,12 +7400,14 @@ export class InteractionEngine {
         doubted &&
         // Not under a joke, a view, or what she knows about herself (D-290).
         claimFromMemory({
-          question: msg.text,
+          question: await this.whatWasReallyAsked(msg, s),
           reply: spoken,
           lang,
           ownNames: identityWords,
           given: this.givenAboutHerself(s),
-        })
+          stood: [msg.text, repliedTo?.text ?? '', repliedTo?.answered ?? '', ...history.map((e) => e.text)],
+        }) &&
+        !looksLikeRefusal(spoken)
       ) {
         foot.push(this.persona(s, lang, 'unsureNote'));
       }
@@ -7439,6 +7502,10 @@ export class InteractionEngine {
     const mentions: ReplyMention[] = [];
     if (out.prefixName) {
       mentions.push({ displayName: out.prefixName, memberId: msg.senderMemberId });
+    } else if (namesTheMember(text, msg)) {
+      // Her own words may name the one she answers (CCB-S6-052). The archive has to know, or it
+      // could not hide the name of somebody who never agreed to be named.
+      mentions.push({ displayName: msg.senderDisplayName, memberId: msg.senderMemberId });
     }
 
     return this.sendReply(
@@ -7554,6 +7621,8 @@ export class InteractionEngine {
     // name, and redact somebody who had actually opted in.
     if (out.prefixName) {
       mentions.push({ displayName: out.prefixName, memberId: msg.senderMemberId });
+    } else if (namesTheMember(core, msg)) {
+      mentions.push({ displayName: msg.senderDisplayName, memberId: msg.senderMemberId });
     }
 
     return this.sendReply(msg, s, out, opts, {

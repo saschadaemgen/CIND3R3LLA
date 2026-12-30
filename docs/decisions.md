@@ -18,10 +18,12 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 325 decisions</strong> — newest first. Highest allocated: <strong>D-326</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 327 decisions</strong> — newest first. Highest allocated: <strong>D-328</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-328 | Four filters say less and hit what they are for | IMPLEMENTED |
+| D-327 | A question goes the way it was meant | IMPLEMENTED |
 | D-326 | The truth about herself is handed to her and read back | IMPLEMENTED |
 | D-325 | She answers in the language of the message, and is told none where nobody knows it | IMPLEMENTED |
 | D-324 | Whether her model answers is known from its calls alone, and nobody who asks her is left standing | IMPLEMENTED |
@@ -353,6 +355,26 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-328 - Four filters say less and hit what they are for
+
+**Status: IMPLEMENTED** (CCB-S6-052, no migration). Changes D-227 (the name of the asker), D-253 (short lines), D-255 and D-290 (where the note about memory
+stands), D-258 (whom a claim is about) and D-142/D-251 (who words the line before a search). Counted over 1076 answers of two models in phase 1.
+
+- **A verdict about a member is one about somebody else.** The strip took out "you told me nothing about a brother" five times, every time wrongly. A sentence
+  about the two who are talking, with nobody else in it, stays; every case the check held before is still taken out.
+- **The name of the asker stays inside a sentence.** It was replaced by "du" and "you" and left sentences with a hole. In front and behind it is still taken
+  off. The reply tells the archive whom it names, written as the member writes it, so the redaction of names holds for it as for the prefix.
+- **The line before a search is the application's and is said only when the search takes longer than two seconds.** Worded by the model it took 1.3 to 3.1 s,
+  32 times, and never went out, because the line had to name the place and a law told her not to speak of it. The text `lookingUp` holds several, one per line.
+  **Rejected:** asking the model once the two seconds are over. The line would come after the results.
+- **"From memory" stands only under a fact of the world.** The question is read first: not about her, the member or this chat, and not one of taste. A figure or
+  a name that stood in the message or in the chat is not from memory. "Why?" and "are you sure?" count as the question before them.
+- **A phrase of three words and more is not said twice**, however short. One or two words may be the answer twice.
+- **Not built: her last answer in another language.** The small model that judges relevance cannot tell a translation from another sentence: 0.44 to 0.63 for six
+  true pairs, up to 0.55 for pairs that have nothing to do with each other. Asking the large model would cost a call for every change of language.
+
 ---
 
 ### D-327 - A question goes the way it was meant

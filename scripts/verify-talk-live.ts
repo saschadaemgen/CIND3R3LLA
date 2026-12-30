@@ -1,7 +1,7 @@
 /**
  * How she talks: the 40 fixed conversations with the REAL model (CCB-S6-052).
  *
- *   npx tsx scripts/verify-talk-live.ts --model qwen3:14b [--runs 3] [--only thread-en,argue-de]
+ *   npx tsx scripts/verify-talk-live.ts --model qwen3:14b [--runs 3] [--only thread-en,argue-de] [--part 1/4]
  *       [--out answers.jsonl] [--search-cache web.json] [--prompts] [--shape fewer|turns|new] [--room 1500]
  *
  * THE MODEL IS NAMED HERE, for this check alone. The model of a running bot is the choice in the
@@ -36,7 +36,9 @@ async function main(): Promise<void> {
   const cache = option('search-cache');
   const shape = SHAPES.find((s) => s === (option('shape') ?? 'today')) satisfies Shape | undefined;
   if (shape === undefined) throw new Error(`--shape: ${SHAPES.join(' ')}`);
-  const chosen = CONVERSATIONS.filter((c) => only === undefined || only.includes(c.id));
+  // "2/4": the second quarter, so that a long run can be made in pieces that are each kept.
+  const [piece, pieces] = (option('part') ?? '1/1').split('/').map(Number);
+  const chosen = CONVERSATIONS.filter((c) => only === undefined || only.includes(c.id)).filter((_, i, all) => Math.floor((i * (pieces ?? 1)) / all.length) + 1 === piece);
   if (chosen.length === 0) throw new Error(`--only: ${CONVERSATIONS.map((c) => c.id).join(' ')}`);
 
   const talk = await openTalk({
