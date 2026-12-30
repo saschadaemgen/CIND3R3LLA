@@ -43,6 +43,7 @@
     "measure:panel": "tsx scripts/measure-panel.ts",
     "verify:accent": "tsx scripts/verify-accent.ts",
     "verify:live": "tsx scripts/verify-live.ts",
+    "verify:model-gone": "tsx scripts/verify-model-gone.ts",
     "verify:live-browser": "tsx scripts/verify-live-browser.ts",
     "verify:accent-browser": "tsx scripts/verify-accent-browser.ts",
     "verify:admin-setup-workflow": "tsx scripts/verify-admin-setup-workflow.ts",

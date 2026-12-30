@@ -1160,6 +1160,11 @@ table. **A step of the panel is one request: never `location.reload()` after it,
 a script puts into a page carries `data-apart`; a script that binds to parts listens to `panel:new` and `panel:taken` and binds
 once. What counts what is public is asked once for a page and not once for each row.** The database's compiler is off for our connections
 (`db/pool.ts`): a time measured in `psql` without `SET jit=off` is not ours,
+`verify:model-gone` (CCB-S6-057, D-324): a server of its own that lists its models and starts none, through the real runtime, engine and
+panel: who gets the line, once in ten minutes, what the menu, Home, Telemetry, Testing and Ignored messages say, not one extra call in a healthy
+hour, the operator told, a relevance check that hangs, and no echo; `member|panel|watch|search|echo|words` runs a part. **Every call to a model goes through
+`askModel` (`interaction/model-health.ts`), or an outage it sees is known to nobody; a list of models or a version is no sign that one answers. A call
+whose text a member wrote never keeps the server's words.** Faults come from that server and never from the real one,
 `verify:listen-along` (CCB-S6-005, D-269: one sound at a time driven through the very code the
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
 `verify:gifs` (CCB-S6-012, D-277: the published copy keeps every frame and its timing and no

@@ -208,10 +208,11 @@ export async function resolveIntent(text: string, ctx: IntentContext): Promise<I
     );
   }
   try {
-    return explicitOnly(
+    const stoodIn = explicitOnly(
       sanitize(await fallback.resolve(text, ctx), ctx.defaultLanguage, ctx.intents),
       text,
     );
+    return stoodIn.intent === 'UNKNOWN' ? { ...stoodIn, unsorted: true } : stoodIn;
   } catch (err) {
     log.error(
       `Fallback intent resolver failed: ${err instanceof Error ? err.message : String(err)}`,

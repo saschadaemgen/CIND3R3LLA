@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 322 decisions</strong> — newest first. Highest allocated: <strong>D-323</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 323 decisions</strong> — newest first. Highest allocated: <strong>D-324</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-324 | Whether her model answers is known from its calls alone, and nobody who asks her is left standing | IMPLEMENTED |
 | D-323 | The panel answers at once: one request for a step, and the page is taken over in place | IMPLEMENTED |
 | D-322 | A question she just asked is never closed by the command that asked it | IMPLEMENTED |
 | D-321 | A conversation in the stream reads from top to bottom | IMPLEMENTED |
@@ -351,6 +352,39 @@ This has gone wrong twice.
 ---
 ---
 ---
+
+### D-324 - Whether her model answers is known from its calls alone, and nobody who asks her is left standing
+
+**Status: IMPLEMENTED** (CCB-S6-057, no migration). Changes D-304 (what the menu asks), D-183 (the relevance check is tried once more), D-253 (the repetition
+gate also knows the message) and what `silenceOnUnknown` covers since D-131. For eight hours the model server listed its models, answered
+its version, and could start none of them. Every place that should have said so asked the wrong question or was silent.
+
+- **One place knows** (`interaction/model-health.ts`), and every call to a model goes through its `askModel`. An error of the server, a
+  time limit or no connection begins an outage; any answer ends it, also one a guard throws away. **A list of models or a version never
+  counts.** Kept by the model's name, and the small model that checks search results apart from them. The menu, Home, Telemetry, the
+  dot and the message to the operator all read it.
+- **After a failure, and only then, the model is asked for one word**: after 30 s, then 60, 120, 240, and every five minutes. Never beside a member's
+  call, and it stops when one begins. It names no context size, like every other call, so nothing is loaded anew. **Rejected:** a regular
+  test call. It would load a model nobody is using, and a real call says the same earlier.
+- **The server's own words are kept only from calls that carried nothing a member wrote**, the one word and "Check now". An error can repeat a piece of what
+  it was sent, and no filter knows which piece. From a member's call the number of the error is kept. Paths and addresses are taken out.
+- **Who gets the line "my head is out of reach" is read from the message** (`interaction/spoken-to.ts`): a question, a request, a greeting, a reply to
+  her. A remark about her and a thank-you get nothing; what is neither stays with the operator's switch. Once in ten minutes in one
+  chat; the rest is on "Ignored messages" with the reason "Her model did not answer". A bot whose model is switched off is as before.
+- **Two lines instead of one.** `conversationUnavailable` says that the model is away. The model answering and nothing of it being usable is `noWords`, the
+  wording from before: told of an outage there, a member would be told something untrue.
+- **"Check now" asks both chosen models for one word.** Switching the model on still checks the list only: loading a large model may take longer
+  than anybody waits at a switch, and the first real call says the rest.
+- **The operator is written to** after ten minutes and when it is back, by the person chosen under Approvals. What was said is kept in the setting
+  `model_outage`, so that the second message comes after a restart as well.
+- **The relevance check is made twice at most**, 9 s and 5 s, and only when it hung or the connection broke. After her own start and after the model came
+  back the small model gets one check in the background with texts of the length of real results. That the hanging has to do with the first
+  longer text after a start is likely and **not proven**.
+- **What she says is held against the message she answers.** The same words are an echo at any length; nearly the same only from 40 characters on, because
+  "Cat." is a whole answer to "Dog or cat?". Not where the same words were asked for. When every try echoes, a word that ends an exchange gets
+  nothing, anything else gets `noWords`.
+- **"und" is no slip of "undo".** Found by the check: while the fixed rules stood in, "Und warum?" was read as a wish to take back the last consent.
+- **Not cured here:** that she answers remarks about her while the model works, and what she says instead of an echo (CCB-S6-052).
 
 ### D-323 - The panel answers at once: one request for a step, and the page is taken over in place
 
@@ -886,7 +920,7 @@ opened Home and read.
 - **Every value has a source, and what was not read is not shown.** SimpleX: the core's answer to
   `/version`, and `hostConnected` / `hostDisconnected` for message servers; before the core has said a
   word about a server the line says "running" and not "connected". The model: the reply model that is
-  chosen and the last answer that came back; whether its server is there is asked with `/api/version`,
+  chosen and the last answer that came back; whether its server is there is asked with `/api/version` (no longer since D-324),
   which costs the model nothing, at most every 45 seconds and only while somebody looks. The disk:
   `statfs` of the media folder. The backup: the record the run leaves.
 - **An answer she threw away is no outage.** Only a server that did not answer, or not in time, makes

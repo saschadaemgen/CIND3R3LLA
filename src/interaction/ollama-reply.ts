@@ -29,6 +29,7 @@ import {
 import { collapseRepeats, endWhole } from './plain-answers.js';
 import { pulse } from '../live/pulse.js';
 import { modelQueue } from './model-queue.js';
+import { askModel } from './model-health.js';
 import { stripProtectedLines } from './protected-text.js';
 import { recordForgedLine } from './forgery-log.js';
 import { recordBlockedName } from './blocked-name-log.js';
@@ -249,6 +250,14 @@ export interface AiReplyRequest {
    * rather than a caveat under every reply the moment logprobs break.
    */
   onConfidence?: (minProb: number) => void;
+  /**
+   * The model gave no answer at all: the server refused, took too long or was not there
+   * (CCB-S6-057). Not called for an answer that a guard threw away. Those are two different
+   * facts, and only one of them is told to a member as "my head is out of reach".
+   */
+  onModelSilent?: () => void;
+  /** No model was asked, because the operator has it switched off. */
+  onModelOff?: () => void;
   /**
    * What was said in this chat before the current message (CCB-S4-044, D-147).
    *
@@ -1249,8 +1258,6 @@ export async function generateOllamaReply(
   // the deployment and all held on one request. The RESOLVER stays on /v1: it needs none
   // of this, and moving a working transport for symmetry is how regressions happen.
   const endpoint = new URL('/api/chat', `${config.baseUrl}/`);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
   // Opened before the request and closed in `finally`, so a throw, a timeout and an abort
   // all record a completed call. A meter that only counted successes would report a
   // healthy queue on a deployment where every second reply was failing (CCB-S3-023).
@@ -1263,12 +1270,14 @@ export async function generateOllamaReply(
   let callChars: number | undefined;
 
   try {
-    const response = await fetchImpl(endpoint, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
+    // Whether the model answered is noted there, before any guard below judges what it wrote.
+    const payload = await askModel({
+      part: config.model,
+      name: 'Ollama reply',
+      fetchImpl,
+      endpoint,
+      timeoutMs: config.timeoutMs,
+      body: {
         model: config.model,
         messages: [
           {
@@ -1386,15 +1395,9 @@ export async function generateOllamaReply(
           // nowhere else.
           ...samplerFor(request.mode),
         },
-      }),
-      signal: controller.signal,
+      },
     });
 
-    if (!response.ok) {
-      throw new Error(`Ollama reply HTTP ${response.status}.`);
-    }
-
-    const payload = await response.json();
     const completion = parseCompletion(payload);
     // FIRST, before cleaning and before every other guard (CCB-S5-027). See
     // `guardProtectedText`: the lines the application writes are taken back out of hers
@@ -1464,13 +1467,7 @@ export async function generateOllamaReply(
     callOk = true;
     callChars = reply.length;
     return reply;
-  } catch (error) {
-    if (controller.signal.aborted) {
-      throw new Error(`Ollama reply timed out after ${config.timeoutMs} ms.`);
-    }
-    throw error;
   } finally {
-    clearTimeout(timeout);
     modelQueue.finish(call, callOk, callChars);
   }
 }

@@ -29,6 +29,7 @@ import {
   INTENTS,
 } from './intent.js';
 import { meansOneself } from './consent-target.js';
+import { askModel, ModelSilentError, type ModelFailure } from './model-health.js';
 import { asksToLookItUp, asksWhatSomethingIs, namesTheArchive, ruleResolver } from './rules.js';
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
@@ -43,6 +44,8 @@ export interface OllamaResolveSuccess {
 export interface OllamaResolveFailure {
   latencyMs: number;
   error: string;
+  /** Set when the model gave no answer, and not for one that could not be used. */
+  silent?: ModelFailure;
 }
 
 export interface OllamaResolverObserver {
@@ -470,16 +473,13 @@ async function classify(
   const endpoint = new URL('/v1/chat/completions', `${config.baseUrl}/`);
   pulse.modelCalled();
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
-
-  try {
-    const response = await fetchImpl(endpoint, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
+  const payload = await askModel({
+      part: config.model,
+      name: 'Ollama',
+      fetchImpl,
+      endpoint,
+      timeoutMs: config.timeoutMs,
+      body: {
         model: config.model,
         messages: [
           {
@@ -503,23 +503,9 @@ async function classify(
             schema: responseSchema(active),
           },
         },
-      }),
-      signal: controller.signal,
+      },
     });
-
-    if (!response.ok) {
-      throw new Error(`Ollama HTTP ${response.status}.`);
-    }
-
-    return parseCompletion(await response.json(), catalog);
-  } catch (error) {
-    if (controller.signal.aborted) {
-      throw new Error(`Ollama timed out after ${config.timeoutMs} ms.`);
-    }
-    throw error;
-  } finally {
-    clearTimeout(timeout);
-  }
+  return parseCompletion(payload, catalog);
 }
 
 export function createOllamaIntentResolver(
@@ -613,6 +599,7 @@ export function createOllamaIntentResolver(
         deps.observer?.failure({
           latencyMs: Math.round((performance.now() - started) * 10) / 10,
           error: error instanceof Error ? error.message : String(error),
+          ...(error instanceof ModelSilentError ? { silent: error.reason } : {}),
         });
         throw error;
       }

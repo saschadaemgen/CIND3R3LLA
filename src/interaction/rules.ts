@@ -988,7 +988,9 @@ function findWindow(instr: string[], pat: string[]): Match | null {
       if (a === b) continue;
       // "unpublish" is two edits from "publish" and means the opposite (D-264). A prefix
       // that negates is never a typo, or a withdrawal is read as a request to publish.
-      if (a !== `un${b}` && b !== `un${a}` && fuzzyEquals(a, b)) {
+      // And "und" is no slip of "undo" (CCB-S6-057): while the model was gone, "Und warum?" was read
+      // as a wish to take back the last thing the member had agreed to.
+      if (a !== `un${b}` && b !== `un${a}` && a !== 'und' && b !== 'und' && fuzzyEquals(a, b)) {
         fuzzy = true;
         continue;
       }

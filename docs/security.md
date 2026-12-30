@@ -2223,3 +2223,12 @@ under the same rules as the others: nothing for a group of fewer than five, no i
   one does not have is loaded anew.
 - **`Server-Timing` is sent to signed-in operators only**, never on a public page or the sign-in page. The table on Telemetry holds routes as the code
   names them, a duration and a number of questions. No address, no visitor, no content, one day, in memory.
+
+## What is kept of a failed call to the model (CCB-S6-057, D-324)
+
+- **From a call that carried a member's words only the kind of failure and the error's number are kept.** The server's text is read for the program's own
+  one-word question and for "Check now", which contain nothing anybody wrote. Paths, addresses and names of machines are taken out and it is cut
+  at 200 characters; it is shown on Telemetry only and never sent to anybody.
+- **The message to the operator** goes to the person chosen under Approvals, in a direct chat, never into a group. It holds how long and the kind of
+  failure, no address and no text of the server.
+- **`update-ollama.ps1`** runs an installer only when it is validly signed by Ollama. The scripts hold no name and no path of the machine.

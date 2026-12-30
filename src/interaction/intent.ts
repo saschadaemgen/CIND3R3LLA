@@ -125,6 +125,11 @@ export interface IntentResult {
    * default stand as before.
    */
   langMatched?: boolean;
+  /**
+   * What sorts the messages failed and the rules that stood in found nothing (CCB-S6-057): nobody
+   * sorted this one, and no page may say that it was taken for something.
+   */
+  unsorted?: boolean;
 }
 
 export interface IntentContext {

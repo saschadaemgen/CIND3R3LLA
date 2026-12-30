@@ -31,6 +31,7 @@
 import { log } from '../../log.js';
 import { status } from '../../web/status.js';
 import { decryptSecret } from '../secrets.js';
+import { ModelSilentError } from '../../interaction/model-health.js';
 import {
   SEARCH_RELEVANCE_FLOOR,
   applyRelevanceFloor,
@@ -45,6 +46,14 @@ import {
   type SearchResult,
 } from './providers/types.js';
 import type { WebSearchSettings } from './settings.js';
+
+/**
+ * How long the relevance check may take, and how long the one after it (CCB-S6-057). With the
+ * provider's own limit in front of them a member waits about 20 seconds at worst. A check takes
+ * 0.1 s, and about one second when the small model has to be loaded first.
+ */
+const FIRST_CHECK_MS = 9_000;
+const SECOND_CHECK_MS = 5_000;
 
 /** Why a search produced nothing. Each maps to a different honest sentence. */
 export type SearchFailure =
@@ -247,8 +256,8 @@ export interface WebSearchDeps {
    * has not wired this does not get to skip the floor; see the `unjudged` failure.
    */
   embed?: {
-    embedQuery(text: string): Promise<number[]>;
-    embedDocuments(texts: readonly string[]): Promise<number[][]>;
+    embedQuery(text: string, call?: { timeoutMs?: number }): Promise<number[]>;
+    embedDocuments(texts: readonly string[], call?: { timeoutMs?: number }): Promise<number[][]>;
   };
 }
 
@@ -478,13 +487,25 @@ export class WebSearchService {
       };
     }
 
+    const score = async (timeoutMs: number): Promise<number[]> => {
+      const [queryVectors, resultVectors] = await Promise.all([
+        Promise.all(spellings.map((q) => embed.embedQuery(q, { timeoutMs }))),
+        embed.embedDocuments(results.map((r) => searchRelevanceText(r)), { timeoutMs }),
+      ]);
+      return resultVectors.map((v) => Math.max(...queryVectors.map((q) => cosine(q, v))));
+    };
     let scores: number[];
     try {
-      const [queryVectors, resultVectors] = await Promise.all([
-        Promise.all(spellings.map((q) => embed.embedQuery(q))),
-        embed.embedDocuments(results.map((r) => searchRelevanceText(r))),
-      ]);
-      scores = resultVectors.map((v) => Math.max(...queryVectors.map((q) => cosine(q, v))));
+      try {
+        scores = await score(FIRST_CHECK_MS);
+      } catch (error) {
+        // It hung once on the first longer text after a start of the model server, and went
+        // through at once when it was asked again (CCB-S6-057). A server that answers with an
+        // error has answered; asking that one again only keeps the member waiting.
+        if (!(error instanceof ModelSilentError) || (error.reason !== 'timeout' && error.reason !== 'unreachable')) throw error;
+        log.warn(`Web search: the relevance check did not come back (${error.reason}); trying once more.`);
+        scores = await score(SECOND_CHECK_MS);
+      }
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       // CONFIGURED BUT FAILING IS A FAULT (the standing rule). The search itself worked; what

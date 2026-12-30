@@ -212,7 +212,11 @@ async function main(): Promise<void> {
   await say('cinderella hm');
   talk = null;
   nowMs += 2_000;
-  check('control: a follow-up the model cannot answer stays silent', (await say('are you sure?')).length === 0);
+  // A question put to her in a conversation gets the honest line now (CCB-S6-057, D-324); this
+  // check used to demand silence. Chatter between members still gets nothing.
+  check('a question to her that the model cannot answer gets one honest line', (await say('are you sure?')).join() === DEFAULT_INTERACTION.persona.en.noWords);
+  nowMs += 2_000;
+  check('control: chatter the model cannot answer stays silent', (await say('I will push it tonight')).length === 0);
 
   settings = normalizeInteraction(DEFAULT_INTERACTION);
 

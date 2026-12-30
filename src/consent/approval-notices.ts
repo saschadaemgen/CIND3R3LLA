@@ -100,23 +100,30 @@ export async function runNotices(deps: NoticeDeps): Promise<void> {
   await sweepRequests(deps.db);
 }
 
-async function tellOperator(deps: NoticeDeps, waiting: PublicationRequest[]): Promise<void> {
-  const target = (await getSetting(deps.db, NOTIFY_SETTING)) as NotifyTarget | undefined;
-  if (!target) return;
+/**
+ * Writes privately to the operator, to the person chosen on the Approvals page. False when nobody
+ * is chosen or that bot is not running; throws when the message did not go out.
+ */
+export async function writeToOperator(
+  deps: Pick<NoticeDeps, 'db' | 'channel' | 'saveTarget'>,
+  text: string,
+): Promise<boolean> {
+  const target = (await getSetting(deps.db, NOTIFY_SETTING)) as NotifyTarget | null | undefined;
+  if (!target) return false;
   const channel = deps.channel(target.botProfileId);
-  if (!channel) return;
-  const text = approvalLine('operatorWaiting', 'en', { n: String(waiting.length) });
+  if (!channel) return false;
+  if (target.contactId !== undefined) {
+    await channel.transport.sendDirect(target.contactId, text);
+  } else {
+    const contactId = await channel.transport.openDirect(target.groupId, target.groupMemberId, text);
+    await deps.saveTarget({ ...target, contactId });
+  }
+  return true;
+}
+
+async function tellOperator(deps: NoticeDeps, waiting: PublicationRequest[]): Promise<void> {
   try {
-    if (target.contactId !== undefined) {
-      await channel.transport.sendDirect(target.contactId, text);
-    } else {
-      const contactId = await channel.transport.openDirect(
-        target.groupId,
-        target.groupMemberId,
-        text,
-      );
-      await deps.saveTarget({ ...target, contactId });
-    }
+    if (!(await writeToOperator(deps, approvalLine('operatorWaiting', 'en', { n: String(waiting.length) })))) return;
     await markOperatorNotified(deps.db, waiting.map((r) => r.id));
   } catch (err) {
     status.error(

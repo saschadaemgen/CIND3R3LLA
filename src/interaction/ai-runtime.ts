@@ -21,6 +21,7 @@ import {
   type OllamaResolverObserver,
 } from './ollama-resolver.js';
 import { generateOllamaReply, type AiReplyRequest } from './ollama-reply.js';
+import { askForOneWord, ModelSilentError, type ModelFailure } from './model-health.js';
 import { activeResolverName, resetIntentResolver, setIntentResolver } from './resolver.js';
 
 const RUNTIME_KEY = 'local-ai-runtime';
@@ -99,7 +100,20 @@ export interface AiOperationsTelemetry {
   recent: AiActivityEvent[];
 }
 
+/** What one of the chosen models said to the check of the operator's. */
+export interface AiModelAnswer {
+  model: string;
+  /** What it is chosen for. */
+  roles: ('intent' | 'reply')[];
+  ok: boolean;
+  latencyMs: number;
+  /** Why there was no answer. */
+  reason: ModelFailure | null;
+}
+
 export interface AiProbeSnapshot {
+  /** Each chosen model, asked for one word. Empty when the last check did not get that far or did not ask. */
+  answers: AiModelAnswer[];
   at: string | null;
   ok: boolean | null;
   latencyMs: number | null;
@@ -274,7 +288,19 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const SILENT_CATEGORY: Record<ModelFailure, string> = {
+  unreachable: 'unreachable',
+  'cannot-start': 'http-error',
+  'not-installed': 'unavailable',
+  timeout: 'timeout',
+  other: 'http-error',
+};
+
+/** How long a model may take for one word when the operator asks: it may have to be loaded first. */
+const ONE_WORD_MS = 120_000;
+
 function safeErrorCategory(error: unknown): string {
+  if (error instanceof ModelSilentError) return SILENT_CATEGORY[error.reason];
   const message = errorMessage(error).toLowerCase();
 
   if (message.includes('timed out') || message.includes('abort')) return 'timeout';
@@ -329,6 +355,7 @@ export class AiRuntimeService implements OllamaResolverObserver {
   private activityState: AiActivityEvent[] = [];
   private activitySequence = 0;
   private probeState: AiProbeSnapshot = {
+    answers: [],
     at: null,
     ok: null,
     latencyMs: null,
@@ -422,12 +449,15 @@ export class AiRuntimeService implements OllamaResolverObserver {
       model: this.routingState.intentModel,
       operation: 'classify',
       latencyMs: event.latencyMs,
-      detail: safeErrorCategory(event.error),
+      detail: event.silent ? SILENT_CATEGORY[event.silent] : safeErrorCategory(event.error),
     });
   }
 
   async personalize(request: AiReplyRequest): Promise<string | null> {
-    if (!this.isEnabled()) return null;
+    if (!this.isEnabled()) {
+      request.onModelOff?.();
+      return null;
+    }
 
     const started = performance.now();
     const metrics = this.replyMetricsState;
@@ -474,6 +504,7 @@ export class AiRuntimeService implements OllamaResolverObserver {
       const latencyMs = Math.round((performance.now() - started) * 10) / 10;
       const at = this.now().toISOString();
       const category = safeErrorCategory(error);
+      if (error instanceof ModelSilentError) request.onModelSilent?.();
 
       metrics.failures++;
       metrics.fallbacks++;
@@ -625,7 +656,48 @@ export class AiRuntimeService implements OllamaResolverObserver {
     }
   }
 
+  /**
+   * What "Check now" does (CCB-S6-057): the list, and then one word from each chosen model. The
+   * list alone passed for eight hours while the server could start none of them.
+   */
   async testConnection(): Promise<AiProbeSnapshot> {
+    await this.checkInstalled();
+    const answers: AiModelAnswer[] = [];
+    for (const model of uniqueModels(this.routingState)) {
+      const began = performance.now();
+      let reason: ModelFailure | null = null;
+      try {
+        await askForOneWord({ baseUrl: this.config.baseUrl, model, timeoutMs: ONE_WORD_MS, fetchImpl: this.fetchImpl, how: 'asked' });
+      } catch (error) {
+        reason = error instanceof ModelSilentError ? error.reason : 'other';
+      }
+      const answer: AiModelAnswer = {
+        model,
+        roles: (['intent', 'reply'] as const).filter((role) => this.routingState[role === 'intent' ? 'intentModel' : 'replyModel'] === model),
+        ok: reason === null,
+        latencyMs: Math.round((performance.now() - began) * 10) / 10,
+        reason,
+      };
+      answers.push(answer);
+      this.pushActivity({
+        at: this.now().toISOString(),
+        role: 'probe',
+        outcome: answer.ok ? 'success' : 'failure',
+        model,
+        operation: 'one-word',
+        latencyMs: answer.latencyMs,
+        detail: reason === null ? 'answered' : SILENT_CATEGORY[reason],
+      });
+    }
+    const silent = answers.filter((a) => !a.ok).map((a) => a.model);
+    const error = silent.length > 0 ? `No answer from: ${silent.join(', ')}.` : null;
+    this.probeState = { ...this.probeState, at: this.now().toISOString(), ok: error === null, error, answers };
+    if (error !== null) throw new Error(error);
+    return { ...this.probeState };
+  }
+
+  /** Whether the server has both chosen models. Asks none of them anything. */
+  private async checkInstalled(): Promise<AiProbeSnapshot> {
     const started = performance.now();
 
     try {
@@ -641,6 +713,7 @@ export class AiRuntimeService implements OllamaResolverObserver {
       const at = this.now().toISOString();
 
       this.probeState = {
+        answers: [],
         at,
         ok: true,
         latencyMs,
@@ -665,6 +738,7 @@ export class AiRuntimeService implements OllamaResolverObserver {
       const at = this.now().toISOString();
 
       this.probeState = {
+        answers: [],
         at,
         ok: false,
         latencyMs,
@@ -743,7 +817,7 @@ export class AiRuntimeService implements OllamaResolverObserver {
         throw new Error('Local AI cannot be enabled because LOCAL_AI_ENABLED is false.');
       }
 
-      await this.testConnection();
+      await this.checkInstalled();
 
       try {
         await setSetting(this.db, RUNTIME_KEY, { enabled } satisfies StoredRuntimeSettings);
@@ -958,6 +1032,7 @@ function unavailableSnapshot(): AiRuntimeSnapshot {
       recent: [],
     },
     probe: {
+      answers: [],
       at: null,
       ok: null,
       latencyMs: null,
@@ -1026,7 +1101,10 @@ export function currentReplyModel(): string | null {
   return activeRuntime?.snapshot().routing.replyModel ?? null;
 }
 export async function personalizeAiReply(request: AiReplyRequest): Promise<string | null> {
-  if (!activeRuntime) return null;
+  if (!activeRuntime) {
+    request.onModelOff?.();
+    return null;
+  }
   return activeRuntime.personalize(request);
 }
 

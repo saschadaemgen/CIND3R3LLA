@@ -47,6 +47,7 @@
 
 import { log } from '../log.js';
 import type { LocalAiConfig } from '../config.js';
+import { askModel, GaveWayError, ModelSilentError, SMALL_MODEL } from '../interaction/model-health.js';
 
 /** The model this build embeds with. Pinned: the column dimension depends on it. */
 export const EMBEDDING_MODEL = 'nomic-embed-text';
@@ -73,6 +74,14 @@ export interface EmbedderDeps {
    * two-minute hang there is a bot that has stopped talking. The scorer passes its own.
    */
   timeoutMs?: number;
+  /** The ceiling for a QUESTION, behind which a member waits, where stored text may take longer. */
+  questionTimeoutMs?: number;
+}
+
+/** For one call: its own ceiling, and that it is a question of the program's own (CCB-S6-057). */
+export interface EmbedCall {
+  timeoutMs?: number;
+  own?: boolean;
 }
 
 /**
@@ -89,49 +98,39 @@ export class Embedder {
   constructor(private readonly deps: EmbedderDeps) {}
 
   /** Embed stored text. Always with the document prefix. */
-  async embedDocuments(texts: readonly string[]): Promise<number[][]> {
-    return this.embed(texts.map((t) => DOCUMENT_PREFIX + t));
+  async embedDocuments(texts: readonly string[], call: EmbedCall = {}): Promise<number[][]> {
+    return this.embed(texts.map((t) => DOCUMENT_PREFIX + t), call);
   }
 
   /** Embed a question. Always with the query prefix. */
-  async embedQuery(text: string): Promise<number[]> {
-    const [only] = await this.embed([QUERY_PREFIX + text]);
+  async embedQuery(text: string, call: EmbedCall = {}): Promise<number[]> {
+    const timeoutMs = call.timeoutMs ?? this.deps.questionTimeoutMs;
+    const [only] = await this.embed([QUERY_PREFIX + text], { ...call, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
     if (!only) throw new Error('The embedding model returned no vector for the query.');
     return only;
   }
 
-  private async embed(inputs: readonly string[]): Promise<number[][]> {
+  private async embed(inputs: readonly string[], call: EmbedCall): Promise<number[][]> {
     if (this.deps.embedImpl) return this.deps.embedImpl(inputs);
     if (inputs.length === 0) return [];
 
     const endpoint = new URL('/api/embed', `${this.deps.config.baseUrl}/`);
-    const controller = new AbortController();
-    const timeout = setTimeout(
-      () => controller.abort(),
-      this.deps.timeoutMs ?? Math.max(this.deps.config.timeoutMs, 120_000),
-    );
     try {
-      const response = await (this.deps.fetchImpl ?? fetch)(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          model: EMBEDDING_MODEL,
-          input: [...inputs],
-          keep_alive: KEEP_ALIVE,
-        }),
-        signal: controller.signal,
+      const decoded = (await askModel({
+        part: SMALL_MODEL,
+        name: 'Embedding',
+        fetchImpl: this.deps.fetchImpl ?? fetch,
+        endpoint,
+        timeoutMs: call.timeoutMs ?? this.deps.timeoutMs ?? Math.max(this.deps.config.timeoutMs, 120_000),
+        body: { model: EMBEDDING_MODEL, input: [...inputs], keep_alive: KEEP_ALIVE },
+        ...(call.own === true ? { own: true } : {}),
       }).catch((error: unknown) => {
+        if (!(error instanceof ModelSilentError)) throw error;
         // The library's words name an address, and these reach a page (CCB-S6-040).
-        log.warn(`Knowledge: the model server did not answer (${error instanceof Error ? `${error.message}${error.cause instanceof Error ? `, ${error.cause.message}` : ''}` : String(error)}).`);
-        throw new Error(controller.signal.aborted ? 'the model server took too long' : 'the model server could not be reached');
-      });
-      if (!response.ok) {
-        throw new Error(`the embedding model answered ${String(response.status)}`);
-      }
-      const decoded = (await response.json().catch(() => {
-        throw new Error('the answer of the model server could not be read');
-      })) as { embeddings?: unknown };
-      const vectors = decoded.embeddings;
+        log.warn(`Knowledge: the model server did not answer (${error.message}).`);
+        throw new ModelSilentError(embedWords(error), error.reason, error.status, error.said);
+      })) as { embeddings?: unknown } | null;
+      const vectors = decoded?.embeddings;
       if (!Array.isArray(vectors) || vectors.length !== inputs.length) {
         throw new Error(
           `expected ${String(inputs.length)} vector(s) and got ${String(
@@ -153,13 +152,21 @@ export class Embedder {
         return v as number[];
       });
     } catch (error) {
+      if (error instanceof GaveWayError) throw error;
       const detail = error instanceof Error ? error.message : String(error);
       log.warn(`Knowledge: embedding failed (${detail}).`);
-      throw new Error(`Embedding failed: ${detail}`);
-    } finally {
-      clearTimeout(timeout);
+      const said = `Embedding failed: ${detail}`;
+      throw error instanceof ModelSilentError ? new ModelSilentError(said, error.reason, error.status, error.said) : new Error(said);
     }
   }
+}
+
+function embedWords(error: ModelSilentError): string {
+  if (error.reason === 'timeout') return 'the model server took too long';
+  if (error.status === null) return 'the model server could not be reached';
+  return error.status >= 400
+    ? `the embedding model answered ${String(error.status)}`
+    : 'the answer of the model server could not be read';
 }
 
 /** pgvector's text input form. */

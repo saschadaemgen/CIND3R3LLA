@@ -526,10 +526,13 @@ async function main(): Promise<void> {
   r = await say('Cinderella, what does an iPhone cost?');
   check('unless the operator\'s documents speak about it: that is theirs to answer', !r.includes('🪙') && (await unpinned()).length === 0, r);
   documents = [];
+  const noWords = { en: DEFAULT_INTERACTION.persona.en.noWords, de: DEFAULT_INTERACTION.persona.de.noWords };
   for (const text of ['what does it cost?', 'was kostet das?', 'I paid the price', 'that is worth it']) {
     await fresh();
     r = await say(`Cinderella, ${text}`);
-    check(`CONTROL: ${JSON.stringify(text)} stays conversation`, !/🪙|🕯️/u.test(r) && searches.length === 0, r);
+    // No model here writes a reply, so what conversation comes to is the line that says so
+    // (CCB-S6-057). Any other line would be an answer about a price.
+    check(`CONTROL: ${JSON.stringify(text)} stays conversation`, r === noWords[/\b(?:was|das)\b/u.test(text) ? 'de' : 'en'] && searches.length === 0, r);
   }
   await fresh();
   r = await say('the price of a phone is silly', 5_000, 'member-a', true);

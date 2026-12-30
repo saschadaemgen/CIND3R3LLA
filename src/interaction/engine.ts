@@ -146,7 +146,9 @@ import {
 } from './personality.js';
 import { lookupBrief, shouldAnnounce, type LookupKind, namesDestination } from './lookup-announcement.js';
 import { attributionForUsed, hasRetrievableContent } from '../knowledge/retrieval.js';
-import { REPETITION_RESAMPLES, REPETITION_WINDOW, isNearDuplicate } from './repetition.js';
+import { REPETITION_RESAMPLES, REPETITION_WINDOW, asksForTheSameWords, isEcho, isNearDuplicate } from './repetition.js';
+import { endsTheExchange, spokenTo } from './spoken-to.js';
+import { ModelSilentError } from './model-health.js';
 import {
   claimFromMemory,
   CONFIDENCE_HEDGE_THRESHOLD,
@@ -226,7 +228,7 @@ import { attributionFor } from './attribution.js';
 import { isSomebodysName, onlyOwnThings, whoseConsent } from './consent-target.js';
 import { describeChatError as describeError } from '../bot/runtime/chat-error.js';
 import type { SearchResult as WebSearchResult } from '../plugins/web-search/providers/types.js';
-import { recordConversation } from './conversation-log.js';
+import { recordConversation, type ConversationEvent } from './conversation-log.js';
 import {
   describeRule,
   evaluateEnforcement,
@@ -912,6 +914,9 @@ export function isInterjection(text: string, stopWords: readonly string[]): bool
  */
 /** A follow-up that addresses her in the second person, in either language (CCB-S6-003). */
 const SPEAKS_TO_HER = /(?<![\p{L}\p{N}])(you|your|yours|du|dich|dir|dein(e|en|em|er|es)?)(?![\p{L}\p{N}])/iu;
+
+/** One line in one chat for this long while her model does not answer (CCB-S6-057). */
+const UNREACHABLE_EVERY_MS = 10 * 60_000;
 
 /** A play request that names a kind of thing and no title (CCB-S6-003). */
 const MUSIC_NO_TITLE =
@@ -2531,30 +2536,92 @@ export class InteractionEngine {
         // (CCB-S5-048): it has to run for a message that does not carry her name, which
         // is exactly the message a member sends when answering one of her cards.
 
-        if (await this.freeConversation(msg, s, lang, named)) return true;
-
-        // A follow-up she could not answer stays silent: nobody named her.
-        if (!explicit) return false;
-
-        if (s.addressing.silenceOnUnknown && !strong) {
-          this.noteNearMiss(msg, s, now, 'weak-signal-unknown', instruction, result);
-          return false;
-        }
-        // The model could not speak and the signal was strong enough to answer anyway.
-        //
-        // BYPASSES THE LIMITER (CCB-S5-046, D-232), and the omission it replaces was silent.
-        // This line carried `{}`, so an exhausted reply budget dropped the very sentence that
-        // exists to explain a failure. The two states then produced identical silence AND an
-        // `unavailable` row on the Diagnostics page, which reads as "the model could not
-        // speak, so the limiter is cleared" while the limiter is exactly what ate the
-        // explanation. A guard's own error message must not be droppable by the guard.
-        //
-        // Counted rather than `uncounted`: this IS a real reply carrying a real outcome, the
-        // same reasoning the consent confirmations take. Only the lookup holding line, which
-        // carries no outcome at all, is exempt from the count.
-        await this.reply(msg, s, lang, 'conversationUnavailable', {}, { bypassLimit: true });
-        return true;
+        return this.converse(msg, s, lang, named, { instruction, explicit, strong, now, result });
     }
+  }
+
+  /** The conversation, and what a member gets when nothing came of it. */
+  private async converse(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    lang: string,
+    named: NamedThing | null,
+    heard: { instruction: string; explicit: boolean; strong: boolean; now: number; result: IntentResult },
+  ): Promise<boolean> {
+    const { instruction, explicit, strong, now, result } = heard;
+    const came = await this.freeConversation(msg, s, lang, named);
+    if (came === 'answered') return true;
+    // The other end of an exchange that is over: she had nothing of her own to say to it.
+    if (came === 'nothing-to-say') return false;
+
+    // ── NOBODY IS LEFT STANDING (CCB-S6-057, D-324) ─────────────────────
+    //
+    // The guard below was written for "I did not quite catch that", which is a bad thing to
+    // say to a message that only begins with her name. It then swallowed the other sentence
+    // as well: her model was gone, a member asked her something, and nothing came back for
+    // eight hours. So whether somebody waits is read from the message, and the switch keeps
+    // what it is for, the messages that say it neither way.
+    //
+    // Not for a bot whose operator switched the model off: there the fixed rules are the
+    // answer, and there is nothing that will be back later.
+    if (came !== 'no-model-chosen') {
+      const said = spokenTo(
+        { text: msg.text, instruction, greeted: this.greets(msg, s), reply: msg.quotedFromBot === true },
+        s.carryOverStopWords,
+      );
+      const waits = said === 'to-her' || (said === 'unclear' && explicit && (strong || !s.addressing.silenceOnUnknown));
+      const modelGone = came === 'model-silent';
+      if (!waits || (modelGone && !this.maySayUnreachable(msg.groupId, now))) {
+        // A follow-up nobody put her name to was never hers to explain.
+        if (explicit || waits) this.noteNearMiss(msg, s, now, modelGone ? 'no-model' : 'no-usable-answer', instruction, result);
+        return false;
+      }
+      // Noted before it is sent: messages are handled beside each other, and two would both say it.
+      const before = this.unreachableSaid.get(msg.groupId);
+      if (modelGone) this.unreachableSaid.set(msg.groupId, now);
+      const left = await this.reply(msg, s, lang, modelGone ? 'conversationUnavailable' : 'noWords', {}, { bypassLimit: true });
+      if (modelGone && !left) {
+        if (before === undefined) this.unreachableSaid.delete(msg.groupId);
+        else this.unreachableSaid.set(msg.groupId, before);
+      }
+      return true;
+    }
+
+    // A follow-up she could not answer stays silent: nobody named her.
+    if (!explicit) return false;
+
+    if (s.addressing.silenceOnUnknown && !strong) {
+      this.noteNearMiss(msg, s, now, 'weak-signal-unknown', instruction, result);
+      return false;
+    }
+    // The signal was strong enough to answer anyway.
+    //
+    // BYPASSES THE LIMITER (CCB-S5-046, D-232), and the omission it replaces was silent.
+    // This line carried `{}`, so an exhausted reply budget dropped the very sentence that
+    // exists to explain a failure. The two states then produced identical silence AND an
+    // `unavailable` row on the Diagnostics page, which reads as "the model could not
+    // speak, so the limiter is cleared" while the limiter is exactly what ate the
+    // explanation. A guard's own error message must not be droppable by the guard.
+    //
+    // Counted rather than `uncounted`: this IS a real reply carrying a real outcome, the
+    // same reasoning the consent confirmations take. Only the lookup holding line, which
+    // carries no outcome at all, is exempt from the count.
+    await this.reply(msg, s, lang, 'noWords', {}, { bypassLimit: true });
+    return true;
+  }
+
+  /** When she last said in this chat that her head is out of reach. */
+  private readonly unreachableSaid = new Map<number, number>();
+
+  /** Once in ten minutes in one chat, however many ask. The panel says the rest. */
+  private maySayUnreachable(groupId: number, now: number): boolean {
+    const last = this.unreachableSaid.get(groupId);
+    return last === undefined || now - last >= UNREACHABLE_EVERY_MS;
+  }
+
+  private greets(msg: CapturedMessage, s: InteractionSettings): boolean {
+    const address = detectAddress(msg.text, s);
+    return address.kind === 'wake' && address.greeted;
   }
 
   /**
@@ -3060,6 +3127,16 @@ export class InteractionEngine {
     };
   }
 
+  /** A row for the list of answers in her own words, with the bot that made it. */
+  private noteConversation(msg: CapturedMessage, event: Pick<ConversationEvent, 'at' | 'outcome' | 'latencyMs'>): void {
+    recordConversation({
+      ...event,
+      botProfileId: this.deps.botProfileId ?? null,
+      botName: this.deps.botName ?? null,
+      groupId: msg.groupId,
+    });
+  }
+
   /** Records an ignored candidate so the guards are visible, not invisible (§5). */
   private noteNearMiss(
     msg: CapturedMessage,
@@ -3067,7 +3144,7 @@ export class InteractionEngine {
     now: number,
     reason: NearMissReason,
     text: string,
-    result: { intent: string; confidence: number } | undefined,
+    result: { intent: string; confidence: number; unsorted?: boolean } | undefined,
   ): void {
     // WHOSE engine ignored it (CCB-S5-018). The near-miss BUFFER has carried the bot since
     // CCB-S5-001, but it is gated on `logNearMisses` and lives on the Diagnostics page, so
@@ -3088,8 +3165,8 @@ export class InteractionEngine {
       who: msg.senderDisplayName,
       reason,
       excerpt: text.replace(/\s+/g, ' ').trim().slice(0, NEAR_MISS_EXCERPT),
-      intent: result?.intent,
-      confidence: result?.confidence,
+      intent: result?.unsorted ? undefined : result?.intent,
+      confidence: result?.unsorted ? undefined : result?.confidence,
     };
     recordNearMiss(entry);
   }
@@ -3663,6 +3740,7 @@ export class InteractionEngine {
             givenFacts: [],
             reply: text,
           }),
+          this.saidToHer(msg, s),
         )
       ).text;
     } catch (error) {
@@ -4714,7 +4792,7 @@ export class InteractionEngine {
   /** Is this one of the lines that say the model gave her nothing? */
   private saidSheHadNoWords(s: InteractionSettings, said: string): boolean {
     return Object.keys(s.persona).some((lang) =>
-      (['conversationUnavailable', 'searchNoWords'] as const).some((key) => said.includes(this.persona(s, lang, key).trim())),
+      (['conversationUnavailable', 'noWords', 'searchNoWords'] as const).some((key) => said.includes(this.persona(s, lang, key).trim())),
     );
   }
 
@@ -4814,9 +4892,8 @@ export class InteractionEngine {
     }
     const sent = await this.replyWithText(msg, s, lang, spoken ?? counted.plain, 'conversation');
     if (sent && spoken !== null) this.state.noteModelReply(msg.groupId, spoken, REPETITION_WINDOW);
-    recordConversation({
+    this.noteConversation(msg, {
       at: this.now(),
-      groupId: msg.groupId,
       outcome: sent ? 'spoken' : 'rate-limited',
       latencyMs: this.now() - startedAt,
     });
@@ -6366,7 +6443,7 @@ export class InteractionEngine {
     lang: string,
     /** The named thing this message asks about, if it does (CCB-S6-021). */
     asked: NamedThing | null = null,
-  ): Promise<boolean> {
+  ): Promise<'answered' | 'model-silent' | 'no-usable-answer' | 'nothing-to-say' | 'no-model-chosen'> {
     const personalize = this.personalizeForThisBot();
     let spoken: string | null = null;
     // Wall clock around the model call, for Diagnostics (CCB-S4-031 gap 5). Measured
@@ -6380,7 +6457,7 @@ export class InteractionEngine {
       // measured failing as a prompt sentence. When the gate fires, that rule is what decided.
       await this.noteInvocation(msg, DISCLOSURE_GATE_RULE, 'disclosure', null);
       await this.reply(msg, s, lang, 'rulesNoElimination', {});
-      return true;
+      return 'answered';
     }
 
     // A PAGE NUMBER THAT IS NOT THERE (CCB-S5-005). Deterministic for the same reason as the
@@ -6396,7 +6473,7 @@ export class InteractionEngine {
           n: String(askedFor),
           total: String(total),
         });
-        return true;
+        return 'answered';
       }
     }
 
@@ -6422,7 +6499,7 @@ export class InteractionEngine {
         await this.reply(msg, s, lang, 'bookNoSuchSubject', {
           quotable: String(numberedLawCount(rules)),
         });
-        return true;
+        return 'answered';
       }
       await this.replyWithText(
         msg,
@@ -6439,7 +6516,7 @@ export class InteractionEngine {
       );
       this.state.noteScene(msg.groupId, msg.senderMemberId, this.now());
       this.state.noteLawShown(msg.groupId, rule.id);
-      return true;
+      return 'answered';
     }
 
     // THE SONG AND THE RULE BOOK ARE ONE LETTER APART (CCB-S6-003). Asked what either IS,
@@ -6456,7 +6533,7 @@ export class InteractionEngine {
         }, { asks: { kind: 'music', list: { kind: 'titleSong' } }, how: 'put-on' });
         // Both lines offer to play it, so a plain "yes" takes the offer.
       }
-      return true;
+      return 'answered';
     }
 
     // ASKED FOR BY NAME, THE BOOK SAYS WHAT IT IS (CCB-S6-006, D-270). It used to perform a
@@ -6471,24 +6548,22 @@ export class InteractionEngine {
           quotable: String(quotable),
         }, { topic: 'scene' });
         this.state.noteScene(msg.groupId, msg.senderMemberId, this.now());
-        recordConversation({
+        this.noteConversation(msg, {
           at: this.now(),
-          groupId: msg.groupId,
           outcome: 'spoken',
           latencyMs: this.now() - startedAt,
         });
-        return true;
+        return 'answered';
       }
     }
 
     if (this.deps.recite && (await this.deps.recite(msg, lang))) {
-      recordConversation({
+      this.noteConversation(msg, {
         at: this.now(),
-        groupId: msg.groupId,
         outcome: 'spoken',
         latencyMs: this.now() - startedAt,
       });
-      return true;
+      return 'answered';
     }
     const history = await this.recentHistory(msg, s);
     const repliedTo = await this.repliedTo(msg, s);
@@ -6571,7 +6646,10 @@ export class InteractionEngine {
       }
     }
 
-    let repeatedGaveUp = false;
+    let gaveUp: 'repeated' | 'echoed' | null = null;
+    // Whether the model was there at all, as against an answer that could not be used.
+    let silent = false;
+    let off = false;
     // The model's confidence over the reply it wrote (D-255). Null means the transport
     // could not measure, and null means NO hedge.
     let replyConfidence: number | null = null;
@@ -6657,6 +6735,12 @@ export class InteractionEngine {
             onConfidence: (p) => {
               replyConfidence = p;
             },
+            onModelSilent: () => {
+              silent = true;
+            },
+            onModelOff: () => {
+              off = true;
+            },
             // The book, when they are asking about it (CCB-S4-045).
             ...disclosure,
             // A page answer tells her only THAT a page is being printed under her reply,
@@ -6685,10 +6769,11 @@ export class InteractionEngine {
           log.info('Interaction: a refusal with nothing in it; asking once more without the thread');
           return (await ask([])) ?? first;
         };
-        const fresh = await this.withFreshWords(msg.groupId, attempt, lockedBy);
+        const fresh = await this.withFreshWords(msg.groupId, attempt, lockedBy, this.saidToHer(msg, s));
         spoken = fresh.text;
-        repeatedGaveUp = fresh.repeatedGaveUp;
+        gaveUp = fresh.gaveUp;
       } catch (error) {
+        if (error instanceof ModelSilentError) silent = true;
         log.debug(
           `Interaction: free conversation failed (${
             error instanceof Error ? error.message : String(error)
@@ -6706,14 +6791,13 @@ export class InteractionEngine {
     // application is holding the law the member asked for, and going quiet over a model
     // failure would withhold something it already has. The page goes out on its own.
     if (spoken === null && !page) {
-      recordConversation({
+      this.noteConversation(msg, {
         at: this.now(),
-        groupId: msg.groupId,
         // A guard firing and a model failing need opposite responses from an operator, so
         // the repetition gate's give-up is its own outcome (D-253) rather than another
         // 'unavailable' - which is the D-248 lesson about ambiguous surfaces, applied
         // before it is re-learned.
-        outcome: repeatedGaveUp ? 'repeated' : 'unavailable',
+        outcome: gaveUp ?? 'unavailable',
         latencyMs: this.now() - startedAt,
       });
 
@@ -6761,9 +6845,12 @@ export class InteractionEngine {
       // IS the reply, so it takes the allowance the announcement left.
       if (announcedLookup) {
         await this.reply(msg, s, lang, 'searchNoWords', {});
-        return true;
+        return 'answered';
       }
-      return false;
+      if (gaveUp === 'echoed' && endsTheExchange(this.instructionOf(msg.text, s), s.carryOverStopWords)) return 'nothing-to-say';
+      if (gaveUp !== null) return 'no-usable-answer';
+      if (silent) return 'model-silent';
+      return personalize && !off ? 'no-usable-answer' : 'no-model-chosen';
     }
 
     /**
@@ -6981,7 +7068,8 @@ export class InteractionEngine {
     // So it is hers alone, and there is a way to check: look it up rather than send it.
     if (asked !== null && exempt === null && this.mayLookUp()) {
       log.info('Interaction: asked about a named thing', { route: 'web', shape: 'documents did not carry it' });
-      return this.answerLookup(msg, s, lang, { query: asked.query }, msg.text);
+      await this.answerLookup(msg, s, lang, { query: asked.query }, msg.text);
+      return 'answered';
     }
 
     const identityWords = [this.facts(s).name ?? '', this.facts(s).label ?? '']
@@ -7037,13 +7125,12 @@ export class InteractionEngine {
     // operator has to be able to tell them apart. It is the one thing this log records
     // that no existing telemetry could: the AI operations buffer sees a successful model
     // call either way, since the throttle happens after it.
-    recordConversation({
+    this.noteConversation(msg, {
       at: this.now(),
-      groupId: msg.groupId,
       outcome: sent ? 'spoken' : 'rate-limited',
       latencyMs: this.now() - startedAt,
     });
-    return true;
+    return 'answered';
   }
 
   /**
@@ -7259,6 +7346,12 @@ export class InteractionEngine {
    * lines that MUST repeat - seven of them consent confirmations, whose silent loss is the
    * one failure this product cannot have (CCB-S3-023).
    */
+  /** The message in the words she could say back: with her name in it and without. */
+  private saidToHer(msg: CapturedMessage, s: InteractionSettings): readonly string[] {
+    const words = this.instructionOf(msg.text, s);
+    return asksForTheSameWords(words) ? [] : [msg.text, words];
+  }
+
   private async withFreshWords(
     groupId: number,
     attempt: () => Promise<string | null>,
@@ -7270,9 +7363,16 @@ export class InteractionEngine {
      * not change between the two askings. Observed live: three correct "18" answers in a row
      * thrown away for "I could not find my words". Same predicate as the hedge's.
      */
-    locked?: (text: string) => LockReason | null,
-  ): Promise<{ text: string | null; repeatedGaveUp: boolean }> {
+    locked: ((text: string) => LockReason | null) | undefined,
+    /**
+     * What she is answering (CCB-S6-057). She said a member's own sentence back to them, letter by
+     * letter, because this gate knew her replies and not the message. Empty where the same words
+     * are what was asked for.
+     */
+    said: readonly string[],
+  ): Promise<{ text: string | null; gaveUp: 'repeated' | 'echoed' | null }> {
     const priors = this.state.recentModelReplies(groupId);
+    let echoes = 0;
     // Locked, or fresh: either way this candidate ships. Checked on EVERY candidate, not
     // only the first, because a resample can land on a restated fact too.
     const ships = (text: string): boolean => {
@@ -7283,32 +7383,36 @@ export class InteractionEngine {
         );
         return true;
       }
+      if (isEcho(text, said)) {
+        echoes++;
+        return false;
+      }
       return !isNearDuplicate(text, priors);
     };
     let candidate = await attempt();
-    if (candidate === null) return { text: null, repeatedGaveUp: false };
+    if (candidate === null) return { text: null, gaveUp: null };
     for (let retry = 0; retry < REPETITION_RESAMPLES; retry++) {
-      if (ships(candidate)) return { text: candidate, repeatedGaveUp: false };
+      if (ships(candidate)) return { text: candidate, gaveUp: null };
       log.debug(
-        `Interaction: reply was a near-duplicate of a recent one in group ${String(groupId)}; ` +
+        `Interaction: reply was a near-duplicate of a recent one, or of the message it answers, in group ${String(groupId)}; ` +
           `resampling (${String(retry + 1)} of ${String(REPETITION_RESAMPLES)}).`,
       );
       const next = await attempt();
       // A model that stops answering mid-gate is a model failure, not a repetition: the
       // lane's own null path owns it and the count below stays honest.
-      if (next === null) return { text: null, repeatedGaveUp: false };
+      if (next === null) return { text: null, gaveUp: null };
       candidate = next;
     }
-    if (ships(candidate)) return { text: candidate, repeatedGaveUp: false };
+    if (ships(candidate)) return { text: candidate, gaveUp: null };
     // Every attempt landed on the same ground. Counted where the operator already looks
     // (the Diagnostics conversation log carries the 'repeated' outcome), and logged with
     // the group so a live report can be matched to it - never with the text, which is her
     // reply about a member's message.
     log.info(
       `Interaction: ${String(1 + REPETITION_RESAMPLES)} attempts all near-duplicated a recent ` +
-        `reply in group ${String(groupId)}; sending the deterministic line instead.`,
+        `reply or the message itself in group ${String(groupId)}; none of them was sent.`,
     );
-    return { text: null, repeatedGaveUp: true };
+    return { text: null, gaveUp: echoes > REPETITION_RESAMPLES ? 'echoed' : 'repeated' };
   }
 
   private async sendReply(

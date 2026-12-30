@@ -1266,8 +1266,8 @@ async function main(): Promise<void> {
     !weakUnknown.handled && weakUnknown.replies.length === 0,
   );
   check(
-    'and the near miss says why',
-    recentNearMisses(1)[0]?.reason === 'weak-signal-unknown',
+    'and the near miss says why: there was nothing she could send',
+    recentNearMisses(1)[0]?.reason === 'no-usable-answer',
     recentNearMisses(1)[0]?.reason,
   );
 
@@ -2245,15 +2245,23 @@ async function main(): Promise<void> {
     bareChat.replies[0]?.slice(0, 60) ?? '(silence)',
   );
 
-  // The guard still guards what it names: with the model mute, a WEAK address gets
-  // silence rather than a canned line aimed at something that may not have been for her.
+  // Somebody who ASKS her is never left standing (CCB-S6-057, D-324): this check used to
+  // demand the silence that briefing ended. The guard still covers what may not have been
+  // meant for her, which is the check beside it.
   coolDown();
   modelConversationReply = null;
   const bareMute = await say('Cinderella how are you?');
   check(
-    'RELAXED + bare name + model mute: silent, because the guard covers the fallback',
-    bareMute.replies.length === 0,
+    'RELAXED + bare name + a question + model mute: one honest line',
+    bareMute.replies.length === 1 && bareMute.replies[0]?.includes('could not find my words') === true,
     bareMute.replies[0]?.slice(0, 50) ?? '(silent)',
+  );
+  coolDown();
+  const remarkMute = await say('Cinderella is awake again.');
+  check(
+    'RELAXED + a remark about her + model mute: silent',
+    remarkMute.replies.length === 0,
+    remarkMute.replies[0]?.slice(0, 50) ?? '(silent)',
   );
 
   // And switching the guard off restores the honest line rather than silence.

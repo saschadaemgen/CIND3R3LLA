@@ -42,7 +42,9 @@ export type ConversationOutcome =
    * a model failing need opposite responses from an operator, and CCB-S3-023 says a
    * fallback that can mask a fault is counted where the admin can see the count.
    */
-  | 'repeated';
+  | 'repeated'
+  /** Every attempt said the member's own message back to them (CCB-S6-057). */
+  | 'echoed';
 
 export interface ConversationEvent {
   /** Epoch ms. */
@@ -65,6 +67,7 @@ export const CONVERSATION_OUTCOMES: Record<ConversationOutcome, string> = {
   'rate-limited': 'Model answered, but the reply limit dropped it',
   unavailable: 'Model could not speak; the guards decided what followed',
   repeated: 'Every attempt repeated a recent reply; the deterministic line went out instead',
+  echoed: "Every attempt said the member's own words back; the deterministic line went out, or nothing after a word that ends an exchange",
 };
 
 const buffer: ConversationEvent[] = [];
@@ -87,17 +90,19 @@ export function conversationSummary(): {
   unavailable: number;
   averageLatencyMs: number | null;
   repeated: number;
+  echoed: number;
 } {
   const spoken = buffer.filter((e) => e.outcome === 'spoken').length;
   const rateLimited = buffer.filter((e) => e.outcome === 'rate-limited').length;
   const unavailable = buffer.filter((e) => e.outcome === 'unavailable').length;
   const repeated = buffer.filter((e) => e.outcome === 'repeated').length;
+  const echoed = buffer.filter((e) => e.outcome === 'echoed').length;
   const averageLatencyMs =
     buffer.length === 0
       ? null
       : Math.round((buffer.reduce((sum, e) => sum + e.latencyMs, 0) / buffer.length) * 10) / 10;
 
-  return { total: buffer.length, spoken, rateLimited, unavailable, repeated, averageLatencyMs };
+  return { total: buffer.length, spoken, rateLimited, unavailable, repeated, echoed, averageLatencyMs };
 }
 
 /** Test hook — the harness asserts on a clean buffer. */

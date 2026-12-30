@@ -5160,3 +5160,18 @@ that stand in a public stream.
   `endShutting` finishes it at once before a new one is built about the same buttons, in the save bar and in a row. `slider` keeps the
   view as wide as what stands in it, also when the window gets another width.
 - **Checks.** `verify:favicon` (offline). `verify:adds-browser`, its part `bar` (`ADDS_ONLY=1440:bar`, also 1000 and 390), moving and not.
+
+## Her model is gone, and it is said (CCB-S6-057, D-324)
+
+- **`interaction/model-health.ts`**: `askModel` is the one way to a model, for sorting (`ollama-resolver.ts`), writing (`ollama-reply.ts`) and the small
+  model (`knowledge/embed.ts`). It holds the time limit, words the failure (`ModelSilentError` with a `reason`) and notes the outcome in
+  `modelHealth`. `away(snapshot)` is the outage of the chosen models, `outage(SMALL_MODEL)` that of the small one. `begin` and `beginOwn` are how a
+  question of the program's own gives way to a member's call.
+- **`interaction/model-watch.ts`**: one look every five seconds (`startModelWatch`, started last in `index.ts`). It asks again after a failure, makes the one
+  background check of the small model, and writes to the operator through `writeToOperator` (`consent/approval-notices.ts`).
+- **In the engine** `freeConversation` says what became of a try (`answered`, `model-silent`, `no-usable-answer`, `nothing-to-say`, `no-model-chosen`) and `converse` decides
+  what the member gets, with `spokenTo`. The reply request carries `onModelSilent` and `onModelOff`, because a missing answer alone does not say why.
+- **Limits of the small model:** 9 s and 5 s for a relevance check, 9 s for a question to the documents, two minutes for reading a document in.
+- **In the panel** `web/panel/live.ts` and `web/panel/attention.ts` read `modelHealth` and ask the server nothing. A form may carry `waits`: the words
+  that stand beside its button while the answer takes long.
+- **Checks.** `verify:model-gone` with a server of its own that lists models and starts none; `verify:live` for the menu.

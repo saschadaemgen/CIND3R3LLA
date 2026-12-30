@@ -20,7 +20,14 @@
 
 /** Why a message that looked like an address was ignored. */
 export type NearMissReason =
-  'forwarded' | 'weak-signal-unknown' | 'too-long' | 'strict-mode-no-greeting';
+  | 'forwarded'
+  | 'weak-signal-unknown'
+  | 'too-long'
+  | 'strict-mode-no-greeting'
+  /** She was meant, or may have been, and her model gave no answer at all (CCB-S6-057). */
+  | 'no-model'
+  /** Her model answered, and nothing of it could be sent. */
+  | 'no-usable-answer';
 
 export interface NearMiss {
   /** Epoch ms. */
@@ -43,7 +50,7 @@ export interface NearMiss {
   reason: NearMissReason;
   /** Truncated text, enough to recognise the message and no more. */
   excerpt: string;
-  /** The resolver's verdict, where one was reached. */
+  /** What the message was sorted as. Empty when nobody sorted it. */
   intent: string | undefined;
   confidence: number | undefined;
 }
@@ -60,6 +67,8 @@ export const NEAR_MISS_REASONS: Record<NearMissReason, string> = {
   'weak-signal-unknown': 'Not understood, and the address signal was weak (bare name)',
   'too-long': 'Too long to be a command, and no high-confidence intent',
   'strict-mode-no-greeting': 'Strict mode — a bare leading name needs a greeting',
+  'no-model': 'Her model did not answer',
+  'no-usable-answer': 'Her model answered, but nothing of it could be sent',
 };
 
 const buffer: NearMiss[] = [];

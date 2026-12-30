@@ -91,7 +91,10 @@ export const PERSONA_KEYS = [
   // CCB-S4-027 - the model was asked to talk and could not. NOT notUnderstood: saying
   // "I did not catch that" when the truth is "my words were not available" is a small
   // lie told to the member about which of them failed.
+  // Since CCB-S6-057 this is said when the model gave no answer AT ALL, at most once in ten
+  // minutes in one chat. `noWords` is the other case: it answered, and nothing of it could go out.
   'conversationUnavailable',
+  'noWords',
   // CCB-S4-033 - the moderation ladder reached its warning rung. Rides out with the
   // retort rather than as a second message, because two sends for one nickname is
   // noise. `{n}` and `{total}` are real numbers, not rhetoric: the ladder resolves to
@@ -297,6 +300,7 @@ export const PERSONA_CATEGORY: Record<PersonaKey, ReplyCategory> = {
   searchNoQuery: 'search',
   notUnderstood: 'notUnderstood',
   conversationUnavailable: 'conversation',
+  noWords: 'conversation',
   // Sent as part of the retort message, so it shares the retort's category. Classifying
   // it anywhere else would let one message belong to two categories.
   moderationWarning: 'nickname',
@@ -829,7 +833,8 @@ const PERSONA_EN: PersonaStrings = {
     '🕯️ I did not quite catch that. Did you wish to publish, to withdraw, or to know what I keep ' +
     'of yours?',
   conversationUnavailable:
-    '🕯️ I heard you, but I could not find my words just now. Ask me again in a moment.',
+    '🕯️ I heard you, but my head is out of reach right now. Please ask me again later.',
+  noWords: '🕯️ I heard you, but I could not find my words just now. Ask me again in a moment.',
   undo: '↩️ Undone. It is as if I never heard it.',
   undoNothing: '↩️ There is nothing recent of yours for me to undo.',
   undoNotRevocation:
@@ -1078,7 +1083,8 @@ const PERSONA_DE: PersonaStrings = {
     '🕯️ Das habe ich nicht ganz erfasst. Möchtest du veröffentlichen, widerrufen, oder wissen, ' +
     'was ich von dir bewahre?',
   conversationUnavailable:
-    '🕯️ Ich habe dich gehört, aber meine Worte waren gerade nicht da. Frag mich gleich noch einmal.',
+    '🕯️ Ich habe dich gehört, aber mein Kopf ist gerade nicht erreichbar. Frag mich bitte später noch einmal.',
+  noWords: '🕯️ Ich habe dich gehört, aber meine Worte waren gerade nicht da. Frag mich gleich noch einmal.',
   undo: '↩️ Rückgängig. Es ist, als hätte ich es nie gehört.',
   undoNothing: '↩️ Da ist nichts Jüngeres von dir, was ich rückgängig machen könnte.',
   undoNotRevocation:

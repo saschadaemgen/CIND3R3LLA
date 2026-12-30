@@ -613,17 +613,21 @@ async function main(): Promise<void> {
     !kbHit.sent.some((t) => /lost the words|could not look that up/i.test(t)),
   );
 
-  // A model failure with NO announcement stays silent, which is the pre-existing behaviour
-  // and is still correct: nothing was promised.
+  // A model failure with NO announcement: nothing was promised, so nothing is said about a
+  // lookup. A question still gets the line that says she has no answer (CCB-S6-057, D-324);
+  // it used to get silence. A remark about her gets nothing.
   const quietFail = await drive({
     text: 'Cinderella how are you today?',
     modelFails: true,
     verbosity: 1,
   });
   check(
-    'a failure with no holding line before it still stays silent',
-    !quietFail.announced && quietFail.sent.length === 0,
+    'a failure with no holding line before it says so once, and speaks of no lookup',
+    !quietFail.announced && quietFail.sent.length === 1 && /could not find my words/i.test(quietFail.sent[0] ?? ''),
+    quietFail.sent.join(' | '),
   );
+  const remarkFail = await drive({ text: 'Cinderella is awake again.', modelFails: true, verbosity: 1 });
+  check('  and a remark about her stays unanswered', remarkFail.sent.length === 0, remarkFail.sent.join(' | '));
 
   const archiveBroken = await drive({
     text: 'Cinderella search the archive for pancakes',

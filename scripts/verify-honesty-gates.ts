@@ -647,7 +647,7 @@ async function main(): Promise<void> {
   // it for the hedge, and `hedgeExempt` no longer exists to drift.
   check(
     'STRUCTURAL: one lock predicate, handed to the gate and used by the hedge',
-    /withFreshWords\(msg\.groupId, attempt, lockedBy\)/.test(engineSource) &&
+    /withFreshWords\(msg\.groupId, attempt, lockedBy, /.test(engineSource) &&
       /const exempt = spoken === null \? null : lockedBy\(spoken\)/.test(engineSource) &&
       !/hedgeExempt/.test(engineSource),
   );

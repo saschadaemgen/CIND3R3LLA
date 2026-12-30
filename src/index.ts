@@ -91,11 +91,12 @@ import { recitalSendPort } from './bot/recital-port.js';
 import { enqueueJob } from './queue/store.js';
 import { registerCapture } from './capture/handler.js';
 import { ApprovalChat } from './consent/approval-chat.js';
-import { NOTIFY_SETTING, runNotices, type NoticeChannel } from './consent/approval-notices.js';
+import { NOTIFY_SETTING, runNotices, writeToOperator, type NoticeChannel } from './consent/approval-notices.js';
+import { OUTAGE_SETTING, readTold, startModelWatch } from './interaction/model-watch.js';
 import { makeApprovalTransport } from './bot/approval-port.js';
 import { parseDirectText } from './bot/parse.js';
 import { formatOutbound } from './interaction/reply.js';
-import { setSetting } from './db/settings.js';
+import { getSetting, setSetting } from './db/settings.js';
 import { makePersistenceHooks } from './capture/persist.js';
 import { withBotCapture, type BotReplyMeta } from './capture/bot-message.js';
 import { checkPublishedMedia } from './media/pipeline.js';
@@ -116,6 +117,7 @@ import { InteractionEngine, type MusicOps } from './interaction/engine.js';
 import { talkLine } from './interaction/help.js';
 import type { SentRef } from './interaction/her-messages.js';
 import {
+  aiRuntimeSnapshot,
   AiRuntimeService,
   currentReplyModel,
   personalizeAiReply,
@@ -1060,7 +1062,8 @@ async function startCaptureWorker(
       // on its own SHORT timeout: this runs between a member's question and her answer, so
       // the ingest job's two-minute ceiling would be a bot that stopped talking. Measured
       // cost is ~120 ms warm and ~800 ms cold for a batch this size.
-      embed: new Embedder({ config: loadLocalAiConfig(), timeoutMs: 15_000 }),
+      // Since CCB-S6-057 the service names the limit of each try itself.
+      embed: new Embedder({ config: loadLocalAiConfig() }),
     });
     // ── WHAT SHE WAS GIVEN TO READ (CCB-S5-022, D-176) ────────────────────
     //
@@ -1073,7 +1076,8 @@ async function startCaptureWorker(
     // and the console is built before the bot starts.
     const knowledge = new KnowledgeService({
       db: getPool(),
-      embedder: new Embedder({ config: loadLocalAiConfig() }),
+      // A question has a member waiting behind it; a document that is read in does not.
+      embedder: new Embedder({ config: loadLocalAiConfig(), questionTimeoutMs: 9_000 }),
       settings: () => plugins.getKnowledge(),
       // A REAL transaction on a dedicated client. `db` above is the pool, where BEGIN and
       // COMMIT issued as separate queries land on different connections and protect nothing.
@@ -1496,6 +1500,34 @@ function startApprovalNotices(interaction: InteractionService): void {
   setInterval(() => void tick(), 15_000).unref();
 }
 
+/** Asks a model again that did not answer, and tells the operator (CCB-S6-057). */
+async function watchTheModel(localAi: LocalAiConfig, plugins: PluginService): Promise<void> {
+  const embedder = new Embedder({ config: localAi });
+  await startModelWatch({
+    chosen: () => aiRuntimeSnapshot(),
+    small: {
+      used: () =>
+        [...noticeChannels.keys()].some(
+          (id) => plugins.isEnabledFor(id, WEB_SEARCH_ID) || plugins.isEnabledFor(id, KNOWLEDGE_BASE_ID),
+        ),
+      ask: (texts, timeoutMs) => embedder.embedDocuments(texts, { own: true, timeoutMs }),
+    },
+    tell: (text) =>
+      writeToOperator(
+        {
+          db: getPool(),
+          channel: (id) => noticeChannels.get(id ?? -1),
+          saveTarget: (target) => setSetting(getPool(), NOTIFY_SETTING, target),
+        },
+        text,
+      ),
+    stored: {
+      read: async () => readTold(await getSetting(getPool(), OUTAGE_SETTING)),
+      write: (told) => setSetting(getPool(), OUTAGE_SETTING, told),
+    },
+  });
+}
+
 /** Each hosted bot's rooms, for the dashboard. Derived from the live room index. */
 function botSummaries(host: RuntimeHost): ReturnType<typeof botGroupSummaries> {
   return botGroupSummaries(
@@ -1789,6 +1821,13 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
     const message = err instanceof Error ? err.message : String(err);
     status.error(`Retention sweeper failed to start: ${message}`);
     log.error(`Retention sweeper failed to start: ${message}`);
+  }
+  try {
+    await watchTheModel(localAi, plugins);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    status.error(`The watch over her language model failed to start: ${message}`);
+    log.error(`The watch over her language model failed to start: ${message}`);
   }
 
   log.info('CIND3R3LLA is capturing to PostgreSQL (consent-gated). Press Ctrl+C to stop.');

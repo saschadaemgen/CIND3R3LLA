@@ -2348,3 +2348,9 @@ has the same problem in the other direction (it suggests video channels).
 - **Her "speaking to her" is known from her answer.** A word by name that she did not answer stands by itself.
 - **There is no order "oldest first"** in the stream. If it comes, conversations go in that order too.
 - **Not seen:** a real phone, Firefox and Safari, a screen reader.
+
+### After CCB-S6-057 (the model is gone)
+
+- **Why the small model hung on the first longer text after a start of the model server** is not proven. One background check and a second try stand in front of it.
+- **A model that answers slowly but in time** is no outage and is told to nobody. Telemetry shows how long replies take.
+- **Remarks about her are still answered while the model works**, and what she says instead of an echo is not chosen yet: CCB-S6-052.
