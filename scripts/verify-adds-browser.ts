@@ -83,9 +83,178 @@ async function main(): Promise<void> {
       b.close();
     }
   }
+  // Three widths, moving and not: `ADDS_ONLY=1440:bar` runs one of them.
+  for (const [width, height, mobile] of PART === undefined || PART === 'bar' ? ([[1440, 900, false], [1000, 800, false], [390, 844, true]] as const) : []) {
+    if (ONLY && ONLY !== String(width)) continue;
+    const b = await launch({ width, height, mobile, port: PORT + 1000 });
+    try {
+      await b.send('Page.navigate', { url: `http://127.0.0.1:${String(PORT)}/preview-login` }, b.page);
+      await sleep(1500);
+      for (const calm of [false, true]) await pressedAgain(b, width, height, mobile, calm);
+    } finally {
+      b.close();
+    }
+  }
   await app.close();
   console.log(failures === 0 ? '\nAdding in a browser: PASSED\n' : `\nAdding in a browser: ${String(failures)} FAILED\n`);
   process.exit(failures === 0 ? 0 : 1);
+}
+
+/**
+ * A question that is open while somebody goes on pressing (CCB-S6-062): one entry of the menu after
+ * another without an answer, "Stay" and an entry straight after it, and the same for a step that asks.
+ */
+async function pressedAgain(b: Browser, width: number, height: number, mobile: boolean, calm: boolean): Promise<void> {
+  const run = <T>(js: string): Promise<T> => b.run<T>(b.page, js);
+  const until = async (js: string, ms = 6000): Promise<boolean> => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) if (await run<boolean>(js).catch(() => false)) return true;
+    return false;
+  };
+  const go = async (path: string): Promise<void> => {
+    await b.send('Page.navigate', { url: `http://127.0.0.1:${String(PORT)}${path}` }, b.page);
+    await until(`location.pathname === ${JSON.stringify(path)} && document.readyState === 'complete' && document.querySelectorAll('.in').length === 0`);
+  };
+  const wide = (w: number) => b.send('Emulation.setDeviceMetricsOverride', { width: w, height, deviceScaleFactor: 1, mobile }, b.page);
+  await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference' }] }, b.page);
+  console.log(`\n${String(width)} pixels${calm ? ', without motion' : ''}: a question while somebody goes on pressing`);
+  const ENTRIES = ['/conversation/memory', '/character/book', '/publishing/consent', '/moderation/rules', '/system/bots'];
+  const HERE = '/character/personality';
+  const press = (path: string) => run(`document.querySelector('a.nv[href="${path}"]').click()`);
+  const change = async (n: number): Promise<void> => {
+    await run(`(() => { const e = document.querySelectorAll('main input[type=range]')[${String(n)}]; e.value = String(e.value === '9' ? 8 : Number(e.value) + 1); e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  };
+  interface Bar { boxes: number; words: string; names: string[]; whole: boolean; right: number; focus: string; old: string[]; oldWhole: boolean; off: string }
+  /**
+   * What stands in the bar, and whether each button can be seen whole inside what clips it. On a phone
+   * the answers stand in two rows: then it is their view that ends where the two buttons ended.
+   */
+  const bar = (): Promise<Bar> =>
+    run<Bar>(`(() => { const s = document.querySelector('[data-savebar]'), v = s.querySelector('.ask-v'); const c = v ? v.getBoundingClientRect() : { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
+      const seen = (x) => { const q = x.getBoundingClientRect(); return q.width > 30 && q.height > 30 && q.left >= c.left - 1 && q.right <= c.right + 1 && q.left >= 0 && q.right <= innerWidth + 1 && q.bottom <= innerHeight + 1 && getComputedStyle(x).visibility === 'visible'; };
+      const b = [...s.querySelectorAll('.ask-b button')], o = [...s.querySelectorAll('[data-save-discard], [data-save-go]')];
+      return { boxes: s.querySelectorAll('.ask').length, words: s.querySelector('[data-save-text]').textContent, names: b.map((x) => x.textContent), whole: b.length > 0 && b.every(seen), right: Math.round(new Set(b.map((x) => x.getBoundingClientRect().top)).size > 1 ? c.right : Math.max(...(b.length ? b : o).map((x) => x.getBoundingClientRect().right))),
+        focus: document.activeElement.textContent, old: o.map((x) => x.textContent), oldWhole: o.length === 2 && o.every(seen), off: JSON.stringify([c.left, c.right, ...b.map((x) => [Math.round(x.getBoundingClientRect().left), Math.round(x.getBoundingClientRect().right)])]) }; })()`);
+  const right = (x: Bar, n = 1): boolean =>
+    x.boxes === 1 && x.names.join() === 'Save and go,Leave without saving,Stay' && x.whole && x.focus === 'Stay' && x.words === (n === 1 ? '1 change is' : `${String(n)} changes are`) + ' not saved. Leave this page?';
+  const plain = (x: Bar): boolean => x.boxes === 0 && x.old.join() === 'Discard,Save changes' && x.oldWhole && /^\d+ unsaved changes?$/.test(x.words);
+  const settled = async (): Promise<Bar> => {
+    await sleep(420);
+    return bar();
+  };
+  const stay = () => run(`[...document.querySelectorAll('[data-savebar] .ask-b button')].find((x) => x.textContent === 'Stay').click()`);
+
+  await go(HERE);
+  await change(0);
+  await until(`document.querySelector('[data-savebar].on') !== null`);
+  await sleep(500);
+  const edge = (await bar()).right;
+  const ways: [string, number, number][] = [];
+  for (const n of [1, 2, 3, 5]) for (const gap of n === 1 ? [0] : [1000, 100]) ways.push([`${String(n)} pressed${n === 1 ? '' : `, ${String(gap)} ms apart`}`, n, gap]);
+  ways.push(['one pressed twice at once', 2, 0]);
+  for (const [name, n, gap] of ways) {
+    const wrong: string[] = [];
+    for (let i = 0; i < n; i++) {
+      if (i > 0 && gap > 0) await sleep(gap);
+      await press(gap === 0 ? (ENTRIES[0] as string) : (ENTRIES[i] as string));
+      if (gap === 1000) {
+        const x = await settled();
+        if (!right(x)) wrong.push(`after press ${String(i + 1)}: ${JSON.stringify(x)}`);
+      }
+    }
+    const x = await settled();
+    if (!right(x) || Math.abs(x.right - edge) > 1) wrong.push(`${String(edge)} ${JSON.stringify(x)}`);
+    check(`${name}: one question with its three answers, where the two buttons were`, wrong.length === 0, wrong[0]);
+    await stay().catch(() => undefined);
+    const y = await settled();
+    check('  "Stay", and the two buttons are there', plain(y) && Math.abs(y.right - edge) <= 1, JSON.stringify(y));
+    if (!plain(y)) {
+      // What follows is judged by itself and not by what this one left behind.
+      await run('window.onbeforeunload = null');
+      await go('/home').catch(() => undefined);
+      await go(HERE);
+      await change(0);
+      await sleep(600);
+    }
+  }
+  for (const gap of [50, 150, 400]) {
+    await press(ENTRIES[0] as string);
+    await settled();
+    await stay();
+    await sleep(gap);
+    await press(ENTRIES[1] as string);
+    const x = await settled();
+    check(`"Stay", and an entry ${String(gap)} ms later: it asks again, whole`, right(x) && Math.abs(x.right - edge) <= 1, JSON.stringify(x));
+    await stay().catch(() => undefined);
+    check('  and "Stay" again', plain(await settled()), JSON.stringify(await bar()));
+  }
+
+  await press(ENTRIES[0] as string);
+  await settled();
+  if (SHOTS) await b.shot(join(SHOTS, `${String(width)}-asks.png`));
+  await change(1);
+  check('another change while it asks: the number rises and it is still the question', right(await settled(), 2), JSON.stringify(await bar()));
+  await wide(width === 390 ? 340 : width - 260);
+  const narrow = await settled();
+  await wide(width);
+  const again = await settled();
+  check('made narrower and wider again, the answers stay whole', right(narrow, 2) && right(again, 2) && Math.abs(again.right - edge) <= 1, `${JSON.stringify(narrow)} ${JSON.stringify(again)}`);
+  await run(`document.querySelectorAll('main input[type=range]').forEach((e) => { if (e.dataset.initial !== e.value) { e.value = e.dataset.initial; e.dispatchEvent(new Event('input', { bubbles: true })); } })`);
+  check('everything put back while it asks: there is nothing to ask any more', await until(`document.querySelector('[data-savebar] .ask') === null && !document.querySelector('[data-savebar]').classList.contains('on')`, 2000), JSON.stringify(await bar()));
+
+  await change(0);
+  await sleep(500);
+  await press(ENTRIES[0] as string);
+  await sleep(100);
+  await press(ENTRIES[1] as string);
+  await settled();
+  await stay().catch(() => undefined);
+  await settled();
+  await run(`document.querySelector('[data-save-go]')?.click()`);
+  check('saving works afterwards', await until(`/^1 change saved$/.test(document.querySelector('[data-save-text]').textContent) && document.querySelector('[data-savebar]').dataset.dirty === '0'`, 3000));
+  for (const [what, name] of [['Leave without saving', '"Leave without saving"'], ['Save and go', '"Save and go"']] as const) {
+    await go(HERE);
+    await change(0);
+    await sleep(500);
+    for (const i of [0, 1, 2]) {
+      await press(ENTRIES[i] as string);
+      await sleep(100);
+    }
+    await settled();
+    await run(`[...document.querySelectorAll('[data-savebar] .ask-b button')].find((x) => x.textContent === ${JSON.stringify(what)})?.click()`);
+    check(`${name} leads to the entry pressed last`, await until(`location.pathname === ${JSON.stringify(ENTRIES[2])}`, 4000), await run<string>('location.pathname'));
+  }
+
+  // A step that asks first, pressed again while its question is just closing.
+  await go('/abilities/crypto-prices');
+  await run(`(() => { const x = document.querySelectorAll('main [data-ask]'); x[2].id = 'one'; x[3].id = 'other'; x[2].scrollIntoView({ block: 'center', behavior: 'instant' }); })()`);
+  interface Row { boxes: number; lines: number; asks: string; whole: boolean; focus: string; button: boolean }
+  const row = (id: string): Promise<Row> =>
+    run<Row>(`(() => { const e = document.getElementById('${id}'), tr = e.closest('tr'), l = tr.nextElementSibling, v = tr.querySelector('.ask-v'), c = v && v.getBoundingClientRect(), b = [...tr.querySelectorAll('.ask-b button')];
+      return { boxes: tr.querySelectorAll('.ask').length, lines: document.querySelectorAll('.ask-tr').length, asks: l && l.matches('.ask-tr') ? l.textContent : '', whole: b.length === 2 && b.every((x) => { const q = x.getBoundingClientRect(); return q.width > 30 && q.left >= c.left - 1 && q.right <= c.right + 1; }), focus: document.activeElement.textContent, button: e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 30 }; })()`);
+  const asksWell = (x: Row): boolean => x.boxes === 1 && x.lines === 1 && x.asks.includes('?') && x.whole && x.focus === 'Keep it';
+  for (const gap of [0, 60, 150, 400]) {
+    await run(`document.getElementById('one').click()`);
+    await sleep(420);
+    await b.key('Escape', 'Escape', 27);
+    if (gap > 0) await sleep(gap);
+    await run(`document.getElementById('one').click()`);
+    await sleep(420);
+    const x = await row('one');
+    await b.key('Escape', 'Escape', 27);
+    await sleep(420);
+    const y = await row('one');
+    check(`a step asked again ${String(gap)} ms after it was let go: one question, whole, and its button afterwards`, asksWell(x) && y.boxes === 0 && y.lines === 0 && y.button, `${JSON.stringify(x)} ${JSON.stringify(y)}`);
+  }
+  for (const id of ['one', 'other', 'one', 'other']) {
+    await run(`document.getElementById('${id}').click()`);
+    await sleep(100);
+  }
+  await sleep(420);
+  const [x, y] = [await row('other'), await row('one')];
+  check('two steps pressed in turn: the last one asks and the other one is as before', asksWell(x) && y.boxes === 0 && y.button, `${JSON.stringify(x)} ${JSON.stringify(y)}`);
+  // Chrome's own remark about a check that leaves a page with something unsaved and never touched it.
+  const said = b.errors.splice(0).filter((e) => !/never had a user gesture/.test(e));
+  check('the browser reported nothing', said.length === 0, said.join(' | '));
 }
 
 async function round(b: Browser, size: string): Promise<void> {

@@ -5148,3 +5148,15 @@ that stand in a public stream.
   `listChannelPublications` and `consentOverview` work out once what is public. The view itself was not touched: making its inner part
   not materialized was measured on the operator's data and brought nothing.
 - **Checks.** `verify:speed` (offline), `verify:speed-browser` in a real Chrome over a database of the real size, `measure:panel` for the table.
+
+## The mark in the tab, and a question that is open while somebody goes on pressing (CCB-S6-061, CCB-S6-062)
+
+- **The mark.** The operator's files lie in `assets/icons`; `scripts/copy-assets.mjs` copies the `.ico` and the PNG files as they are to `/assets/`.
+  `ICON_LINKS` in `web/tab-icon.ts` is put into every head: `web/html.ts`, `documentHead`, the full view, and the plain page of a failure. In
+  the demo the tab belongs to the frame around it, so `demo/build.ts` puts the same lines into `demo/shell/boot.js`. `/favicon.ico` gives the same
+  picture to whoever asks without having read a page. `icon.svg` is what they were made from and is not served.
+- **One question at a time** (`assets/panel.js`). While the save bar asks, `leaveFor` changes only where the answers lead (`leaving.to`), and a change made
+  meanwhile changes the number (`leaving.count`). A question that slides shut is on the list `shutting` until its buttons are back;
+  `endShutting` finishes it at once before a new one is built about the same buttons, in the save bar and in a row. `slider` keeps the
+  view as wide as what stands in it, also when the window gets another width.
+- **Checks.** `verify:favicon` (offline). `verify:adds-browser`, its part `bar` (`ADDS_ONLY=1440:bar`, also 1000 and 390), moving and not.

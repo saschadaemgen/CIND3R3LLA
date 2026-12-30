@@ -232,6 +232,64 @@
     return setTimeout(fn, reduced ? Math.min(ms, 60) : ms);
   }
 
+  /**
+   * The slide between a button and its answers. The view is as wide as what stands in it, and stays
+   * so when that gets another width: a narrower window lays the answers out anew (CCB-S6-062).
+   */
+  function slider(view, track, a, b) {
+    var open = false;
+    var wide = 0;
+    function lay() {
+      wide = (open ? b : a).offsetWidth;
+      view.style.width = wide + 'px';
+      track.style.transform = open ? 'translateX(' + (a.offsetLeft - b.offsetLeft) + 'px)' : '';
+    }
+    var sizes = new ResizeObserver(function () {
+      if ((open ? b : a).offsetWidth === wide) return;
+      // It follows the window at once and does not slide after it.
+      view.style.transition = track.style.transition = 'none';
+      lay();
+      void view.offsetWidth;
+      view.style.transition = track.style.transition = '';
+    });
+    sizes.observe(a);
+    sizes.observe(b);
+    return {
+      show: function (answers) {
+        open = answers;
+        lay();
+      },
+      end: function () {
+        sizes.disconnect();
+      },
+    };
+  }
+
+  /**
+   * Questions that are sliding shut. Their buttons go back to their place when that is over. A new
+   * question about one of these buttons ends it at once and completely, or it would be built inside
+   * the old one and go with it.
+   */
+  var shutting = [];
+  function shutSoon(holds, finish) {
+    var it = {
+      holds: holds,
+      end: function () {
+        if (shutting.indexOf(it) === -1) return;
+        shutting.splice(shutting.indexOf(it), 1);
+        clearTimeout(it.timer);
+        finish();
+      },
+    };
+    shutting.push(it);
+    it.timer = later(SLIDE, it.end);
+  }
+  function endShutting(what) {
+    shutting.slice().forEach(function (it) {
+      if (!what || it.holds(what)) it.end();
+    });
+  }
+
   /** For somebody who does not see the row change. */
   function announce(text) {
     if (!said) {
@@ -368,6 +426,7 @@
   function takeIn(text, url, did, sent) {
     if (!window.PanelTake || !window.PanelDid) return false;
     if (asking) asking.drop();
+    endShutting();
     var noted = window.PanelDid.note(did || {});
     if (!window.PanelTake.page(text, sent)) return false;
     history.replaceState(history.state, '', url.pathname + url.search);
@@ -461,6 +520,7 @@
     var form = button.form;
     if (!form || !form.reportValidity()) return;
     if (asking) asking.back(false);
+    endShutting(button);
 
     var question = button.getAttribute('data-ask').replace(/\{(\w+)\}/g, function (whole, name) {
       var el = form.elements.namedItem(name);
@@ -514,11 +574,9 @@
     var over = false;
     var timer = 0;
 
-    function fit(open) {
-      view.style.width = (open ? b : a).offsetWidth + 'px';
-      track.style.transform = open ? 'translateX(' + (a.offsetLeft - b.offsetLeft) + 'px)' : '';
-    }
+    var slide = slider(view, track, a, b);
     function unwrap() {
+      slide.end();
       if (!box.isConnected) return;
       box.before(button);
       box.remove();
@@ -532,18 +590,24 @@
       box.classList.remove('q');
       place.row.classList.remove('asking');
       button.inert = false;
-      fit(false);
+      slide.show(false);
       if (say) words(line, textNode(say), kind);
       else if (!place.own) {
         words(line, kept, '');
         line.askKept = null;
       } else words(line, [], '');
-      later(SLIDE, function () {
-        var had = focus || box.contains(document.activeElement);
-        unwrap();
-        if (!say && place.own) place.own.remove();
-        if (had) button.focus({ preventScroll: true });
-      });
+      // The row, or what is in it: another step of the same row uses the same line.
+      shutSoon(
+        function (other) {
+          return other === button || place.row.contains(other);
+        },
+        function () {
+          var had = focus || box.contains(document.activeElement);
+          unwrap();
+          if (!say && place.own) place.own.remove();
+          if (had) button.focus({ preventScroll: true });
+        },
+      );
       if (focus) button.focus({ preventScroll: true });
     }
     /** Gone at once: the page is about to become another one, and this is no part of it. */
@@ -571,7 +635,7 @@
     box.classList.add('q');
     place.row.classList.add('asking');
     button.inert = true;
-    fit(true);
+    slide.show(true);
     words(line, textNode(question), 'q');
     if (!line.id) line.id = 'ask-line-' + Math.round(began);
     no.setAttribute('aria-describedby', line.id);
@@ -768,6 +832,10 @@
       }
     });
     bar.dataset.dirty = String(dirty.length);
+    if (leaving) {
+      leaving.count(dirty.length);
+      return;
+    }
     if (dirty.length === 0) {
       if (!saving && !bar.dataset.note) bar.classList.remove('on');
       return;
@@ -861,7 +929,8 @@
 
   /** A line in the bar that goes by itself. A change made meanwhile takes its place. */
   function sayInBar(text, ms) {
-    if (!bar) return;
+    // A question that stands there is not talked over.
+    if (!bar || leaving) return;
     bar.dataset.note = '1';
     bar.classList.add('sv-note');
     showBar(text, '');
@@ -965,7 +1034,12 @@
       go();
       return;
     }
-    if (leaving) leaving.stay(false);
+    // It is asked already: only where it leads is another place now, and nothing is built anew.
+    if (leaving) {
+      leaving.to(go);
+      return;
+    }
+    endShutting(bar);
     var label = bar.querySelector('[data-save-text]');
     var buttons = [bar.querySelector('[data-save-discard]'), bar.querySelector('[data-save-go]')];
     var before = document.activeElement;
@@ -990,28 +1064,50 @@
       return x;
     };
     var over = false;
-    var fit = function (open) {
-      view.style.width = (open ? b : a).offsetWidth + 'px';
-      track.style.transform = open ? 'translateX(' + (a.offsetLeft - b.offsetLeft) + 'px)' : '';
+    var slide = slider(view, track, a, b);
+    var n = dirtyControls().length;
+    var asks = function () {
+      words(label, textNode((n === 1 ? '1 change is' : n + ' changes are') + ' not saved. Leave this page?'), 'q');
     };
     var stay = function (focus) {
       if (over) return;
       over = true;
       leaving = null;
       box.classList.remove('q');
-      fit(false);
+      slide.show(false);
       words(label, [document.createTextNode('')], '');
       refresh();
-      later(SLIDE, function () {
-        buttons.forEach(function (x) {
-          box.before(x);
-        });
-        box.remove();
-      });
+      shutSoon(
+        function (what) {
+          return what === bar;
+        },
+        function () {
+          slide.end();
+          buttons.forEach(function (x) {
+            box.before(x);
+          });
+          box.remove();
+        },
+      );
       if (focus && before && before.isConnected) before.focus({ preventScroll: true });
     };
-    leaving = { stay: stay };
-    var n = dirtyControls().length;
+    leaving = {
+      stay: stay,
+      /** Another entry was pressed. The words move once, so that it is seen that the press was heard. */
+      to: function (elsewhere) {
+        go = elsewhere;
+        if (!b.contains(document.activeElement)) before = document.activeElement;
+        asks();
+        no.focus({ preventScroll: true });
+      },
+      /** Something else was changed meanwhile, or put back. */
+      count: function (now) {
+        if (now === n) return;
+        n = now;
+        if (n === 0) stay(false);
+        else asks();
+      },
+    };
     make('Save and go', 'b1', function () {
       stay(false);
       void saveAll(go);
@@ -1028,8 +1124,8 @@
     view.style.width = a.offsetWidth + 'px';
     void view.offsetWidth;
     box.classList.add('q');
-    fit(true);
-    words(label, textNode((n === 1 ? '1 change is' : n + ' changes are') + ' not saved. Leave this page?'), 'q');
+    slide.show(true);
+    asks();
     if (!label.id) label.id = 'leave-line';
     no.setAttribute('aria-describedby', label.id);
     no.focus({ preventScroll: true });
