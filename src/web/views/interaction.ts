@@ -658,6 +658,7 @@ const REPLY_LANGUAGE_MODE_LABELS: Record<ReplyLanguageMode, string> = {
 const IGNORED_WHY: Record<NearMissReason, string> = {
   forwarded: 'Forwarded: shared content, not somebody speaking to her',
   'weak-signal-unknown': 'Not understood, and only her bare name pointed at her',
+  'about-her': 'Said about her and not to her: her name began the sentence, and it asked her nothing',
   'too-long': 'Too long for a command, and she was not sure enough what was asked',
   'strict-mode-no-greeting': 'A greeting must come first, and there was none',
   'no-model': 'Her model did not answer',

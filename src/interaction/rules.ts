@@ -498,7 +498,7 @@ const LEXICON: LexEntry[] = [
     // Addressed-only messages make the wide net safe: the lane's tail answers
     // per question since D-221 - a genre card, a listing, an honest miss -
     // and falls back to the locked overview only when nothing was named.
-    keywords: ['playlist', 'track', 'song', 'tune', 'audiobook', 'music', 'genre', 'genres'],
+    keywords: ['playlist', 'track', 'tracks', 'song', 'songs', 'tune', 'tunes', 'audiobook', 'music', 'genre', 'genres'],
   },
   {
     intent: 'MUSIC',
@@ -520,7 +520,7 @@ const LEXICON: LexEntry[] = [
       'mach die datei abspielbar',
       'spiel meine datei',
     ],
-    keywords: ['playlist', 'titel', 'lied', 'song', 'hoerbuch', 'musik', 'genre', 'genres'],
+    keywords: ['playlist', 'titel', 'lied', 'lieder', 'song', 'songs', 'hoerbuch', 'musik', 'genre', 'genres'],
   },
   {
     intent: 'PRICE',
@@ -1029,7 +1029,10 @@ function scoreOf(pattern: Pattern, m: Match): number {
  * their typo tolerance: two or more words in a row are not met by accident.
  */
 function misspeltPriceWord(pattern: Pattern, m: Match): boolean {
-  return pattern.intent === 'PRICE' && pattern.tokens.length === 1 && m.fuzzy;
+  if (!m.fuzzy || pattern.tokens.length !== 1) return false;
+  // And "June" is no slip of "tune", "died" none of "lied" (CCB-S6-052): a question about a square
+  // and about a death in the family were both answered with the music library.
+  return pattern.intent === 'PRICE' || (pattern.intent === 'MUSIC' && (pattern.tokens[0]?.length ?? 0) <= 6);
 }
 
 /** The intents that change what is public. Never answered as anything else. */

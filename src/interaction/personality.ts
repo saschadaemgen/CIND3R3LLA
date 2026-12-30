@@ -899,6 +899,7 @@ export function dialledPromptInputs(
     hasCounted: false,
     goesByReply: false,
     arrivedLate: false,
+    askedForUnknownName: false,
     askedHerLife: false,
     askedMadeUp: false,
     askedWhatSheIs: false,

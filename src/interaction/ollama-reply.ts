@@ -292,6 +292,8 @@ export interface AiReplyRequest {
   counted?: readonly string[] | undefined;
   /** What of the truth about herself or her last answer is wanted (CCB-S6-052). */
   truth?: TruthAsked | null | undefined;
+  /** Somebody is asked about by a name that wrote nothing she can see (CCB-S6-052). */
+  askedForUnknownName?: boolean | undefined;
   /** For a doubted answer: where it came from, as a sentence of the application's. */
   claimCameFrom?: string | undefined;
   /** This bot is spoken to by a reply or its name, and by nothing else (CCB-S6-050). */
@@ -695,6 +697,7 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
     hasCounted: (request.counted?.length ?? 0) > 0,
     goesByReply: request.goesByReply === true,
     arrivedLate: (request.lateBy ?? '') !== '',
+    askedForUnknownName: request.askedForUnknownName === true,
     askedHerLife: request.truth === 'life',
     askedMadeUp: request.truth === 'made-up',
     askedWhatSheIs: request.truth === 'what-she-is',
@@ -722,6 +725,7 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
     countedFacts: (request.counted ?? []).join(' '),
     lateBy: request.lateBy ?? '',
     claimCameFrom: request.claimCameFrom ?? '',
+    memoryMinutes: String(request.historyWindowMinutes ?? 0),
     // What she may honestly say she can see. The COUNT is what was actually supplied after
     // every limit bound, not the configured maximum, because telling her she can see twenty
     // when she was handed four is the same class of false statement D-140 removed.

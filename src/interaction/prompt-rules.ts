@@ -113,6 +113,7 @@ export const PROMPT_RULE_CONDITIONS = [
   'asked-made-up',
   'asked-what-she-is',
   'asked-her-claim',
+  'asked-unknown-name',
 ] as const;
 export type PromptRuleCondition = (typeof PROMPT_RULE_CONDITIONS)[number];
 
@@ -229,6 +230,7 @@ export interface PromptRuleContext {
   goesByReply: boolean;
   arrivedLate: boolean;
   /** What of the truth is wanted, read by the program (CCB-S6-052). */
+  askedForUnknownName: boolean;
   askedHerLife: boolean;
   askedMadeUp: boolean;
   askedWhatSheIs: boolean;
@@ -265,6 +267,7 @@ export const NOTHING_IN_SCOPE: Readonly<PromptRuleContext> = Object.freeze({
   hasCounted: false,
   goesByReply: false,
   arrivedLate: false,
+  askedForUnknownName: false,
   askedHerLife: false,
   askedMadeUp: false,
   askedWhatSheIs: false,
@@ -363,6 +366,8 @@ export function conditionHolds(
       return context.goesByReply;
     case 'arrived-late':
       return context.arrivedLate;
+    case 'asked-unknown-name':
+      return context.askedForUnknownName;
     case 'asked-her-life':
       return context.askedHerLife;
     case 'asked-made-up':

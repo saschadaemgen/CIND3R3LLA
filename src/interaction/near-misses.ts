@@ -23,6 +23,8 @@ export type NearMissReason =
   | 'forwarded'
   | 'weak-signal-unknown'
   | 'too-long'
+  /** Her name began a sentence about her (CCB-S6-052). */
+  | 'about-her'
   | 'strict-mode-no-greeting'
   /** She was meant, or may have been, and her model gave no answer at all (CCB-S6-057). */
   | 'no-model'
@@ -65,6 +67,7 @@ export const NEAR_MISS_EXCERPT = 140;
 export const NEAR_MISS_REASONS: Record<NearMissReason, string> = {
   forwarded: 'Forwarded message — shared content, not someone speaking to her',
   'weak-signal-unknown': 'Not understood, and the address signal was weak (bare name)',
+  'about-her': 'Said about her and not to her',
   'too-long': 'Too long to be a command, and no high-confidence intent',
   'strict-mode-no-greeting': 'Strict mode — a bare leading name needs a greeting',
   'no-model': 'Her model did not answer',

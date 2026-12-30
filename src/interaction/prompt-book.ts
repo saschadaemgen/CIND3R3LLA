@@ -98,6 +98,7 @@ const EVERYTHING_IN_SCOPE: PromptRuleContext = {
   hasCounted: true,
   goesByReply: true,
   arrivedLate: true,
+  askedForUnknownName: true,
   askedHerLife: true,
   askedMadeUp: true,
   askedWhatSheIs: true,

@@ -9,6 +9,7 @@
  * for everything that is not plainly a question about the time. PURE but for the zone tables.
  */
 
+import { numberWords } from './confidence.js';
 import type { Counted } from './counting.js';
 import { fold } from './text.js';
 
@@ -135,6 +136,198 @@ const clockIn = (at: Date, zone: string, lang: Lang): { h24: string; h12: string
   h12: new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit', hour12: true }).format(at).replace(/\u202f/g, ' '),
   day: new Intl.DateTimeFormat(lang === 'de' ? 'de-DE' : 'en-GB', { timeZone: zone, weekday: 'long' }).format(at),
 });
+
+/* ── Between two places (CCB-S6-052) ──────────────────────────────────────── */
+
+export type { Place as TimePlace };
+
+/**
+ * THE DEFECT. "How many hours ahead of Berlin is that?" was answered with 7 for Tokyo in winter,
+ * which is the summer value: it came from the model and not from the clock. So a difference and
+ * "what time is it there when it is nine here" are worked out like the time itself, for the day
+ * it is asked on or the season that is named.
+ */
+const minutesAhead = (at: Date, zone: string): number => {
+  const m = /GMT(?:([+-])(\d{2}):(\d{2}))?/u.exec(offsetAt(at, zone));
+  return m?.[1] === undefined ? 0 : (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]));
+};
+
+const BEFORE_A_PLACE = String.raw`(?:in|at|between|and|or|of|than|from|to|is|are|vs|versus|behind|im|zwischen|und|oder|als|von|nach|zu|vor|hinter|ist|liegt|gegen(?:ü|ue)ber|f(?:ü|ue)r|for)`;
+/** Every place named in a text, in the order they stand there. */
+export function placesIn(text: string, at: Date, language: string): Place[] {
+  const lang: Lang = language.toLowerCase().startsWith('de') ? 'de' : 'en';
+  const words = [...text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}.'’-]*/gu)].map((m) => m[0].replace(/[.'’-]+$/u, ''));
+  const found: Place[] = [];
+  for (let i = 0; i < words.length; i++) {
+    if (i > 0 && !new RegExp(`^${BEFORE_A_PLACE}$`, 'iu').test(words[i - 1] ?? '') && !/^\p{Lu}/u.test(words[i] ?? '')) continue;
+    for (let n = 3; n >= 1; n--) {
+      const phrase = words.slice(i, i + n).join(' ');
+      if (words.length < i + n) continue;
+      // "is", "us" and "la" are words as well.
+      if (phrase.length <= 3 && !/^\p{Lu}{2,3}$/u.test(phrase)) continue;
+      const here = placesOf(phrase, at, lang);
+      if (here === null) continue;
+      if (!found.some((p) => p.zone === here[0]?.zone && p.label === here[0].label)) found.push(here[0] as Place);
+      i += n - 1;
+      break;
+    }
+  }
+  return found;
+}
+
+const DIFFERENCE = new RegExp(
+  [
+    String.raw`\b(?:how\s+(?:many\s+hours|much|far)|what)\b.{0,60}\b(?:ahead|behind|apart|difference|in\s+front|later|earlier)\b`,
+    String.raw`\btime\s+(?:zone\s+)?difference\b|\bhours?\s+(?:ahead|behind|apart)\b`,
+    String.raw`\bwie\s*viele?\s+stunden\b.{0,60}\b(?:vor|hinter|voraus|zur(?:ü|ue)ck|unterschied|auseinander|weiter|sp(?:ä|ae)ter|fr(?:ü|ue)her)\b`,
+    String.raw`\bzeit(?:unterschied|verschiebung|differenz)\b|\bstunden\s+(?:unterschied|voraus)\b`,
+  ].join('|'),
+  'iu',
+);
+const NOT_BETWEEN_PLACES = /\b(?:until|till|ago|since|sleep|last|take|takes|need|bis|her|seit|dauert|brauch\p{L}*|schlaf\p{L}*|train|flight|zug|flug)\b/iu;
+
+const HOUR_WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, noon: 12, midday: 12, midnight: 0,
+  ein: 1, eins: 1, zwei: 2, drei: 3, vier: 4, 'fünf': 5, fuenf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, 'zwölf': 12, zwoelf: 12, mittag: 12, mitternacht: 0,
+};
+const HOUR = `(?:\\d{1,2}(?:[:.]\\d{2})?|${Object.keys(HOUR_WORDS).join('|')})`;
+const AT_WHAT_TIME = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(half\s+past\s+|halb\s+|quarter\s+past\s+|viertel\s+nach\s+|quarter\s+to\s+|viertel\s+vor\s+)?(${HOUR})(?![\p{L}\p{N}])(?:\s*(?:o'?clock|uhr)(?:\s+(\d{2}))?)?\s*(a\.?m\.?|p\.?m\.?|in\s+the\s+(?:early\s+)?(?:morning|afternoon|evening)|at\s+night|morgens|vormittags|fr(?:ü|ue)h|mittags|nachmittags|abends|nachts|am\s+(?:morgen|vormittag|nachmittag|abend)|in\s+der\s+(?:nacht|fr(?:ü|ue)h))?`,
+  'iu',
+);
+
+/** Hours and minutes as they were said, or null. `open` says that it may as well be the evening. */
+function timeSaid(text: string): { h: number; m: number; open: boolean } | null {
+  const t = AT_WHAT_TIME.exec(text);
+  if (t === null) return null;
+  const [, part = '', hour = '', late, when = ''] = t;
+  const [hh = '', mm] = hour.toLowerCase().split(/[:.]/);
+  let h = HOUR_WORDS[hh] ?? Number(hh);
+  let m = Number(mm ?? late ?? '0');
+  if (!Number.isFinite(h) || h > 24 || m > 59) return null;
+  const named = /^(?:noon|midday|midnight|mittag|mitternacht)$/iu.test(hh);
+  const evening = /p\.?m|afternoon|evening|night|nachmittag|abend|nacht/iu.test(when);
+  const morning = /a\.?m|morning|morgen|vormittag|fr(?:ü|ue)h/iu.test(when);
+  const atNight = /night|nacht/iu.test(when);
+  if (evening && h < 12 && !(atNight && h < 5)) h += 12;
+  if (morning && h === 12) h = 0;
+  if (/half\s+past/iu.test(part)) m = 30;
+  if (/quarter\s+past|viertel\s+nach/iu.test(part)) m = 15;
+  if (/halb/iu.test(part)) { h -= 1; m = 30; }
+  if (/quarter\s+to|viertel\s+vor/iu.test(part)) { h -= 1; m = 45; }
+  return { h: ((h % 24) + 24) % 24, m, open: !named && when === '' && !evening && !morning && mm === undefined && h >= 1 && h <= 11 };
+}
+
+const WHAT_TIME = /\b(?:what\s+(?:is\s+the\s+)?time|what's\s+the\s+time|what\s+hour|how\s+late|wie\s+sp(?:ä|ae)t|wie\s*viel\s+uhr|welche\s+(?:uhr)?zeit|was\s+ist\s+(?:die|dann)\s+(?:uhr)?zeit)\b/iu;
+const WHEN_IT_IS = /\b(?:when|if|wenn|falls)\s+(?:it(?:'s|’s|\s+is)|es)\s+(.+)$/iu;
+const WHICH_DAY = /\b(?:is\s+(?:it|that)|it(?:'s|’s)|ist\s+(?:es|das)(?:\s+dort|\s+da)?|ist\s+(?:dort|da))\s+(?:\p{L}+\s+){0,2}?(?:already\s+|still\s+|schon\s+|noch\s+)?(?:tomorrow|yesterday|the\s+next\s+day|morgen|gestern|heute)\b(?=\s*(?:there|here|already|dort|da|in\b|[?!.,]|$))|\b(?:what|which)\s+day\s+is\s+it\s+(?:there|in)\b|\bwelcher\s+(?:wochen)?tag\s+ist\s+(?:es\s+)?(?:dort|da|in)\b/iu;
+
+/** Might this be a question for {@link betweenPlaces}? Asked before the place spoken of is looked for. */
+export const mayBeBetweenPlaces = (text: string): boolean =>
+  DIFFERENCE.test(text) || WHICH_DAY.test(text) || (WHEN_IT_IS.test(text) && WHAT_TIME.test(text));
+
+/** The moment at which the clock of a zone shows this, on the day it is there now. */
+function momentAt(at: Date, zone: string, h: number, m: number): Date {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+  const asUtc = Date.parse(`${day}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`);
+  const once = new Date(asUtc - minutesAhead(new Date(asUtc), zone) * 60_000);
+  return new Date(asUtc - minutesAhead(once, zone) * 60_000);
+}
+const dayNumber = (at: Date, zone: string): number =>
+  Math.round(Date.parse(`${new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)}T00:00:00Z`) / 86_400_000);
+
+/**
+ * How far two places are apart, or what the clock shows in one when it shows something in the
+ * other; null for everything else. `there` is the place just spoken of.
+ */
+export function betweenPlaces(
+  text: string,
+  clock: { at: Date; timeZone: string },
+  language: string,
+  there: readonly Place[] = [],
+): (Counted & { place?: Place }) | null {
+  const t = text.trim().replace(/\s+/g, ' ');
+  if (t === '' || t.length > 200) return null;
+  const lang: Lang = language.toLowerCase().startsWith('de') ? 'de' : 'en';
+  const de = lang === 'de';
+  const home: Place = { label: clock.timeZone.split('/').pop()?.replace(/_/g, ' ') ?? clock.timeZone, zone: clock.timeZone };
+  const year = new Intl.DateTimeFormat('en-CA', { timeZone: clock.timeZone, year: 'numeric' }).format(clock.at);
+  const season = /\b(?:in|im)\s+(?:the\s+)?(summer|sommer|winter)\b/iu.exec(t)?.[1]?.toLowerCase();
+  const at = season === undefined ? clock.at : new Date(`${year}-${season === 'winter' ? '01' : '07'}-15T12:00:00Z`);
+
+  // "What time is it in Tokyo when it is nine in the evening here?"
+  const cond = WHEN_IT_IS.exec(t);
+  if (cond !== null && WHAT_TIME.test(t)) {
+    const said = timeSaid(cond[1] ?? '');
+    if (said === null) return null;
+    const asked = placesIn(t.slice(0, cond.index), at, lang)[0] ?? placesIn(t.slice(cond.index + cond[0].length), at, lang)[0];
+    const inCond = placesIn(cond[1] ?? '', at, lang)[0];
+    const dort = /\b(?:there|dort|da)\b/iu;
+    const from = inCond ?? (dort.test(cond[1] ?? '') ? there[0] : undefined) ?? home;
+    const here = /\b(?:here|hier|(?:bei|for|at)\s+(?:mir|uns|me|us|my\s+place))\b/iu.test(t.slice(0, cond.index)) || /\b(?:hier|bei\s+(?:mir|uns))\b\s*\?*$/iu.test(t);
+    const to = asked ?? (here || (from.zone === there[0]?.zone && from !== home) ? home : there[0]);
+    if (to === undefined || to.zone === from.zone) return null;
+    const one = (h: number): { fact: string; h24: string; h12: string; from24: string; from12: string } => {
+      const moment = momentAt(at, from.zone, h, said.m);
+      const a = clockIn(moment, from.zone, lang);
+      const b = clockIn(moment, to.zone, lang);
+      const days = dayNumber(moment, to.zone) - dayNumber(moment, from.zone);
+      const day = days === 0 ? '' : days > 0 ? (de ? ' am nächsten Tag' : ' on the next day') : de ? ' am Tag davor' : ' on the day before';
+      return {
+        fact: de ? `Wenn es in ${from.label} ${a.h24} Uhr ist, ist es in ${to.label} ${b.h24} Uhr${day}.` : `When it is ${a.h24} (${a.h12}) in ${from.label}, it is ${b.h24} (${b.h12}) in ${to.label}${day}.`,
+        h24: b.h24, h12: b.h12, from24: a.h24, from12: a.h12,
+      };
+    };
+    const first = one(said.h);
+    // English says "nine" for both; German goes on to 24.
+    const second = said.open && !de ? one(said.h + 12) : null;
+    const spell = (x: { h24: string; h12: string }): string[] => [
+      x.h24, x.h24.replace(/^0/, ''), x.h12, x.h12.replace(' ', ''), x.h12.toLowerCase(), x.h12.toLowerCase().replace(' ', ''), x.h12.replace(' AM', ' a.m.').replace(' PM', ' p.m.'),
+      ...(x.h24.endsWith(':00') ? [`${String(Number(x.h24.slice(0, 2)))} Uhr`, x.h12.replace(':00', ''), x.h12.replace(':00', '').toLowerCase(), x.h12.replace(':00 ', '').toLowerCase(), ...numberWords(Number(x.h12.split(':')[0]))] : []),
+    ];
+    const both = second === null ? [first] : [first, second];
+    return {
+      facts: both.map((x) => x.fact), mustCarry: both.map(spell), plain: both.map((x) => x.fact).join(' '), place: to,
+      also: both.flatMap((x) => [x.h24, x.h12, x.from24, x.from12]),
+    };
+  }
+
+  // "How many hours ahead of Berlin is that?"
+  if (DIFFERENCE.test(t) && !NOT_BETWEEN_PLACES.test(t)) {
+    const named = placesIn(t, at, lang);
+    const [a, b] = named;
+    const from = b !== undefined ? a : there[0] !== undefined && there[0].zone !== a?.zone ? there[0] : a;
+    const to = b ?? (from === a ? home : a) ?? home;
+    if (from === undefined || from.zone === to.zone) return null;
+    const minutes = minutesAhead(at, from.zone) - minutesAhead(at, to.zone);
+    const hours = Math.floor(Math.abs(minutes) / 60);
+    const rest = Math.abs(minutes) % 60;
+    const n = `${String(hours)}${rest === 0 ? '' : `:${String(rest).padStart(2, '0')}`}`;
+    const when = season === undefined ? '' : de ? ` Das gilt im ${season === 'winter' ? 'Winter' : 'Sommer'}.` : ` That holds in ${season === 'winter' ? 'winter' : 'summer'}.`;
+    const fact = minutes === 0
+      ? de ? `${from.label} und ${to.label} haben dieselbe Uhrzeit.` : `${from.label} and ${to.label} have the same time.`
+      : de
+        ? `${from.label} ist ${to.label} ${n} ${n === '1' ? 'Stunde' : 'Stunden'} ${minutes > 0 ? 'voraus' : 'hinterher'}.`
+        : `${from.label} is ${n} ${n === '1' ? 'hour' : 'hours'} ${minutes > 0 ? 'ahead of' : 'behind'} ${to.label}.`;
+    const half = rest === 30 ? [`${String(hours)}.5`, `${String(hours)},5`, `${String(hours)} and a half`, `${String(hours)}½`, 'halb', 'half'] : [];
+    return {
+      facts: [`${fact}${when}`], plain: `${fact}${when}`, place: from,
+      mustCarry: minutes === 0 ? [['same', 'dieselbe', 'gleiche', 'gleich', 'no difference', 'keinen', 'kein']] : [[n, ...(rest === 0 ? numberWords(hours) : []), ...half]],
+      also: half,
+    };
+  }
+
+  // "Is it already tomorrow there?"
+  if (WHICH_DAY.test(t)) {
+    const to = placesIn(t, at, lang)[0] ?? (/\b(?:there|dort|da|that|das)\b/iu.test(t) ? there[0] : undefined);
+    if (to === undefined || to.zone === home.zone) return null;
+    const a = clockIn(clock.at, to.zone, lang);
+    const b = clockIn(clock.at, home.zone, lang);
+    const fact = de ? `In ${to.label} ist es ${a.day}, ${a.h24} Uhr, und in ${home.label} ${b.day}.` : `In ${to.label} it is ${a.day}, ${a.h24} (${a.h12}), and in ${home.label} it is ${b.day}.`;
+    return { facts: [fact], mustCarry: [[a.day]], plain: fact, also: [a.h12, a.h24], place: to };
+  }
+  return null;
+}
 
 /** Did she just tell somebody the time? Then "and Tokyo?" is about that. */
 export const saidTheTime = (text: string): boolean => /(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)/u.test(text);

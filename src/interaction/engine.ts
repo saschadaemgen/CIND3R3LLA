@@ -69,6 +69,8 @@ import {
   carriesTheName,
   nameToFind,
   namedThing,
+  sameQuestionAbout,
+  somebodyAskedAbout,
   type NamedThing,
 } from './resolver.js';
 import { ConversationState, readingAllowanceMs } from './state.js';
@@ -147,7 +149,7 @@ import {
 import { lookupBrief, shouldAnnounce, type LookupKind, namesDestination } from './lookup-announcement.js';
 import { attributionForUsed, hasRetrievableContent } from '../knowledge/retrieval.js';
 import { REPETITION_RESAMPLES, REPETITION_WINDOW, asksForTheSameWords, isEcho, isNearDuplicate } from './repetition.js';
-import { endsTheExchange, spokenTo } from './spoken-to.js';
+import { endsTheExchange, isTalkAboutHer, spokenTo } from './spoken-to.js';
 import { ModelSilentError } from './model-health.js';
 import {
   claimFromMemory,
@@ -185,7 +187,7 @@ import { offersLookup, takesTheOffer, withoutLookupOffer } from './lookup-offer.
 import { plainLetters } from './spelling.js';
 import { asksAboutPrivacy, isPrivacyAnswer, privacyAnswer, privacyLine, withPrivacyLine } from './legal-pages.js';
 import { asksToRepeat, asksWhy, isBareNo, isBareRefusal, isPlainLine, plainLine } from './plain-answers.js';
-import { saidTheTime, tellTheTime } from './world-time.js';
+import { betweenPlaces, mayBeBetweenPlaces, placesIn, saidTheTime, tellTheTime, type TimePlace } from './world-time.js';
 import { UNKNOWN_TONGUE, asksForATongue, nameOfTongue, saysNothingOfItsTongue } from './tongues.js';
 import { admitsIt, claimsALife, truthAsked, type TruthAsked } from './truth.js';
 import { recordSelfClaim } from './self-claim-log.js';
@@ -1937,6 +1939,21 @@ export class InteractionEngine {
       ? s.confidenceThreshold
       : Math.max(s.confidenceThreshold, IMPLICIT_MIN_CONFIDENCE);
 
+    // ── TALK ABOUT HER GETS NO ANSWER (CCB-S6-052) ───────────────────────
+    //
+    // "Cinderella was moved to a new machine last night. ..." begins with her name and asks her
+    // nothing. The operator decided that she says nothing to it. Not over a consent word: that one
+    // still has its question.
+    if (
+      forced === undefined &&
+      how === 'name' &&
+      !mentionsConsent(instruction) &&
+      isTalkAboutHer({ text: msg.text, instruction, greeted: this.greets(msg, s), reply: msg.quotedFromBot === true })
+    ) {
+      this.noteNearMiss(msg, s, now, 'about-her', instruction, undefined);
+      return false;
+    }
+
     let result = forced !== undefined
       ? ({ intent: forced, confidence: 1, slots: {}, lang } as Awaited<ReturnType<typeof resolveIntent>>)
       : await resolveIntent(instruction, {
@@ -2116,11 +2133,15 @@ export class InteractionEngine {
         msg.quotedText !== undefined
           ? msg.quotedFromBot && saidTheTime(msg.quotedText)
           : (this.timeTopic.get(topicKey) ?? 0) > now;
-      const time = tellTheTime(instruction, clock, lang, onTheTime);
-      if (time !== null) {
-        this.timeTopic.set(topicKey, now + SELF_TOPIC_MS);
-        return this.answerCounted(msg, s, lang, time);
+      // How far two places are apart, and what the clock shows in one when it is nine in the other
+      // (CCB-S6-052). First: "what time is it in Tokyo when it is 9 here" names no place "Tokyo when".
+      if (mayBeBetweenPlaces(instruction)) {
+        const there = await this.placeSpokenOf(msg, s, topicKey, clock.at, lang, now);
+        const between = betweenPlaces(instruction, clock, lang, there);
+        if (between !== null) return this.answerTheTime(msg, s, lang, between, between.place === undefined ? there : [between.place], topicKey, now);
       }
+      const time = tellTheTime(instruction, clock, lang, onTheTime);
+      if (time !== null) return this.answerTheTime(msg, s, lang, time, placesIn(instruction, clock.at, lang), topicKey, now);
       // One thing said a hundred times (D-307). Asked of the text, so the number and the wording
       // do not matter, and the model is not asked to be strict.
       if (asksToRepeat(instruction)) {
@@ -2509,7 +2530,14 @@ export class InteractionEngine {
         // the same question and was answered from memory, wrongly. `namedThing` reads it.
         // For the shapes added there the operator's documents come first, when they name the
         // thing; "what is X" goes straight to the web as before.
-        named =
+        //
+        // ── "AND X?" GOES THE WAY OF THE QUESTION BEFORE IT (CCB-S6-052) ──
+        //
+        // And a first name nobody knows is not looked up: on the web it is a figure in a novel.
+        const again = await this.sameQuestion(msg, s, instruction, now);
+        if (again !== null) named = namedThing(again);
+        else if (await this.asksAboutSomebody(msg, s, instruction)) named = null;
+        else named =
           // A question about her rules or her Book is conversation (D-150), and this route
           // went round that: "what is the book of eli?" was searched on the web (CCB-S6-003).
           !this.aboutHerRules(msg, now, true) &&
@@ -2523,8 +2551,9 @@ export class InteractionEngine {
           const inDocuments = !named.plain && (await this.documentsName(instruction, named.terms));
           log.info('Interaction: asked about a named thing', {
             route: inDocuments ? 'documents first' : 'web',
-            shape: named.plain ? 'plain' : 'wider',
+            shape: again !== null ? 'and another' : named.plain ? 'plain' : 'wider',
           });
+          this.lastThing.set(`${String(msg.groupId)}:${msg.senderMemberId}`, { asked: named.query, until: now + SELF_TOPIC_MS });
           if (!inDocuments) {
             return await this.answerLookup(msg, s, lang, { query: named.query }, instruction);
           }
@@ -4855,6 +4884,33 @@ export class InteractionEngine {
     );
   }
 
+  /** What this member last asked about by name, in full: "and X?" after "and Y?" (CCB-S6-052). */
+  private readonly lastThing = new Map<string, { asked: string; until: number }>();
+
+  private async sameQuestion(msg: CapturedMessage, s: InteractionSettings, instruction: string, now: number): Promise<string | null> {
+    const last = this.lastThing.get(`${String(msg.groupId)}:${msg.senderMemberId}`);
+    const recent = last !== undefined && last.until > now ? last.asked : null;
+    if (msg.quotedText !== undefined && !msg.quotedFromBot) return null;
+    const before = msg.quotedFromBot ? ((await this.askedBefore(msg, s))?.asked ?? '') : (recent ?? '');
+    if (before === '') return null;
+    return sameQuestionAbout(before, instruction) ?? (recent !== null && sameQuestionAbout(recent, before) !== null ? sameQuestionAbout(recent, instruction) : null);
+  }
+
+  /** Is somebody asked about who may be a member here, by a name that has written nothing she can see? */
+  private readonly unknownNames = new Set<string>();
+  private async asksAboutSomebody(msg: CapturedMessage, s: InteractionSettings, instruction: string): Promise<boolean> {
+    const name = somebodyAskedAbout(instruction);
+    if (name === null || (await this.documentsName(instruction, normTokens(name)))) return false;
+    const seen = await this.recentHistory(msg, s);
+    const parts = normTokens(name);
+    const wrote = seen.some((e) => !e.fromBot && parts.every((p) => normTokens(e.displayName).includes(p)));
+    if (!wrote) {
+      if (this.unknownNames.size > 500) this.unknownNames.clear();
+      this.unknownNames.add(`${String(msg.groupId)}:${String(msg.itemId)}`);
+    }
+    return true;
+  }
+
   /**
    * What the question names, or null. A member of this room is not a thing: "who is Bob" is a
    * question about somebody who is reading along, and their name is not sent to a search.
@@ -4925,6 +4981,43 @@ export class InteractionEngine {
 
   /** She just told this member a time, until when (CCB-S6-041). */
   private readonly timeTopic = new Map<string, number>();
+  /** The place a time of hers was about, by member and by the message it stands in (CCB-S6-052). */
+  private readonly timePlace = new Map<string, readonly TimePlace[]>();
+
+  /** The place "there" means: that of the message replied to, or of the last time she told. */
+  private async placeSpokenOf(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    topicKey: string,
+    at: Date,
+    lang: string,
+    now: number,
+  ): Promise<readonly TimePlace[]> {
+    if (msg.quotedText === undefined) return (this.timeTopic.get(topicKey) ?? 0) > now ? (this.timePlace.get(topicKey) ?? []) : [];
+    if (!msg.quotedFromBot) return placesIn(msg.quotedText, at, lang);
+    const kept = msg.quoted?.itemId === undefined ? undefined : this.timePlace.get(`${String(msg.groupId)}#${String(msg.quoted.itemId)}`);
+    if (kept !== undefined) return kept;
+    const asked = placesIn((await this.askedBefore(msg, s))?.asked ?? '', at, lang);
+    return asked.length > 0 ? asked : placesIn(msg.quotedText, at, lang).filter((p) => p.zone !== this.timeZone);
+  }
+
+  private async answerTheTime(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    lang: string,
+    time: Counted,
+    places: readonly TimePlace[],
+    topicKey: string,
+    now: number,
+  ): Promise<boolean> {
+    if (this.timePlace.size > 500) this.timePlace.clear();
+    this.timeTopic.set(topicKey, now + SELF_TOPIC_MS);
+    this.timePlace.set(topicKey, places);
+    const done = await this.answerCounted(msg, s, lang, time);
+    const said = this.her.last(msg.groupId);
+    if (said?.itemId !== undefined && said.memberId === msg.senderMemberId) this.timePlace.set(`${String(msg.groupId)}#${String(said.itemId)}`, places);
+    return done;
+  }
 
   /** Is this one of the lines that say the model gave her nothing? */
   private saidSheHadNoWords(s: InteractionSettings, said: string): boolean {
@@ -6829,6 +6922,7 @@ export class InteractionEngine {
               kind: 'conversation',
               lang: this.speaks(msg, s, lang),
               ...(truth !== null ? { truth, claimCameFrom: this.whereItCameFrom(msg, s) } : {}),
+              askedForUnknownName: this.unknownNames.has(`${String(msg.groupId)}:${String(msg.itemId)}`),
               memberMessage: msg.text,
               // No draft, deliberately. See the note above.
               deterministicDraft: '',

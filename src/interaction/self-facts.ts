@@ -111,7 +111,10 @@ const WHERE_SHE_RUNS = new RegExp(
   '\\bwhere\\b.{0,12}\\b(?:are|do|does)\\s+(?:you|u)\\b.{0,12}\\b(?:run|running|hosted|host|located|deployed)\\b' +
     '|\\bwhat\\b.{0,8}\\b(?:are|do)\\s+(?:you|u)\\b.{0,8}\\b(?:run|running|hosted)\\s+on\\b' +
     '|\\b(?:are|do)\\s+(?:you|u)\\b.{0,12}\\b(?:self-?hosted|cloud-?hosted|run(?:ning)?\\s+locally|hosted\\s+locally)\\b' +
-    '|\\bwo\\s+(?:l(?:ä|ae)ufst|bist|wirst)\\s+du\\b(?:.{0,12}\\b(?:gehostet|betrieben)\\b)?' +
+    '|\\bwo\\s+l(?:ä|ae)ufst\\s+du\\b' +
+    // "Wo bist du zur Schule gegangen?" is not about a server (CCB-S6-052): nothing may follow.
+    '|\\bwo\\s+bist\\s+du\\b(?=\\s*(?:(?:denn|eigentlich|gerade|jetzt|genau|überhaupt|ueberhaupt|zu\\s?hause)\\s*)*[?!.]*$)' +
+    '|\\bwo\\s+(?:bist|wirst)\\s+du\\b.{0,16}\\b(?:gehostet|betrieben|installiert)\\b' +
     '|\\b(?:worauf|auf\\s+was)\\s+l(?:ä|ae)ufst\\s+du\\b' +
     '|\\bl(?:ä|ae)ufst\\s+du\\s+lokal\\b',
   'iu',
@@ -521,6 +524,12 @@ const WEATHER =
 
 const ASKS_A_PRICE = /\b(?:how\s+much\s+(?:is|are)|wie\s*viel\s+(?:ist|sind)|price|cost|costs|kostet|kosten|preis|kurs)\b|\b(?:weather|wetter)\s+(?:is\s+)?(?:worth|wert)\b/iu;
 
+/** Said without a question mark, it has to open like a question or a request (CCB-S6-052). */
+const WANTS_THE_WEATHER =
+  /^(?:(?:hey|hi|ok|okay|so|and|und|also|please|bitte)[\s,]+)*(?:(?:the\s+)?(?:weather|forecast)|(?:das\s+)?wetter(?:vorhersage|bericht)?|what|how|is|will|does|wie|was|wird|ist|regnet|schneit|tell|give|show|check|get|sag|gib|zeig|schau|nenn)(?![\p{L}\p{N}])/iu;
+/** "The weather here is awful", "it has been raining for three days": nobody asked anything. */
+const TELLS_OF_THE_WEATHER = /^(?:the\s+|das\s+)?(?:weather|wetter)\s+(?:\p{L}+\s+){0,2}?(?:is|was|has|sucks|seems|looks|ist|war|wird|macht|spielt|nervt|hat)(?![\p{L}\p{N}])/iu;
+
 /**
  * A question about the weather. She has no weather feature, and production sent one to
  * the price lookup three times: "Weather in every country" has the shape of a currency
@@ -532,7 +541,7 @@ export function asksAboutWeather(text: string): boolean {
   // "What is the price of WEATHER?" and "$WEATHER" ask about a coin by that name
   // (CCB-S6-026). Whether there is one is for the price lookup to say, and it asks first.
   if (ASKS_A_PRICE.test(t) || declaredCoins(t).length > 0) return false;
-  return WEATHER.test(t);
+  return WEATHER.test(t) && (/[?？]/u.test(t) || (WANTS_THE_WEATHER.test(t) && !TELLS_OF_THE_WEATHER.test(t)));
 }
 
 /* ── Composing the answers ────────────────────────────────────────────────── */

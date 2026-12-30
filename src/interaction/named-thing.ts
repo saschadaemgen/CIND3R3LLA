@@ -186,6 +186,51 @@ const refersToHer = (s: string): boolean => normTokens(s).some((t) => SELF_REFER
 /** The subject of a plain definition or factual question, for its terms. */
 const PLAIN_SUBJECT = new RegExp(`${LEAD}(?:[\\p{L}']+\\s+){1,4}?(?:is|are|was|were|did|does|do|ist|sind|war|waren|wurde|wurden|hat)\\s+${ART}(.+?)\\??$`, 'iu');
 
+/**
+ * "And Hawking radiation?" after a question about a thing is the same question about another one
+ * (CCB-S6-052). It was answered from memory while the first had been looked up. Returns the whole
+ * question, or null: "and why?", "and you?" and "and then?" name nothing.
+ */
+const AND_ANOTHER = new RegExp(
+  String.raw`^(?:(?:ok|okay|so|well|also|na)[\s,]+)?(?:(?:and|und|or|oder)\s+)?(?:(?:what|how)\s+about\s+|was\s+ist\s+(?:dann\s+)?mit\s+|wie\s+(?:ist|sieht)\s+es\s+(?:dann\s+)?mit\s+|(?<=(?:and|und|or|oder)\s))${ART}(.+?)(?:\s+then|\s+dann)?\s*[?!.]*$`,
+  'iu',
+);
+export function sameQuestionAbout(before: string, text: string): string | null {
+  const other = AND_ANOTHER.exec(text.trim().replace(/\s+/g, ' '))?.[1]?.trim() ?? '';
+  const words = normTokens(other);
+  if (words.length === 0 || words.length > 6) return null;
+  if (words.some((w) => SELF_REFERENCE.has(w) || POSSESSIVE_SUBJECT.has(w))) return null;
+  if (new RegExp(`^${QUESTION_WORD}$`, 'iu').test(words[0] ?? '') || /^(?:in|im|at|on|for|if|then|now|that|this|it|so|dann|wenn|das|dies|es|jetzt|nun|for|für|bei|you|me|i|ich|du|he|she|they|er|sie|wir|we|yes|no|ja|nein|not|nicht)$/iu.test(words[0] ?? '')) return null;
+  const named = namedThing(before);
+  if (named === null) return null;
+  const at = named.query.toLowerCase().lastIndexOf(named.subject.toLowerCase());
+  return at < 0 ? null : `${named.query.slice(0, at)}${other}${named.query.slice(at + named.subject.length)}`.trim();
+}
+
+const ABOUT_SOMEBODY = new RegExp(
+  String.raw`^(?:(?:hey|hi|ok|okay|so|and|well|und|also|na)[\s,]+)*(?:who(?:'s|\s+is)|what\s+do\s+you\s+(?:know|think)\s+(?:about|of)|what\s+can\s+you\s+tell\s+(?:me|us)\s+about|(?:do\s+you\s+)?(?:know|remember)|tell\s+(?:me|us)\s+(?:something\s+|more\s+)?about|have\s+you\s+heard\s+of|wer\s+ist|was\s+wei(?:ß|ss)t\s+du\s+(?:über|ueber|von)|kennst\s+du|erz(?:ä|ae)hl\p{L}*\s+(?:mir\s+|uns\s+)?(?:etwas\s+|was\s+|mehr\s+)?(?:über|ueber|von))\s+(?:eigentlich\s+|denn\s+|actually\s+)?(\p{Lu}[\p{L}'’-]{1,30})(?:\s+(\p{Lu}[\p{L}'’-]{1,30}))?(?=\s*(?:[?!.,;]|$|and\b|und\b|again\b|here\b|hier\b|eigentlich\b|nochmal\b))`,
+  'u',
+);
+/** Talk of this room: then even a whole name is somebody here and not somebody in a book. */
+const OF_THIS_ROOM = /\b(?:(?:two|both) of you|you two|did (?:he|she|they|you) (?:say|write|talk)|talk(?:ed)? about|said|wrote|last (?:week|time)|in (?:here|this (?:group|chat))|member|ihr (?:beide|zwei)|geredet|gesprochen|geschrieben|gesagt|letzte (?:woche|mal)|letztes mal|in (?:dieser|der) gruppe|hier|mitglied)\b/iu;
+
+/**
+ * Who is asked about by a name that may be a member's, or null (CCB-S6-052). Searched on the web,
+ * a member's first name came back as a figure from a novel. One name alone says too little for a
+ * search; "who WAS Einstein" is about somebody gone and stays a question about the world.
+ */
+export function somebodyAskedAbout(text: string): string | null {
+  const t = text.trim().replace(/\s+/g, ' ');
+  const m = ABOUT_SOMEBODY.exec(t.charAt(0).toLowerCase() + t.slice(1));
+  if (m === null) return null;
+  const [, first = '', last] = m;
+  if (last !== undefined && !OF_THIS_ROOM.test(t)) return null;
+  if (looksLikeAName(first) || NOT_A_NAME.has(first.toLowerCase()) || SELF_SUBJECTS.has(first.toLowerCase())) return null;
+  // "What do you know about Tor" asks about a thing as well as about somebody; "who is" does not.
+  if (!/^(?:\P{L}*(?:hey|hi|ok|okay|so|and|well|und|also|na)[\s,]+)*(?:who|wer)(?![\p{L}\p{N}])/iu.test(t) && !OF_THIS_ROOM.test(t)) return null;
+  return last === undefined ? first : `${first} ${last}`;
+}
+
 export function namedThing(text: string): NamedThing | null {
   const whole = text.trim().replace(/\s+/g, ' ');
   if (whole === '') return null;

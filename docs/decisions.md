@@ -355,6 +355,23 @@ This has gone wrong twice.
 ---
 ---
 
+### D-327 - A question goes the way it was meant
+
+**Status: IMPLEMENTED** (CCB-S6-052, migration 108). Changes D-131 (what is said to her), D-234 and D-290 (what is looked up), D-307 (the clock).
+
+- **Talk about her gets no answer.** Her name and a verb in the third person begin a sentence about her, unless it is a question, speaks to her with "you" or
+  "du" in its first sentence, or replies to her. The operator decided it. Not over a word about publishing, whose question stays. Shown under Ignored messages.
+- **"And X?" is the question before it, about X**, and goes the same way. A question that named nothing leaves it to the talk, as before.
+- **A first name nobody knows is not looked up.** On the web it was a figure from a novel. She is told that nobody of that name has written in the minutes she
+  can see. "Who was", a whole name and a thing are still searched.
+- **Between two places the program reckons**: how far apart, what the clock shows in one when it is nine in the other, whether it is tomorrow there; for the
+  day it is, or for the season that is named. The place of the last answer is kept with the message it stands in.
+- **"June" is no slip of "tune" and "died" none of "lied".** A keyword of music with up to six letters has to be written right. A question about a square and one
+  about a death had ended in the music library.
+- **Rain is no question, and "wo bist du zur Schule gegangen" none about a server.**
+
+---
+
 ### D-326 - The truth about herself is handed to her and read back
 
 **Status: IMPLEMENTED** (CCB-S6-052, migration 106). Builds on D-140, D-183 and D-305. She told of a school and stayed with it when she was asked to be honest. The laws
