@@ -24,6 +24,7 @@ import {
 } from '../../plugins/channel-bridge/store.js';
 import {
   listChannelPublications,
+  type ChannelPublicationView,
   setChannelPublication,
 } from '../../plugins/channel-bridge/publication.js';
 import { refuseMapping, refusalText } from '../../plugins/channel-bridge/loop.js';
@@ -80,10 +81,12 @@ export async function channelChoices(
   bridgeOnFor: (botProfileId: number) => boolean,
   /** Only what this bot holds. */
   onlyBot?: number,
+  /** Read already, where two lists are made for one page. */
+  read: Promise<ChannelPublicationView[]> = listChannelPublications(db),
 ): Promise<ChannelChoice[]> {
   const [bridged, publications, mappings, waiting] = await Promise.all([
     listBridgeChannels(db, onlyBot),
-    listChannelPublications(db),
+    read,
     listBridgeMappings(db),
     db.query<{ channel_key: string; n: number; older: number }>(
       `SELECT c.channel_key, count(DISTINCT coalesce(p.shared_msg_id, p.id::text))::int AS n,

@@ -2213,3 +2213,13 @@ under the same rules as the others: nothing for a group of fewer than five, no i
   the posts had never been, byte for byte.
 - **`data-up` names public posts of the same page or stream and nothing else.** `quoted_shared_id`, the core's id of a message, is read on the server only.
 - **The live check answers about named posts through the same gate** as the list, with the visitor's filters and the stream's selection.
+
+## The page inside the answer to a step, and the server's times (CCB-S6-059, D-323)
+
+- **The page in an answer goes through the same door as any page.** It is asked for inside the server with the cookies of the request, so the
+  session, the address list and every header hold for it. It is drawn only after the session, the CSRF token and the passkey were
+  checked for the step itself, only for the page the step was pressed on, and never for a step that was refused.
+- **The panel's policy is unchanged.** What is taken over is parsed as a document that runs no script, and a page that needs a script the open
+  one does not have is loaded anew.
+- **`Server-Timing` is sent to signed-in operators only**, never on a public page or the sign-in page. The table on Telemetry holds routes as the code
+  names them, a duration and a number of questions. No address, no visitor, no content, one day, in memory.

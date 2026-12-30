@@ -45,16 +45,20 @@ interface Adds {
   sound?: boolean;
   /** Presses on the way to the last button. */
   steps?: number;
+  /** Its page is loaded anew: a bot's setup lays out its steps from the beginning. */
+  anew?: boolean;
+  /** It is there already the second time: nothing on the page is new, and the bar says what was done. */
+  once?: boolean;
 }
 const ADDS: Adds[] = [
   { name: 'a stream', page: '/publishing/streams', fill: { name: 'Garden Gate' }, shows: 'Garden Gate' },
   { name: 'a track', page: '/abilities/music', fill: { title: 'Morning Bells' }, shows: 'Morning Bells', sound: true },
   { name: 'a playlist', page: '/abilities/music/playlists', fill: { name: 'Rainy Sunday' }, shows: 'Rainy Sunday', refused: { fill: { name: '*' }, says: /already exists/ } },
-  { name: 'a playlist given to a bot', page: '/abilities/music/assignments', fill: { botProfileId: '*other', playlistId: '*first' }, shows: 'SupportDesk' },
-  { name: 'a document', page: '/abilities/knowledge', fill: { title: 'Opening hours', documentText: 'The shed is open from nine to five.' }, shows: 'Opening hours', refused: { fill: { title: 'Nothing in it', documentText: '' }, says: /No document text arrived/ } },
+  { name: 'a playlist given to a bot', page: '/abilities/music/assignments', fill: { botProfileId: '*other', playlistId: '*first' }, shows: 'SupportDesk', once: true },
+  { name: 'a document', page: '/abilities/knowledge', fill: { title: 'Opening hours', documentText: 'The shed is open from nine to five' }, shows: 'Opening hours', refused: { fill: { title: 'Nothing in it', documentText: '' }, says: /No document text arrived/ } },
   { name: 'a coin', page: '/abilities/crypto-prices', fill: { symbol: 'ZETA', displayName: 'Zeta Garden', providerIds: 'coingecko=zeta' }, shows: 'Zeta Garden' },
   { name: 'a law', page: '/character/book', fill: { text: 'Say which day it is when somebody asks for the opening hours.', id: 'ceiling.zz-hours' }, shows: 'ceiling.zz-hours', refused: { fill: { text: 'No family.', id: 'nowhere.at-all' }, says: /./ } },
-  { name: 'a bot', page: '/system/bots', fill: { displayName: 'Gardener', wakeWord: 'Gardener', slug: 'gardener' }, shows: 'Gardener', steps: 3 },
+  { name: 'a bot', page: '/system/bots', fill: { displayName: 'Gardener', wakeWord: 'Gardener', slug: 'gardener' }, shows: 'Gardener', steps: 3, anew: true },
 ];
 
 /** Half a second of silence, as a file somebody would choose. */
@@ -166,6 +170,9 @@ async function round(b: Browser, size: string): Promise<void> {
       const { nodeId } = (await b.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.fs.on [data-mus-files]' }, b.page)) as { nodeId: number };
       await b.send('DOM.setFileInputFiles', { nodeId, files: [soundFile()] }, b.page);
       await run(`(() => { document.querySelector('.fs.on details').open = true; })()`);
+      // It slides open and pushes the button down: what is pressed has to stand still.
+      await until(`document.getAnimations().every((x) => !/grid-template-rows/.test(x.transitionProperty ?? ''))`);
+      await sleep(400);
     }
     await fill(Object.fromEntries(Object.entries(a.fill).map(([k, v]) => [k, own(v)])));
     for (let i = 0; i < (a.steps ?? 0); i++) {
@@ -175,13 +182,19 @@ async function round(b: Browser, size: string): Promise<void> {
     }
     await run('window.__before = 1; window.__lit = []');
     await press(LAST);
-    const read = await until(`window.__before === undefined && document.readyState === 'complete'`);
+    if (a.once && size === 'phone' && !ONLY) {
+      check('  nothing new came of it, and the bar says so', await until(`document.querySelector('[data-savebar].on') !== null && document.querySelector('[data-save-text]').textContent.length > 3`));
+      await until(`document.querySelector('.fs.on') === null`);
+      continue;
+    }
     const lit = await until(`(window.__lit ?? []).length > 0`, 5000);
     await shot(`${a.name.replace(/ /g, '-')}-3-added`);
     const was = await run<{ text: string; top: number; bottom: number; high: number }[]>('window.__lit ?? []');
     const it = was.find((x) => x.text.includes(a.shows.slice(0, -1)));
-    check('  what was added lights up', read && lit && it !== undefined, `${String(read)} ${JSON.stringify(was).slice(0, 300)}`);
-    check('  and is in sight', it !== undefined && it.top >= 60 && Math.min(it.bottom, it.top + 60) <= it.high, JSON.stringify(it));
+    // Taken over in place (CCB-S6-059): the page is the one it was, unless it has to be.
+    const same = (await run<number | undefined>('window.__before')) === 1 || a.anew === true;
+    check('  what was added lights up, and the page was not loaded anew', lit && same && it !== undefined, `${String(same)} ${JSON.stringify(was).slice(0, 300)}`);
+    check('  and is in sight', it !== undefined && it.top >= 60 && Math.min(it.bottom, it.top + 60) <= it.high, JSON.stringify(was).slice(0, 480));
     const word = await run<string>(`(() => { const s = [...document.querySelectorAll('main .said:not(.said-bad)')].filter((x) => { const r = x.getBoundingClientRect(); return r.height > 0 && r.top > 60 && r.bottom < innerHeight; }); return s.map((x) => x.textContent).join('|'); })()`);
     check('  with the word about it beside it', word !== '', 'nothing is said');
   }
@@ -192,9 +205,8 @@ async function round(b: Browser, size: string): Promise<void> {
   const LOCK = `#${await run<string>(`document.querySelector('main tr:last-child form button.bt-s').closest('tr').id`)} form button.bt-s`;
   await run(`document.querySelector('${LOCK}').scrollIntoView({ block: 'center', behavior: 'instant' })`);
   const before = await run<{ y: number; row: string; top: number }>(`(() => { const r = document.querySelector('${LOCK}').closest('tr'); return { y: scrollY, row: r.id, top: Math.round(r.getBoundingClientRect().top) }; })()`);
-  await run('window.__before = 1');
+  await run('window.__before = 1; window.__lit = []');
   await press(LOCK);
-  await until(`window.__before === undefined && document.readyState === 'complete'`);
   await until(`(window.__lit ?? []).length > 0`, 3000);
   const after = await run<{ top: number; word: string }>(`(() => { const r = document.getElementById('${before.row}'); return { top: Math.round(r.getBoundingClientRect().top), word: r.nextElementSibling?.querySelector('.said')?.textContent ?? '' }; })()`);
   check('the page stands where it was pressed', Math.abs(after.top - before.top) <= 2, JSON.stringify([before, after]));
@@ -245,7 +257,7 @@ async function round(b: Browser, size: string): Promise<void> {
   await sleep(700);
   await run('window.__before = 1; window.__lit = []');
   await press('[data-save-go]');
-  check('a saved setting lights up in its row', (await until(`window.__before === undefined && (window.__lit ?? []).length > 0`)) && (await until(`document.querySelector('.chg.kept')?.textContent === 'saved'`, 2000)));
+  check('a saved setting lights up in its row', (await until(`window.__before === 1 && (window.__lit ?? []).length > 0`)) && (await until(`document.querySelector('.chg.kept')?.textContent === 'saved'`, 2000)));
 
   if (size === 'desktop') {
     console.log('\n   With a passkey asked for');

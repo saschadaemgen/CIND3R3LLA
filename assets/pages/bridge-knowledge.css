@@ -76,7 +76,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   border-bottom: 1px solid var(--rule);
   scroll-margin-top: 80px;
-  transition: background-color 700ms;
+  transition: background-color var(--mv);
 }
 .ch.asking {
   background: color-mix(in srgb, var(--red) 7%, transparent);
@@ -116,7 +116,7 @@
   margin-top: 6px;
   border-radius: 50%;
   background: var(--line);
-  transition: background-color 700ms;
+  transition: background-color var(--mv);
 }
 .ch-ok .ch-s > i {
   background: #4ade9e;
@@ -207,7 +207,7 @@
   z-index: 1;
   border-color: var(--ac);
   clip-path: inset(0 0 100% 0);
-  transition: clip-path 900ms var(--ez);
+  transition: clip-path var(--mv) var(--ez);
 }
 .gr:has(input[name='on']:checked)::after,
 .gr:has(~ .gr input[name='on']:checked) > .thru::after {
@@ -391,8 +391,8 @@
   background: #4ade9e;
   animation: none;
   transition:
-    background-color 600ms,
-    width 700ms;
+    background-color var(--mv),
+    width var(--mv);
 }
 .link.off .wire {
   height: 0;

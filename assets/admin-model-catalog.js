@@ -10,7 +10,7 @@
 
   const search = document.querySelector('[data-model-search]');
   const roleFilter = document.querySelector('[data-model-role-filter]');
-  const items = Array.from(document.querySelectorAll('[data-model-item]'));
+  let items = Array.from(document.querySelectorAll('[data-model-item]'));
   const empty = document.querySelector('[data-model-empty]');
   const count = document.querySelector('[data-model-visible-count]');
 
@@ -42,4 +42,9 @@
 
   search?.addEventListener('input', applyFilters);
   roleFilter?.addEventListener('change', applyFilters);
+  // The list may be another one after a step, and what does not fit stays hidden.
+  document.addEventListener('panel:taken', () => {
+    items = Array.from(document.querySelectorAll('[data-model-item]'));
+    applyFilters();
+  });
 })();

@@ -179,9 +179,9 @@ async function main(): Promise<void> {
     /step\.inert = stepIndex !== index;/.test(client),
   );
   check(
-    'the slide is the one motion of the panel, 560 ms on its curve',
+    'the slide is the one motion of the panel, 260 ms on its curve',
     /\.js \.wz-on \.wzt \{\s*transition: transform var\(--mv\) var\(--ez\);/.test(css) &&
-      /--mv: 560ms;/.test(panelCss) &&
+      /--mv: 260ms;/.test(panelCss) &&
       /--ez: cubic-bezier\(0\.32, 0\.72, 0, 1\);/.test(panelCss),
   );
   check(

@@ -107,8 +107,40 @@ export function askPage(
 
 /* ── the answer to the script ─────────────────────────────────────────────── */
 
-/** The header the panel's script sends with a confirmed step, to be told instead of led somewhere. */
+/**
+ * The header the panel's script sends with a step, to be told instead of led somewhere. It holds the
+ * path of the page the step was pressed on, or `1` where only the outcome is wanted.
+ */
 export const ASK_HEADER = 'x-panel-ask';
+/** Whether the panel's script sent this, and wants to be told. The only place that asks. */
+export const byScript = (req: { headers: Record<string, unknown> }): boolean => typeof req.headers[ASK_HEADER] === 'string';
+/** The outcome, where the answer itself is the page as it is now (CCB-S6-059). */
+export const ANSWER_HEADER = 'x-panel-answer';
+/** A web server in front holds the head of an answer in a few kilobytes. More words than this go into the body. */
+const MOST_IN_HEAD = 2000;
+
+export interface Outcome {
+  to: string;
+  refused: string | null;
+  said: string | null;
+}
+
+/** The outcome for the head of an answer, or null where it is too long for one. */
+export function inHead(o: Outcome): string | null {
+  const text = encodeURIComponent(JSON.stringify(o));
+  return text.length <= MOST_IN_HEAD ? text : null;
+}
+
+/** What a page says about the step that led to it. The script says it beside the step instead. */
+const SAID = ['saved', 'ok', 'notice', 'note', 'error', 'problem'];
+
+/** The page a step leads to, without what it would say about the step. Null when it is another page than `path`. */
+export function samePage(to: string, path: unknown): string | null {
+  const u = new URL(to, 'http://panel');
+  if (typeof path !== 'string' || !path.startsWith('/') || u.pathname !== path) return null;
+  for (const name of SAID) u.searchParams.delete(name);
+  return u.pathname + u.search;
+}
 const CODE = /^[\w.:-]{1,64}$/;
 
 /**

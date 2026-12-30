@@ -69,10 +69,14 @@ export function backupProblem(backup: BackupStatusResult, now: number): string |
  */
 export async function waitingPages(db: Queryable, backupStatusPath: string | undefined, now = Date.now()): Promise<string[]> {
   const pages: string[] = [];
-  if ((await channelsInTrouble(db)).length > 0) pages.push('abilities:channel-bridge');
+  const [channels, backup] = await Promise.all([
+    channelsInTrouble(db),
+    backupStatusPath ? readBackupStatus(backupStatusPath) : null,
+  ]);
+  if (channels.length > 0) pages.push('abilities:channel-bridge');
   if (conflictsOf(captureRoomState().decisions).length > 0) pages.push('publishing:archive');
   if (recentMediaFailures(1).length > 0) pages.push('publishing:media-safety');
-  if (backupStatusPath && backupProblem(await readBackupStatus(backupStatusPath), now) !== null) pages.push('system:backups');
+  if (backup !== null && backupProblem(backup, now) !== null) pages.push('system:backups');
   return pages;
 }
 

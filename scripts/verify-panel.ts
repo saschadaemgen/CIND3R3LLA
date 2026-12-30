@@ -604,10 +604,10 @@ async function main(): Promise<void> {
   }
   check('no colour but amber, the accent and its swatches, the red of a button that deletes, and the green of done', coloured.size === 0, [...coloured].slice(0, 10).join(' '));
   const panelCss = readFileSync(resolve('assets/panel.css'), 'utf8');
-  check('one duration and one curve are defined: 560 ms, cubic-bezier(.32,.72,0,1)', /--mv:\s*560ms/.test(panelCss) && /--ez:\s*cubic-bezier\(0?\.32,\s*0?\.72,\s*0,\s*1\)/.test(panelCss));
+  check('one duration and one curve are defined: 260 ms, cubic-bezier(.32,.72,0,1)', /--mv:\s*260ms/.test(panelCss) && /--ez:\s*cubic-bezier\(0?\.32,\s*0?\.72,\s*0,\s*1\)/.test(panelCss));
   const sources = ['assets/panel.css', ...readdirSync(resolve('assets/pages')).map((f) => `assets/pages/${f}`)];
   const strays: string[] = [];
-  // The two parts whose times the operator set himself (CCB-S6-047). Their exact values are read in
+  // Two parts with times of their own (CCB-S6-047, quicker since CCB-S6-059). Their exact values are read in
   // a browser by verify:motion-browser; here they may not leave their part of the file.
   const ownTimes = [/\/\* ── Page changes ─[\s\S]*?(?=\/\* ── Widths ─)/, /\/\* ── Asking before something is done [\s\S]*?(?=\/\* The save bar)/];
   const channelTimes = /\/\* ── The channels, with times of their own ─[\s\S]*$/;
@@ -621,7 +621,7 @@ async function main(): Promise<void> {
       if (/^none\b/.test(value.trim())) continue;
       for (const t of value.matchAll(/(?<![\w.-])(\d*\.?\d+)(ms|s)\b/g)) {
         const ms = Number(t[1]) * (t[2] === 's' ? 1000 : 1);
-        if (ms !== 0 && ms !== 560) strays.push(`${file}: ${value.trim().slice(0, 50)}`);
+        if (ms !== 0 && ms !== 260) strays.push(`${file}: ${value.trim().slice(0, 50)}`);
       }
       if (/\b(ease|ease-in|ease-out|ease-in-out|linear)\b/.test(value) && !/var\(--ez\)/.test(value)) strays.push(`${file}: ${value.trim().slice(0, 50)}`);
     }

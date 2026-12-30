@@ -12,9 +12,9 @@
  * a setting (a ruled row on the plain ground). "Advanced" is set in under its section.
  *
  * ONE CURVE, ONE DURATION: --mv and --ez. Everything that opens, closes, moves or is
- * highlighted uses them, so nothing in the panel has a motion of its own. Two things have times
- * the operator set by hand (CCB-S6-047) and each keeps them in its own part of this file: how a
- * page is changed, and how a step asks before it is done. Green is there and nowhere else, for
+ * highlighted uses them, so nothing in the panel has a motion of its own. A movement answers a
+ * press and never holds it up (CCB-S6-059): nothing here takes longer than --mv, but for the full
+ * screen, and nothing waits for a movement to end. Green is there and nowhere else, for
  * "done".
  */
 
@@ -79,7 +79,7 @@
   --amber: #f2a23a;
   --amber-fg: #f2c88a;
   --amber-bg: rgba(242, 162, 58, 0.08);
-  --mv: 560ms;
+  --mv: 260ms;
   --ez: cubic-bezier(0.32, 0.72, 0, 1);
   /* How a page settles. */
   --calm: cubic-bezier(0.2, 0.75, 0.2, 1);
@@ -490,9 +490,37 @@ summary::-webkit-details-marker {
   color: var(--fg-3);
   transition: color var(--mv) var(--ez);
 }
-.nv[aria-current='page'] {
+.nv[aria-current='page'],
+.nv.at {
   color: var(--ac);
   font-weight: 700;
+}
+/* What was pressed is marked at once, and what one is still on steps back for it. */
+.nv.at,
+.nv:active,
+.gh-home:active .gn,
+.tab.at,
+.tab:active {
+  color: var(--ac);
+  transition: none;
+}
+.gh-home.at .gi {
+  stroke: var(--ac);
+  fill: var(--ac);
+  transition: none;
+}
+.gh-home.at .gn {
+  color: var(--ac);
+  font-weight: 700;
+  transition: none;
+}
+.going .nv[aria-current='page']:not(.at) {
+  color: var(--fg-3);
+}
+.bt.at,
+.tb.at,
+.lv.at {
+  opacity: 0.6;
 }
 .nl {
   flex: 1;
@@ -1836,19 +1864,19 @@ img.face {
   display: block;
   overflow: clip;
   max-width: 100%;
-  transition: width 720ms var(--ez);
+  transition: width 280ms var(--ez);
 }
 .ask-t {
   display: flex;
   width: max-content;
-  transition: transform 720ms var(--ez);
+  transition: transform 280ms var(--ez);
 }
 .ask-a,
 .ask-b {
   display: flex;
   gap: 12px;
   flex: none;
-  transition: opacity 480ms;
+  transition: opacity 180ms;
 }
 .ask-b {
   margin-left: 48px;
@@ -1858,8 +1886,8 @@ img.face {
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 480ms,
-    visibility 0s 720ms;
+    opacity 180ms,
+    visibility 0s 280ms;
 }
 /* A line outside the button would be cut off by what clips the slide. */
 .ask .bt:focus-visible {
@@ -1897,14 +1925,10 @@ img.face {
   background: #fff;
   transform: translateX(-101%);
 }
-/* It fills while it works, slower the longer it takes, and is full when it is done. */
+/* It fills while it works, slower the longer it takes. */
 .works .run {
   transform: translateX(-12%);
   transition: transform 2400ms cubic-bezier(0.1, 0.7, 0.2, 1);
-}
-.works.full .run {
-  transform: none;
-  transition: transform 200ms linear;
 }
 .left {
   position: absolute;
@@ -1929,24 +1953,6 @@ img.face {
     transform: scaleX(0);
   }
 }
-.ok,
-.ok:hover {
-  --c: #4ade9e;
-  color: var(--c);
-}
-.ok:hover::before {
-  transform: translateX(-101%);
-}
-.ok path {
-  stroke-dasharray: 24;
-  stroke-dashoffset: 24;
-  animation: ok-draws 600ms 260ms var(--ez) forwards;
-}
-@keyframes ok-draws {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
 .ask-w {
   display: block;
 }
@@ -1965,7 +1971,7 @@ img.face {
 }
 .rw,
 .t tr {
-  transition: background-color 700ms;
+  transition: background-color var(--mv);
 }
 .rw.asking,
 .t tr.asking,
@@ -2040,13 +2046,13 @@ html.fs-open {
   clip-path: var(--unfold, inset(0 0 100% 0));
   visibility: hidden;
   transition:
-    clip-path 860ms var(--ez),
-    visibility 0s 860ms;
+    clip-path 380ms var(--ez),
+    visibility 0s 380ms;
 }
 .fs.on {
   clip-path: inset(0);
   visibility: visible;
-  transition: clip-path 860ms var(--ez);
+  transition: clip-path 380ms var(--ez);
 }
 .fs-in {
   display: flex;
@@ -2082,8 +2088,8 @@ html.fs-open {
   background: #0d0d10;
   color: #fff;
   transition:
-    background-color 400ms,
-    color 400ms;
+    background-color var(--mv),
+    color var(--mv);
 }
 .fs-x:hover {
   background: #fff;
@@ -2197,7 +2203,7 @@ html.fs-open {
   font: 500 18px/1 Inter, system-ui, sans-serif;
   text-align: center;
   outline: 0;
-  transition: border-color 500ms;
+  transition: border-color var(--mv);
 }
 .app .big:focus,
 .fs .big:focus {
@@ -2291,17 +2297,17 @@ html.fs-open {
   opacity: 0;
   visibility: hidden;
   transition:
-    grid-template-rows 860ms var(--ez),
-    opacity 700ms,
-    visibility 0s 860ms;
+    grid-template-rows 380ms var(--ez),
+    opacity 260ms,
+    visibility 0s 380ms;
 }
 .js .fs .unf.on {
   grid-template-rows: 1fr;
   opacity: 1;
   visibility: visible;
   transition:
-    grid-template-rows 860ms var(--ez),
-    opacity 900ms 160ms;
+    grid-template-rows 380ms var(--ez),
+    opacity 300ms 60ms;
 }
 /* A group to choose: its picture, its name, its switch. */
 .pick {
@@ -2336,10 +2342,17 @@ html.fs-open {
     background-color: transparent;
   }
 }
-/* The word about it, beside it. */
+/* The word about it, beside it, or in the place of what is gone. */
 .said {
   display: block;
   color: #4ade9e;
+}
+.said-ok::before {
+  content: '\2713\00a0\00a0' / '';
+}
+.said-row {
+  padding: 14px var(--px);
+  border-bottom: 1px solid var(--rule);
 }
 .said-bad {
   color: var(--amber-fg);
@@ -2447,7 +2460,7 @@ html.fs-open {
 /* ── Page changes ──────────────────────────────────────────────────────── */
 
 /* Nothing crosses the screen (CCB-S6-047). The old page fades where it stands, the new one settles
-   in part after part, each from 26 px beside its place. The browser carries over ONE thing, the
+   in part after part, each from 12 px beside its place, and can be read from its first frame. The browser carries over ONE thing, the
    picture of the old page; the new page is the live one from the first moment, so it can be
    pressed and scrolled while it settles. panel-early.js says what kind of change it is. */
 @view-transition {
@@ -2468,7 +2481,7 @@ html.fs-open {
   animation: none;
 }
 ::view-transition-old(page) {
-  animation: pg-out 340ms cubic-bezier(0.4, 0, 0.6, 1) both;
+  animation: pg-out 120ms cubic-bezier(0.4, 0, 0.6, 1) both;
   mix-blend-mode: normal;
 }
 @keyframes pg-out {
@@ -2477,25 +2490,21 @@ html.fs-open {
   }
 }
 .in {
-  animation: settle 1000ms var(--calm) calc(var(--wait, 0ms) + var(--n, 0) * 85ms) backwards;
+  animation: settle 220ms var(--calm) calc(var(--n, 0) * 10ms) backwards;
 }
 @keyframes settle {
   from {
-    opacity: 0;
-    transform: translateX(var(--from, 26px));
+    opacity: 0.6;
+    transform: translateX(var(--from, 12px));
   }
 }
 .goes-back {
-  --from: -26px;
-}
-/* The old page is seen going first, where the browser can show it. */
-.carried {
-  --wait: 260ms;
+  --from: -12px;
 }
 /* The line under the tabs, from the tab one was on. */
 .tab-moves .tul {
   transform-origin: 0 0;
-  animation: tul-glide 900ms var(--calm) backwards;
+  animation: tul-glide 260ms var(--calm) backwards;
 }
 @keyframes tul-glide {
   from {
@@ -2504,7 +2513,7 @@ html.fs-open {
 }
 /* The line in the menu: a new length within a group, and grown anew in another one. */
 .rail-moves .rail {
-  animation: rail-to 1000ms var(--calm) backwards;
+  animation: rail-to 260ms var(--calm) backwards;
 }
 @keyframes rail-to {
   from {
@@ -2512,7 +2521,7 @@ html.fs-open {
   }
 }
 .rail-grows .rail > .arm {
-  animation: arm-to 700ms var(--calm) 500ms backwards;
+  animation: arm-to 160ms var(--calm) 140ms backwards;
 }
 @keyframes arm-to {
   from {
@@ -2521,10 +2530,10 @@ html.fs-open {
 }
 /* The group one came from closes and the new one opens. */
 .js .grp.dz-in > .dzc {
-  animation: dz-in 760ms var(--ez) backwards;
+  animation: dz-in 260ms var(--ez) backwards;
 }
 .js .grp.dz-out > .dzc {
-  animation: dz-out 760ms var(--ez) forwards;
+  animation: dz-out 260ms var(--ez) forwards;
 }
 @keyframes dz-in {
   from {

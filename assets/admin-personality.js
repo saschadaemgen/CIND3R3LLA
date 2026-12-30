@@ -28,6 +28,11 @@
     var output = axis.querySelector('[data-personality-value]');
     var guidance = axis.querySelector('[data-personality-guidance]');
     if (!slider) return;
+    if (slider.dialWired) {
+      slider.dispatchEvent(new Event('panel:reset'));
+      return;
+    }
+    slider.dialWired = true;
 
     var bands = [];
     try {
@@ -60,4 +65,6 @@
   } else {
     init();
   }
+  // A dial still being changed keeps its number when the page around it is taken over.
+  document.addEventListener('panel:taken', init);
 })();

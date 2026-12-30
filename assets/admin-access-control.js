@@ -11,13 +11,14 @@
 (() => {
   'use strict';
 
-  const forms = Array.from(document.querySelectorAll('details[data-access-form]'));
 
   function firstField(form) {
     return form.querySelector('input:not([type="hidden"]), select, textarea');
   }
 
-  forms.forEach((form) => {
+  function wire(form) {
+    if (form.accessWired) return;
+    form.accessWired = true;
     form.addEventListener('toggle', () => {
       if (!form.open) return;
       const field = firstField(form);
@@ -37,5 +38,8 @@
       summary.click();
       summary.focus();
     });
-  });
+  }
+  const wireAll = () => document.querySelectorAll('details[data-access-form]').forEach(wire);
+  wireAll();
+  document.addEventListener('panel:new', wireAll);
 })();

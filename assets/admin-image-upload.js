@@ -39,6 +39,8 @@
   var DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
 
   function wire(form) {
+    if (form.uploadWired) return;
+    form.uploadWired = true;
     var input = form.querySelector('input[type="file"]');
     var payload = form.querySelector('input[name="imageData"]');
     // CCB-S5-022: the knowledge base uploads TEXT through this same path, and its server
@@ -103,5 +105,17 @@
     });
   }
 
-  document.querySelectorAll('form[data-image-upload]').forEach(wire);
+  function wireAll() {
+    document.querySelectorAll('form[data-image-upload]').forEach(wire);
+  }
+  wireAll();
+  document.addEventListener('panel:new', wireAll);
+  // The page was taken over after another step: a file chosen here and not sent is read once more.
+  document.addEventListener('panel:taken', function () {
+    document.querySelectorAll('form[data-image-upload]').forEach(function (form) {
+      var input = form.querySelector('input[type="file"]');
+      var payload = form.querySelector('input[name="imageData"]');
+      if (input && payload && payload.value === '') input.dispatchEvent(new Event('change'));
+    });
+  });
 })();

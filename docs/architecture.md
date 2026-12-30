@@ -5013,9 +5013,9 @@ gives null where it is not certain; none overrides a consent intent or an outrig
 - **`web/panel/add.ts`** with "The full screen that adds something" in `assets/panel.js`: `Adder`, `addButton`, `addScreen`,
   `addPage`. Used by the Channel Bridge, Streams, the three pages of Music, Knowledge, Crypto Prices, the Book, Bot
   setup and Bots.
-- **`assets/panel-did.js`** runs before a page is drawn. `remember` writes down how the page stood and every thing on it;
-  `show` puts it back, finds what is new or says something else (numbers do not count, a time goes on by
-  itself), opens the group it is in, slides it in, lights it and writes the word beside it.
+- **`assets/panel-did.js`**: `note` takes down how the page stands and every thing on it; `tell` puts it back, finds what is new or
+  says something else (numbers do not count, a time goes on by itself), opens the group it is in, slides it in, lights it and
+  writes the word beside it. `remember` and `show` are the same across a page that is loaded anew.
 - **Any plain form in the page is sent from where it stands** ("Any other step" in `assets/panel.js`), with the
   header the asking steps already use. `data-plain` leaves one to the browser: a preview that is a page.
 - **Checks.** `verify:channel-switch` (offline), `verify:channel-manage-browser` and `verify:adds-browser` in a real Chrome.
@@ -5127,3 +5127,24 @@ that stand in a public stream.
 - **The letter** is drawn in `talk-css.ts`, `seamless.ts`, `full-view-client.ts` and `slideshow-client.ts`.
 - **Checks.** `verify:whole-question` (every way and state, with and without approval, the notice, the panel, every public route) and
   `verify:legal-browser` (where the links and the letter stand, in a real Chrome).
+
+## The panel answers at once (CCB-S6-059, D-323)
+
+- **One request for a step.** The script sends every form with `x-panel-ask`: the path of the page it stands on. The last `onSend` hook in
+  `web/server.ts` turns the route's redirect into the outcome (`outcomeOf`), and when the redirect leads to that same page it draws the
+  page in the same answer (`drawAgain`, through `app.inject`, so through every hook, with the session of whoever asks). The outcome
+  stands in `x-panel-answer`. Refused, leading elsewhere, or with more words than a head holds, the answer is the outcome alone, as JSON.
+- **`assets/panel-take.js`**: `PanelTake.page(text, sent)` makes the open page the one in `text`. Parts are matched by id, by a form's address and
+  hidden fields, by a control's name, then by being the same, then by their order. What a script put in carries `data-apart` and is left alone.
+  A control somebody changed and did not send keeps its value; `data-initial` becomes what is stored. Afterwards `panel:new` (new
+  parts) and `panel:taken` (always) are sent, and the pages' own scripts listen to them. `PanelTake.can()` is false on the bot setup.
+- **`assets/panel.js`**: `sendAsked(action, body, whole)`, then `follow(answer, did, sent)`: take the page over, or go where the step leads.
+  `readAgain` asks for the page once, for a script that has no answer to take. Saving, asking, and any other form go the same way.
+- **`assets/panel-early.js`** marks a pressed link (`.at`), ignores a second press on it, sends the line of the menu off to it, and keeps the
+  groups open while the pointer is in the menu (`shutLater`). Where the pointer was travels with what a page leaves behind.
+- **`web/panel/timing.ts`** measures each request beside it (`timed`, `counting`, `noteTime`) and holds one day; "How fast the panel and the public pages answer"
+  on Telemetry shows the 25 slowest routes. **`web/panel/kept.ts`** keeps the frame's questions for five seconds.
+- **The database.** `jit=off` in `db/pool.ts`. `streamHoldings` counts all streams, and each channel in one, from one question.
+  `listChannelPublications` and `consentOverview` work out once what is public. The view itself was not touched: making its inner part
+  not materialized was measured on the operator's data and brought nothing.
+- **Checks.** `verify:speed` (offline), `verify:speed-browser` in a real Chrome over a database of the real size, `measure:panel` for the table.

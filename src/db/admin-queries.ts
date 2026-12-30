@@ -319,14 +319,17 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
     message_count: string;
     published_count: string;
   }>(
-    `SELECT c.member_id, c.opted_in_at, c.revoked_at, c.approved_at, c.picture_consented_at,
+    // What is public is worked out once and not once for each member (CCB-S6-059).
+    `WITH shown AS MATERIALIZED (SELECT id FROM published_message_index),
+     counted AS (SELECT m.sender_member_id AS id, count(*) AS n FROM messages m JOIN shown USING (id) GROUP BY 1)
+     SELECT c.member_id, c.opted_in_at, c.revoked_at, c.approved_at, c.picture_consented_at,
             c.reactions_consented_at, c.extras_declared,
             (SELECT m.sender_display_name FROM messages m WHERE m.sender_member_id = c.member_id
               ORDER BY m.sent_at DESC LIMIT 1)                                               AS display_name,
             (SELECT array_agg(DISTINCT m.group_id) FROM messages m
               WHERE m.sender_member_id = c.member_id)                                        AS group_ids,
             (SELECT count(*) FROM messages m WHERE m.sender_member_id = c.member_id)          AS message_count,
-            (SELECT count(*) FROM published_messages p WHERE p.sender_member_id = c.member_id) AS published_count
+            coalesce((SELECT n FROM counted WHERE id = c.member_id), 0)                        AS published_count
      FROM consent c
      ORDER BY c.opted_in_at DESC`,
   );

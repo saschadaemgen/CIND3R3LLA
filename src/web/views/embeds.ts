@@ -38,7 +38,7 @@ import {
   type EmbedInstance,
   type EmbedSettings,
 } from '../../db/embeds.js';
-import { ARCHIVE_TYPES, countPublished, listStreamSources, publishedLastmod, selectionFilters } from '../../db/public-archive.js';
+import { ARCHIVE_TYPES, listStreamSources, selectionFilters, streamHoldings } from '../../db/public-archive.js';
 import { addButton, addPage, addScreen, type Adder } from '../panel/add.js';
 import { html, page, type SafeHtml } from '../html.js';
 import { readFaces } from '../panel/faces.js';
@@ -281,17 +281,11 @@ const useTag = (u: Use): SafeHtml => tag(u.label, u.label === 'In use' ? 'on' : 
 
 /* ── what a stream holds right now ─────────────────────────────────────── */
 
-interface Holds {
-  posts: number;
-  /** When the newest post in it was sent, or null for an empty stream. */
-  newest: string | null;
-}
-
-async function holds(ctx: ViewContext, s: EmbedSettings): Promise<Holds> {
-  const kinds = ARCHIVE_TYPES.filter((t) => s.media[t]);
-  const posts = await countPublished(ctx.db, kinds, { page: 1, pageSize: 1, ...selectionFilters(s) });
-  return { posts, newest: posts > 0 ? await publishedLastmod(ctx.db, kinds, s) : null };
-}
+/** What a stream is asked for to be counted, of all its posts or of one channel's in it. */
+const countOf = (s: EmbedSettings, channel?: string): Parameters<typeof streamHoldings>[1][number] => ({
+  kinds: ARCHIVE_TYPES.filter((t) => s.media[t]),
+  filters: { ...selectionFilters(s), ...(channel === undefined ? {} : { channels: [channel] }) },
+});
 
 /* ── the sections of one stream ────────────────────────────────────────── */
 
@@ -312,11 +306,17 @@ const CONTENTS: readonly (readonly [string, string])[] = [
   ['remove', 'Remove'],
 ];
 
-/** The time zones this server and its database both know. */
-async function zones(ctx: ViewContext): Promise<string[]> {
-  const { rows } = await ctx.db.query<{ name: string }>('SELECT name FROM pg_timezone_names');
-  const known = new Set(rows.map((r) => r.name));
-  return ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC' && known.has(z))];
+let knownZones: Promise<string[]> | null = null;
+/** The time zones this server and its database both know. The database reads them from its files, so it is asked once. */
+function zones(ctx: ViewContext): Promise<string[]> {
+  knownZones ??= ctx.db.query<{ name: string }>('SELECT name FROM pg_timezone_names').then(({ rows }) => {
+    const known = new Set(rows.map((r) => r.name));
+    return ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC' && known.has(z))];
+  });
+  knownZones.catch(() => {
+    knownZones = null;
+  });
+  return knownZones;
 }
 
 function lookSection(instance: EmbedInstance, timeZones: readonly string[]): SafeHtml {
@@ -940,15 +940,20 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
   /* ── the list ────────────────────────────────────────────────────────── */
 
   app.get<{ Querystring: { saved?: string; ok?: string; error?: string; add?: string } }>(LIST, async (req, reply) => {
-    const instances = await listEmbedInstances(ctx.db);
     const csrf = req.session?.csrfToken ?? '';
     const { rooms, decisions } = captureRoomState();
-    const channels = channelGroupIds(rooms, await listBridgeChannels(ctx.db));
-    const names = await ctx.db.query<{ id: string | number; name: string }>(
-      'SELECT group_id AS id, group_name AS name FROM cinderella_bot_group_memberships ORDER BY at',
-    );
+    const [instances, bridged, names, publications, faces, today] = await Promise.all([
+      listEmbedInstances(ctx.db),
+      listBridgeChannels(ctx.db),
+      ctx.db.query<{ id: string | number; name: string }>(
+        'SELECT group_id AS id, group_name AS name FROM cinderella_bot_group_memberships ORDER BY at',
+      ),
+      listChannelPublications(ctx.db),
+      readFaces(ctx.db),
+      databaseToday(ctx),
+    ]);
+    const channels = channelGroupIds(rooms, bridged);
     const lastKnown = new Map(names.rows.map((r) => [Number(r.id), r.name]));
-    const publications = await listChannelPublications(ctx.db);
     const announcementsShown = ctx.archive.get().categories.bridge;
 
     /** Which groups and channels a stream shows, in one sentence. */
@@ -972,7 +977,6 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       return `Shows ${groups}, and ${fromChannels}.`;
     };
 
-    const faces = await readFaces(ctx.db);
     /** The pictures of what was chosen for it. A stream of every group names none. */
     const pictures = (s: EmbedSettings): SafeHtml[] => [
       ...(s.groupIds.length === 0 ? [] : groupChoices(rooms, decisions, channels, s.groupIds, lastKnown))
@@ -1007,10 +1011,10 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       return page({ title: adder.label, active: 'publishing:streams', csrfToken: csrf, body: addPage(adder, req.query.error) });
     }
 
-    const today = await databaseToday(ctx);
+    const holdings = await streamHoldings(ctx.db, instances.map((i) => countOf(i.settings)));
     const rows: SafeHtml[] = [];
-    for (const i of instances) {
-      const h = await holds(ctx, i.settings);
+    for (const [n, i] of instances.entries()) {
+      const h = holdings[n] ?? { posts: 0, newest: null };
       const use = useOf(i, today);
       const untouched = new Date(i.createdAt).getTime() === new Date(i.updatedAt).getTime();
       rows.push(
@@ -1096,32 +1100,34 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
         return page({ title: adder.label, active: 'publishing:streams', csrfToken: csrf, body: addPage(adder, req.query.problem) });
       }
       const { rooms } = captureRoomState();
-      const days = await lastMessageDays(ctx.db);
-      const faces = await readFaces(ctx.db);
-      const { stored: choices, named } = await groupsOf(s, days);
-
-      // The stored switches and not the running cache: after a start it is empty, and answers "off".
-      const overrides = await listAllPluginOverrides(ctx.db);
+      // Beside each other: what the page needs does not depend on one another (CCB-S6-059).
+      const grouped = lastMessageDays(ctx.db).then(async (days) => ({ days, ...(await groupsOf(s, days)) }));
+      const [{ days, stored: choices, named }, faces, overrides, all, songs, counted, today, timeZones, members] = await Promise.all([
+        grouped,
+        readFaces(ctx.db),
+        // The stored switches and not the running cache: after a start it is empty, and answers "off".
+        listAllPluginOverrides(ctx.db),
+        listEmbedInstances(ctx.db),
+        listPlayableTracks(ctx.db),
+        // Counted as a visitor would find them: the stream, and each channel in it for the lines at the top.
+        streamHoldings(ctx.db, [countOf(s), ...s.channelIds.map((id) => countOf(s, id))]),
+        databaseToday(ctx),
+        zones(ctx),
+        membersSection(s),
+      ]);
       const bridgeOnFor = (bot: number): boolean =>
         isPluginEnabled(
           applyPluginOverrides(ctx.plugins.getStates(), overrides.filter((o) => o.botProfileId === bot)),
           CHANNEL_BRIDGE_ID,
         );
       const channelList = await channelChoices(ctx.db, rooms, s, bridgeOnFor);
-      const openStreams = (await listEmbedInstances(ctx.db))
+      const openStreams = all
         .filter((i) => i.id !== instance.id && i.settings.groupIds.length === 0 && i.settings.channelIds.length === 0)
         .map((i) => i.name);
 
-      // Counted as a visitor would find them, for the lines at the top.
-      const kinds = ARCHIVE_TYPES.filter((t) => s.media[t]);
-      const postsOf = new Map<string, number>();
-      for (const id of s.channelIds) {
-        postsOf.set(id, await countPublished(ctx.db, kinds, { page: 1, pageSize: 1, ...selectionFilters(s), channels: [id] }));
-      }
-
-      const songs = await listPlayableTracks(ctx.db);
-      const h = await holds(ctx, s);
-      const use = useOf(instance, await databaseToday(ctx));
+      const h = counted[0] ?? { posts: 0, newest: null };
+      const postsOf = new Map(s.channelIds.map((id, n) => [id, counted[n + 1]?.posts ?? 0]));
+      const use = useOf(instance, today);
       // The step that was just pressed, as the redirect names it. Only its shape is trusted.
       const done = /^(carry|carry-next|publish|resume|resume-next|move):[\w:.-]{1,80}$/.test(req.query.done ?? '') ? req.query.done : undefined;
 
@@ -1156,7 +1162,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
       // ONE settings form around every section that holds a setting (see the head of this file).
       const settings = html`<form class="bleed" method="post" action="/embeds/${instance.id}" data-save>
         <input type="hidden" name="_csrf" value="${csrf}" />
-        ${lookSection(instance, await zones(ctx))}${saveHere}
+        ${lookSection(instance, timeZones)}${saveHere}
         ${groupsSection(instance.id, choices, s.groupIds, rooms.length > 0, faces)}${saveHere}
         ${channelsSection({
           faces,
@@ -1171,7 +1177,7 @@ export function registerEmbeds(app: FastifyInstance, ctx: ViewContext): void {
         ${sourcesSection(s, named, channelList, faces)}${saveHere}
         ${kindsSection(s)}${saveHere}
         ${visitorsSection(s)}${saveHere}
-        ${await membersSection(s)}${saveHere}
+        ${members}${saveHere}
         ${slideshowSection(s.slideshow, songs)}${saveHere}
         ${searchEnginesSection(instance)}${saveHere}
         ${linkPreviewSection(s.seo)}${saveHere}

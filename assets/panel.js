@@ -16,7 +16,7 @@
   'use strict';
 
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var MOVE = 560;
+  var MOVE = 260;
 
   function all(selector, root) {
     return Array.prototype.slice.call((root || document).querySelectorAll(selector));
@@ -179,42 +179,42 @@
 
   /* ── A box that needs another one ticked first: data-needs="its name" ──── */
 
-  all('input[data-needs]').forEach(function (box) {
-    var first = box.form && box.form.elements.namedItem(box.dataset.needs);
-    if (!(first instanceof HTMLInputElement)) return;
-    var follow = function () {
-      box.disabled = !first.checked;
-    };
-    first.addEventListener('change', follow);
-    follow();
-  });
+  function needs() {
+    all('input[data-needs]').forEach(function (box) {
+      var first = box.form && box.form.elements.namedItem(box.dataset.needs);
+      if (first instanceof HTMLInputElement) box.disabled = !first.checked;
+    });
+  }
+  document.addEventListener('change', needs);
+  needs();
 
   /* ── A picker shows the picture of what is chosen in it ────────────────── */
 
-  all('select').forEach(function (select) {
+  function showFace(select) {
     var holder = select.closest('.fw');
     if (!holder || !select.querySelector('option[data-letter]')) return;
-    var show = function () {
-      var old = holder.querySelector('.face');
-      if (old) old.remove();
-      var option = select.selectedOptions[0];
-      if (!option || !option.hasAttribute('data-letter')) return;
-      var src = option.getAttribute('data-face');
-      var face = document.createElement(src ? 'img' : 'span');
-      face.className = 'face face-s';
-      if (src) {
-        face.src = src;
-        face.alt = '';
-      } else {
-        face.textContent = option.getAttribute('data-letter');
-        face.setAttribute('aria-hidden', 'true');
-      }
-      holder.appendChild(face);
-    };
-    select.addEventListener('change', show);
-    select.addEventListener('panel:reset', show);
-    show();
+    var old = holder.querySelector('.face');
+    if (old) old.remove();
+    var option = select.selectedOptions[0];
+    if (!option || !option.hasAttribute('data-letter')) return;
+    var src = option.getAttribute('data-face');
+    var face = document.createElement(src ? 'img' : 'span');
+    face.className = 'face face-s';
+    if (src) {
+      face.src = src;
+      face.alt = '';
+    } else {
+      face.textContent = option.getAttribute('data-letter');
+      face.setAttribute('aria-hidden', 'true');
+    }
+    holder.appendChild(face);
+  }
+  ['change', 'panel:reset'].forEach(function (type) {
+    document.addEventListener(type, function (event) {
+      if (event.target instanceof HTMLSelectElement) showFace(event.target);
+    });
   });
+  all('select').forEach(showFace);
 
   /* ── A step that asks first (CCB-S6-047) ───────────────────────────────────
 
@@ -222,10 +222,10 @@
      row's own line. What the button carries is written by src/web/panel/ask.ts. */
 
   var ANSWER = 9000;
-  var TOO_SOON = 700;
-  var SLIDE = 720;
+  // The second press of a double click says so itself (its detail is 2). This is for a key held down.
+  var TOO_SOON = 300;
+  var SLIDE = 280;
   var asking = null;
-  var waitingRead = null;
   var said = null;
 
   function later(ms, fn) {
@@ -298,11 +298,11 @@
     if (reduced || !line.animate) return;
     var after = line.offsetHeight;
     line.classList.add('ask-grows');
-    line.animate([{ height: before + 'px' }, { height: after + 'px' }], { duration: 620, easing: 'cubic-bezier(.32,.72,0,1)' }).onfinish = function () {
+    line.animate([{ height: before + 'px' }, { height: after + 'px' }], { duration: 260, easing: 'cubic-bezier(.32,.72,0,1)' }).onfinish = function () {
       line.classList.remove('ask-grows');
     };
-    span.animate([{ opacity: 0, transform: 'translateX(26px)' }, { opacity: 1, transform: 'none' }], {
-      duration: 760,
+    span.animate([{ opacity: 0.5, transform: 'translateX(12px)' }, { opacity: 1, transform: 'none' }], {
+      duration: 260,
       easing: 'cubic-bezier(.2,.75,.2,1)',
     });
   }
@@ -318,7 +318,7 @@
       then();
       return;
     }
-    var how = { duration: 760, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' };
+    var how = { duration: 260, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' };
     if (el.tagName === 'TR') {
       var rows = [el];
       if (el.nextElementSibling && el.nextElementSibling.classList.contains('ask-tr')) rows.push(el.nextElementSibling);
@@ -343,10 +343,10 @@
         how,
       );
     }
-    setTimeout(then, 780);
+    setTimeout(then, 280);
   }
 
-  /** Something typed or changed and not sent yet, which reading the page again would lose. */
+  /** Something typed or changed and not sent yet. */
   function unsent(except) {
     if (dirtyControls().length > 0) return true;
     return all('main form:not([data-save], [data-switch]) :is(input, textarea)').some(function (el) {
@@ -355,33 +355,84 @@
     });
   }
 
-  /** The page as it is now: every other place that shows what was changed is true again. */
-  function readAgain(to, did, except) {
+  /** What the server says about a step goes beside it. In the address it would be said a second time. */
+  function plainAddress(to) {
     var url = new URL(to || location.href, location.href);
-    if (url.pathname !== location.pathname) {
-      leaveFor(function () {
-        location.assign(url.href);
-      });
-      return;
-    }
-    waitingRead = function () {
-      if (asking || unsent(except)) return;
-      waitingRead = null;
-      if (window.PanelDid) window.PanelDid.remember(did || {});
-      ['saved', 'ok', 'notice', 'note', 'error', 'problem'].forEach(function (name) {
-        url.searchParams.delete(name);
-      });
-      history.replaceState(history.state, '', url.pathname + url.search);
-      location.reload();
-    };
-    waitingRead();
+    ['saved', 'ok', 'notice', 'note', 'error', 'problem'].forEach(function (name) {
+      url.searchParams.delete(name);
+    });
+    return url;
   }
 
-  async function sendAsked(action, body) {
+  /** The open page becomes the one in `text`, where it stands. False when it cannot. */
+  function takeIn(text, url, did, sent) {
+    if (!window.PanelTake || !window.PanelDid) return false;
+    if (asking) asking.drop();
+    var noted = window.PanelDid.note(did || {});
+    if (!window.PanelTake.page(text, sent)) return false;
+    history.replaceState(history.state, '', url.pathname + url.search);
+    window.PanelDid.left = '';
+    window.PanelDid.tell(noted);
+    // Nothing on the page beside which the word could stand: the bar says it.
+    if (window.PanelDid.left) sayInBar(window.PanelDid.left, 4000);
+    return true;
+  }
+
+  /** It leads to another page, which says what was done in its own bar. */
+  function leadTo(url, say) {
+    leaveFor(function () {
+      if (say && window.PanelDid) window.PanelDid.remember({ say: say, to: url.pathname });
+      location.assign(url.href);
+    });
+  }
+
+  /**
+   * What an answer means for the open page: the page came with it and is taken over, or the step
+   * leads somewhere else. Only when neither can be is the page asked for.
+   */
+  function follow(answer, did, sent) {
+    var url = new URL(answer.to || location.href, location.href);
+    if (url.pathname !== location.pathname) {
+      leadTo(url, did && did.say);
+      return Promise.resolve();
+    }
+    if (answer.page && takeIn(answer.page, plainAddress(url.href), did, sent)) return Promise.resolve();
+    return readAgain(url.href, did, sent);
+  }
+
+  /** The page as it is now, asked for once and taken over. */
+  async function readAgain(to, did, sent) {
+    var url = plainAddress(to);
+    if (url.pathname !== location.pathname) {
+      leadTo(url, did && did.say);
+      return;
+    }
+    try {
+      var res = window.PanelTake.can() && await fetch(url.pathname + url.search, { credentials: 'same-origin', headers: { accept: 'text/html' } });
+      if (res && res.ok && takeIn(await res.text(), url, did, sent)) return;
+    } catch (e) {
+      /* then the browser asks for it */
+    }
+    // Loading it anew would lose what is not saved. The step is done and says so beside itself.
+    if (unsent(sent)) return;
+    if (window.PanelDid) window.PanelDid.remember(did || {});
+    history.replaceState(history.state, '', url.pathname + url.search);
+    location.reload();
+  }
+
+  /** Why a page that is no answer to a script says no. */
+  function whyOf(text) {
+    var doc = new DOMParser().parseFromString(text, 'text/html');
+    var line = doc.querySelector('[data-error], .nb-warn .nbt, .nt');
+    return line ? line.textContent.trim() : '';
+  }
+
+  /** Sends a step. With `whole` the answer brings the page as it is afterwards. */
+  async function sendAsked(action, body, whole) {
     var send = function () {
       return fetch(action, {
         method: 'POST',
-        headers: { 'x-csrf-token': csrf(), 'content-type': 'application/x-www-form-urlencoded', 'x-panel-ask': '1' },
+        headers: { 'x-csrf-token': csrf(), 'content-type': 'application/x-www-form-urlencoded', 'x-panel-ask': whole && window.PanelTake.can() ? location.pathname : '1' },
         body: body,
         credentials: 'same-origin',
       });
@@ -393,13 +444,15 @@
       res = await send();
     }
     var text = await res.text();
+    var head = res.headers.get('x-panel-answer');
     var answer = null;
     try {
-      answer = JSON.parse(text);
+      answer = JSON.parse(head ? decodeURIComponent(head) : text);
+      if (head) answer.page = text;
     } catch (e) {
-      /* a page: the step was done and has nothing to add */
+      /* a page of its own: the step was done and has nothing to add, or it says why not */
     }
-    if (!res.ok) throw new Error((answer && answer.error) || 'The server answered ' + res.status + '.');
+    if (!res.ok) throw new Error((answer && answer.error) || whyOf(text) || 'The server answered ' + res.status + '.');
     if (answer && answer.refused) throw new Error(answer.refused);
     return answer || {};
   }
@@ -490,11 +543,27 @@
         unwrap();
         if (!say && place.own) place.own.remove();
         if (had) button.focus({ preventScroll: true });
-        if (waitingRead) waitingRead();
       });
       if (focus) button.focus({ preventScroll: true });
     }
-    var self = { back: back, box: box, working: function () { return working; } };
+    /** Gone at once: the page is about to become another one, and this is no part of it. */
+    function drop() {
+      over = true;
+      clearTimeout(timer);
+      if (asking === self) asking = null;
+      place.row.classList.remove('asking');
+      button.inert = false;
+      unwrap();
+      if (place.own) place.own.remove();
+      else {
+        line.textContent = '';
+        kept.forEach(function (node) {
+          line.appendChild(node);
+        });
+        line.askKept = null;
+      }
+    }
+    var self = { back: back, drop: drop, working: function () { return working; } };
     asking = self;
 
     view.style.width = a.offsetWidth + 'px';
@@ -516,11 +585,11 @@
     function tooSoon() {
       return performance.now() - began < TOO_SOON;
     }
-    no.addEventListener('click', function () {
-      if (!tooSoon() && !working) back(true);
+    no.addEventListener('click', function (event) {
+      if (!tooSoon() && event.detail < 2 && !working) back(true);
     });
-    yes.addEventListener('click', async function () {
-      if (tooSoon() || working || over) return;
+    yes.addEventListener('click', async function (event) {
+      if (tooSoon() || event.detail > 1 || working || over) return;
       working = true;
       clearTimeout(timer);
       box.classList.add('works');
@@ -529,15 +598,8 @@
       var data = new FormData(form);
       data.delete('_ask');
       data.set('confirmed', 'yes');
-      var began2 = performance.now();
       try {
-        var answer = await sendAsked(button.getAttribute('formaction') || form.getAttribute('action') || location.pathname, new URLSearchParams(data).toString());
-        var rest = Math.max(0, 900 - (performance.now() - began2));
-        await new Promise(function (ok) {
-          later(rest, ok);
-        });
-        box.classList.add('full');
-        done(answer);
+        done(await sendAsked(button.getAttribute('formaction') || form.getAttribute('action') || location.pathname, new URLSearchParams(data).toString(), true));
       } catch (err) {
         var why = err && err.message ? err.message : 'It could not be done.';
         working = false;
@@ -546,41 +608,49 @@
       }
     });
 
+    /** The page goes on at once. Only the word about it stays, for as long as it takes to read. */
     function done(answer) {
       var word = button.getAttribute('data-done');
-      var ok = document.createElement('span');
-      ok.className = 'bt ok' + small;
-      ok.innerHTML = '<svg class="bi" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-      ok.appendChild(document.createTextNode(word));
-      button.hidden = true;
-      a.appendChild(ok);
-      over = true;
-      if (asking === self) asking = null;
-      track.style.transition = 'none';
-      fit(true);
-      void track.offsetWidth;
-      track.style.transition = '';
-      box.classList.remove('q');
-      place.row.classList.remove('asking');
-      fit(false);
-      var held = unsent();
       var say = answer.said || word + '.';
-      if (held) say += ' The rest of this page shows it once your other changes are saved or discarded.';
-      words(line, textNode(say), 'done');
       announce(say);
-      // Long enough to be read.
+      var gone = button.getAttribute('data-gone');
+      var thing = gone && button.closest(gone);
+      drop();
+      if (new URL(answer.to || location.href, location.href).pathname !== location.pathname || !thing || !window.PanelDid) {
+        void follow(answer, { at: button, say: say }, form).then(function () {
+          if (button.isConnected && document.activeElement === document.body) button.focus({ preventScroll: true });
+        });
+        return;
+      }
+      // What is gone closes where it stood, and the word stands in its place until it was read.
+      var around = [];
+      for (var up = thing.parentElement; up && up !== document.body; up = up.parentElement) around.push(up);
+      var line = window.PanelDid.inPlaceOf(thing, say);
+      thing.setAttribute('data-apart', '');
+      thing.removeAttribute('id');
+      thing.inert = true;
+      closeAway(thing, function () {
+        thing.remove();
+      });
       setTimeout(
         function () {
-          var gone = button.getAttribute('data-gone');
-          var elsewhere = answer.to && new URL(answer.to, location.href).pathname !== location.pathname;
-          if (gone && !elsewhere) {
-            closeAway(button.closest(gone), function () {
-              readAgain(answer.to);
-            });
-          } else readAgain(answer.to, { at: button });
+          closeAway(line, function () {
+            line.remove();
+          });
         },
-        Math.min(5000, Math.max(1900, say.length * 45)),
+        Math.min(6000, Math.max(3000, say.length * 60)),
       );
+      void follow(answer, {}, form).then(function () {
+        if (line.isConnected) return;
+        // What it stood in is gone as well: beside the next thing around it that is still there.
+        var there = around.find(function (el) {
+          return el.isConnected;
+        });
+        var word = there && !there.matches('[data-page-layer], main') ? window.PanelDid.word(there, say) : null;
+        var r = word && word.getBoundingClientRect();
+        // Where it cannot be seen from here, the bar at the foot of the window says it.
+        if (!r || r.top < 64 || r.bottom > innerHeight) sayInBar(say, 4000);
+      });
     }
   }
 
@@ -621,7 +691,7 @@
   /* ── The save bar ──────────────────────────────────────────────────────── */
 
   var bar = document.querySelector('[data-savebar]');
-  var forms = all('form[data-save]');
+  var forms = [];
   var saving = false;
 
   function csrf() {
@@ -636,20 +706,7 @@
     });
   }
 
-  function valueOf(el) {
-    if (el.type === 'checkbox' || el.type === 'radio') return el.checked ? '1' : '0';
-    if (el.tagName === 'SELECT' && el.multiple) {
-      return Array.prototype.filter
-        .call(el.options, function (o) {
-          return o.selected;
-        })
-        .map(function (o) {
-          return o.value;
-        })
-        .join('\n');
-    }
-    return el.value;
-  }
+  var valueOf = window.PanelTake.valueOf;
 
   function rowOf(el) {
     return el.closest ? el.closest('.rw') : null;
@@ -697,18 +754,21 @@
 
   function refresh() {
     if (!bar) return;
-    all('.chg.on').forEach(function (mark) {
+    all('.chg.on:not(.kept)').forEach(function (mark) {
       mark.classList.remove('on');
     });
     var dirty = dirtyControls();
     dirty.forEach(function (el) {
       var row = rowOf(el);
       var mark = row ? row.querySelector('.chg') : null;
-      if (mark) mark.classList.add('on');
+      if (mark) {
+        mark.textContent = 'unsaved';
+        mark.classList.remove('kept');
+        mark.classList.add('on');
+      }
     });
     bar.dataset.dirty = String(dirty.length);
     if (dirty.length === 0) {
-      if (waitingRead) waitingRead();
       if (!saving && !bar.dataset.note) bar.classList.remove('on');
       return;
     }
@@ -733,42 +793,6 @@
     document.body.dataset.stepupRequired = '0';
   }
 
-  async function postForm(form) {
-    var send = function () {
-      return fetch(form.getAttribute('action') || location.pathname, {
-        method: 'POST',
-        headers: { 'x-csrf-token': csrf(), 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams(new FormData(form)).toString(),
-        credentials: 'same-origin',
-        redirect: 'follow',
-      });
-    };
-    var res = await send();
-    if (res.status === 403 && res.headers.get('x-step-up-required') === '1') {
-      await stepUpIfNeeded(true);
-      res = await send();
-    }
-    if (!res.ok) {
-      var why = '';
-      try {
-        var text = await res.text();
-        var parsed = text.charAt(0) === '{' ? JSON.parse(text) : null;
-        if (parsed && parsed.error) why = String(parsed.error);
-        else {
-          var doc = new DOMParser().parseFromString(text, 'text/html');
-          var said = doc.querySelector('[data-error], .nb-warn .nbt, .nt');
-          if (said) why = said.textContent.trim();
-        }
-      } catch (e) {
-        /* the status says enough */
-      }
-      throw new Error(sectionName(form) + ': ' + (why || 'the server answered ' + res.status));
-    }
-    // A handler that refuses a value sends the page back, and the reason with it.
-    var refused = res.headers.get('x-not-done');
-    if (refused) throw new Error(sectionName(form) + ': ' + decodeURIComponent(refused));
-  }
-
   async function saveAll(then) {
     if (saving) return;
     var dirty = dirtyControls();
@@ -781,6 +805,11 @@
     dirty.forEach(function (el) {
       var row = rowOf(el);
       if (row && row.id && rows.indexOf(row.id) === -1) rows.push(row.id);
+      // "Not saved" from the last time is about that time.
+      if (row)
+        all('.said-bad', row).forEach(function (line) {
+          line.remove();
+        });
     });
     saving = true;
     var go = bar ? bar.querySelector('[data-save-go]') : null;
@@ -788,29 +817,37 @@
     showBar('Saving ' + dirty.length + (dirty.length === 1 ? ' change' : ' changes'), '');
     var saved = 0;
     try {
-      await stepUpIfNeeded(false);
+      var answer = {};
       for (var i = 0; i < dirtyForms.length; i++) {
-        await postForm(dirtyForms[i]);
-        // What was sent is what is stored now, so it is no longer a change.
-        controlsOf(dirtyForms[i]).forEach(function (el) {
-          if (el.dataset.initial !== undefined && valueOf(el) !== el.dataset.initial) saved++;
-          el.dataset.initial = valueOf(el);
+        var form = dirtyForms[i];
+        var sent = controlsOf(form).map(function (el) {
+          return [el, valueOf(el)];
+        });
+        try {
+          // Only the last one brings the page along: it is the page after all of them.
+          answer = await sendAsked(form.getAttribute('action') || location.pathname, new URLSearchParams(new FormData(form)).toString(), i === dirtyForms.length - 1 && typeof then !== 'function');
+        } catch (err) {
+          throw new Error(sectionName(form) + ': ' + (err && err.message ? err.message : 'the request failed'));
+        }
+        // What was sent is what is stored now. What was changed meanwhile is a new change.
+        sent.forEach(function (pair) {
+          if (pair[0].dataset.initial !== undefined && pair[1] !== pair[0].dataset.initial) saved++;
+          pair[0].dataset.initial = pair[1];
         });
       }
-      try {
-        sessionStorage.setItem('panel-saved', String(saved));
-      } catch (e) {
-        /* private mode: the page reloads without the line */
-      }
+      saving = false;
+      if (go) go.disabled = false;
       if (typeof then === 'function') {
         then();
         return;
       }
-      if (window.PanelDid) window.PanelDid.remember({ kept: rows });
-      location.reload();
+      sayInBar(saved === 1 ? '1 change saved' : saved + ' changes saved', 2600);
+      void follow(answer, { kept: rows }, null);
     } catch (err) {
       saving = false;
       if (go) go.disabled = false;
+      // What was saved before it is stored, and the page says so. What was not stays as it was typed.
+      if (saved > 0) await readAgain(location.href, {}, null);
       var left = dirtyControls().length;
       // Beside the first setting that is still not kept, and not only in the bar.
       var first = dirtyControls()[0];
@@ -822,26 +859,45 @@
     }
   }
 
-  if (bar && forms.length > 0) {
+  /** A line in the bar that goes by itself. A change made meanwhile takes its place. */
+  function sayInBar(text, ms) {
+    if (!bar) return;
+    bar.dataset.note = '1';
+    bar.classList.add('sv-note');
+    showBar(text, '');
+    clearTimeout(bar.noteTimer);
+    bar.noteTimer = setTimeout(function () {
+      delete bar.dataset.note;
+      bar.classList.remove('sv-note');
+      refresh();
+    }, ms);
+  }
+
+  /** What the settings forms of the page hold is what is stored, until somebody changes it. */
+  function readForms() {
+    forms = all('form[data-save]');
     forms.forEach(function (form) {
       controlsOf(form).forEach(function (el) {
-        el.dataset.initial = valueOf(el);
+        if (el.dataset.initial === undefined) el.dataset.initial = valueOf(el);
       });
-      // Enter in a field saves the page's changes, through the same path as the bar.
       form.dataset.stepupDone = '1';
-      form.addEventListener('submit', function (event) {
-        event.preventDefault();
-        if (dirtyControls().length === 0) {
-          showBar('Nothing changed', '');
-          bar.dataset.note = '1';
-          setTimeout(function () {
-            delete bar.dataset.note;
-            refresh();
-          }, 1800);
-          return;
-        }
-        void saveAll();
-      });
+    });
+  }
+  if (bar) {
+    readForms();
+    // Enter in a field saves the page's changes, through the same path as the bar.
+    document.addEventListener('submit', function (event) {
+      if (!(event.target instanceof HTMLFormElement) || !event.target.hasAttribute('data-save')) return;
+      event.preventDefault();
+      if (dirtyControls().length === 0) sayInBar('Nothing changed', 1800);
+      else void saveAll();
+    });
+    document.addEventListener('panel:taken', function () {
+      readForms();
+      needs();
+      all('select').forEach(showFace);
+      dirtyControls().forEach(noteDefault);
+      if (dirtyControls().length > 0 || !bar.dataset.note) refresh();
     });
 
     document.addEventListener('input', function (event) {
@@ -1005,7 +1061,7 @@
      The markup is src/web/panel/add.ts. It unfolds from its button and folds back into it. */
 
   var screen = null;
-  var FOLD = 860;
+  var FOLD = 380;
 
   function screenOf(id) {
     return document.querySelector('[data-add-screen]#' + CSS.escape(id));
@@ -1056,7 +1112,7 @@
       function () {
         if (screen && screen.el === el && !el.contains(document.activeElement)) first.focus({ preventScroll: true });
       },
-      reduced ? 0 : 420,
+      reduced ? 0 : 200,
     );
   }
 
@@ -1076,6 +1132,7 @@
       setTimeout(
         function () {
           was.el.hidden = true;
+          window.PanelTake.screen(was.el);
           ok();
         },
         reduced ? 0 : FOLD,
@@ -1119,7 +1176,7 @@
   /* ── Any other step: sent from where it stands (CCB-S6-049) ────────────────
 
      A plain form used to lead to a new page, which began at its top. It is sent from here now, its
-     answer stands beside it, and the page is read again in the same place (assets/panel-did.js). */
+     answer stands beside it, and brings the page as it is afterwards (assets/panel-take.js). */
 
   function atWork(button, on) {
     if (!button) return;
@@ -1153,7 +1210,7 @@
     atWork(button, true);
     var answer;
     try {
-      answer = await sendAsked((button && button.getAttribute('formaction')) || form.getAttribute('action') || location.pathname, new URLSearchParams(data).toString());
+      answer = await sendAsked((button && button.getAttribute('formaction')) || form.getAttribute('action') || location.pathname, new URLSearchParams(data).toString(), true);
     } catch (err) {
       refuse(form, button, err && err.message ? err.message : 'It could not be done.');
       return;
@@ -1163,19 +1220,15 @@
     }
     if (!answer.to) {
       // Nothing was said about it: the page as it is now says the most.
-      location.reload();
+      await readAgain(location.href, {}, form);
       return;
     }
     var say = answer.said || form.getAttribute('data-done') || 'Done';
     announce(say);
     var inScreen = screen && screen.el.contains(form);
-    var from = inScreen ? screen.from : button || form;
-    if (inScreen) await closeScreen();
-    var elsewhere = new URL(answer.to, location.href).pathname !== location.pathname;
-    if (!elsewhere && unsent(form) && window.PanelDid) {
-      window.PanelDid.word(from, say + (/[.!?]$/.test(say) ? '' : '.') + ' The rest of this page shows it once your other changes are saved or discarded.');
-    }
-    readAgain(answer.to, { at: inScreen ? null : from, say: say }, form);
+    // It folds away while the page behind it goes on.
+    if (inScreen) void closeScreen();
+    void follow(answer, { at: inScreen ? null : button || form, say: say }, form);
   }
 
   document.addEventListener('submit', function (event) {
@@ -1236,16 +1289,7 @@
   };
   if (window.PanelDid && window.PanelDid.left) {
     announce(window.PanelDid.left);
-    if (bar) {
-      bar.dataset.note = '1';
-      bar.classList.add('sv-note');
-      showBar(window.PanelDid.left, '');
-      setTimeout(function () {
-        delete bar.dataset.note;
-        bar.classList.remove('sv-note');
-        refresh();
-      }, 4000);
-    }
+    sayInBar(window.PanelDid.left, 4000);
   }
 
   /* ── The accent colour, shown while it is being chosen (System, Settings, Look) ── */
@@ -1320,27 +1364,6 @@
     }
   } catch (e) {
     /* the address stays as it is */
-  }
-
-  // The line after a save: said once, then it slides away.
-  if (bar) {
-    try {
-      var n = sessionStorage.getItem('panel-saved');
-      if (n !== null) {
-        sessionStorage.removeItem('panel-saved');
-        bar.dataset.note = '1';
-        bar.classList.add('sv-note');
-        showBar(n === '1' ? '1 change saved' : n + ' changes saved', '');
-        setTimeout(function () {
-          delete bar.dataset.note;
-          bar.classList.remove('sv-note');
-          if (dirtyControls().length === 0) bar.classList.remove('on');
-          else refresh();
-        }, 2600);
-      }
-    } catch (e) {
-      /* private mode */
-    }
   }
 
   /* ── The search ────────────────────────────────────────────────────────── */

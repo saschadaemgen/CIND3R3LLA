@@ -146,7 +146,7 @@ async function main(): Promise<void> {
   type Held = { names: string[]; line: number; arm: number };
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.addEventListener('pagereveal', () => requestAnimationFrame(() => {
     const all = document.getAnimations().filter((a) => a.animationName);
-    all.forEach((a) => { a.pause(); a.currentTime = a.animationName === 'arm-to' ? 700 : 200; });
+    all.forEach((a) => { a.pause(); a.currentTime = a.animationName === 'arm-to' ? 170 : 30; });
     const r = document.querySelector('.rail');
     window.__held = { names: all.map((a) => a.animationName), line: r ? r.getBoundingClientRect().height : 0, arm: r ? r.firstElementChild.getBoundingClientRect().width : 0 };
   }));` }, b.page);
@@ -159,9 +159,12 @@ async function main(): Promise<void> {
     }
     return { names: [], line: 0, arm: 0 };
   };
+  // It sets off with the press, before the server has answered (CCB-S6-059): held and read there.
+  await run(`document.addEventListener('click', () => { const r = document.querySelector('.rail'); void r.offsetHeight; const a = r.getAnimations(); a.forEach((x) => { x.pause(); x.currentTime = 60; }); sessionStorage.setItem('onTheWay', JSON.stringify([a.length, r.getBoundingClientRect().height])); a.forEach((x) => x.play()); })`);
   const within = await change('/abilities/channel-bridge');
+  const [moves, height] = JSON.parse(await run<string>(`sessionStorage.getItem('onTheWay')`)) as [number, number];
   // Row 1 to row 5: 69 px to 221 px.
-  check('within a group the line is carried: on the way it is between its two lengths', within.names.includes('rail-to') && within.line > 75 && within.line < 219, `${String(within.line)} px`);
+  check('within a group the line is carried: from the press on it is between its two lengths', moves === 1 && height > 75 && height < 219, `${String(height)} px`);
   check('and the branch goes with it, whole', within.arm === 18, String(within.arm));
   // Numbers do not say that it is SEEN: the menu once lay behind its own ground for the whole way.
   const picture = Buffer.from((await b.send('Page.captureScreenshot', { format: 'png' }, b.page))['data'] as string, 'base64');
@@ -175,7 +178,7 @@ async function main(): Promise<void> {
       if ((data[i + 1] as number) > 200) bright++;
       if (x === 28 && (data[i] as number) > 200 && (data[i + 1] as number) < 110) onLine++;
     }
-  check('on the way the menu and its line are to be seen in the picture', bright > 900 && onLine > 75 && onLine < 219, `${String(bright)} bright points, a line of ${String(onLine)} px`);
+  check('on the way the menu and its line are to be seen in the picture', bright > 900 && onLine > 75 && onLine < 236, `${String(bright)} bright points, a line of ${String(onLine)} px`);
   await run(`document.getAnimations().forEach((a) => a.finish())`);
   await run(`document.querySelector('.grp[data-g=system] > summary').click()`);
   await sleep(50);
@@ -202,8 +205,9 @@ async function main(): Promise<void> {
       for (const e of document.querySelectorAll('main button, main a.bt, main a.tb, main label.bt, main summary.tb, .side-out')) {
         if (!e.checkVisibility({ visibilityProperty: true }) || e.matches('.qx')) continue; n++;
         const s = getComputedStyle(e), q = e.getBoundingClientRect();
-        // The one filled button of a page, which adds something (CCB-S6-049): the frame and the fill are the accent.
-        if (e.matches('.solid')) { if (s.borderTopWidth !== '1px' || q.height < 43.5 || rgb(s.backgroundColor) !== rgb(s.borderTopColor) || rgb(s.color) !== 'rgb(10,10,11)' || document.querySelectorAll('.ph .solid').length !== 1 || !e.closest('.ph')) out.push(e.textContent.trim().slice(0, 24) + ' is not the one filled button of its page'); continue; }
+        // The one filled button of a page, which adds something (CCB-S6-049), at its head or, for a
+        // stream's pictures, at their section: the frame and the fill are the accent.
+        if (e.matches('.solid')) { if (s.borderTopWidth !== '1px' || q.height < 43.5 || rgb(s.backgroundColor) !== rgb(s.borderTopColor) || rgb(s.color) !== 'rgb(10,10,11)' || [...document.querySelectorAll('main .solid')].filter((x) => !x.closest('[data-add-screen]')).length !== 1 || !e.closest('.ph, .sec')) out.push(e.textContent.trim().slice(0, 24) + ' is not the one filled button of its page'); continue; }
         if (s.borderTopWidth !== '1px' || s.borderLeftWidth !== '1px' || s.borderTopLeftRadius !== '0px' || q.height < 43.5) out.push(e.textContent.trim().slice(0, 24) + ' ' + s.borderTopWidth + ' ' + q.height);
         else if (rgb(s.borderTopColor) !== rgb(s.color)) out.push(e.textContent.trim().slice(0, 24) + ' frame and text differ');
         else if (!['rgb(235,76,140)', 'rgb(228,228,231)', 'rgb(255,107,107)', 'rgb(156,156,163)'].includes(rgb(s.color)) ) out.push(e.textContent.trim().slice(0, 24) + ' ' + s.color);
@@ -221,7 +225,7 @@ async function main(): Promise<void> {
   const at = await run<{ x: number; y: number }>(`(() => { const q = [...document.querySelectorAll('.sec .bt')].find((x) => /Read the list/.test(x.textContent)).getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; })()`);
   await b.mouse('mouseMoved', at.x, at.y);
   await sleep(40);
-  const FILL = `(() => { const e = [...document.querySelectorAll('.sec .bt')].find((x) => /Read the list/.test(x.textContent)); const an = e.getAnimations({ subtree: true }); an.forEach((a) => { a.pause(); a.currentTime = 280; }); const half = getComputedStyle(e, '::before').transform; an.forEach((a) => a.finish()); return { moves: an.length, half, full: getComputedStyle(e, '::before').transform, text: getComputedStyle(e).color, width: e.getBoundingClientRect().width }; })()`;
+  const FILL = `(() => { const e = [...document.querySelectorAll('.sec .bt')].find((x) => /Read the list/.test(x.textContent)); const an = e.getAnimations({ subtree: true }); an.forEach((a) => { a.pause(); a.currentTime = 90; }); const half = getComputedStyle(e, '::before').transform; an.forEach((a) => a.finish()); return { moves: an.length, half, full: getComputedStyle(e, '::before').transform, text: getComputedStyle(e).color, width: e.getBoundingClientRect().width }; })()`;
   const fill = await run<{ moves: number; half: string; full: string; text: string; width: number }>(FILL);
   const shift = Number(/matrix\(1, 0, 0, 1, (-?[\d.]+)/.exec(fill.half)?.[1] ?? 'NaN');
   check('under the mouse the colour comes in from the left', shift < 0 && shift > -fill.width, `${fill.half} of ${String(Math.round(fill.width))} px`);

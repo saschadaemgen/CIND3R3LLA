@@ -61,6 +61,10 @@ async function main(): Promise<void> {
   await app.listen({ host: '127.0.0.1', port: PORT });
   for (const [size, width, height, mobile] of [['desktop', 1440, 900, false], ['phone', 390, 844, true]] as const) {
     if (process.env['SIZE'] && process.env['SIZE'] !== size) continue;
+    // Each size begins as if the other had not been there.
+    core.did.length = 0;
+    await db.query("UPDATE cinderella_bridge_posts SET resolution = 'completed', resolved_at = now() WHERE resolution IS NULL");
+    await db.query('UPDATE cinderella_bridge_mappings SET starts_after = NULL');
     const b = await launch({ width, height, mobile, port: PORT + 1000 });
     try {
       await round(b, size, bot, core, db);

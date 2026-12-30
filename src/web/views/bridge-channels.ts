@@ -21,6 +21,7 @@ import {
   nextTurn,
 } from '../../plugins/channel-bridge/cadence.js';
 import { refusalText, refuseMapping } from '../../plugins/channel-bridge/loop.js';
+import { listChannelPublications } from '../../plugins/channel-bridge/publication.js';
 import {
   listBridgeChannels,
   listBridgeMappings,
@@ -106,9 +107,10 @@ export async function channelRowsOf(
 ): Promise<ChannelRow[]> {
   const { rooms } = captureRoomState();
   const none = { groupIds: [], channelIds: [] };
+  const publications = listChannelPublications(db);
   const [mine, everybodys, bridged, streams, changes] = await Promise.all([
-    channelChoices(db, rooms, none, () => bridgeOn, botProfileId),
-    channelChoices(db, rooms, none, () => true),
+    channelChoices(db, rooms, none, () => bridgeOn, botProfileId, publications),
+    channelChoices(db, rooms, none, () => true, undefined, publications),
     listBridgeChannels(db, botProfileId),
     listEmbedInstances(db),
     listMembershipChanges(db, 500),

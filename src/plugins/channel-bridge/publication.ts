@@ -198,14 +198,18 @@ export async function listChannelPublications(
   const { rows } = await db.query<
     Row & { posts: string | number; archived: string | number; published: string | number; live: string | number }
   >(
-    `SELECT p.*,
+    /* The public posts are looked for ONCE for all channels. Asked for inside the list, the whole
+       archive was judged again for each of them: 1.6 seconds for three channels (CCB-S6-059). */
+    `WITH shown AS MATERIALIZED (
+       SELECT bridge_channel_public_id AS id, channel_post FROM published_message_index),
+     counted AS (SELECT id, count(*) AS n FROM shown WHERE id IS NOT NULL AND NOT channel_post GROUP BY id)
+     SELECT p.*,
             (SELECT count(*) FROM messages m
               WHERE m.bridge_channel_key = p.channel_key AND NOT m.channel_post) AS archived,
             (SELECT count(*) FROM messages m
               WHERE m.bridge_channel_key = p.channel_key AND m.channel_post
                 AND NOT m.group_deleted AND NOT m.deleted) AS posts,
-            (SELECT count(*) FROM published_message_index pm
-              WHERE pm.bridge_channel_public_id = p.public_id AND NOT pm.channel_post) AS published,
+            coalesce((SELECT n FROM counted WHERE id = p.public_id), 0) AS published,
             (SELECT count(*) FROM cinderella_bridge_channels c
               WHERE c.channel_key = p.channel_key) AS live
        FROM cinderella_bridge_channel_publication p

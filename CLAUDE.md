@@ -1150,6 +1150,14 @@ and a red button without one turns this red. A list that names a channel or a gr
 `web/panel/faces.ts`.**
 `npm run verify:motion-browser` reads the page change off its animations and presses every place that asks in
 a REAL Chrome; it needs Chrome and Node 22 and is not in the offline set. How it feels is seen by using it,
+`verify:speed` (CCB-S6-059, D-323): the page inside the answer to a step, the same numbers from fewer questions, what is kept of
+the frame, the server's times; twenty seconds. `npm run verify:speed-browser` holds the times, compares every page taken over with
+the page itself, keeps what is not saved, and presses the menu at random moments (`PART=times|same|kept|menu`, `PRESSES=200`), in
+a REAL Chrome over a database of the real size; it needs Chrome and Node 22 and is not in the offline set. `npm run measure:panel` prints the
+table. **A step of the panel is one request: never `location.reload()` after it, but `Panel.send(action, body, true)` and what it brings. A part
+a script puts into a page carries `data-apart`; a script that binds to parts listens to `panel:new` and `panel:taken` and binds
+once. What counts what is public is asked once for a page and not once for each row.** The database's compiler is off for our connections
+(`db/pool.ts`): a time measured in `psql` without `SET jit=off` is not ours,
 `verify:listen-along` (CCB-S6-005, D-269: one sound at a time driven through the very code the
 page runs, off by default, absent on the teaser and when the setting is off, and nothing stored),
 `verify:gifs` (CCB-S6-012, D-277: the published copy keeps every frame and its timing and no

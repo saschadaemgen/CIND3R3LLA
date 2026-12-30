@@ -33,7 +33,7 @@ import type { ViewContext } from '../server.js';
 import type { Queryable } from '../../db/pool.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
 import { letterOf, readFaces, withFace } from '../panel/faces.js';
-import { ASK_HEADER, wasAsked } from '../panel/ask.js';
+import { byScript, wasAsked } from '../panel/ask.js';
 import { addButton, addPage, addScreen, type Adder } from '../panel/add.js';
 import {
   actionForm,
@@ -1432,8 +1432,6 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
     key: channelKeyFor(l.full ?? l.short ?? pasted, 0, 0),
     linkKey: linkKeyOf(l.short) ?? linkKeyOf(pasted),
   });
-
-  const byScript = (req: FastifyRequest): boolean => req.headers[ASK_HEADER] === '1';
 
   /** Why a group cannot take a channel's posts, or null. */
   const cannotTake = async (botProfileId: number, sourceGroupId: number | null, destGroupId: number): Promise<string | null> => {

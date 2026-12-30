@@ -66,6 +66,7 @@
 
   if (player()) player().onChange(markPlaying);
   markPlaying();
+  document.addEventListener('panel:taken', markPlaying);
 
   /* ── 2. Adding files ─────────────────────────────────────────────────── */
 

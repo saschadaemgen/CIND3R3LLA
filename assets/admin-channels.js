@@ -87,8 +87,9 @@
     });
   }
 
-  function refresh(id, but) {
-    return readPage().then(function (page) {
+  /** `text` is the page an answer brought along. Without it the page is asked for. */
+  function refresh(id, but, text) {
+    return (text ? Promise.resolve(new DOMParser().parseFromString(text, 'text/html')) : readPage()).then(function (page) {
       var here = document.getElementById(id);
       var there = page.getElementById(id);
       if (here && there) takeOver(here, there, but);
@@ -157,7 +158,7 @@
     });
     try {
       var data = new URLSearchParams(new FormData(row));
-      var answer = await Panel.send(row.getAttribute('action'), data.toString());
+      var answer = await Panel.send(row.getAttribute('action'), data.toString(), true);
       while (answer.ask) {
         var choice = await askOlder(row, answer.ask);
         if (choice === null) {
@@ -165,7 +166,7 @@
           break;
         }
         data.set('older', choice);
-        answer = await Panel.send(row.getAttribute('action'), data.toString());
+        answer = await Panel.send(row.getAttribute('action'), data.toString(), true);
       }
     } catch (err) {
       failed = err && err.message ? err.message : 'It could not be switched.';
@@ -184,7 +185,7 @@
     }
     try {
       var ch = row.closest('.ch');
-      await refresh(ch.id, null);
+      await refresh(ch.id, null, answer && answer.page);
       if (line.textContent === before && !box.checked) return;
       Panel.announce(row.querySelector('[data-line]').textContent);
     } catch (err) {
@@ -451,14 +452,19 @@
         setTimeout(function () {
           step.classList.remove('on');
           form.closest('.pg').classList.add('on');
-        }, 900);
+        }, 400);
         return;
       }
       setTimeout(
         function () {
-          Panel.readAgain(location.pathname + location.search, {}, form);
+          Panel.readAgain(location.pathname + location.search, {}, form).then(function () {
+            // The next one begins with its own link.
+            joining = null;
+            found = null;
+            show(false);
+          });
         },
-        reduced ? 0 : 860,
+        reduced ? 0 : 400,
       );
     });
   }
@@ -472,7 +478,10 @@
   function lookAgain() {
     setTimeout(async function () {
       var rows = connectingRows();
-      if (rows.length === 0) return;
+      if (rows.length === 0) {
+        looking = false;
+        return;
+      }
       try {
         if (!document.hidden) {
           var res = await fetch(STATE + location.search, { credentials: 'same-origin', headers: { accept: 'application/json' } });
@@ -492,5 +501,13 @@
       lookAgain();
     }, EVERY);
   }
-  if (connectingRows().length > 0) lookAgain();
+  // One look at a time, also after the page was taken over with a new row in it.
+  var looking = false;
+  function look() {
+    if (looking || connectingRows().length === 0) return;
+    looking = true;
+    lookAgain();
+  }
+  look();
+  document.addEventListener('panel:taken', look);
 })();

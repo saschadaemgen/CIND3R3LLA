@@ -41,7 +41,7 @@ import {
 } from './html.js';
 import { legacyTarget, withQuery } from './panel/structure.js';
 import { resolveSelectedBot } from './selected-bot.js';
-import { listBotOnboardingProfiles } from '../profiles/bot-onboarding.js';
+import { listBotOnboardingProfiles, type BotOnboardingProfile } from '../profiles/bot-onboarding.js';
 import { registerPanelSearch, forgetSearchIndex } from './panel/search.js';
 import { waitingPages } from './panel/attention.js';
 import { LIVE_PATH, liveLinesHtml, liveStateHtml, readLive } from './panel/live.js';
@@ -51,7 +51,9 @@ import { assetStamper } from './asset-version.js';
 import { applySecurityHeaders, guardHeaders } from './security/headers.js';
 import { failureLine, logFailure, refusedLine } from './failure.js';
 import { keepSaid, restoreSaid } from './said.js';
-import { ASK_HEADER, askPage, lookedAt, outcomeOf, questionIn } from './panel/ask.js';
+import { ANSWER_HEADER, ASK_HEADER, askPage, byScript, inHead, lookedAt, outcomeOf, questionIn, samePage } from './panel/ask.js';
+import { Kept } from './panel/kept.js';
+import { counting, noteTime, timed } from './panel/timing.js';
 import { pruneFailedSignIns } from '../db/audit.js';
 import { removeUnusedAssets } from '../media/assets.js';
 import { ipAllowed } from './security/access.js';
@@ -169,7 +171,9 @@ function failurePage(line: string, front: boolean): string {
 }
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
-  const { db, adminCfg, cfg, settings, security } = deps;
+  const { adminCfg, cfg, settings, security } = deps;
+  const db = counting(deps.db);
+  const frame = new Kept();
   const archive = deps.archive ?? ArchiveService.withDefaults(db);
   const interaction = deps.interaction ?? InteractionService.withDefaults(db);
   const plugins = deps.plugins ?? PluginService.withDefaults(db);
@@ -284,19 +288,31 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       typeof payload === 'string' &&
       payload.includes(REPORT_BAR_MARKER)
     ) {
-      const waiting = await countPendingRequests(db);
-      const reports = await countOpenReports(db);
+      const drawn = payload;
+      const profiles = (): Promise<BotOnboardingProfile[]> => frame.get('bots', () => listBotOnboardingProfiles(db));
+      // Beside each other: none of them needs another one's answer (CCB-S6-059).
+      const [waiting, reports, pages, live, bots] = await Promise.all([
+        countPendingRequests(db),
+        countOpenReports(db),
+        frame.get('waiting', () => waitingPages(db, cfg?.backupStatusPath)),
+        drawn.includes(LIVE_LINES_MARKER) ? readLive(liveSources) : null,
+        drawn.includes(BOT_MARKER)
+          ? profiles().catch((err: unknown) => {
+              log.warn(`Console: could not list the bots for the top bar: ${err instanceof Error ? err.message : String(err)}`);
+              return null;
+            })
+          : null,
+      ]);
       let out = payload.replace(REPORT_BAR_MARKER, approvalBarHtml(waiting) + reportBarHtml(reports));
       // What waits lights the dot beside the page that settles it, and beside its group, so what is waiting can be seen from any page without opening Home.
       const lit: string[] = [];
       if (waiting > 0) lit.push('publishing:approvals');
       if (reports > 0) lit.push('publishing:reports');
-      lit.push(...(await waitingPages(db, cfg?.backupStatusPath)));
+      lit.push(...pages);
       for (const id of new Set([...lit, ...lit.map((page) => page.split(':')[0] as string)])) {
         out = out.replace(`data-wd="${id}"`, `data-wd="${id}" data-on`);
       }
-      if (out.includes(LIVE_LINES_MARKER)) {
-        const live = await readLive(liveSources);
+      if (live) {
         out = out
           .replace('class="pls"', live.state.trouble ? 'class="pls pls-bad"' : 'class="pls"')
           .replace(LIVE_STATE_MARKER, () => liveStateHtml(live).value)
@@ -305,25 +321,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       // The bot being edited, for every page whose view did not resolve one itself
       // (CCB-S6-035): the top bar names it on every page, from the session's selection.
       if (out.includes(BOT_MARKER)) {
-        let switcher = '';
-        try {
-          const profiles = await listBotOnboardingProfiles(db);
-          const selection = resolveSelectedBot(
-            profiles,
-            undefined,
-            req.session.selectedBotProfileId ?? null,
-          );
-          switcher = renderBotSwitcher(
-            { ...selection, returnTo: req.url, scope: 'shared' },
-            req.session.csrfToken,
-          ).value;
-        } catch (err) {
-          log.warn(
-            `Console: could not list the bots for the top bar: ${err instanceof Error ? err.message : String(err)}`,
-          );
-          switcher = renderBotSwitcher(undefined, req.session.csrfToken).value;
-        }
-        out = out.replace(BOT_MARKER, switcher);
+        const selection = bots === null ? undefined : resolveSelectedBot(bots, undefined, req.session.selectedBotProfileId ?? null);
+        out = out.replace(
+          BOT_MARKER,
+          renderBotSwitcher(selection && { ...selection, returnTo: req.url, scope: 'shared' }, req.session.csrfToken).value,
+        );
       }
       return out;
     }
@@ -337,20 +339,53 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return withLegalLinks(req, reply, payload, interaction.get().legalPages);
   });
 
+  /**
+   * The page a step was pressed on, as it is now, drawn for the answer to that step (CCB-S6-059). It
+   * goes through every hook a page goes through, with the cookies of whoever asks. Null when it
+   * could not be drawn: the step is done all the same, and its answer says so without a page.
+   */
+  const drawAgain = async (req: FastifyRequest, url: string): Promise<string | null> => {
+    const r = await app.inject({
+      method: 'GET',
+      url,
+      headers: { accept: 'text/html', ...(req.headers.cookie === undefined ? {} : { cookie: req.headers.cookie }) },
+      remoteAddress: req.ip,
+    });
+    return r.statusCode === 200 && String(r.headers['content-type'] ?? '').startsWith('text/html') ? r.body : null;
+  };
+
   // What a form is answered with says it on the page and not in the address (CCB-S6-040), and
   // after that every header is looked at once more. The last hook on purpose.
   app.addHook('onSend', async (req, reply, payload) => {
     const location = reply.getHeader('location');
     let out = payload;
+    // What was kept of the frame is from before this step, also what was read while it ran.
+    if (isMutating(req.method)) frame.forget();
     if (req.session && isMutating(req.method) && typeof location === 'string') {
       const to = keepSaid(req.session.sessionId, location);
-      if (req.headers[ASK_HEADER] === '1') {
-        // A step that was asked about in its row is told what became of it, and stays there.
-        reply.code(200).removeHeader('location').type('application/json; charset=utf-8');
-        out = JSON.stringify({ to, ...outcomeOf(location) });
+      if (byScript(req)) {
+        // The script is told what became of the step, and gets the page as it is now with it.
+        const outcome = { to, ...outcomeOf(location) };
+        const here = outcome.refused === null ? samePage(location, req.headers[ASK_HEADER]) : null;
+        const head = here === null ? null : inHead(outcome);
+        const drawn = here === null || head === null ? null : await drawAgain(req, here);
+        reply.code(200).removeHeader('location');
+        if (drawn === null || head === null) {
+          reply.type('application/json; charset=utf-8');
+          out = JSON.stringify(outcome);
+        } else {
+          reply.type('text/html; charset=utf-8').header(ANSWER_HEADER, head);
+          out = drawn;
+        }
       } else reply.header('location', to);
     } else if (req.session && req.method === 'GET' && reply.statusCode === 200 && String(reply.getHeader('content-type') ?? '').startsWith('text/html')) {
       lookedAt(req.session.sessionId, req.url);
+    }
+    // Named by the route and not by the address, and told to nobody but who is signed in.
+    const path = req.url.split('?')[0] ?? req.url;
+    if (!path.startsWith('/assets/') && path !== LIVE_PATH && path !== '/healthz' && req.routeOptions.url !== undefined) {
+      const took = noteTime(`${req.method} ${req.routeOptions.url}`);
+      if (took !== null && req.session && !isPublicFront(path)) reply.header('server-timing', took);
     }
     guardHeaders(reply);
     return out;
@@ -388,7 +423,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // The times on a page are the browser's (CCB-S6-042). First of all hooks that wait for
   // something, and in the form that calls on, so that everything behind it runs inside.
   app.addHook('onRequest', (req, _reply, done) => {
-    inZone(req.cookies?.[ZONE_COOKIE], done);
+    timed(() => inZone(req.cookies?.[ZONE_COOKIE], done));
   });
 
   // The web server in front has to say who is there. When it says "this machine" for a visitor,
@@ -481,6 +516,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         // Anything that changes state may change what a page says, so the search's picture
         // of the pages is thrown away with it.
         forgetSearchIndex();
+        frame.forget();
       }
       return;
     }

@@ -35,6 +35,8 @@ import {
 } from '../../interaction/ai-runtime.js';
 import { html, page, type SafeHtml } from '../html.js';
 import { fmtTime } from '../panel/clock.js';
+import { ALL_PAGES } from '../panel/structure.js';
+import { timesOfTheDay } from '../panel/timing.js';
 import type { ViewContext } from '../server.js';
 import { renderSlots } from '../panel/slots.js';
 import {
@@ -1404,6 +1406,44 @@ function lastCallsSection(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml {
   });
 }
 
+/** What a route is called in the panel: its page's name, or the address as the code writes it. */
+function routeWords(route: string): SafeHtml {
+  const [method = '', path = ''] = route.split(' ');
+  const at = method === 'GET' ? ALL_PAGES.find((x) => x.href === path || x.tabs?.some((t) => t.href === path)) : undefined;
+  const tab = at?.tabs?.find((t) => t.href === path);
+  const name = at ? (tab && tab.href !== at.href ? `${at.label}, ${tab.label}` : at.label) : null;
+  return html`${name === null ? '' : html`${name} `}${mono(name === null && method !== 'GET' ? route : path)}`;
+}
+
+/** How long the panel and the public pages take on this server (CCB-S6-059). */
+function panelTimesSection(): SafeHtml {
+  const times = timesOfTheDay();
+  const shown = times.slice(0, 25);
+  return section({
+    title: 'How fast the panel and the public pages answer',
+    id: 'page-times',
+    purpose:
+      'The time this server itself takes, without the way to the browser: the slowest pages and steps of the last 24 hours. Kept in memory and empty after a restart. No visitor, no address and no content is in it.',
+    scope: 'all',
+    body:
+      shown.length === 0
+        ? html`<div class="cb mut"><p>Nothing has been asked for since the service started.</p></div>`
+        : html`${table(
+            ['Page or step', 'How often', 'Usually', 'The slowest one in twenty', 'Questions to the database'],
+            shown.map(
+              (t) => html`<tr data-route-row>
+                <th scope="row">${routeWords(t.route)}</th>
+                <td class="nw">${String(t.count)}</td>
+                <td class="nw">${took(t.median)}</td>
+                <td class="nw">${took(t.slow)}</td>
+                <td class="nw">${String(t.questions)}</td>
+              </tr>`,
+            ),
+            760,
+          )}${times.length > shown.length ? html`<div class="cb mut"><p>${String(times.length - shown.length)} more were faster than these.</p></div>` : ''}`,
+  });
+}
+
 /* ── /engine/testing ───────────────────────────────────────────────────── */
 
 function testingSections(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml[] {
@@ -1789,6 +1829,7 @@ export function registerAi(app: FastifyInstance, ctx: ViewContext): void {
         sortingSection(snapshot),
         writingSection(snapshot),
         lastCallsSection(snapshot, csrf),
+        panelTimesSection(),
       ],
     });
   });

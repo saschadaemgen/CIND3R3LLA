@@ -1,11 +1,12 @@
 /**
- * How the panel moves, in a REAL Chrome (CCB-S6-047, D-312): what only a browser can say.
+ * How the panel moves, in a REAL Chrome (CCB-S6-047, D-312, quicker since CCB-S6-059, D-323): what only
+ * a browser can say.
  *
- *   1. CHANGING PAGES: the old page fades and does not travel, the new one settles from 26 px in at
- *      most ten steps, from the left on the way back; the head stands still between tabs; reading a
+ *   1. CHANGING PAGES: the old page fades and does not travel, the new one settles from 12 px in at
+ *      most ten steps and can be read from its first frame, from the left on the way back; the head stands still between tabs; reading a
  *      page again moves nothing; a press and a scroll work while it settles.
  *   2. ASKING: the answer in the button's place, a double click that confirms nothing, the keyboard,
- *      nine seconds, Escape, a refusal said in the row, a removed row that closes.
+ *      nine seconds, Escape, a refusal said in the row, a removed row that closes while its word stays.
  *   3. EVERY PLACE that asks is pressed. A window of the browser's own turns this red.
  *   4. Without motion everything is there at once; without the browser's page change it settles the same.
  *
@@ -65,6 +66,9 @@ async function main(): Promise<void> {
     return false;
   };
   const go = async (path: string): Promise<void> => {
+    // Out of the menu: what is open there stays open while the pointer is in it.
+    await b.mouse('mouseMoved', 760, 450);
+    await sleep(30);
     await b.send('Page.navigate', { url: BASE + path }, b.page);
     await until(`location.pathname === ${JSON.stringify(path.split(/[?#]/)[0])} && document.readyState === 'complete'`);
   };
@@ -96,13 +100,14 @@ async function main(): Promise<void> {
   let m = await change('a.nv[href="/abilities/music"]', '/abilities/music');
   await shot('1-half-way');
   const old = m.filter((x) => x.on.includes('::view-transition-old(page)'));
-  check('the old page fades where it stands, in 340 ms', old.length === 1 && old[0]?.ms === 340 && old[0].to.includes('"opacity":"0"') && !m.some((x) => x.on.includes('view-transition') && /translate|scale|brightness/.test(x.from + x.to)), JSON.stringify(old));
+  check('the old page fades where it stands, in 120 ms', old.length === 1 && old[0]?.ms === 120 && old[0].to.includes('"opacity":"0"') && !m.some((x) => x.on.includes('view-transition') && /translate|scale|brightness/.test(x.from + x.to)), JSON.stringify(old));
   let s = settles(m);
   const waits = [...new Set(s.map((x) => Math.round(x.wait)))].sort((x, y) => x - y);
-  check('the new one settles part after part, 85 ms apart, 1000 ms each, at most ten steps', s.length > 6 && waits.length > 4 && waits.length <= 10 && waits.every((w, i) => i === 0 || w - (waits[i - 1] ?? 0) === 85) && s.every((x) => x.ms === 1000), `${String(s.length)} parts, ${waits.join()}`);
-  check('each from 26 px to the right, and nothing else travels', s.every((x) => x.from.includes('translateX(26px)')) && !m.some((x) => /translateX\((?!26px)/.test(x.from) && x.name !== 'tul-glide' && !/lv-go/.test(x.name)), s[0]?.from);
+  check('the new one settles part after part, 10 ms apart, 220 ms each, at most ten steps, and can be read at once', s.length > 6 && waits.length > 4 && waits.length <= 10 && waits[0] === 0 && waits.every((w, i) => i === 0 || w - (waits[i - 1] ?? 0) === 10) && s.every((x) => x.ms === 220 && x.from.includes('"opacity":"0.6"')), `${String(s.length)} parts, ${waits.join()}`);
+  check('each from 12 px to the right, and nothing else travels', s.every((x) => x.from.includes('translateX(12px)')) && !m.some((x) => /translateX\((?!12px)/.test(x.from) && x.name !== 'tul-glide' && !/lv-go/.test(x.name)), s[0]?.from);
   const rail = m.find((x) => x.name === 'rail-to');
-  check('the line in the menu goes from its old length to its new one', rail !== undefined && /"height":"22\dpx"/.test(rail.from), rail?.from ?? 'it does not move');
+  // It set off when it was pressed, so it is somewhere on its way.
+  check('the line in the menu goes on to its new length from where it was', rail !== undefined && parseFloat(/"height":"([\d.]+)px"/.exec(rail.from)?.[1] ?? '0') > 100, rail?.from ?? 'it does not move');
 
   await go('/home');
   await quiet();
@@ -112,17 +117,20 @@ async function main(): Promise<void> {
   m = await change('a.nv[href="/publishing/retention"]', '/publishing/retention');
   check('in another group it grows anew, and its branch after it', m.some((x) => x.name === 'rail-to' && x.from.includes('"height":"0px"')) && m.some((x) => x.name === 'arm-to'), m.filter((x) => /rail|arm/.test(x.name)).map((x) => x.from).join());
 
-  // While it is still settling: a real press into a field and a real turn of the wheel.
+  // While it is still settling: a real press into a field and a real turn of the wheel. A third of a
+  // second is too short for a hand of this check, so the movement is held in its middle.
   await go('/abilities/channel-bridge');
   await quiet();
   await run(`document.querySelector('.grp[data-g=moderation] > summary').click()`);
   await sleep(700);
   await change('a.nv[href="/moderation/access"]', '/moderation/access');
+  await run(`document.querySelectorAll('.sl *').forEach((e) => e.matches('main .ph, main .bn, main .rw') && e.classList.add('in')); document.getAnimations().forEach((a) => a.animationName === 'settle' && a.pause())`);
   await press('main input[name=displayName]');
   const pressedIt = await run<{ in: string; moving: number }>(`({ in: document.activeElement.name ?? '', moving: document.querySelectorAll('.in').length })`);
   check('a press works while the page still settles', pressedIt.in === 'displayName' && pressedIt.moving > 0, JSON.stringify(pressedIt));
   await b.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 700, y: 500, deltaX: 0, deltaY: 300 }, b.page);
   check('and so does the wheel', await until('scrollY > 100', 1500));
+  await run(`document.getAnimations().forEach((a) => a.animationName === 'settle' && a.finish()); document.querySelectorAll('.in').forEach((e) => e.classList.remove('in'))`);
 
   await go('/abilities/channel-bridge');
   await quiet();
@@ -136,7 +144,7 @@ async function main(): Promise<void> {
   await run('history.back()');
   await until(`location.pathname === '/abilities/channel-bridge' && Array.isArray(window.__moves)`);
   m = await run<Move[]>('window.__moves');
-  check('going back is the same from the left', settles(m).length > 2 && settles(m).every((x) => x.from.includes('translateX(-26px)')), settles(m)[0]?.from ?? 'nothing settles');
+  check('going back is the same from the left', settles(m).length > 2 && settles(m).every((x) => x.from.includes('translateX(-12px)')), settles(m)[0]?.from ?? 'nothing settles');
   await quiet();
   await run('window.__moves = undefined; location.reload()');
   await until('Array.isArray(window.__moves)');
@@ -159,7 +167,7 @@ async function main(): Promise<void> {
   const had = await mappings();
   // Where the button was stands the answer after the slide; a double click lands on it at once.
   await run(`document.querySelector('.ask .yes').click()`);
-  check('a press within the first 700 ms does nothing', (await run<boolean>(`document.querySelector('.ask.q') !== null && !document.querySelector('.works')`)) && (await mappings()) === had);
+  check('a press within the first 300 ms does nothing', (await run<boolean>(`document.querySelector('.ask.q') !== null && !document.querySelector('.works')`)) && (await mappings()) === had);
   await sleep(800);
   await shot('2-asking');
   await b.key('Escape', 'Escape', 27);
@@ -184,14 +192,19 @@ async function main(): Promise<void> {
   await run('window.__same = 1');
   await press(REMOVE);
   await sleep(750);
+  await run(`(() => { const f = window.fetch; window.fetch = (...a) => new Promise((ok) => setTimeout(ok, 400)).then(() => { window.fetch = f; return f(...a); }); })()`);
   await press('.ask .yes');
   check('it fills up while it works', await until(`document.querySelector('.ask.works .run') !== null`, 1000));
   await shot('2-works');
-  check('then it says in green that it is done', await until(`document.querySelector('.ask .ok')?.textContent === 'Forgotten' && getComputedStyle(document.querySelector('.ask .ok')).color === 'rgb(74, 222, 158)'`));
-  await sleep(500);
+  // Its whole block goes with it here, so the word stands beside what is left around it.
+  const WORD = `document.querySelector('main .said-ok')`;
+  check('then the row is gone and a word in green stands in its place', await until(`document.querySelector('#route-1') === null && ${WORD} && getComputedStyle(${WORD}).color === 'rgb(74, 222, 158)'`), await run<string>(`${WORD}?.textContent ?? 'no word'`));
+  await sleep(300);
   await shot('2-done');
   check('and the record is gone', (await mappings()) === had - 1);
-  check('and the page is read again without moving', (await until(`window.__same === undefined && document.querySelector('#route-1') === null && Array.isArray(window.__moves)`)) && settles(await run<Move[]>('window.__moves')).length === 0);
+  check('the page is the same one and did not move', (await run<number>('window.__same')) === 1 && (await run<number>(`document.querySelectorAll('.in').length`)) === 0);
+  await sleep(2000);
+  check('the word stays long enough to be read', await run<boolean>(`${WORD} !== null`));
 
   console.log('\n3. Every place that asks');
   await still(true);

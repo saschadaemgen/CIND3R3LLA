@@ -366,7 +366,7 @@ export function page(options: PageOptions): string {
         <link rel="stylesheet" href="/assets/app.css" />
         <link rel="stylesheet" href="${ACCENT_MARKER}" data-accent />
         <script src="/assets/panel-early.js"></script>
-        ${chrome ? html`<script src="/assets/panel-did.js"></script>` : ''}
+        ${chrome ? html`<script src="/assets/panel-did.js"></script><script src="/assets/panel-take.js" defer></script>` : ''}
         ${chrome ? html`<link rel="expect" href="#page-end" blocking="render" />` : ''}
         <script src="/assets/htmx.min.js" defer></script>
         ${chrome

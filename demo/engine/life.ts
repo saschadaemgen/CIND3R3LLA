@@ -16,6 +16,7 @@ import { recordNearMiss } from '../../src/interaction/near-misses.js';
 import { refreshAiModelCatalog, testAiRuntimeConnection, type AiRuntimeService } from '../../src/interaction/ai-runtime.js';
 import { pulse } from '../../src/live/pulse.js';
 import { recordAttempt } from '../../src/plugins/crypto-prices/attempts.js';
+import { keepTime } from '../../src/web/panel/timing.js';
 import { status } from '../../src/web/status.js';
 import type { Config } from '../../src/config.js';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from './shims/files.js';
@@ -95,6 +96,9 @@ export function fillMemory(cfg: Config, ai: AiRuntimeService, bot: number, secon
     }
   } finally {
     Date.now = clock;
+  }
+  for (const [route, ms, questions] of [['GET /embed/:id', 210, 25], ['GET /publishing/streams/:id', 74, 18], ['GET /publishing/archive', 61, 5], ['GET /publishing/consent', 38, 7], ['GET /home', 31, 11], ['POST /embeds/:id', 66, 20], ['GET /abilities/music', 14, 12], ['GET /character/personality', 5, 4]] as const) {
+    for (let i = 0; i < 9; i++) keepTime(route, ms * (0.8 + ((i * 7) % 9) / 14), questions, now - (i + 1) * 47 * MIN);
   }
   for (let i = 0; i < 12; i++) ai.success({ latencyMs: 210 + ((i * 97) % 240), modelIntent: i % 5 ? 'UNKNOWN' : 'MUSIC', finalIntent: i % 5 ? 'UNKNOWN' : 'MUSIC', confidence: 0.9 });
   // The counts of the replies are the service's own; they are set to what the meter above was told.

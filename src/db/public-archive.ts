@@ -1187,6 +1187,30 @@ export async function publishedLastmod(
 }
 
 /**
+ * How many posts a stream holds and when the newest was sent, for several streams from ONE question
+ * (CCB-S6-059). Each asked for itself, twice, and every time the whole archive was judged again.
+ */
+export async function streamHoldings(
+  db: Queryable,
+  streams: readonly { kinds: readonly ArchiveType[]; filters: ViewFilters }[],
+): Promise<{ posts: number; newest: string | null }[]> {
+  const out = streams.map((): { posts: number; newest: string | null } => ({ posts: 0, newest: null }));
+  const params: unknown[] = [];
+  const parts = streams.flatMap((s, i) =>
+    s.kinds.length === 0
+      ? []
+      : [`SELECT ${String(i)} AS i, count(*) AS n, max(m.sent_at) AS newest FROM shown m ${buildPublishedWhere(s.kinds, s.filters, 'stream', params).whereSql}`],
+  );
+  if (parts.length === 0) return out;
+  const { rows } = await db.query<{ i: number; n: string | number; newest: string | null }>(
+    `WITH shown AS MATERIALIZED (SELECT * FROM published_message_index) ${parts.join(' UNION ALL ')}`,
+    params,
+  );
+  for (const r of rows) out[Number(r.i)] = { posts: Number(r.n), newest: r.newest === null ? null : new Date(r.newest).toISOString() };
+  return out;
+}
+
+/**
  * How many PUBLISHED messages match a free-text query — the number behind
  * Cinderella's SEARCH answer in chat (CCB-S3-002 §5).
  *
