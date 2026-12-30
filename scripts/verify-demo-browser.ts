@@ -137,7 +137,10 @@ const HANDS = String.raw`(() => {
     }
     const bad = T.sent.filter((s) => s.status >= 400 || s.status === 0);
     const refused = T.sent.map((s) => /"refused":"([^"]+)"/.exec(s.answer) || /[?&](?:error|problem)=([^& ]+)/.exec(s.answer)).filter(Boolean).map((m) => decodeURIComponent(m[1]).replace(/\+/g, ' '));
-    return { sent: T.sent.map((s) => s.method + ' ' + s.url.split('?')[0] + ' ' + s.status), bad: bad.map((s) => s.method + ' ' + s.url + ' ' + s.status + ' ' + s.answer), refused, errors: errors(), moved: D() !== old || T.where() !== from, where: T.where(), broken: !D().querySelector('main, .lg, .st, body *'), said: T.said.slice() };
+    // Between two pages there is a moment with a document that holds nothing yet. A page is empty when it stays so.
+    const stands = () => Boolean(D().querySelector('main, .lg, .st, body *'));
+    if (!stands()) await until(stands, 9000);
+    return { sent: T.sent.map((s) => s.method + ' ' + s.url.split('?')[0] + ' ' + s.status), bad: bad.map((s) => s.method + ' ' + s.url + ' ' + s.status + ' ' + s.answer), refused, errors: errors(), moved: D() !== old || T.where() !== from, where: T.where(), broken: !stands(), said: T.said.slice() };
   };
   T.outside = () => [...D().querySelectorAll('a[href^="http"]')].filter((a) => a.getClientRects().length && new URL(a.href).origin !== location.origin);
   T.hrefs = () => [...D().querySelectorAll('a[href^="/"]')].map((a) => a.getAttribute('href').split('#')[0]);

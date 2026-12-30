@@ -25,7 +25,8 @@
   }
 
   var demo = null;
-  for (var w = window.parent, i = 0; i < 6 && !demo; w = w.parent, i++) demo = w.demo || null;
+  // A page that is left while it is still coming in has no parent any more.
+  for (var w = window.parent, i = 0; w && i < 6 && !demo; w = w.parent, i++) demo = w.demo || null;
   if (!demo) return;
 
   /* ── The page as it is now ──────────────────────────────────────────────── */

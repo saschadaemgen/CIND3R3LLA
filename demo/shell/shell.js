@@ -307,7 +307,8 @@
           return;
         }
         var url = a.url.indexOf('#') === -1 ? a.url + hash : a.url;
-        var same = plain(url) === plain(w.history.state.demo);
+        // Between two pages the frame has no entry of its own yet.
+        var same = plain(url) === plain((w.history.state && w.history.state.demo) || '');
         window.demo.load(w, url, same ? 'reload' : how === 'replace' ? 'replace' : 'push');
       });
     },
