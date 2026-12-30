@@ -3,9 +3,11 @@
  * lines at its foot. Every value is read, each from the place named beside it, and what cannot be
  * read is left out instead of guessed.
  *
- *   state     `status` (the process), the last call to the model server, `pulse`
+ *   state     `status` (the process), `modelHealth`, `pulse`
  *   SimpleX   the core's own answer to "/version", and its events about servers
- *   model     the runtime's chosen reply model, and how long its last answer took
+ *   model     the runtime's chosen models, whether they answer (`modelHealth`), and how long the last
+ *             answer took. The server is asked nothing here: that it says its version does not mean
+ *             that a model writes (CCB-S6-057)
  *   disk      `statfs` of the folder the media lie in
  *   backup    the record the nightly run leaves
  *
@@ -17,6 +19,7 @@ import { statfs } from 'node:fs/promises';
 import { readBackupStatus } from '../../backup/status.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { aiRuntimeSnapshot, type AiRuntimeSnapshot } from '../../interaction/ai-runtime.js';
+import { modelHealth, type ModelHealth } from '../../interaction/model-health.js';
 import { modelQueue } from '../../interaction/model-queue.js';
 import { pulse } from '../../live/pulse.js';
 import { html, type SafeHtml } from '../html.js';
@@ -54,14 +57,13 @@ export interface LiveSources {
   /** Injected by the check; the real ones otherwise. */
   now?: () => number;
   ai?: () => AiRuntimeSnapshot;
-  fetchImpl?: typeof fetch;
+  health?: ModelHealth;
   statfsImpl?: typeof statfs;
 }
 
 /* ── kept for a while ──────────────────────────────────────────────────── */
 
 const SLOW_MS = 30_000;
-const PROBE_MS = 45_000;
 const kept = new Map<string, { at: number; value: Promise<unknown> }>();
 
 function keep<T>(key: string, ms: number, now: number, read: () => Promise<T>): Promise<T> {
@@ -70,43 +72,6 @@ function keep<T>(key: string, ms: number, now: number, read: () => Promise<T>): 
   const value = read();
   kept.set(key, { at: now, value });
   return value;
-}
-
-/* ── the model server ──────────────────────────────────────────────────── */
-
-/** A failure that says the server was not there, as against one it answered badly. */
-const AWAY = new Set(['timeout', 'http-error', 'unavailable', 'runtime-error']);
-let awaySince: number | null = null;
-let answeredAt = 0;
-
-/** Asks the server for its version: the smallest thing it answers, and no work for the model. */
-function probe(s: LiveSources, baseUrl: string, now: number): void {
-  void keep('model', PROBE_MS, now, async () => {
-    const asked = s.fetchImpl ?? fetch;
-    try {
-      const res = await asked(new URL('/api/version', `${baseUrl}/`), { signal: AbortSignal.timeout(4000) });
-      if (!res.ok) throw new Error(String(res.status));
-      answeredAt = (s.now ?? Date.now)();
-      awaySince = null;
-    } catch {
-      awaySince ??= (s.now ?? Date.now)();
-    }
-  });
-}
-
-/** Since when the model server has not answered, or null while it does. */
-function modelAway(s: LiveSources, ai: AiRuntimeSnapshot, now: number): number | null {
-  probe(s, ai.baseUrl, now);
-  // What a real answer or a real failure said since the last question counts as well.
-  for (const e of [...ai.operations.recent].sort((a, b) => a.id - b.id)) {
-    const at = Date.parse(e.at);
-    if (at <= answeredAt || (e.role !== 'intent' && e.role !== 'reply')) continue;
-    if (e.outcome === 'success') {
-      answeredAt = at;
-      awaySince = null;
-    } else if (e.outcome === 'failure' && AWAY.has(e.detail)) awaySince ??= at;
-  }
-  return awaySince;
 }
 
 /* ── the whole ─────────────────────────────────────────────────────────── */
@@ -139,7 +104,8 @@ export async function readLive(s: LiveSources): Promise<Live> {
     });
   }
 
-  const away = ai.enabled ? modelAway(s, ai, now) : null;
+  const away = (s.health ?? modelHealth).away(ai)?.since ?? null;
+  const since = (at: number): string => `since ${fmtClock(new Date(at), new Date(now))}`;
   const last = modelQueue.lastAnswer();
   const working = modelQueue.inFlight() > 0;
   if (ai.enabled) {
@@ -147,7 +113,7 @@ export async function readLive(s: LiveSources): Promise<Live> {
       id: 'model',
       href: '/engine/telemetry',
       name: ai.routing.replyModel,
-      value: away !== null ? 'not reachable' : working ? 'working' : last === null ? 'no answer yet' : `last answer ${seconds(last.ms)}`,
+      value: away !== null ? `not answering ${since(away)}` : working ? 'working' : last === null ? 'no answer yet' : `last answer ${seconds(last.ms)}`,
       trouble: away !== null,
       ...(working && away === null ? { busy: true } : {}),
     });
@@ -185,7 +151,6 @@ export async function readLive(s: LiveSources): Promise<Live> {
     trouble: problem !== null,
   });
 
-  const since = (at: number): string => `since ${fmtClock(new Date(at), new Date(now))}`;
   const atWork = spans.filter((x) => x.to === null).at(-1);
   const state: Live['state'] =
     status.botState === 'failed' || status.botState === 'disabled'
@@ -193,7 +158,7 @@ export async function readLive(s: LiveSources): Promise<Live> {
       : status.botState === 'starting'
         ? { id: 'stopped', word: 'Starting', more: since(status.botStateAt), trouble: false }
         : away !== null
-          ? { id: 'model', word: 'Model unreachable', more: since(away), trouble: true }
+          ? { id: 'model', word: 'Model not answering', more: since(away), trouble: true }
           : atWork
             ? { id: 'answering', word: 'Answering', more: `in ${groupName(atWork.groupId)}`, trouble: false }
             : { id: 'awake', word: 'Awake', more: since(status.botStateAt), trouble: false };
@@ -211,11 +176,9 @@ function groupName(groupId: number): string {
   return captureRoomState().rooms.find((r) => r.records.some((rec) => rec.groupId === groupId))?.displayName ?? 'a group';
 }
 
-/** For the checks: forget what was kept and what was known about the model server. */
+/** For the checks: forget what was kept. */
 export function resetLive(): void {
   kept.clear();
-  awaySince = null;
-  answeredAt = 0;
 }
 
 /* ── markup: the first values stand in the page, the script keeps them ─── */

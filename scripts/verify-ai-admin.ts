@@ -95,6 +95,9 @@ const fakeFetch: FetchLike = async (input) => {
     );
   }
 
+  // The check asks each chosen model for one word since CCB-S6-057.
+  if (url.pathname === '/api/chat') return new Response(JSON.stringify({ message: { role: 'assistant', content: 'yes' }, done: true }), { status: 200 });
+
   return new Response('not found', { status: 404 });
 };
 
@@ -569,7 +572,7 @@ async function main(): Promise<void> {
   );
   check(
     'Testing says that the check sends no message and touches no consent',
-    testingPage.body.includes('It sends no message to any group, asks no model a question'),
+    testingPage.body.includes('asks each of them for one word') && testingPage.body.includes('It sends no message to any group'),
   );
 
   /* ── Clearing the counts ────────────────────────────────────────────────── */

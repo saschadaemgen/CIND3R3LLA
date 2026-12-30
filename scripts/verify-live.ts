@@ -18,6 +18,7 @@ import { insertBridgeMapping, insertBridgePost, listBridgeMappings } from '../sr
 import { setBridgeJobDeps } from '../src/queue/jobs/bridge.js';
 import { Pulse, pulse } from '../src/live/pulse.js';
 import { modelQueue } from '../src/interaction/model-queue.js';
+import { ModelHealth, ModelSilentError } from '../src/interaction/model-health.js';
 import type { AiRuntimeSnapshot } from '../src/interaction/ai-runtime.js';
 import { LIVE_PATH, readLive, resetLive, type LiveSources } from '../src/web/panel/live.js';
 import { fmtTime, fromField, inZone, validZone } from '../src/web/panel/clock.js';
@@ -81,16 +82,17 @@ async function main(): Promise<void> {
 
   console.log('\n2. What the menu says');
   const NOW = Date.parse('2026-12-27T21:00:00Z');
-  const model = (over: Partial<AiRuntimeSnapshot>, recent: { role: string; outcome: string; detail: string; at: string }[] = []): AiRuntimeSnapshot =>
-    ({ enabled: true, baseUrl: 'http://127.0.0.1:9', routing: { replyModel: 'qwen3:14b' }, operations: { recent: recent.map((r, id) => ({ id, ...r })) }, ...over }) as unknown as AiRuntimeSnapshot;
+  const model = (over: Partial<AiRuntimeSnapshot>): AiRuntimeSnapshot =>
+    ({ enabled: true, baseUrl: 'http://127.0.0.1:9', routing: { replyModel: 'qwen3:14b', intentModel: 'qwen3:8b' }, ...over }) as unknown as AiRuntimeSnapshot;
   let clock = NOW;
-  let answers = true;
+  const health = new ModelHealth(() => clock);
+  const silent = new ModelSilentError('x', 'timeout');
   const src = (ai: AiRuntimeSnapshot, over: Partial<LiveSources> = {}): LiveSources => ({
     mediaRoot: state,
     backupStatusPath: backupFile,
     now: () => clock,
     ai: () => ai,
-    fetchImpl: () => (answers ? Promise.resolve(new Response('{}')) : Promise.reject(new Error('fetch failed'))),
+    health,
     statfsImpl: (() => Promise.resolve({ blocks: 100, bavail: 40, bsize: 2 * 1024 ** 3 })) as unknown as LiveSources['statfsImpl'],
     ...over,
   });
@@ -120,23 +122,22 @@ async function main(): Promise<void> {
   check('then how long the answer took', /^last answer \d+ ms$/.test(line(await at(src(model({}))), 'model')?.value ?? ''), line(await at(src(model({}))), 'model')?.value);
   check('fixed rules are said as what they are', line(await at(src(model({ enabled: false }))), 'model')?.value === 'off, fixed rules');
   resetLive();
-  answers = false;
-  await at(src(model({})));
-  await new Promise((r) => setTimeout(r, 5));
-  l = await at(src(model({})));
-  check('a model server that does not answer is trouble, and since when', l.state.word === 'Model unreachable' && l.state.trouble && l.state.more === 'since 22:00' && line(l, 'model')?.value === 'not reachable', l.state.more);
-  answers = true;
-  clock += 60_000;
-  await at(src(model({})));
-  await new Promise((r) => setTimeout(r, 5));
-  check('and over once it does', (await at(src(model({})))).state.word === 'Awake');
   const iso = (ms: number): string => new Date(ms).toISOString();
-  l = await at(src(model({}, [{ role: 'reply', outcome: 'failure', detail: 'timeout', at: iso(clock + 1000) }])));
-  check('a real call that ran out of time counts at once', l.state.word === 'Model unreachable');
-  l = await at(src(model({}, [{ role: 'reply', outcome: 'failure', detail: 'timeout', at: iso(clock + 1000) }, { role: 'reply', outcome: 'success', detail: '', at: iso(clock + 2000) }])));
-  check('a real answer clears it', l.state.word === 'Awake');
-  l = await at(src(model({}, [{ role: 'reply', outcome: 'failure', detail: 'guard-rejection', at: iso(clock + 3000) }])));
-  check('an answer she threw away does not: the server was there', l.state.word === 'Awake');
+  health.failed('qwen3:14b', silent);
+  l = await at(src(model({})));
+  check('a call that ran out of time counts at once: trouble, and since when', l.state.word === 'Model not answering' && l.state.trouble && l.state.more === 'since 22:00' && line(l, 'model')?.value === 'not answering since 22:00' && line(l, 'model')?.trouble === true, l.state.more);
+  clock += 60_000;
+  health.failed('qwen3:14b', silent);
+  check('a second one leaves the time where it began', (await at(src(model({})))).state.more === 'since 22:00');
+  check('it is nothing for fixed rules', (await at(src(model({ enabled: false })))).state.word === 'Awake');
+  health.answered('qwen3:14b');
+  check('an answer ends it', (await at(src(model({})))).state.word === 'Awake');
+  health.failed('qwen3:8b', silent);
+  check('the model that sorts counts as well', (await at(src(model({})))).state.more === 'since 22:01');
+  health.answered('qwen3:8b');
+  health.failed('small', silent);
+  check('the small one that checks search results does not: she can talk', (await at(src(model({})))).state.word === 'Awake');
+  l = await at(src(model({})));
   check('the disk: free space, and a bar for what is used', line(l, 'disk')?.value === '80 GB free' && line(l, 'disk')?.share === 0.6 && !line(l, 'disk')?.trouble, line(l, 'disk')?.value);
   resetLive();
   const tight = src(model({}), { statfsImpl: (() => Promise.resolve({ blocks: 1000, bavail: 10, bsize: 1024 ** 2 })) as unknown as LiveSources['statfsImpl'] });
@@ -152,9 +153,13 @@ async function main(): Promise<void> {
     check(`a backup: ${say}`, b?.value === say && b.trouble === bad, b?.value);
   }
   pulse.arrived(4, 'x1');
-  void pulse.handling(4, () => { pulse.modelCalled(); return new Promise((r) => setTimeout(r, 30)); });
+  // Held until it was looked at: with a time of its own, a busy machine was late and found her awake.
+  let handled = (): void => undefined;
+  const answering = pulse.handling(4, () => { pulse.modelCalled(); return new Promise<void>((r) => { handled = r; }); });
   l = await inZone('UTC', () => readLive({ ...src(model({})), now: () => Date.now() }));
   check('answering, and in which group by its name', l.state.word === 'Answering' && l.state.more === 'in Cyb3rD3sk', l.state.more);
+  handled();
+  await answering;
   const sent = JSON.stringify(l);
   check('what goes out holds moments and kinds, no number of a group and no member', l.beats.length > 0 && !/groupId|member|text|x1/i.test(sent) && Object.keys(l.beats[0] ?? {}).sort().join() === 'at,kind');
   status.botFailed('the core did not start');

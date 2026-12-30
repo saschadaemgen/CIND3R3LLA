@@ -125,7 +125,7 @@ export const GROUPS: PanelGroup[] = [
         'conversation',
         'ignored',
         'Ignored messages',
-        'Messages that named her and were not treated as addressed.',
+        'Messages that named her or were said to her and got no answer, with the reason.',
       ),
     ],
   },

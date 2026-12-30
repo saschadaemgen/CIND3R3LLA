@@ -464,7 +464,7 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
       title: 'How you are told',
       id: 'how-you-are-told',
       purpose:
-        'A line at the top of every page of this panel shows waiting requests. She can also write to you in a direct chat when somebody asks.',
+        'A line at the top of every page of this panel shows waiting requests. She can also write to you in a direct chat: when somebody asks, and when her language model has not answered for ten minutes and when it is back.',
       scope: 'all',
       form: { action: '/approvals/notify', csrf },
       rows: [

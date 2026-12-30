@@ -55,6 +55,8 @@ import {
 import { isPrivateAiHost } from '../../config.js';
 import { replyTokenCap } from '../../interaction/ollama-reply.js';
 import { replyCharBudget } from '../../interaction/personality.js';
+import { MODEL_FAILURE_WORDS, modelHealth, SMALL_MODEL } from '../../interaction/model-health.js';
+import { EMBEDDING_MODEL } from '../../knowledge/embed.js';
 import { modelQueue, type BotModelStats, type ModelQueueSnapshot } from '../../interaction/model-queue.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
 import {
@@ -111,6 +113,8 @@ function refusalText(error: unknown): string {
   if (chosenMissing) {
     return `The model server answered, but ${chosenMissing[1] ?? ''} is chosen and is not installed on it. Choose an installed model on Routing, or install it on the model server.`;
   }
+  const silent = /^No answer from: (.+)\.$/.exec(message);
+  if (silent) return `The model server lists its models, but ${silent[1] ?? ''} did not answer.`;
   if (message.includes('LOCAL_AI_ENABLED')) {
     return 'The language model is switched off for this service. Set LOCAL_AI_ENABLED=true in the environment file on the host and restart the service.';
   }
@@ -245,8 +249,9 @@ function engineFlash(query: AiPageQuery | undefined): SafeHtml {
     return notice('ok', 'Saved', 'The next message is sorted and answered by the models you chose.');
   }
   if (query.saved) return notice('ok', 'Switched', 'It holds from the next message, without a restart.');
+  if (query.tested === 'failed') return notice('warn', 'The check ran and found a fault', 'What it found stands below.');
   if (query.tested) {
-    return notice('ok', 'Checked', 'The model server answered, and both chosen models are installed.');
+    return notice('ok', 'Checked', 'Both chosen models are installed and answered.');
   }
   if (query.refreshed) return notice('ok', 'Read again', 'The list is what the model server reports now.');
   if (query.reset) {
@@ -980,6 +985,7 @@ const FAILURE_REASONS: Record<string, string> = {
   'invalid-output': "the model's answer was empty or not in the agreed form",
   'guard-rejection': 'a check refused what the model wrote',
   unavailable: 'the model is not installed or could not be reached',
+  unreachable: 'the model server could not be reached',
   'runtime-error': 'another error',
 };
 
@@ -1009,6 +1015,7 @@ const OPERATION_WORDS: Record<string, string> = {
   classify: 'sort a message',
   refresh: 'read the list',
   'role-models': 'check the chosen models',
+  'one-word': 'ask for one word',
   'role-assignment': 'choose the models',
   enable: 'switch the language model on',
   disable: 'switch to fixed rules',
@@ -1018,6 +1025,7 @@ const DETAIL_WORDS: Record<string, string> = {
   'classification accepted': 'accepted as sorted',
   'deterministic guard override': 'set aside by a fixed check',
   'all selected models present': 'both chosen models are installed',
+  answered: 'answered',
   'local role routing updated': 'saved',
   'local AI enabled': 'language model in use',
   'deterministic rules enabled': 'fixed rules in use',
@@ -1055,7 +1063,60 @@ function share(part: number, whole: number): string {
  * other. When none of those holds, the time is the model writing, and the line says so
  * rather than calling it fast or slow, which no threshold here could decide for a group.
  */
+/** What a model's state is, and what is known about a failure (CCB-S6-057). */
+function answeringRow(label: string, id: string, hint: string, part: string): SafeHtml {
+  const outage = modelHealth.outage(part);
+  const at = modelHealth.answeredAt(part);
+  const when = (ms: number): string => displayTime(new Date(ms).toISOString());
+  if (outage === null) {
+    return fact(label, hint, at === null ? 'Not asked since the service started' : html`${tag('Answers', 'on')} <span class="mut">last ${when(at)}</span>`, { id });
+  }
+  return fact(label, hint, html`${tag('Does not answer', 'warn')} <span class="mut">since ${when(outage.since)}</span>`, {
+    id,
+    warn: html`${MODEL_FAILURE_WORDS[outage.reason]} ${String(outage.failures)}
+      ${outage.failures === 1 ? 'call' : 'calls'} came to nothing, the last one ${when(outage.at)}.
+      ${outage.status === null ? '' : `The server answered with error ${String(outage.status)}. `}${outage.said === null
+        ? ''
+        : html`In its own words: ${mono(outage.said)}`}`,
+  });
+}
+
+function answeringSection(snapshot: AiRuntimeSnapshot): SafeHtml {
+  const { intentModel, replyModel } = snapshot.routing;
+  const why = 'Known from the calls themselves, and from nothing else: that the server runs or lists its models does not mean that a model answers.';
+  return section({
+    title: 'Whether her models answer',
+    id: 'answering',
+    purpose:
+      'After a failure, and only then, the model is asked for one word: after half a minute, then less often, at most every five minutes. An answer ends it by itself.',
+    scope: 'all',
+    rows: [
+      ...(replyModel === intentModel
+        ? [answeringRow(`${replyModel}, sorts and writes`, 'answers-reply', why, replyModel)]
+        : [
+            answeringRow(`${replyModel}, writes her replies`, 'answers-reply', why, replyModel),
+            answeringRow(`${intentModel}, sorts the messages`, 'answers-intent', 'When it does not answer, the fixed rules sort instead.', intentModel),
+          ]),
+      answeringRow(
+        `${EMBEDDING_MODEL}, checks search results and looks into documents`,
+        'answers-small',
+        'A small model of its own. When it does not answer she can still talk, and uses nothing from the web that was not checked.',
+        SMALL_MODEL,
+      ),
+    ],
+  });
+}
+
 function speedStatement(snapshot: AiRuntimeSnapshot, q: ModelQueueSnapshot): SafeHtml {
+  const away = modelHealth.away(snapshot);
+  if (away !== null) {
+    return notice(
+      'warn',
+      `Her model has not answered since ${displayTime(new Date(away.since).toISOString())}`,
+      html`${MODEL_FAILURE_WORDS[away.reason]} She tells whoever asks her something to try again later. What is
+        known about it stands <a href="#answering">below</a>.`,
+    );
+  }
   if (!snapshot.enabled) {
     return notice(
       'plain',
@@ -1457,17 +1518,18 @@ function testingSections(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml[] 
       title: 'Check the chosen models',
       id: 'check',
       purpose:
-        'Asks the model server for its list of models and checks that the model that sorts and the model that writes are both on it. It sends no message to any group, asks no model a question, and touches nobody\'s consent.',
+        'Checks that the model that sorts and the model that writes are installed, and then asks each of them for one word. That a server lists a model does not mean that it can start it. It sends no message to any group and touches nobody\'s consent.',
       scope: 'all',
       rows: [
         row({
           label: 'Run the check',
           id: 'run-check',
-          hint: 'The same check runs by itself every time the language model is switched on. The result stays below until the service restarts.',
+          hint: 'A model that is not loaded has to be loaded first, which may take a minute. The button turns until every model has answered or two minutes are over. Switching the language model on checks only that both are installed.',
           control: actionForm({
             action: '/ai/test',
             csrf,
             label: 'Check now',
+            waits: 'Waiting for the models to answer. Loading one may take a minute.',
             tone: 'primary',
             disabled: blocked !== null,
           }),
@@ -1478,7 +1540,18 @@ function testingSections(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml[] 
           ...(probe.ok === false && probe.error ? { warn: refusalText(probe.error) } : {}),
         }),
         fact('Last checked', 'When the check last ran.', displayTime(probe.at), { id: 'check-when' }),
-        fact('The model server took', 'How long the model server needed to answer.', took(probe.latencyMs), {
+        ...probe.answers.map((a) =>
+          fact(
+            a.model,
+            a.roles.length === 2 ? 'Sorts the messages and writes her replies.' : a.roles[0] === 'intent' ? 'Sorts the messages.' : 'Writes her replies.',
+            html`<span data-one-word="${a.model}">${tag(a.ok ? 'Answered' : 'No answer', a.ok ? 'on' : 'warn')}</span> <span class="mut">after ${took(a.latencyMs)}</span>`,
+            {
+              id: `check-${a.roles.join('-')}`,
+              ...(a.reason === null ? {} : { warn: MODEL_FAILURE_WORDS[a.reason] }),
+            },
+          ),
+        ),
+        fact('The list of models took', 'How long the model server needed to say which models it has.', took(probe.latencyMs), {
           id: 'check-took',
         }),
         fact(
@@ -1545,7 +1618,7 @@ function privacySections(snapshot: AiRuntimeSnapshot): SafeHtml[] {
       ),
       fact(
         'Leave a message unanswered because it failed',
-        'When a call to the model fails or takes too long, the fixed rules answer that message.',
+        'When a call to the model fails or takes too long, the fixed rules sort the message, and commands and facts are answered as always. Where only the model could have answered, she says that her head is out of reach, at most once in ten minutes in one group.',
         'Fixed rules step in',
         { id: 'fallback' },
       ),
@@ -1823,6 +1896,7 @@ export function registerAi(app: FastifyInstance, ctx: ViewContext): void {
         'Why she answers slowly, or not at all: how long a reply takes, how long replies wait for each other, and what failed, per bot.',
       body: [
         speedStatement(snapshot, queue),
+        ...(snapshot.enabled ? [answeringSection(snapshot)] : []),
         speedSection(snapshot, queue),
         perBotSection(queue, botNames),
         countsSection(snapshot),
@@ -1843,7 +1917,7 @@ export function registerAi(app: FastifyInstance, ctx: ViewContext): void {
       title: 'Testing',
       csrf,
       query: req.query,
-      purpose: 'Check that the model server answers and that the chosen models are installed, before members find out.',
+      purpose: 'Check that the chosen models are installed and really answer, before members find out.',
       body: testingSections(snapshot, csrf),
     });
   });
@@ -1933,6 +2007,10 @@ export function registerAi(app: FastifyInstance, ctx: ViewContext): void {
       await testAiRuntimeConnection();
       return reply.redirect('/engine/testing?tested=1');
     } catch (error) {
+      // A check that finds a fault has done its work: the page is read again and shows what it found.
+      if (aiRuntimeSnapshot().probe.ok === false) {
+        return reply.redirect('/engine/testing?tested=failed&note=' + encodeURIComponent('Checked just now.'));
+      }
       return reply.redirect('/engine/testing?error=' + encodeURIComponent(refusalText(error)));
     }
   });

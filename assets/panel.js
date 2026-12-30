@@ -1304,6 +1304,8 @@
     var line = form.querySelector('[data-add-error]');
     if (line) line.textContent = '';
     atWork(button, true);
+    var waits = form.dataset.waits && window.PanelDid ? window.PanelDid.word(button || form, form.dataset.waits) : null;
+    if (waits) waits.className = 'said said-waits'; // Nothing is done yet, so no tick.
     var answer;
     try {
       answer = await sendAsked((button && button.getAttribute('formaction')) || form.getAttribute('action') || location.pathname, new URLSearchParams(data).toString(), true);
@@ -1313,6 +1315,7 @@
     } finally {
       delete form.dataset.busy;
       atWork(button, false);
+      if (waits) waits.remove();
     }
     if (!answer.to) {
       // Nothing was said about it: the page as it is now says the most.

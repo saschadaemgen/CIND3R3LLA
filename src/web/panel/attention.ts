@@ -16,6 +16,9 @@ import { captureRoomState } from '../../capture/room-service.js';
 import { conflictsOf } from '../../capture/rooms.js';
 import { STATE_WORDS } from '../../capture/channel-state.js';
 import { channelsInTrouble } from '../../plugins/channel-bridge/membership.js';
+import { aiRuntimeSnapshot } from '../../interaction/ai-runtime.js';
+import { MODEL_FAILURE_WORDS, modelHealth, SMALL_MODEL } from '../../interaction/model-health.js';
+import { fmtClock } from './clock.js';
 import { legalAddress, type LegalPages } from '../../interaction/legal-pages.js';
 import { unknownScopeCount } from '../../capture/scope-diagnostics.js';
 import { recentMediaFailures } from '../../media/failures.js';
@@ -73,11 +76,39 @@ export async function waitingPages(db: Queryable, backupStatusPath: string | und
     channelsInTrouble(db),
     backupStatusPath ? readBackupStatus(backupStatusPath) : null,
   ]);
+  if (modelLines(now).length > 0) pages.push('engine:telemetry');
   if (channels.length > 0) pages.push('abilities:channel-bridge');
   if (conflictsOf(captureRoomState().decisions).length > 0) pages.push('publishing:archive');
   if (recentMediaFailures(1).length > 0) pages.push('publishing:media-safety');
   if (backup !== null && backupProblem(backup, now) !== null) pages.push('system:backups');
   return pages;
+}
+
+/** What does not answer her: the models she sorts and writes with, and the small one, apart from them. */
+function modelLines(now: number): AttentionLine[] {
+  const lines: AttentionLine[] = [];
+  const way = { href: '/engine/telemetry#answering', action: 'Open Telemetry' };
+  const since = (at: number): string => fmtClock(new Date(at), new Date(now));
+  const ai = aiRuntimeSnapshot();
+  const away = modelHealth.away(ai);
+  if (away) {
+    lines.push({
+      id: 'model',
+      title: `Her model has not answered since ${since(away.since)}`,
+      text: `${MODEL_FAILURE_WORDS[away.reason]} She cannot talk, and tells whoever asks her something to try again later.`,
+      ...way,
+    });
+  }
+  const small = ai.enabled ? modelHealth.outage(SMALL_MODEL) : null;
+  if (small) {
+    lines.push({
+      id: 'small-model',
+      title: `The small model that checks search results has not answered since ${since(small.since)}`,
+      text: `${MODEL_FAILURE_WORDS[small.reason]} What she finds on the web cannot be checked, so she does not use it, and she cannot look into your documents.`,
+      ...way,
+    });
+  }
+  return lines;
 }
 
 /** The beginning of a failure, cut between words and marked as cut. The whole text is below. */
@@ -107,7 +138,7 @@ export async function readAttention(
       : 0;
   const quarantined = Number(quarantine.rows[0]?.n ?? 0);
 
-  const lines: AttentionLine[] = [];
+  const lines: AttentionLine[] = modelLines(now);
 
   if (status.botState === 'failed') {
     lines.push({

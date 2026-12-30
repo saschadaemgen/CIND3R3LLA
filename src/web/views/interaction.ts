@@ -274,8 +274,12 @@ const PERSONA_TEXT: Record<PersonaKey, { label: string; hint: string }> = {
     hint: 'Said when she could not tell what was asked.',
   },
   conversationUnavailable: {
-    label: 'She was spoken to and the model could not answer',
-    hint: 'Not the same as not understanding: the member was clear, and her own words were not available.',
+    label: 'She was spoken to and her model did not answer',
+    hint: 'Said while the model gives no answer at all, at most once in ten minutes in one group. After that she stays silent until it is back.',
+  },
+  noWords: {
+    label: 'She was spoken to and found no words',
+    hint: 'Said when the model did answer and nothing of it could be sent, for example because she would have repeated herself.',
   },
 
   searchResult: {
@@ -521,7 +525,7 @@ const PERSONA_GROUPS: { id: string; title: string; purpose: string; keys: Person
     title: 'Help, and what she can do',
     purpose: 'What she says when a member asks for help, asks what she can do, or is not understood.',
     keys: ['help', 'abilities', 'abilityNo', 'runFacts', 'runFactsUnset', 'notUnderstood'],
-    rare: ['noWeather', 'slashUnknown', 'conversationUnavailable'],
+    rare: ['noWeather', 'slashUnknown', 'conversationUnavailable', 'noWords'],
   },
   {
     id: 'going-on',
@@ -656,6 +660,8 @@ const IGNORED_WHY: Record<NearMissReason, string> = {
   'weak-signal-unknown': 'Not understood, and only her bare name pointed at her',
   'too-long': 'Too long for a command, and she was not sure enough what was asked',
   'strict-mode-no-greeting': 'A greeting must come first, and there was none',
+  'no-model': 'Her model did not answer',
+  'no-usable-answer': 'Her model answered, but nothing of it could be sent',
 };
 
 /** What became of an answer in her own words. */
@@ -664,6 +670,7 @@ const CONVERSATION_WHAT: Record<ConversationOutcome, string> = {
   'rate-limited': 'Written, then dropped by the limit on answers',
   unavailable: 'The model could not answer',
   repeated: 'Every try repeated a recent answer, so the fixed line went out',
+  echoed: "Every try said the member's own words back, so it was not sent",
 };
 
 /**
@@ -1342,12 +1349,12 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       rows: [
         row({
           label: 'Say nothing when she is not sure she was meant',
-          hint: `Only matters when the model could not answer. On, she says nothing to a message that may not have been meant for her. Off, she sends the line for "She was spoken to and the model could not answer" from Voice and texts.${ownNote(v, 'addressing.silenceOnUnknown')}`,
+          hint: `Only matters when there is no answer to send, for example because her model does not answer. On, she says nothing to a message that may not have been meant for her. Off, such a message gets a fixed line from Voice and texts too. A question, a request or a greeting to her always gets the line, and a remark about her never does.${ownNote(v, 'addressing.silenceOnUnknown')}`,
           control: field.toggle('silenceOnUnknown', s.addressing.silenceOnUnknown, { def: D.addressing.silenceOnUnknown }),
         }),
         row({
           label: 'A greeting is a clear sign',
-          hint: `"Hey ${s.wakeWord} ..." counts as plainly meant for her. A clear sign lets the fixed line through when the model cannot answer. It does not decide whether she talks.${ownNote(v, 'addressing.strongSignalGreeting')}`,
+          hint: `"Hey ${s.wakeWord} ..." counts as plainly meant for her, also when the rest of the message is unclear. A clear sign lets the fixed line through when there is no answer to send. It does not decide whether she talks.${ownNote(v, 'addressing.strongSignalGreeting')}`,
           control: field.toggle('strongSignalGreeting', s.addressing.strongSignalGreeting, {
             def: D.addressing.strongSignalGreeting,
           }),
@@ -1550,6 +1557,11 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
           'Stopped because she repeated herself',
           String(stats.repeated),
           'Every try repeated a recent answer, so the fixed line went out instead.',
+        ],
+        [
+          "Stopped because she said the member's words back",
+          String(stats.echoed),
+          'The fixed line went out instead, or nothing after a word that ends an exchange, such as "good night".',
         ],
         [
           'Time the model took, on average',
@@ -2077,7 +2089,7 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
       id: 'ignored',
       scope: 'all',
       purpose:
-        'A message that named her and was not treated as spoken to her, with the reason. Use it to see whether a rule under Addressing is too strict.',
+        'A message that named her or was said to her and got no answer, with the reason. Use it to see whether a rule under Addressing is too strict.',
       rows: [
         row({
           label: 'Keeping this list',
@@ -2104,7 +2116,7 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
             <td>${IGNORED_WHY[n.reason]}</td>
             <td>${n.excerpt}</td>
             <td style="white-space:nowrap">
-              ${n.intent ? `${n.intent}, ${(n.confidence ?? 0).toFixed(2)} sure` : 'Nothing'}
+              ${n.intent ? `${n.intent}, ${(n.confidence ?? 0).toFixed(2)} sure` : ''}
             </td>
           </tr>`,
         ),

@@ -1697,7 +1697,7 @@ async function main(): Promise<void> {
       // The switch is pinned by its field and by what its hint says it is for, not by its
       // name, which that page reworded twice while this check was being moved.
       /name="silenceOnUnknown"/.test(guardsPage.body) &&
-      flat(guardsPage.body).includes('Only matters when the model could not answer'),
+      flat(guardsPage.body).includes('Only matters when there is no answer to send'),
   );
   check(
     'the guard help does not nest a label inside a label',

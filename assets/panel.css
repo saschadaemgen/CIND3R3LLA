@@ -2350,6 +2350,9 @@ html.fs-open {
 .said-ok::before {
   content: '\2713\00a0\00a0' / '';
 }
+.said-waits {
+  color: inherit;
+}
 .said-row {
   padding: 14px var(--px);
   border-bottom: 1px solid var(--rule);

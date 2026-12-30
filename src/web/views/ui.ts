@@ -602,10 +602,12 @@ export function actionForm(opts: {
   confirm?: Question;
   small?: boolean;
   disabled?: boolean;
+  /** Said beside the button for as long as the answer takes, for a step that may take long. */
+  waits?: string;
 }): SafeHtml {
   const tone = opts.tone ?? 'quiet';
   const cls = tone === 'primary' ? 'b1' : tone === 'danger' ? 'b3' : 'b2';
-  return html`<form method="post" action="${opts.action}" class="admin-action-form">
+  return html`<form method="post" action="${opts.action}" class="admin-action-form" ${opts.waits === undefined ? '' : html`data-waits="${opts.waits}"`}>
     <input type="hidden" name="_csrf" value="${opts.csrf}" />
     ${Object.entries(opts.fields ?? {}).map(
       ([name, value]) => html`<input type="hidden" name="${name}" value="${String(value)}" />`,

@@ -13,6 +13,7 @@ import { recordForgedLine } from '../../src/interaction/forgery-log.js';
 import { recordInventedRefusal } from '../../src/interaction/invented-refusal-log.js';
 import { modelQueue } from '../../src/interaction/model-queue.js';
 import { recordNearMiss } from '../../src/interaction/near-misses.js';
+import { modelHealth, SMALL_MODEL } from '../../src/interaction/model-health.js';
 import { refreshAiModelCatalog, testAiRuntimeConnection, type AiRuntimeService } from '../../src/interaction/ai-runtime.js';
 import { pulse } from '../../src/live/pulse.js';
 import { recordAttempt } from '../../src/plugins/crypto-prices/attempts.js';
@@ -76,6 +77,11 @@ export function fillMemory(cfg: Config, ai: AiRuntimeService, bot: number, secon
   recordForgedLine({ at: now - 300 * MIN, botProfileId: bot, kind: 'conversation', where: 'line', text: 'Source: House rules of the Harbour Café' });
   recordInventedRefusal({ at: now - 200 * MIN, botProfileId: bot, kind: 'conversation', ability: 'LOOKUP', cost: 'stripped', text: "I can't look that up for you." });
   for (const [i, excerpt] of ['Cinderella was a good film, the old one.', 'My cat is called Cinderella too.'].entries()) recordNearMiss({ at: now - (40 + i * 55) * MIN, ...base, groupId: 4, who: i ? 'Hugo' : 'Greta', reason: 'weak-signal-unknown', excerpt, intent: 'UNKNOWN', confidence: 0.2 });
+  // The turn above that the model did not answer, and the second one who asked meanwhile.
+  recordNearMiss({ at: now - 62 * MIN, ...base, groupId: 6, who: 'Mira', reason: 'no-model', excerpt: 'which boat goes to the island on Sunday?', intent: undefined, confidence: undefined });
+  modelHealth.answered(ai.snapshot().routing.replyModel);
+  modelHealth.answered(ai.snapshot().routing.intentModel);
+  modelHealth.answered(SMALL_MODEL);
   for (let i = 0; i < 8; i++) recordAttempt({ at: 0, provider: 'coingecko', op: i % 3 ? 'quote' : 'resolve', symbol: ['HRB', 'LMN', 'TEA'][i % 3] as string, outcome: 'ok', ms: 180 + i * 23, status: 200 });
   for (let i = 0; i < 5; i++) noteBridgeTick({ at: now - (5 - i) * 61 * MIN, mappingId: 1 + (i % 2), due: 'interval', announced: 1, resolved: 0 });
   noteBridgeTickAlive(now - 20_000);
