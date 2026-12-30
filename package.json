@@ -38,6 +38,7 @@
     "verify:asks": "tsx scripts/verify-asks.ts",
     "verify:motion-browser": "tsx scripts/verify-motion-browser.ts",
     "verify:speed": "tsx scripts/verify-speed.ts",
+    "verify:favicon": "tsx scripts/verify-favicon.ts",
     "verify:speed-browser": "tsx scripts/verify-speed-browser.ts",
     "measure:panel": "tsx scripts/measure-panel.ts",
     "verify:accent": "tsx scripts/verify-accent.ts",

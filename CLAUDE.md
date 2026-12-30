@@ -1150,6 +1150,8 @@ and a red button without one turns this red. A list that names a channel or a gr
 `web/panel/faces.ts`.**
 `npm run verify:motion-browser` reads the page change off its animations and presses every place that asks in
 a REAL Chrome; it needs Chrome and Node 22 and is not in the offline set. How it feels is seen by using it,
+`verify:favicon` (CCB-S6-061): every kind of page names the tab's icon in its head, and the files are there for everybody. **Whatever writes a `<head>`
+puts `ICON_LINKS` (`web/tab-icon.ts`) into it, or this turns red.** The files in `assets/icons` are the operator's and are never drawn anew,
 `verify:speed` (CCB-S6-059, D-323): the page inside the answer to a step, the same numbers from fewer questions, what is kept of
 the frame, the server's times; twenty seconds. `npm run verify:speed-browser` holds the times, compares every page taken over with
 the page itself, keeps what is not saved, and presses the menu at random moments (`PART=times|same|kept|menu`, `PRESSES=200`), in

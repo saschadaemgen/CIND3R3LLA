@@ -47,4 +47,8 @@ for (const name of fonts) {
   copyFileSync(join(root, 'assets', 'fonts', name), join(fontDir, name));
 }
 
+// The mark in the browser's tab. `icon.svg` beside them is what they were made from and is not served.
+const icons = readdirSync(join(root, 'assets', 'icons')).filter((f) => /\.(ico|png)$/.test(f));
+for (const name of icons) copyFileSync(join(root, 'assets', 'icons', name), join(outDir, name));
+
 console.log(`copied htmx.min.js, webauthn-browser.js and ${ownScripts.length} own script(s) -> public/assets/`);

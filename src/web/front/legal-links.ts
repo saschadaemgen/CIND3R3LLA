@@ -11,6 +11,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { legalLinks, type LegalPages } from '../../interaction/legal-pages.js';
 import { escapeHtml } from '../html.js';
+import { ICON_LINKS } from '../tab-icon.js';
 
 const FRAMES = new Set(['iframe', 'frame', 'embed', 'object', 'fencedframe']);
 
@@ -30,6 +31,7 @@ export function plainPage(line: string): string {
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="robots" content="noindex"><title>Not available</title>' +
+    ICON_LINKS +
     '<style>html{background:#0a0a0b;color:#f4f4f5}body{margin:0;font:400 17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}p{max-width:36em;margin:22vh auto 0;padding:0 20px;text-align:center}</style></head>' +
     `<body><p>${escapeHtml(line)}</p></body></html>`
   );

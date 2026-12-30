@@ -25,6 +25,7 @@ import { animatedPicture } from './gifs.js';
 import { viewAttr } from './full-view-kind.js';
 import { cut } from './cut.js';
 import { html, raw, type SafeHtml } from '../html.js';
+import { ICON_LINKS } from '../tab-icon.js';
 import { THEME_TOGGLE, THEME_TOGGLE_SCRIPT, THEME_VARS_CSS, themeBootScript } from '../theme.js';
 import { DEFAULT_EMBED_SETTINGS, type EmbedSettings } from '../../db/embeds.js';
 import type {
@@ -1058,6 +1059,7 @@ export function documentHead(
           ${raw(noFlashScript(autoMode))};
         </script>
         <title>${seo.title}</title>
+        ${raw(ICON_LINKS)}
         <meta name="description" content="${seo.description}" />
         ${seo.keywords ? html`<meta name="keywords" content="${seo.keywords}" />` : null}
         <link rel="canonical" href="${seo.canonicalUrl}" />

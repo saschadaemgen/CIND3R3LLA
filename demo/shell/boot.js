@@ -11,7 +11,7 @@
   if (window.top === window.self) {
     document.write(
       '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#0A0A0B">' +
-        '<title>CIND3R3LLA Admin Panel, demo</title><link rel="stylesheet" href="/demo/shell.css"></head><body class="shell">' +
+        '<title>CIND3R3LLA Admin Panel, demo</title>__ICONS__<link rel="stylesheet" href="/demo/shell.css"></head><body class="shell">' +
         '<header class="bar"><p class="line" role="status"><span data-line></span></p>' +
         // Written here and not later: they open whether the demo ever starts or not. No other address outside opens.
         '<nav class="law" aria-label="Legal">' +

@@ -7,6 +7,7 @@
  * configured in the console. Fastify never binds a public interface.
  */
 
+import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -266,7 +267,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // Static assets (fonts, css, vendored js) are public immutable-ish files: cache
     // them instead of the admin no-store set (CCB-S3-001 — the site's webfonts would
     // otherwise re-download on every navigation).
-    if (path.startsWith('/assets/')) {
+    if (path.startsWith('/assets/') || path === '/favicon.ico') {
       reply.header('cache-control', 'public, max-age=86400');
       reply.header('x-content-type-options', 'nosniff');
       return payload;
@@ -453,7 +454,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
     // Optional IP allow/deny for the ADMIN surface only (health + assets + public
     // surfaces exempt — the archive and the site must reach everyone).
-    if (path !== '/healthz' && !path.startsWith('/assets/') && !isPublicSurface) {
+    if (path !== '/healthz' && path !== '/favicon.ico' && !path.startsWith('/assets/') && !isPublicSurface) {
       const { mode, list } = security.get().ipAccess;
       if (!ipAllowed(req.ip, mode, list)) {
         log.warn(`Blocked admin request from ${req.ip} by IP ${mode}list.`);
@@ -558,7 +559,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.get('/healthz', () => ({ ok: true }));
   // Answer the browser's favicon probe directly so it never 302s through /login
   // (which would rotate the login-CSRF cookie mid-login).
-  app.get('/favicon.ico', (_req, reply) => reply.code(204).send());
+  app.get('/favicon.ico', async (_req, reply) => {
+    const icon = await readFile(join(projectRoot, 'public', 'assets', 'favicon.ico'));
+    return reply.type('image/x-icon').send(icon);
+  });
 
   // The root belongs to the console again (D-089).
   //

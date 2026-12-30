@@ -26,6 +26,7 @@ import type { createEngine as CreateEngine, Engine, Pack } from './engine/main.j
 import { NOTES } from './sample/notes.js';
 import { PAGES } from './sample/pages.js';
 import { ORIGIN } from './sample/world.js';
+import { ICON_LINKS } from '../src/web/tab-icon.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const PGLITE = join(ROOT, 'node_modules', '@electric-sql', 'pglite', 'dist');
@@ -173,7 +174,10 @@ export async function buildDemo(out: string, say: (line: string) => void = conso
   const built = { engine: `/${enginePath}`, files, origin: ORIGIN, notes: NOTES, drawn };
   const shell = join(ROOT, 'demo', 'shell');
   write('demo/shell.js', readFileSync(join(shell, 'shell.js'), 'utf8').replace('/* __BUILT__ */', () => `var BUILT = ${JSON.stringify(built).replace(/</g, '\\u003c')};`));
-  for (const name of ['boot.js', 'shell.css', 'passkey.js']) write(`demo/${name}`, readFileSync(join(shell, name)));
+  const boot = readFileSync(join(shell, 'boot.js'), 'utf8');
+  if (!boot.includes('__ICONS__')) throw new Error('demo/shell/boot.js has no place for the icons of the tab (__ICONS__).');
+  write('demo/boot.js', boot.replace('__ICONS__', ICON_LINKS));
+  for (const name of ['shell.css', 'passkey.js']) write(`demo/${name}`, readFileSync(join(shell, name)));
   write('robots.txt', 'User-agent: *\nDisallow: /\n');
   write('licenses.txt', licenses());
 

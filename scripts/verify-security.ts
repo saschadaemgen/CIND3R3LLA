@@ -181,7 +181,7 @@ async function main(): Promise<void> {
       `status=${post.statusCode}`,
     );
     const fav = await app.inject({ method: 'GET', url: '/favicon.ico' });
-    check('favicon returns 204 (no 302 to /login)', fav.statusCode === 204);
+    check('favicon is a picture (no 302 to /login) and sets no cookie', fav.statusCode === 200 && fav.headers['content-type'] === 'image/x-icon' && fav.headers['set-cookie'] === undefined);
   }
   async function csrf(): Promise<string> {
     const p = await app.inject({ method: 'GET', url: SECURITY_PAGE, headers: authed });

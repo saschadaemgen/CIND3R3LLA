@@ -18,6 +18,7 @@
  */
 
 import { html, raw, type SafeHtml } from '../html.js';
+import { ICON_LINKS } from '../tab-icon.js';
 import type { EmbedSettings } from '../../db/embeds.js';
 import {
   decodeCursor,
@@ -332,6 +333,7 @@ export function renderViewPage(page: ViewPage): string {
         <meta name="robots" content="noindex, nofollow" />
         <meta name="color-scheme" content="light dark" />
         <title>${words.title}</title>
+        ${raw(ICON_LINKS)}
         <style nonce="${page.nonce}">
           ${raw(FONT_FACE_CSS)}
           ${raw(`:root{--bg:${page.theme.colorBackground};--fg:${page.theme.colorText};--accent:${page.theme.colorAccent}}`)}

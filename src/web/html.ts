@@ -3,6 +3,7 @@
  */
 
 import { createRequire } from 'node:module';
+import { ICON_LINKS } from './tab-icon.js';
 import { ACCENT_MARKER } from './panel/accent.js';
 import { GROUPS, HOME, HOME_ICON, groupOf, orderOf, pageForActive, type PanelPage } from './panel/structure.js';
 
@@ -362,6 +363,7 @@ export function page(options: PageOptions): string {
         <meta name="robots" content="noindex, nofollow" />
         <meta name="theme-color" content="#0A0A0B" />
         <title>${options.title} | CIND3R3LLA</title>
+        ${raw(ICON_LINKS)}
         ${FONT_PRELOAD}
         <link rel="stylesheet" href="/assets/app.css" />
         <link rel="stylesheet" href="${ACCENT_MARKER}" data-accent />
