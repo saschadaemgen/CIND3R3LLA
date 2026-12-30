@@ -899,6 +899,10 @@ export function dialledPromptInputs(
     hasCounted: false,
     goesByReply: false,
     arrivedLate: false,
+    askedHerLife: false,
+    askedMadeUp: false,
+    askedWhatSheIs: false,
+    askedHerClaim: false,
   };
 
   const values: Record<string, string> = {};

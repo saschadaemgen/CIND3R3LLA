@@ -18,10 +18,12 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 323 decisions</strong> — newest first. Highest allocated: <strong>D-324</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 325 decisions</strong> — newest first. Highest allocated: <strong>D-326</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-326 | The truth about herself is handed to her and read back | IMPLEMENTED |
+| D-325 | She answers in the language of the message, and is told none where nobody knows it | IMPLEMENTED |
 | D-324 | Whether her model answers is known from its calls alone, and nobody who asks her is left standing | IMPLEMENTED |
 | D-323 | The panel answers at once: one request for a step, and the page is taken over in place | IMPLEMENTED |
 | D-322 | A question she just asked is never closed by the command that asked it | IMPLEMENTED |
@@ -351,6 +353,36 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-326 - The truth about herself is handed to her and read back
+
+**Status: IMPLEMENTED** (CCB-S6-052, migration 106). Builds on D-140, D-183 and D-305. She told of a school and stayed with it when she was asked to be honest. The laws
+against it were in every prompt and had no effect that could be measured; one more brought one in eight.
+
+- **The program recognises the question** (`interaction/truth.ts`): a life she never had, a doubt about what she told of it, whether she is real, a doubt
+  about anything else. In every language with a line there. A question mark is enough only in reply to such a story.
+- **She is given the fact as she is given a sum**, by a law that goes along only then, and **her first two sentences are read**. Without the truth in them she
+  is asked once more without the thread, and then the application says it. In languages the reading does not know, her words go out as they are.
+- **Asked again after an honest answer she is not made to say that it was made up.** That would be the next untruth.
+- **A doubted fact gets its origin**: out of her own memory, from the web pages or from the documents named under it. The application knows which.
+- `identity.affirm` no longer says "say yes and stay in character" to whoever asks whether she is real.
+
+---
+
+### D-325 - She answers in the language of the message, and is told none where nobody knows it
+
+**Status: IMPLEMENTED** (CCB-S6-052, migration 107). Replaces the two languages of D-145. Everything that was not German was called English, and the model was then
+told to answer in English. The better the model, the more faithfully it did.
+
+- **Two answers instead of one**: the shipped language for fixed lines, consent above all, and the language she words her own answer in
+  (`interaction/tongues.ts`). A fixed line for a language without texts goes out in the default language.
+- **Another script is certain in one word. Latin letters need words of the language.** Ukrainian and Russian are told apart by their own letters and words, and
+  where neither stands there **no language is named**: a wrong order is worse than none.
+- **After that what the sorting model heard**, which it says anyway and was only allowed to say as "en" or "de"; then the message replied to, the exchange, the
+  chat. A word or two in a chat that goes in one language stays in it.
+- A language somebody asks for outranks the one they ask in. "One language only" outranks everything.
+
 ---
 
 ### D-324 - Whether her model answers is known from its calls alone, and nobody who asks her is left standing

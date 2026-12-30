@@ -31,6 +31,7 @@ import {
 import { meansOneself } from './consent-target.js';
 import { askModel, ModelSilentError, type ModelFailure } from './model-health.js';
 import { asksToLookItUp, asksWhatSomethingIs, namesTheArchive, ruleResolver } from './rules.js';
+import { readTongue } from './tongues.js';
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -212,9 +213,11 @@ function responseSchema(active: readonly Intent[]): Record<string, unknown> {
           },
         },
       },
+      // Any language (CCB-S6-052). It was "en" or "de", so a message in Ukrainian came back English.
       lang: {
         type: 'string',
-        enum: ['en', 'de'],
+        minLength: 2,
+        maxLength: 3,
       },
     },
   };
@@ -312,6 +315,7 @@ function systemPrompt(active: readonly Intent[]): string {
       ? ['- Use slots.base, slots.quote, slots.amount, and slots.baseAlternates only for PRICE.']
       : []),
     '- Use an empty object for all other slots.',
+    '- lang is the two-letter ISO 639-1 code of the language the member message is WRITTEN in, whichever it is: "en", "de", "fr", "uk", "la".',
     '',
     'Examples:',
     ...examples.filter(([, needs]) => needs.every(has)).map(([line]) => line),
@@ -411,16 +415,16 @@ function parseCompletion(value: unknown, catalog: readonly Intent[]): IntentResu
     throw new Error('Ollama returned an invalid confidence.');
   }
 
-  const lang = raw['lang'];
-  if (lang !== 'en' && lang !== 'de') {
-    throw new Error('Ollama returned an unsupported language.');
-  }
+  // A code nobody knows costs the hint and never the sorting.
+  const heard = readTongue(raw['lang']);
+  const lang = heard === 'de' ? 'de' : 'en';
 
   return {
     intent: raw['intent'],
     confidence,
     slots: parseSlots(raw['slots']),
     lang,
+    ...(heard === null ? {} : { heard }),
   };
 }
 
@@ -523,6 +527,7 @@ export function createOllamaIntentResolver(
         const rules = await ruleResolver.resolve(text, ctx);
         const model = await classify(text, config, fetchImpl, ctx.intents);
         let result: IntentResult;
+        const heard = model.heard === undefined ? {} : { heard: model.heard };
 
         if (model.intent === 'UNKNOWN' || model.confidence < ctx.threshold) {
           result = unknownResult(model.lang);
@@ -594,7 +599,7 @@ export function createOllamaIntentResolver(
           finalIntent: result.intent,
           confidence: result.confidence,
         });
-        return result;
+        return { ...result, ...heard };
       } catch (error) {
         deps.observer?.failure({
           latencyMs: Math.round((performance.now() - started) * 10) / 10,

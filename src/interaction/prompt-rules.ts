@@ -108,6 +108,11 @@ export const PROMPT_RULE_CONDITIONS = [
   // CCB-S6-050: this bot is heard by a reply or its name only; this message arrived late.
   'goes-by-reply',
   'arrived-late',
+  // CCB-S6-052: she is asked about herself, or doubted, and the program hands her the truth.
+  'asked-her-life',
+  'asked-made-up',
+  'asked-what-she-is',
+  'asked-her-claim',
 ] as const;
 export type PromptRuleCondition = (typeof PROMPT_RULE_CONDITIONS)[number];
 
@@ -223,6 +228,11 @@ export interface PromptRuleContext {
   hasCounted: boolean;
   goesByReply: boolean;
   arrivedLate: boolean;
+  /** What of the truth is wanted, read by the program (CCB-S6-052). */
+  askedHerLife: boolean;
+  askedMadeUp: boolean;
+  askedWhatSheIs: boolean;
+  askedHerClaim: boolean;
 }
 
 /** Nothing configured and nothing supplied. The command lanes' context, plus web results. */
@@ -255,6 +265,10 @@ export const NOTHING_IN_SCOPE: Readonly<PromptRuleContext> = Object.freeze({
   hasCounted: false,
   goesByReply: false,
   arrivedLate: false,
+  askedHerLife: false,
+  askedMadeUp: false,
+  askedWhatSheIs: false,
+  askedHerClaim: false,
 });
 
 export function conditionHolds(
@@ -349,6 +363,14 @@ export function conditionHolds(
       return context.goesByReply;
     case 'arrived-late':
       return context.arrivedLate;
+    case 'asked-her-life':
+      return context.askedHerLife;
+    case 'asked-made-up':
+      return context.askedMadeUp;
+    case 'asked-what-she-is':
+      return context.askedWhatSheIs;
+    case 'asked-her-claim':
+      return context.askedHerClaim;
     case 'has-law-page':
       // Stands ALONE, unlike every other disclosure condition. A page answer hands her no
       // rules to quote by design (see migration 048): the page is printed under her words, so

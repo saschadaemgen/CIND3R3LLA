@@ -125,6 +125,8 @@ export interface IntentResult {
    * default stand as before.
    */
   langMatched?: boolean;
+  /** The language as the sorting model heard it, any language and not only a shipped one (CCB-S6-052). */
+  heard?: string;
   /**
    * What sorts the messages failed and the rules that stood in found nothing (CCB-S6-057): nobody
    * sorted this one, and no page may say that it was taken for something.

@@ -38,6 +38,7 @@ import { recordInventedRefusal } from './invented-refusal-log.js';
 import { stripBrushOffs, stripFalseOffers } from './self-facts.js';
 import { recordSelfClaim } from './self-claim-log.js';
 import type { Intent } from './intent.js';
+import type { TruthAsked } from './truth.js';
 import { minReplyTokenProb, type TokenLogprob } from './confidence.js';
 
 export type AiReplyMode = 'free' | 'locked' | 'conversation' | 'retort' | 'searching';
@@ -54,7 +55,10 @@ export interface AiReplyRequest {
   botProfileId?: number | null;
   /** Operational reply kind, for example status, help, or nickname. */
   kind: string;
-  /** Language code selected by the deterministic interaction layer. */
+  /**
+   * Language selected by the deterministic interaction layer, as the model is to read it. '' where
+   * nothing is certain: then none is named, and she goes by the message (CCB-S6-052).
+   */
   lang: string;
   /** The exact member message, treated as untrusted text. */
   memberMessage: string;
@@ -286,6 +290,10 @@ export interface AiReplyRequest {
    * (CCB-S6-041). Nothing of the member's text is in here but the figures of a sum.
    */
   counted?: readonly string[] | undefined;
+  /** What of the truth about herself or her last answer is wanted (CCB-S6-052). */
+  truth?: TruthAsked | null | undefined;
+  /** For a doubted answer: where it came from, as a sentence of the application's. */
+  claimCameFrom?: string | undefined;
   /** This bot is spoken to by a reply or its name, and by nothing else (CCB-S6-050). */
   goesByReply?: boolean | undefined;
   /** The message arrived late: how long after it was sent, in words (CCB-S6-050). */
@@ -687,6 +695,10 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
     hasCounted: (request.counted?.length ?? 0) > 0,
     goesByReply: request.goesByReply === true,
     arrivedLate: (request.lateBy ?? '') !== '',
+    askedHerLife: request.truth === 'life',
+    askedMadeUp: request.truth === 'made-up',
+    askedWhatSheIs: request.truth === 'what-she-is',
+    askedHerClaim: request.truth === 'her-claim',
   };
 
   // Everything except the quoted block, so the quoted block can be rendered WITH it.
@@ -709,6 +721,7 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
     repliedToFence: REPLIED_TO_FENCE,
     countedFacts: (request.counted ?? []).join(' '),
     lateBy: request.lateBy ?? '',
+    claimCameFrom: request.claimCameFrom ?? '',
     // What she may honestly say she can see. The COUNT is what was actually supplied after
     // every limit bound, not the configured maximum, because telling her she can see twenty
     // when she was handed four is the same class of false statement D-140 removed.
@@ -1288,7 +1301,7 @@ export async function generateOllamaReply(
             role: 'user',
             content: JSON.stringify({
               replyKind: request.kind.slice(0, 80),
-              language: request.lang.slice(0, 16),
+              ...(request.lang === '' ? {} : { language: request.lang.slice(0, 24) }),
               // IN FRONT OF THE MESSAGE AND INSIDE IT (CCB-S6-041). As a field of its own, before or
               // after, the production model asked "Why not what?" in four of four.
               memberMessage: `${repliedToLead(request)}${request.memberMessage.slice(0, 2000)}`,

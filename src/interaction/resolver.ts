@@ -102,6 +102,7 @@ function sanitize(raw: unknown, lang: string, catalog: readonly Intent[]): Inten
     // A); a model that omits it falls back to the weighted contest, never asserts a
     // language it did not establish.
     langMatched: r['langMatched'] === true,
+    ...(typeof r['heard'] === 'string' ? { heard: r['heard'] } : {}),
   };
 }
 
@@ -187,7 +188,7 @@ function explicitOnly(result: IntentResult, text: string): IntentResult {
     `Intent resolver "${active.name}" claimed ${result.intent} for a message that ${bar.why}; ` +
       'answering it as conversation instead (D-183).',
   );
-  return unknownResult(result.lang);
+  return { ...unknownResult(result.lang), ...(result.heard === undefined ? {} : { heard: result.heard }) };
 }
 
 /**

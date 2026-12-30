@@ -148,6 +148,14 @@ export interface Talk {
 
 const NAMES = { a: { id: 'member-a', name: 'Ottilie' }, b: { id: 'member-b', name: 'Fenwick' } } as const;
 
+/** The laws of a deployment after the migrations of this tree, which may not have run there yet. */
+export function asMigrated(live: readonly PromptRule[], shipped: readonly PromptRule[], his: ReadonlySet<string>): PromptRule[] {
+  const next = new Map(shipped.map((r) => [r.id, r]));
+  const kept = live.map((r) => (his.has(r.id) ? r : (next.get(r.id) ?? r)));
+  const known = new Set(live.map((r) => r.id));
+  return [...kept, ...shipped.filter((r) => !known.has(r.id))];
+}
+
 export async function openTalk(options: TalkOptions): Promise<Talk> {
   const ai = { ...loadLocalAiConfig(), enabled: true, model: options.model, timeoutMs: options.timeoutMs ?? 180_000 };
   const live = process.env['DATABASE_URL'] !== undefined;
@@ -178,6 +186,9 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
     await plugins.refreshFor(bot);
     world = { ...world, settings: interaction.get(bot), personality: people.get(bot) ?? world.personality, rules: laws.get(bot) };
     capabilities = plugins.capabilitiesFor(bot);
+    // Her laws as they will be once this tree is deployed: what the operator changed stays his.
+    const { rows: his } = await pool.query<{ rule_id: string }>('SELECT DISTINCT rule_id FROM cinderella_prompt_rule_history');
+    world = { ...world, rules: asMigrated(world.rules, await seededPromptRules(), new Set(his.map((r) => r.rule_id))) };
     if (plugins.isEnabledFor(bot, 'knowledge-base')) {
       knowledge = new KnowledgeService({
         db: pool,
@@ -239,7 +250,18 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
   let current = '';
   // Everything the model is asked goes through here.
   let calls: Call[] = [];
+  /** A member who waits for her goes first: nothing is asked while an answer to one is due. */
+  const letMembersGoFirst = async (): Promise<void> => {
+    for (let i = 0; live && i < 15; i++) {
+      const { rows } = await getPool().query<{ waits: boolean }>(
+        `SELECT NOT is_bot AND captured_at > now() - interval '25 seconds' AS waits FROM messages ORDER BY id DESC LIMIT 1`,
+      );
+      if (rows[0]?.waits !== true) return;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  };
   const watched: typeof fetch = async (input, init) => {
+    await letMembersGoFirst();
     const url = input instanceof Request ? input.url : String(input);
     if ((shape === 'turns' || shape === 'new') && url.includes('/api/chat') && typeof init?.body === 'string') init = { ...init, body: asTurns(init.body) };
     if ((options.room ?? 0) > 0 && typeof init?.body === 'string' && url.includes('/api/chat')) {

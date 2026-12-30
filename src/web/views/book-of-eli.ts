@@ -215,6 +215,10 @@ function placeLabel(lane: string): string {
 
 /** When a conditional law applies, in words. A value with no entry is shown as it is spelled. */
 const WHEN: Partial<Record<PromptRuleCondition, string>> = {
+  'asked-her-life': 'She is asked about a school, a family or a childhood',
+  'asked-made-up': 'Somebody wants the truth about what she told of herself',
+  'asked-what-she-is': 'She is asked whether she is real',
+  'asked-her-claim': 'Somebody doubts what she said',
   always: 'Always',
   'has-personality': 'A personality is set for the bot',
   'has-no-personality': 'No personality is set for the bot',

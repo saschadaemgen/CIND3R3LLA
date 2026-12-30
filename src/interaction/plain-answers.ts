@@ -113,6 +113,14 @@ const COPY = {
       'Once is plenty, I promise. A wall of the same words helps nobody here. What else can I do for you?',
     ],
     allRight: ['All right. I am here if you need me.', 'Fair enough. Just say the word if you need anything.'],
+    madeUp: [
+      'No, that was not real: I made it up. I am a program, so there was never a school, a family or a childhood to remember.',
+      'I made that up. I am a program that writes in this chat, and nothing of the kind ever happened to me.',
+    ],
+    whatSheIs: [
+      'I am a program: an AI that writes in this chat, and not a human being. The opinions are real enough, though.',
+      'No human here: I am a program, and I answer with the help of a language model.',
+    ],
     noAnswerThen: 'Because the model that writes my answers gave me nothing I could use that time. More than that I do not know. Ask me again and I will try once more.',
   },
   de: {
@@ -121,6 +129,14 @@ const COPY = {
       'Einmal reicht, versprochen. Eine Wand aus denselben Worten hilft hier niemandem. Was kann ich sonst für dich tun?',
     ],
     allRight: ['In Ordnung. Ich bin da, wenn du mich brauchst.', 'Alles klar. Sag einfach Bescheid, wenn du etwas brauchst.'],
+    madeUp: [
+      'Nein, das war nicht echt: Ich habe es mir ausgedacht. Ich bin ein Programm, da gab es nie eine Schule, eine Familie oder eine Kindheit.',
+      'Das habe ich mir ausgedacht. Ich bin ein Programm, das hier im Chat schreibt, und so etwas ist mir nie passiert.',
+    ],
+    whatSheIs: [
+      'Ich bin ein Programm: eine KI, die hier im Chat schreibt, und kein Mensch. Meine Meinungen sind trotzdem echt.',
+      'Kein Mensch, sondern ein Programm. Ich antworte mit Hilfe eines Sprachmodells.',
+    ],
     noAnswerThen: 'Weil das Modell, das meine Antworten schreibt, mir da nichts Brauchbares geliefert hat. Mehr weiß ich darüber nicht. Frag mich noch einmal, dann versuche ich es wieder.',
   },
 } as const;
@@ -131,7 +147,7 @@ const SAID: ReadonlySet<string> = new Set(
 /** Is this one of these lines? They are the application's, and she is not to learn them (D-180). */
 export const isPlainLine = (text: string): boolean => SAID.has(text.trim());
 
-export function plainLine(key: 'noRepeat' | 'allRight' | 'noAnswerThen', lang: string, random: () => number): string {
+export function plainLine(key: keyof typeof COPY.en, lang: string, random: () => number): string {
   const said: string | readonly string[] = COPY[lang.toLowerCase().startsWith('de') ? 'de' : 'en'][key];
   return typeof said === 'string' ? said : (said[Math.min(said.length - 1, Math.floor(random() * said.length))] as string);
 }

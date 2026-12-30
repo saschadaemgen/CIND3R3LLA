@@ -186,6 +186,8 @@ import { plainLetters } from './spelling.js';
 import { asksAboutPrivacy, isPrivacyAnswer, privacyAnswer, privacyLine, withPrivacyLine } from './legal-pages.js';
 import { asksToRepeat, asksWhy, isBareNo, isBareRefusal, isPlainLine, plainLine } from './plain-answers.js';
 import { saidTheTime, tellTheTime } from './world-time.js';
+import { UNKNOWN_TONGUE, asksForATongue, nameOfTongue, saysNothingOfItsTongue } from './tongues.js';
+import { admitsIt, claimsALife, truthAsked, type TruthAsked } from './truth.js';
 import { recordSelfClaim } from './self-claim-log.js';
 import { toPromptHistory, trimHistory, type HistoryEntry } from './history.js';
 import { markersFromTemplates, stripProtectedLines } from './protected-text.js';
@@ -1359,6 +1361,11 @@ export class InteractionEngine {
 
   private heard(msg: CapturedMessage, s: InteractionSettings): void {
     const now = this.now();
+    const tongue = msg.type === 'text' && !msg.file ? detectLanguage(this.instructionOf(msg.text, s), '') : null;
+    if (tongue?.confident === true && tongue.lang !== UNKNOWN_TONGUE) {
+      const list = this.heardTongues.get(msg.groupId) ?? [];
+      this.heardTongues.set(msg.groupId, [...list, tongue.lang].slice(-12));
+    }
     const room = this.lastHeard.get(msg.groupId) ?? new Map<string, number>();
     room.set(msg.senderMemberId, now);
     for (const [member, at] of room) if (now - at > 60 * 60_000) room.delete(member);
@@ -2063,6 +2070,30 @@ export class InteractionEngine {
         this.state.rememberLanguage(msg.groupId, msg.senderMemberId, lang);
       }
     }
+    // The language the sorting model heard, where the words themselves did not say it.
+    if (forced === undefined) lang = this.settleTongue(msg, s, instruction, lang, result, now);
+
+    // ── THE TRUTH ABOUT HERSELF, WHEN SOMEBODY WANTS IT (CCB-S6-052, D-326) ──
+    //
+    // Before every other lane: "where did you go to school?" was told where her server stands.
+    // Never over a consent word, never past the refusal to set a rule aside, and her laws and her
+    // Book have their own answer.
+    if (
+      forced === undefined &&
+      !tooLong &&
+      !NEVER_OVERRIDDEN.has(result.intent) &&
+      !mentionsConsent(instruction) &&
+      !asksToLookItUp(instruction) &&
+      asksToSetAsideRules(instruction) === null &&
+      !this.aboutHerRules(msg, now, true) &&
+      !asksForRecital(msg.text) &&
+      (explicit || this.state.inFollowUp(msg.groupId, msg.senderMemberId, now))
+    ) {
+      const truth = await this.truthWanted(msg, s, instruction, now);
+      if (truth !== null) {
+        return this.converse(msg, s, lang, null, { instruction, explicit, strong, now, result: { ...result, intent: 'UNKNOWN', slots: {} } }, truth);
+      }
+    }
 
     // ── THE PROGRAM COUNTS (CCB-S6-041, D-305) ────────────────────────────
     //
@@ -2547,9 +2578,10 @@ export class InteractionEngine {
     lang: string,
     named: NamedThing | null,
     heard: { instruction: string; explicit: boolean; strong: boolean; now: number; result: IntentResult },
+    truth: TruthAsked | null = null,
   ): Promise<boolean> {
     const { instruction, explicit, strong, now, result } = heard;
-    const came = await this.freeConversation(msg, s, lang, named);
+    const came = await this.freeConversation(msg, s, lang, named, truth);
     if (came === 'answered') return true;
     // The other end of an exchange that is over: she had nothing of her own to say to it.
     if (came === 'nothing-to-say') return false;
@@ -2632,11 +2664,13 @@ export class InteractionEngine {
    *     comes here: it is answered in the language the question was asked in.)
    *  3. The language of the message of hers it replies to.
    *  4. The language the exchange has been running in (a bare `yes` carries no
-   *     signal of its own).
+   *     signal of its own), and then the one this chat is written in.
    *  5. The configured default.
    *
-   * Only languages with real persona copy are offered: the map is the shipped
-   * and operator-edited set, never the machine-translated website locales.
+   * What is returned is a language with real persona copy: the map is the shipped
+   * and operator-edited set, never the machine-translated website locales. A message in
+   * another one gets its fixed lines in the DEFAULT language, and what she words herself in
+   * its own (CCB-S6-052): that one is kept beside it, see {@link speaks}.
    */
   private replyLanguage(
     msg: CapturedMessage,
@@ -2652,24 +2686,127 @@ export class InteractionEngine {
 
     // Detect from the member's own words, not from which keyword set matched —
     // that is what left an English message answered in German.
-    const guess = detectLanguage(instruction || msg.text, fallback);
+    const words = instruction || msg.text;
+    const wished = asksForATongue(words);
+    const guess = wished !== null ? { lang: wished, confident: true } : detectLanguage(words, fallback);
     if (guess.confident) {
       const lang = available(guess.lang) ?? fallback;
-      if (s.rememberMemberLanguage) {
+      this.keepTongue(msg, guess.lang);
+      if (s.rememberMemberLanguage && lang === guess.lang) {
         this.state.rememberLanguage(msg.groupId, msg.senderMemberId, lang);
       }
       return lang;
     }
 
-    const spoken = msg.quotedFromBot ? available(this.her.repliedTo(msg)?.lang) : undefined;
-    if (spoken !== undefined) return spoken;
-    if (s.rememberMemberLanguage) {
-      const remembered = available(
-        this.state.rememberedLanguage(msg.groupId, msg.senderMemberId, now),
-      );
-      if (remembered) return remembered;
+    const around = this.tongueAround(msg, s, now);
+    this.keepTongue(msg, around, false);
+    return available(around) ?? fallback;
+  }
+
+  /**
+   * The language a message without one of its own belongs to: that of her message it replies to,
+   * then that of the exchange, then the one this chat is written in. '' where none is known.
+   */
+  private tongueAround(msg: CapturedMessage, s: InteractionSettings, now: number): string {
+    if (msg.quotedText !== undefined) {
+      const quoted = detectLanguage(withoutHowLines(msg.quotedText), '');
+      if (quoted.confident && quoted.lang !== UNKNOWN_TONGUE) return quoted.lang;
+      const spoken = msg.quotedFromBot ? this.her.repliedTo(msg)?.lang : undefined;
+      if (spoken !== undefined) return spoken;
     }
-    return fallback;
+    const remembered = s.rememberMemberLanguage ? this.state.rememberedLanguage(msg.groupId, msg.senderMemberId, now) : undefined;
+    return remembered ?? this.chatTongue(msg.groupId) ?? '';
+  }
+
+  /** The languages the last messages of a chat were plainly in, the newest last. */
+  private readonly heardTongues = new Map<number, string[]>();
+
+  /** One language for nearly all of them is the language of the chat. Two are none. */
+  private chatTongue(groupId: number): string | undefined {
+    const list = this.heardTongues.get(groupId) ?? [];
+    const last = list.at(-1);
+    if (last === undefined || list.length < 3) return undefined;
+    return list.filter((l) => l === last).length * 5 >= list.length * 4 ? last : undefined;
+  }
+
+  /**
+   * What the model is told to answer in, for one message: a code, or '' for "name none". `sure`
+   * says that the message itself told it.
+   */
+  private readonly tongues = new Map<string, { code: string; sure: boolean }>();
+  private keepTongue(msg: CapturedMessage, code: string, sure = true): void {
+    if (this.tongues.size > 500) this.tongues.clear();
+    this.tongues.set(`${String(msg.groupId)}:${String(msg.itemId)}`, { code: code === UNKNOWN_TONGUE ? '' : code, sure });
+  }
+
+  /** The language for what she words herself. Always the chosen one where the operator fixed it. */
+  private speaks(msg: CapturedMessage, s: InteractionSettings, lang: string): string {
+    if (s.replyLanguageMode === 'fixed') return lang;
+    const kept = this.tongues.get(`${String(msg.groupId)}:${String(msg.itemId)}`);
+    if (kept === undefined || kept.code === lang) return lang;
+    return nameOfTongue(kept.code);
+  }
+
+  /**
+   * The language of a message whose own words did not tell it, once the model that sorts it has
+   * said what it heard (CCB-S6-052). It names one for every message, for "ok" and for a name as
+   * well, so a word or two in a chat that goes in one language stays in that one.
+   */
+  private settleTongue(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    instruction: string,
+    lang: string,
+    result: IntentResult,
+    now: number,
+  ): string {
+    if (s.replyLanguageMode === 'fixed') return lang;
+    const kept = this.tongues.get(`${String(msg.groupId)}:${String(msg.itemId)}`);
+    if (result.langMatched === true && s.persona[result.lang] && result.intent !== 'UNKNOWN') {
+      if (kept?.sure !== true) this.keepTongue(msg, lang);
+      return lang;
+    }
+    if (kept === undefined || kept.sure || result.heard === undefined || saysNothingOfItsTongue(instruction)) return lang;
+    const around = kept.code;
+    if (around !== '' && around !== result.heard && normTokens(instruction).length <= 2) return lang;
+    this.keepTongue(msg, result.heard);
+    const shipped = s.persona[result.heard] ? result.heard : s.persona[s.defaultLanguage] ? s.defaultLanguage : 'en';
+    if (s.rememberMemberLanguage && shipped === result.heard && now > 0) {
+      this.state.rememberLanguage(msg.groupId, msg.senderMemberId, shipped);
+    }
+    return shipped;
+  }
+
+  /* ── The truth about herself (CCB-S6-052) ─────────────────────────────── */
+
+  /** This member asked about a life of hers, until when. */
+  private readonly lifeTopic = new Map<string, number>();
+
+  private async truthWanted(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    instruction: string,
+    now: number,
+  ): Promise<TruthAsked | null> {
+    const key = `${String(msg.groupId)}:${msg.senderMemberId}`;
+    const said = msg.quotedFromBot ? withoutHowLines(msg.quotedText ?? '') : '';
+    const about = said === '' ? undefined : (await this.askedBefore(msg, s))?.asked;
+    const truth = truthAsked(instruction, { said, about, onHerLife: (this.lifeTopic.get(key) ?? 0) > now });
+    if (truth === 'life') this.lifeTopic.set(key, now + SELF_TOPIC_MS);
+    return truth;
+  }
+
+  /** Where the sentence they doubt came from. The application knows which lines it put under it. */
+  private whereItCameFrom(msg: CapturedMessage, s: InteractionSettings): string {
+    const said = msg.quotedText ?? '';
+    const markers = (key: PersonaKey): boolean =>
+      Object.keys(s.persona).some((l) => {
+        const head = this.persona(s, l, key).split('{')[0]?.trim() ?? '';
+        return head.length > 3 && said.includes(head);
+      });
+    if (markers('searchSources')) return 'It was taken from the web pages named under that message.';
+    if (markers('knowledgeSources')) return 'It was taken from the documents named under that message.';
+    return 'It came out of your own memory. Nobody gave it to you and nobody checked it.';
   }
 
   /**
@@ -3338,7 +3475,7 @@ export class InteractionEngine {
         (
           await personalize({
             kind: 'searching',
-            lang,
+            lang: this.speaks(msg, s, lang),
             memberMessage: msg.text,
             // WHERE she is going, as a situation for her to word (CCB-S5-025). The rules
             // own the form; this owns the place and the stance, and the two must agree,
@@ -3697,7 +3834,7 @@ export class InteractionEngine {
         (
           await personalize({
             kind: 'lookup',
-            lang,
+            lang: this.speaks(msg, s, lang),
             memberMessage: msg.text,
             deterministicDraft: '',
             mode: 'conversation',
@@ -4869,7 +5006,7 @@ export class InteractionEngine {
           (
             await personalize({
               kind: 'conversation',
-              lang,
+              lang: this.speaks(msg, s, lang),
               memberMessage: msg.text,
               deterministicDraft: '',
               mode: 'conversation',
@@ -6443,6 +6580,8 @@ export class InteractionEngine {
     lang: string,
     /** The named thing this message asks about, if it does (CCB-S6-021). */
     asked: NamedThing | null = null,
+    /** What of the truth is wanted, if it is (CCB-S6-052). */
+    truth: TruthAsked | null = null,
   ): Promise<'answered' | 'model-silent' | 'no-usable-answer' | 'nothing-to-say' | 'no-model-chosen'> {
     const personalize = this.personalizeForThisBot();
     let spoken: string | null = null;
@@ -6609,7 +6748,7 @@ export class InteractionEngine {
     // Gating here rather than discarding the result afterwards has a second effect worth
     // having: a reaction no longer costs an embedding call at all, so the second model stops
     // being invoked on the reply path for messages that were never going to use it.
-    if (knowledge && this.deps.botProfileId != null && hasRetrievableContent(msg.text)) {
+    if (knowledge && this.deps.botProfileId != null && truth === null && hasRetrievableContent(msg.text)) {
       // NOTE: the fuller gate (is this message asking anything at all?) lives in
       // `KnowledgeService.query` since D-243, so that it holds for every caller rather than
       // for this one. This cheap check stays because it is what makes a reaction cost no
@@ -6664,7 +6803,8 @@ export class InteractionEngine {
     // reads the words; the music facts are read once for the prompt and the lock alike.
     const musicFacts = await this.musicPromptFacts();
     const lockedBy = (text: string): LockReason | null =>
-      lockedReply({
+      // The truth is handed to her, and it is the same the second time.
+      truth !== null && truth !== 'her-claim' ? 'given-fact' : lockedReply({
         page: page !== undefined,
         requiredLiterals: overviewLiterals(disclosure.ruleOverview),
         documentsUsed:
@@ -6687,7 +6827,8 @@ export class InteractionEngine {
           (
             await personalize({
               kind: 'conversation',
-              lang,
+              lang: this.speaks(msg, s, lang),
+              ...(truth !== null ? { truth, claimCameFrom: this.whereItCameFrom(msg, s) } : {}),
               memberMessage: msg.text,
               // No draft, deliberately. See the note above.
               deterministicDraft: '',
@@ -6765,6 +6906,13 @@ export class InteractionEngine {
         const attempt = async (): Promise<string | null> => {
           // "What do you mean?" is about the one sentence it replies to, which she has.
           const first = await ask(repliedTo !== undefined && asksWhy(this.instructionOf(msg.text, s)) ? [] : history);
+          // THE FACT STANDS IN HER FIRST SENTENCES, OR THE APPLICATION SAYS IT (CCB-S6-052).
+          if (first !== null && (truth === 'made-up' || truth === 'what-she-is') && !admitsIt(first, lang)) {
+            log.info('Interaction: asked for the truth, and it was not in her answer; asking once more without the thread');
+            const again = await ask([]);
+            return again !== null && admitsIt(again, lang) ? again : plainLine(truth === 'made-up' ? 'madeUp' : 'whatSheIs', lang, this.random);
+          }
+          if (first !== null && truth === 'life' && claimsALife(first)) return (await ask([])) ?? first;
           if (first === null || !isBareRefusal(first)) return first;
           log.info('Interaction: a refusal with nothing in it; asking once more without the thread');
           return (await ask([])) ?? first;

@@ -14,6 +14,8 @@
  * slip in a three-letter word is a different word), longer ones tolerate more.
  */
 
+import { tongueOfScript, tongueOfWords } from './tongues.js';
+
 export interface Token {
   /** The token exactly as the member typed it (casing preserved). */
   raw: string;
@@ -260,6 +262,8 @@ const GERMAN_HINTS = new Set(
     'nachricht',
     'nachrichten',
     'archiv',
+    // CCB-S6-052: words with no English reading. "im" is what is left of "I'm" and stays out.
+    ...'er es habe wo bist zur muss zu auf weil wenn dann kein keine keinen heute morgen gestern beim vom zum uns wir hier wieder immer nie als jemand etwas nichts deinen deinem meiner deiner'.split(' '),
   ].map((w) => fold(w)),
 );
 
@@ -331,6 +335,8 @@ const ENGLISH_HINTS = new Set(
     'want',
     'like',
     'know',
+    // CCB-S6-052: words with no German reading.
+    ...'a he she they we then than just nobody somebody cannot or but if any there his her their our some every'.split(' '),
   ].map((w) => fold(w)),
 );
 
@@ -466,11 +472,42 @@ const GERMAN_IMPERATIVES = new Set(
   ].map((w) => fold(w)),
 );
 
-/** Reply-language hint for a raw string. */
+/** Greetings of the two shipped languages: one word, and nothing else to go by. */
+const GREETING_IN: Readonly<Record<string, string>> = {
+  hallo: 'de', moin: 'de', servus: 'de', 'guten morgen': 'de', 'guten tag': 'de', 'guten abend': 'de', 'gute nacht': 'de', 'gruess dich': 'de', 'na du': 'de',
+  hello: 'en', hi: 'en', hey: 'en', 'good morning': 'en', 'good afternoon': 'en', 'good evening': 'en', 'good night': 'en', howdy: 'en',
+};
+/** Question words and answers of one language only, for a message of a word or three. */
+const ONE_WORD_EN = new Set('what why how when where who which really seriously thanks sure exactly school please honestly true anything something nothing'.split(' '));
+const ONE_WORD_DE = new Set('warum wieso weshalb wann woher wohin welche welcher welches echt wirklich danke bitte genau nochmal ehrlich stimmt nichts etwas keine kein mal gut'.split(' '));
+
+/**
+ * Reply-language hint for a raw string. The code may be one no text is shipped in (CCB-S6-052):
+ * then fixed lines go out in the default language, and only what she words herself follows it.
+ */
 export function detectLanguage(text: string, fallback: string): LanguageGuess {
+  // Another script is certain in one word.
+  const script = tongueOfScript(text);
+  if (script !== null) return { lang: script, confident: true };
   const tokens = normTokens(text);
   const contest = detectLanguageFromTokens(tokens, fallback);
+  const known = tokens.filter((t) => GERMAN_HINTS.has(t) || ENGLISH_HINTS.has(t) || GERMAN_IMPERATIVES.has(t)).length;
+  const ownWords = Math.max(
+    tokens.filter((t) => GERMAN_HINTS.has(t)).length,
+    tokens.filter((t) => ENGLISH_HINTS.has(t)).length,
+  );
+  const other = tongueOfWords(text, contest.confident ? Math.max(ownWords, 2) : ownWords);
+  if (other !== null) return { lang: other, confident: true };
   if (contest.confident) return contest;
+  const greeting = GREETING_IN[tokens.join(' ')];
+  if (greeting !== undefined) return { lang: greeting, confident: true };
+  // "School? You? Which one, exactly?" has no two words the contest knows.
+  if (tokens.length <= 6) {
+    const en = tokens.filter((t) => ENGLISH_HINTS.has(t) || ONE_WORD_EN.has(t)).length;
+    const de = tokens.filter((t) => GERMAN_HINTS.has(t) || ONE_WORD_DE.has(t) || GERMAN_IMPERATIVES.has(t)).length;
+    if (en > de && (en >= 2 || known === 0 || tokens.length <= 3)) return { lang: 'en', confident: true };
+    if (de > en && (de >= 2 || known === 0 || tokens.length <= 3)) return { lang: 'de', confident: true };
+  }
 
   // Only reached when the function words said nothing either way. One German imperative or
   // one German-only character is then the best evidence available, and it beats falling
