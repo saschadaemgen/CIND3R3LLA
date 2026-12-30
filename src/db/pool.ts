@@ -32,11 +32,20 @@ let pool: Pool | undefined;
 const STATEMENT_MS = 120_000;
 const CONNECT_MS = 30_000;
 
+/**
+ * PostgreSQL translates a question it expects to be expensive into machine code first. It expects
+ * that of everything that asks what is public, because it cannot see how rarely the inner parts of
+ * those views run, and then translates for 70 to 90 ms what takes 28 (CCB-S6-059, measured on the
+ * operator's server). Off for this program's own connections, and for nobody else on the machine.
+ */
+const OPTIONS = '-c jit=off';
+
 export function getPool(o: { patient?: boolean } = {}): Pool {
   if (!pool) {
     pool = new Pool({
       connectionString: loadConfig().databaseUrl,
       connectionTimeoutMillis: CONNECT_MS,
+      options: OPTIONS,
       ...(o.patient ? {} : { statement_timeout: STATEMENT_MS }),
     });
     // An idle connection that breaks says so here, and unheard it would end the process.

@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 321 decisions</strong> — newest first. Highest allocated: <strong>D-322</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 322 decisions</strong> — newest first. Highest allocated: <strong>D-323</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-323 | The panel answers at once: one request for a step, and the page is taken over in place | IMPLEMENTED |
 | D-322 | A question she just asked is never closed by the command that asked it | IMPLEMENTED |
 | D-321 | A conversation in the stream reads from top to bottom | IMPLEMENTED |
 | D-320 | Whoever agrees is asked one whole question, on every way, and can read the rules first | IMPLEMENTED |
@@ -351,6 +352,38 @@ This has gone wrong twice.
 ---
 ---
 
+### D-323 - The panel answers at once: one request for a step, and the page is taken over in place
+
+**Status: IMPLEMENTED** (CCB-S6-059, no migration). Changes D-312 and D-313: their times, and that the page is read again after a step.
+The operator: every change took about two seconds before anything began to change, and lines of the menu had to be pressed twice.
+
+- **Most of the waiting was ours and on purpose.** A page built itself up for 1.6 to 2 seconds, a step that asks waited 900 ms and then up to
+  five seconds before the row went. **A movement answers a press and never holds it up:** everything takes 260 ms at most (a full screen
+  380), the parts of a new page settle within 90 ms of each other and can be read from their first frame. The curve is the same.
+- **The rest was the database.** PostgreSQL compiled every question about what is public before it ran it: 70 to 90 ms for 28 ms of
+  work, because it cannot see how rarely the inner parts of those views run and overrates their cost. `jit=off` for this program's connections alone.
+  And one question judged the whole archive again for each channel, another for each member. Both ask once now.
+- **The answer to a step is the page as it is afterwards**, with the outcome in its head (`x-panel-answer`). The script takes it over in
+  place. **Rejected:** every route saying which values changed. Ninety routes would have to, and D-313 rejected it for the same reason.
+  **Rejected:** answering first and fetching the page after it: two ways to the server instead of one, and a moment in between
+  in which the page is not true.
+- **Taken over, not replaced** (`assets/panel-take.js`): what is the same stays the same part, with its listeners, the cursor in it and what
+  was typed. So a step no longer has to wait until other changes are saved. The bot setup is loaded anew, because
+  its script lays out the steps from the beginning. **Rejected:** a library for it (no new dependency), and drawing pages in the browser.
+- **Why presses in the menu were lost:** the lines moved under the pointer. Of 200 presses at random moments five went to the wrong
+  line or to none, every one while a group slid open or shut after a page change. None was lost between two pages. **While the
+  pointer is in the menu no group closes**; it closes when the pointer leaves. **Rejected:** scrolling the menu by the same
+  distance, which has no room at its top, and acting when the button goes down, which cannot be taken back.
+- **The pressed line is marked in the next frame**, and pressing it again asks for nothing new. Before, nothing said that a press had
+  arrived, so it was pressed again, which broke the request off and began it anew.
+- **What is kept of the frame** (bots, channels in trouble, the backup's record) is kept for five seconds and thrown away by every request that
+  changes something. Requests and reports are not kept: they come from members.
+- **The server's own times** are kept for one day in memory, by the route and never by the address, and stand on Telemetry.
+- **Not taken: loading a page ahead** when the pointer rests on its line. Measured with the browser's own way for it: the new page came after 99 ms
+  instead of 347, over a slow database in the check; on the server it could save the way there and the page's own time, about a tenth of a second. The browser
+  keeps such a page for up to five minutes and shows it as the current one, also after a change, and using it would not count as
+  somebody being there, so the session of a person at work would end. A page that is quick and true was worth more than a tenth of a second.
+
 ### D-322 - A question she just asked is never closed by the command that asked it
 
 **Status: IMPLEMENTED** (CCB-S6-060, no migration). Repairs D-320, and changes when the hint of D-315 is given.
@@ -604,7 +637,7 @@ chat it comes from, and gave the measures of its bubble, which he had worked on 
 
 ### D-313 - A channel goes into a group by a switch, and adding something is a screen of its own
 
-**Status: IMPLEMENTED** (CCB-S6-049, migration 102). The operator set up two pairings, saw the page look as
+**Status: IMPLEMENTED** (CCB-S6-049, migration 102; the page is taken over in place instead of read again since D-323). The operator set up two pairings, saw the page look as
 before, and did it again: what he had made stood above the form, out of sight, and looked exactly like it.
 
 - **The page shows what is there.** Each channel with its picture, its name and its state, under it every
@@ -636,7 +669,7 @@ before, and did it again: what he had made stood above the form, out of sight, a
 
 ### D-312 - The panel changes pages calmly, asks in the button's place, and shows whose channel it is
 
-**Status: IMPLEMENTED** (CCB-S6-047). Three findings of the operator: the page change made one feel sick,
+**Status: IMPLEMENTED** (CCB-S6-047; the times, and reading the page again after a step, changed by D-323). Three findings of the operator: the page change made one feel sick,
 the browser's window for a question looked foreign, and the lists named channels without their pictures.
 
 - **Only the old page is carried over.** The browser holds a picture of it and fades it where it stands in
