@@ -433,7 +433,8 @@ const QUESTION_FORM = new Set([
 export function probesInternalRule(rules: PromptRuleSet, question: string): boolean {
   if (!asksAboutRules(question)) return false;
 
-  const enabled = rules.filter((rule) => rule.enabled);
+  // One that is kept back and switched off is still about the machinery (CCB-S6-070).
+  const enabled = rules.filter((rule) => rule.enabled || !rule.nameable);
   if (enabled.length === 0) return false;
 
   /**

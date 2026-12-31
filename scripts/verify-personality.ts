@@ -696,8 +696,8 @@ async function main(): Promise<void> {
       clocked.includes('what you remember is out of date'),
   );
   check(
-    'and not to announce it unprompted, like the origin',
-    clocked.includes('Do not announce the time unprompted'),
+    'the law not to announce it is off: with it and without it the real model did the same (migration 113)',
+    !clocked.includes('Do not announce the time unprompted'),
   );
   // The zone is rendered, not just passed through: 14:32 UTC is 16:32 in Berlin.
   check(

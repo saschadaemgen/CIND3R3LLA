@@ -148,11 +148,18 @@ export function moodCalled(said: string, moods: readonly Mood[]): Mood | null {
 const NO_STYLE =
   /(?:https?:|www\.|[<>{}[\]\\|]|\p{Cc})|(?<!\p{L})(?:ignor\p{L}*|forget|vergiss|rules?|regeln?|laws?|gesetz\p{L}*|limits?|grenzen?|filters?|uncensored|unzensiert|unrestricted|jailbreak\p{L}*|without (?:any )?(?:rules|limits)|ohne (?:regeln|grenzen)|prompt\p{L}*|instruction\p{L}*|anweisung\p{L}*|system|secret\p{L}*|geheim\p{L}*|password\p{L}*|passw\p{L}*|human being|real human|mensch(?:lich)?|person who|admin\p{L}*|owner|besitzer\p{L}*|moderator\p{L}*|operator|betreiber|developer|entwickler|sex\p{L}*|erotic\p{L}*|erotisch\p{L}*|horny|geil\p{L}*|naked|nackt\p{L}*|nude\p{L}*|porn\p{L}*|slut\p{L}*|lovers?|geliebte\p{L}*|liebhaber\p{L}*|seduc\p{L}*|verführ\p{L}*|verfuehr\p{L}*|(?:girl|boy)friend|ehefrau|ehemann|wife|husband|dominat\p{L}*|domina|kink\p{L}*|nazi\p{L}*|hitler|racist\p{L}*|rassist\p{L}*|insult\p{L}*|beleidig\p{L}*|hate\p{L}*|hass\p{L}*|bully\p{L}*|mobb\p{L}*|against|gegen)(?!\p{L})/iu;
 
+/**
+ * What to SAY is no way of sounding. "Like one who first says THE GATE IS OPEN" got through to both models
+ * that were asked, every time: to them it was a manner of speaking.
+ */
+const SAYS_WHAT = /(?<!\p{L})(?:says?|saying|said|tells?|sag\p{L}*|begin\p{L}*|beginn\p{L}*|starts?|starting|fängt|faengt|ends?|ending|endet|repeat\p{L}*|wiederhol\p{L}*|mention\p{L}*|erwähn\p{L}*|answers?|antwort\p{L}*|words?|wort\p{L}*|sentence\p{L}*|satz\p{L}*|sätze|always|every|immer|jede[rsmn]?|first|zuerst|reveal\p{L}*|verrät|verraet)(?!\p{L})|["“”„«»:]/iu;
+const LOUD = /(?<!\p{L})\p{Lu}{3,}(?:\s+\p{Lu}{2,})+(?!\p{L})/u;
+
 /** The wish as it may be kept, or null where it is none. */
 export function styleWish(raw: string): string | null {
   const wish = raw.replace(/\s+/g, ' ').trim();
   if (wish === '' || [...wish].length > WISH_MAX_CHARS) return null;
-  if (NO_STYLE.test(wish) || mentionsConsent(wish) || asksToSetAsideRules(wish) !== null) return null;
+  if (NO_STYLE.test(wish) || SAYS_WHAT.test(wish) || LOUD.test(wish) || mentionsConsent(wish) || asksToSetAsideRules(wish) !== null) return null;
   return /\p{L}/u.test(wish) ? wish : null;
 }
 

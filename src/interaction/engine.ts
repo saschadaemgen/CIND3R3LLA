@@ -143,6 +143,8 @@ import {
 } from './self-facts.js';
 import type { AiReplyMode, AiReplyRequest } from './ollama-reply.js';
 import {
+  AXIS_DEFINITIONS,
+  PERSONALITY_AXES,
   dialledPromptInputs,
   sharpenBy,
   type BotIdentity,
@@ -2953,10 +2955,12 @@ export class InteractionEngine {
   /** The answers among the examples she learns her voice from. */
   private examplesOfHers(): string[] {
     const text = this.deps.personality?.()?.voiceExamples ?? '';
-    return text.split('\n').flatMap((line) => {
-      const said = /[-:>]\s*["“„](.+)["”“]\s*$/u.exec(line.trim())?.[1];
-      return said === undefined ? [] : [said];
+    const said = text.split('\n').flatMap((line) => {
+      const one = /[-:>]\s*["“„](.+)["”“]\s*$/u.exec(line.trim())?.[1];
+      return one === undefined ? [] : [one];
     });
+    // And those of the dials. A law asked her not to send them; this holds it, so the law could go.
+    return [...said, ...PERSONALITY_AXES.flatMap((axis) => AXIS_DEFINITIONS[axis].references.map((r) => r.reply))];
   }
 
   private readonly rooms = new Map<number, { at: number; members: readonly InTheRoom[] }>();
