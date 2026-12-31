@@ -119,6 +119,16 @@ export const PROMPT_RULE_CONDITIONS = [
   'asked-disputed',
   'asked-what-happened',
   'never-spoken-of',
+  // CCB-S6-070: how she talks, the mood she is in, who speaks, and what this one message allows.
+  'has-voice-examples',
+  'has-mood',
+  'has-mood-wish',
+  'mood-changed',
+  'knows-who-speaks',
+  'wears-a-name',
+  'may-react',
+  'swore-just-now',
+  'somebody-in-trouble',
 ] as const;
 export type PromptRuleCondition = (typeof PROMPT_RULE_CONDITIONS)[number];
 
@@ -246,6 +256,16 @@ export interface PromptRuleContext {
   askedMadeUp: boolean;
   askedWhatSheIs: boolean;
   askedHerClaim: boolean;
+  hasVoiceExamples: boolean;
+  hasMood: boolean;
+  /** A style in somebody's own words is in the user message (CCB-S6-070). */
+  hasMoodWish: boolean;
+  moodChanged: boolean;
+  knowsWhoSpeaks: boolean;
+  wearsAName: boolean;
+  mayReact: boolean;
+  sworeJustNow: boolean;
+  somebodyInTrouble: boolean;
 }
 
 /** Nothing configured and nothing supplied. The command lanes' context, plus web results. */
@@ -287,6 +307,15 @@ export const NOTHING_IN_SCOPE: Readonly<PromptRuleContext> = Object.freeze({
   askedMadeUp: false,
   askedWhatSheIs: false,
   askedHerClaim: false,
+  hasVoiceExamples: false,
+  hasMood: false,
+  hasMoodWish: false,
+  moodChanged: false,
+  knowsWhoSpeaks: false,
+  wearsAName: false,
+  mayReact: false,
+  sworeJustNow: false,
+  somebodyInTrouble: false,
 });
 
 export function conditionHolds(
@@ -399,6 +428,24 @@ export function conditionHolds(
       return context.askedWhatSheIs;
     case 'asked-her-claim':
       return context.askedHerClaim;
+    case 'has-voice-examples':
+      return context.hasVoiceExamples;
+    case 'has-mood':
+      return context.hasMood;
+    case 'has-mood-wish':
+      return context.hasMoodWish;
+    case 'mood-changed':
+      return context.moodChanged;
+    case 'knows-who-speaks':
+      return context.knowsWhoSpeaks;
+    case 'wears-a-name':
+      return context.wearsAName;
+    case 'may-react':
+      return context.mayReact;
+    case 'swore-just-now':
+      return context.sworeJustNow;
+    case 'somebody-in-trouble':
+      return context.somebodyInTrouble;
     case 'has-law-page':
       // Stands ALONE, unlike every other disclosure condition. A page answer hands her no
       // rules to quote by design (see migration 048): the page is printed under her words, so

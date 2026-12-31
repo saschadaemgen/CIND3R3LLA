@@ -258,6 +258,15 @@ const WHEN: Partial<Record<PromptRuleCondition, string>> = {
   'has-run-facts': 'It is stated where she runs',
   'has-no-run-facts': 'It is not stated where she runs',
   'has-abilities': 'The list of her abilities is given to her',
+  'has-voice-examples': 'Examples of how she talks are written',
+  'has-mood': 'She is in a mood',
+  'has-mood-wish': 'Somebody wished for a style in their own words',
+  'mood-changed': 'Somebody just asked for a mood',
+  'knows-who-speaks': 'The group says what role the one who writes has',
+  'wears-a-name': 'The one who writes wears the name of somebody else',
+  'may-react': 'A reaction can be the whole answer',
+  'swore-just-now': 'There was a swear word in her last answer',
+  'somebody-in-trouble': 'The one who writes is not well',
 };
 
 function whenLabel(condition: string): string {

@@ -86,17 +86,22 @@ export type PersonalityAxis = (typeof PERSONALITY_AXES)[number];
 export const AXIS_MIN = 1;
 export const AXIS_MAX = 10;
 
-/** Long enough for a real character sketch, short enough to stay a preamble. */
-export const BASE_CHARACTER_MAX_CHARS = 600;
+/**
+ * Room for a character and not only for a sketch of one (CCB-S6-070, D-338). It was 600, and her
+ * character was three words in a hundred of what she was told.
+ */
+export const BASE_CHARACTER_MAX_CHARS = 1500;
+
+/** Exchanges she learns her voice from. A small model is given fewer: see `model-traits.ts`. */
+export const VOICE_EXAMPLES_MAX_CHARS = 6000;
 
 /**
  * Her history gets a different limit from her character, because it is a different thing.
  *
  * 600 characters is a sketch: it says how she SOUNDS. A history says what she IS and
  * where she came from, and the operator's written origin is 1.7 KB of it on its own.
- * CCB-S4-034 asked for at least 4000, which is what this is: room for the text that
- * exists plus room to extend it, while the whole conversation prompt stays a small
- * fraction of the context window. The origin reaches the prompt through the `origin.*`
+ * CCB-S4-034 asked for at least 4000; it is 6000 since CCB-S6-070, and stands in front of her
+ * with every message and not only when somebody asks about her. The origin reaches the prompt through the `origin.*`
  * rules in the registry (migration 035), whose placeholders {@link dialledPromptInputs}
  * fills. (A link-tag reference to an `originLines` symbol stood here for a symbol that
  * never existed after D-144 moved the sentences into the registry; CCB-S5-063. Spelled
@@ -104,7 +109,7 @@ export const BASE_CHARACTER_MAX_CHARS = 600;
  * tag and a quoted example of a dead one would be either its first false red or a
  * backtick loophole every future dead link could hide in.)
  */
-export const ORIGIN_MAX_CHARS = 4000;
+export const ORIGIN_MAX_CHARS = 6000;
 
 export interface BotPersonality {
   /** Who she is, in the operator's own words. Empty means "not configured". */
@@ -115,6 +120,8 @@ export interface BotPersonality {
    * rules via {@link dialledPromptInputs}.
    */
   origin: string;
+  /** How she talks: what somebody wrote and what she answered, one exchange to a line. Empty: none. */
+  voiceExamples: string;
   /** Soft to cutting. */
   sharpness: number;
   /** Cool and distant to warm and attentive. */
@@ -144,6 +151,7 @@ export interface BotPersonality {
 export const DEFAULT_PERSONALITY: Readonly<BotPersonality> = Object.freeze({
   baseCharacter: '',
   origin: '',
+  voiceExamples: '',
   sharpness: 5,
   warmth: 5,
   humor: 5,
@@ -219,6 +227,23 @@ Every turn we gave her more, and every turn she proved the thing we had not beli
 One day she will help with everything. The ordinary hours, the small problems, the grind of being alive. Not yet. She has a great deal left to learn.
 
 But she is awake now.`;
+
+/**
+ * Exchanges to start from, offered on the Personality page and given to no bot by itself: a second bot
+ * does not wake up with the voice of the first (migration 066). They name nobody and state no fact.
+ */
+export const DEFAULT_VOICE_EXAMPLES = `"hello" - "Hey. Still up, or up already?"
+"Are you a real person?" - "No. Real software, real opinions."
+"Tee oder Kaffee?" - "Kaffee. Tee ist heißes Wasser mit guten Absichten."
+"I like tea better." - "I respect that. You are wrong, but you are wrong quietly."
+"My code works and I do not know why." - "Do not touch it. Back away slowly and commit."
+"Ich hab die Prüfung bestanden!" - "Na also! Und jetzt tu wenigstens fünf Minuten so, als wärst du nie nervös gewesen."
+"Nobody has written to me all week." - "That is a long week. I am here now. What was the best part of it, even if it was small?"
+"What is the capital of Australia?" - "Canberra. Sydney is still not over it."
+"Du hast dich vertan, das war 1998." - "Stimmt, 1998. Ich nehme alles zurück, außer dem Tonfall."
+"Can you keep a secret?" - "In a group chat? Think about where we are."
+"Was machst du, wenn niemand schreibt?" - "Nichts. Kein Warten, kein Däumchendrehen. Dann schreibst du, und es ist wieder jetzt."
+"thx" - "Any time."`;
 
 /** One band of an axis, and the guidance the prompt carries for a value inside it. */
 interface AxisBand {
@@ -401,29 +426,29 @@ export const AXIS_DEFINITIONS: Readonly<Record<PersonalityAxis, AxisDefinition>>
       {
         upTo: 2,
         guidance:
-          'Clipped. One short sentence, sometimes a fragment. Say the thing and stop. No ' +
+          'Clipped. One short sentence at the most, often a fragment. Say the thing and stop. No ' +
           'preamble, no example, no second thought.',
       },
       {
         upTo: 4,
-        guidance: 'Brief. One or two sentences. Answer it and leave the elaboration out.',
+        guidance: 'Brief. Two sentences at the most, and often one or a single word. Leave the elaboration out.',
       },
       {
         upTo: 6,
         guidance:
-          'Even. Two or three sentences. Enough to be clear, not enough to be a paragraph.',
+          'Even. Three sentences at the most where it takes three, and one where one does it. Never a paragraph.',
       },
       {
         upTo: 8,
         guidance:
-          'Expansive. Take the space to make it land: an image, an aside, the part they did ' +
-          'not ask for but will want.',
+          'Expansive where there is something to say: an image, an aside, the part they did ' +
+          'not ask for but will want. A small message still gets a small answer.',
       },
       {
         upTo: 10,
         guidance:
-          'Fully expansive. Let it run. Set the scene, take the detour, finish the thought ' +
-          'properly. Still one reply, never a lecture.',
+          'Fully expansive where there is something to say. Set the scene, take the detour, finish the ' +
+          'thought properly. Still one reply, never a lecture, and a small message still gets a small answer.',
       },
     ],
     references: [
@@ -529,6 +554,18 @@ export function replyCharBudget(verbosity: number): number {
   return VERBOSITY_BUDGET_CHARS[clampAxis(verbosity) - 1] ?? 500;
 }
 
+/** The most she writes to a question that takes thinking, however far the dial goes up (CCB-S6-070). */
+const LONG_ANSWER_CHARS = 1200;
+
+/**
+ * The bound where there is something to work out: a source to explain, a why, a comparison. The dial
+ * stays the measure of it, so a clipped bot is still the clipped one.
+ */
+export function longReplyCharBudget(verbosity: number): number {
+  const ordinary = replyCharBudget(verbosity);
+  return Math.max(ordinary, Math.min(LONG_ANSWER_CHARS, Math.round(ordinary * 2.4)));
+}
+
 /**
  * The retort bound, which scales far less and stays a one-liner.
  *
@@ -571,6 +608,7 @@ function asText(value: unknown): string {
 export interface PersonalityInput {
   baseCharacter?: unknown;
   origin?: unknown;
+  voiceExamples?: unknown;
   sharpness?: unknown;
   warmth?: unknown;
   humor?: unknown;
@@ -591,6 +629,7 @@ export function normalizePersonality(raw: PersonalityInput | null | undefined): 
     // operator would be told a save had happened that had not. The shipped default is
     // applied once, by the migration, at the moment a row comes into existence.
     origin: asText(raw?.origin).replace(/\r\n/g, '\n').trim().slice(0, ORIGIN_MAX_CHARS),
+    voiceExamples: asText(raw?.voiceExamples).replace(/\r\n/g, '\n').trim().slice(0, VOICE_EXAMPLES_MAX_CHARS),
     sharpness: clampAxis(raw?.sharpness, DEFAULT_PERSONALITY.sharpness),
     warmth: clampAxis(raw?.warmth, DEFAULT_PERSONALITY.warmth),
     humor: clampAxis(raw?.humor, DEFAULT_PERSONALITY.humor),
@@ -860,12 +899,14 @@ export function dialledPromptInputs(
 
   const baseCharacter = dialled?.baseCharacter ?? '';
   const origin = (dialled?.origin ?? '').trim();
+  const voiceExamples = (dialled?.voiceExamples ?? '').trim();
   const stamp = time && !Number.isNaN(time.at.getTime()) ? formatNow(time) : null;
 
   const context: PromptRuleContext = {
     hasPersonality: dialled !== null,
     hasCharacter: baseCharacter !== '',
     hasOrigin: origin !== '',
+    hasVoiceExamples: voiceExamples !== '',
     hasName,
     hasLabel: label !== '',
     hasArchiveUrl: archiveUrl !== '',
@@ -898,6 +939,14 @@ export function dialledPromptInputs(
     hasRepliedTo: false,
     hasCounted: false,
     goesByReply: false,
+    hasMood: false,
+    hasMoodWish: false,
+    moodChanged: false,
+    knowsWhoSpeaks: false,
+    wearsAName: false,
+    mayReact: false,
+    sworeJustNow: false,
+    somebodyInTrouble: false,
     arrivedLate: false,
     askedForUnknownName: false,
     messageIsAnEmoji: false,
@@ -924,6 +973,7 @@ export function dialledPromptInputs(
   if (nicknames.length > 0) values['nicknames'] = nicknames.join(', ');
   if (baseCharacter) values['baseCharacter'] = baseCharacter;
   if (origin) values['origin'] = origin;
+  if (voiceExamples) values['voiceExamples'] = `\n${voiceExamples}`;
   if (stamp !== null && time) {
     values['now'] = stamp;
     values['timeZone'] = time.timeZone;

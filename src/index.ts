@@ -168,6 +168,7 @@ import { resweepOverdueMutes } from './queue/jobs/moderation-expiry.js';
 import { listOverdueSanctions } from './moderation/store.js';
 import { startDestructionSweeper } from './archive/sweeper.js';
 import { retentionRunner, startRetentionSweeper } from './archive/retention.js';
+import { endMoodsThatAreOver } from './db/moods.js';
 
 function runConfigCheck(cfg: Config, localAi: LocalAiConfig): void {
   log.info('Configuration loaded:', redactConfig(cfg));
@@ -588,6 +589,9 @@ function musicOpsFor(
   };
 }
 
+/** Somebody who is in the group, and not one who was invited or has left. An allow-list, like every one of its kind. */
+const IS_HERE: ReadonlySet<string> = new Set(['connected', 'complete', 'announced', 'introduced', 'intro-inv', 'accepted', 'creator']);
+
 function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
   const { cfg, interaction, plugins, prices, webSearch } = deps;
   const botProfileId = bot.config.botProfileId;
@@ -724,6 +728,16 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     // she stops naming the one her history was written against.
     replyModel: currentReplyModel,
     outside: () => (thinksOutside() ? outsideModel : null),
+    // Who is here now, and as what (CCB-S6-070). Read from the core, which is where a role is kept.
+    room: async (groupId) =>
+      (await deps.host.runtime.listMembers(bot.simplexUserId, groupId))
+        .filter((m) => IS_HERE.has(String(m.memberStatus)))
+        .map((m) => ({ memberId: m.memberId, name: m.memberProfile.displayName || m.localDisplayName, role: String(m.memberRole), since: m.createdAt })),
+    react: async (msg, reaction) => {
+      if (deps.host.runtime.state !== 'ready') return false;
+      await deps.host.runtime.reactInGroup(bot.simplexUserId, msg.groupId, msg.itemId, reaction);
+      return true;
+    },
     // THIS bot's two ladders (CCB-S4-032). Verbal escalation is live; enforcement
     // computes and records only. The engine has no capability to act on a computed
     // sanction: `send` is its one outbound, which is the no-act guarantee in structural
@@ -1833,6 +1847,8 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
   // AGE, so tomorrow's pass takes what last night's would have.
   try {
     startRetentionSweeper(retentionRunner(getPool(), cfg.mediaRoot, withTransaction));
+    // A mood is over at midnight, and so is the row that says who asked for it, also where nobody writes (CCB-S6-070).
+    setInterval(() => void endMoodsThatAreOver(getPool(), new Date()).catch((err: unknown) => log.warn(`Moods: those that are over could not be deleted (${err instanceof Error ? err.message : String(err)}).`)), 5 * 60_000).unref();
     startApprovalNotices(interaction);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

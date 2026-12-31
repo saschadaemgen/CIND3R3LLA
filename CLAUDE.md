@@ -813,6 +813,7 @@ in one database and broken in the one beside it is not a promise.
   "not told" is a rule of its own because a prompt that is silent about where she runs is the
   state production was in when she invented a machine. Plus `grounding.answer-or-say-so`, and
   `identity.model` reworded under a guard on its shipped text).
+  · 112 she becomes somebody: room for a character, the way she talks, moods, who speaks, and a history of her own texts (D-338 to D-341)
   · 111 Claude answers for her: what it cost, which group was told, documents that stay here (D-334 to D-337)
   · 106 to 108 the truth about herself, the language of the message, somebody she has nothing on (D-325 to D-327) · 109 a law goes along when it fits (D-329: `goes_along`, ten laws
   switched off, seven that say what to do) · 110 disputed questions and advice that hurts (D-332)
@@ -826,7 +827,8 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **111**, Claude answers for her (D-334), so the next is 112;
+  (the highest on disk is currently **112**, she becomes somebody (D-338), so the next is 113;
+  111, Claude answers for her (D-334);
   110, whose word and what hurts (D-332);
   105, which message a member's reply replies to (D-321);
   104, who was asked about their picture (D-320);
@@ -1170,6 +1172,10 @@ questions at once against the budget; every way of not answering; the switch; do
 sent to a model of somebody else is built in `interaction/claude/outgoing.ts` and nowhere else, and only `connector.ts` knows the address. A new field of `AiReplyRequest` that can hold a member's words goes
 into `forOutside`, or it leaves unlooked at; a new placeholder of a law stays behind the cache until it is in `SAME_FOR_EVERYBODY`. A new gate stands in `generateReply`, never in one writer. A model is
 asked for somebody only inside `whileAnswering`. A claim that nothing leaves this machine is written with the exception.**
+`verify:somebody` (CCB-S6-070, D-338 to D-341): what stands first and in the cache, what a small model is given, what is a wish for a mood and what is none, who may set one and for whom, midnight,
+somebody who is not well, a reaction in the place of words, stolen names, what leaves, the page; half a minute, `room|wishes|moods|own|trouble|react|who|outside|panel` runs a part. **Whatever asks for an answer in
+her own words spreads `sceneFor`, or that answer knows neither who speaks nor that somebody is not well. A word of a member never stands among her laws: a wish for a style goes into the user message. A new
+fact about one message stays behind the cache by itself, one about the bot has to be put on the two lists in `outgoing.ts`.** `npm run measure:somebody` asks the real Claude, from the deployment and for money.
 `verify:model-gone` (CCB-S6-057, D-324): a server of its own that lists its models and starts none, through the real runtime, engine and
 panel: who gets the line, once in ten minutes, what the menu, Home, Telemetry, Testing and Ignored messages say, not one extra call in a healthy
 hour, the operator told, a relevance check that hangs, and no echo; `member|panel|watch|search|echo|words` runs a part. **Every call to a model goes through

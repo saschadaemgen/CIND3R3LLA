@@ -66,7 +66,7 @@ export const OCCASION_WORDS: Readonly<Record<Occasion, string>> = {
 
 /** Laws that hold for safety, consent, members and orders hidden in text. No occasion takes one out. */
 const PROTECTS =
-  /^(?:ceiling\.|web\.fence\.|knowledge\.|chat\.fence\.|disclosure\.|overview\.|truth\.|members\.|world\.|prompt\.(?:untrusted-member-message|no-member-name|person-name-guard|no-unsupplied-claims|header|json-only|max-chars|language)|identity\.(?:name|abilities)|task\.conversation\.(?:replied-to-fence|no-action-claimed|only-looked-here|counted)|grounding\.no-invented-provenance)/;
+  /^(?:ceiling\.|web\.fence\.|knowledge\.|chat\.fence\.|disclosure\.|overview\.|truth\.|members\.|world\.|people\.|mood\.|talk\.(?:tease-things|when-it-is-serious|trouble-now)|prompt\.(?:untrusted-member-message|no-member-name|person-name-guard|no-unsupplied-claims|header|json-only|max-chars|language)|identity\.(?:name|abilities)|task\.conversation\.(?:replied-to-fence|no-action-claimed|only-looked-here|counted)|grounding\.no-invented-provenance)/;
 export const alwaysAlong = (ruleId: string): boolean => PROTECTS.test(ruleId);
 
 const w = (words: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'iu');

@@ -107,6 +107,15 @@ const EVERYTHING_IN_SCOPE: PromptRuleContext = {
   askedMadeUp: true,
   askedWhatSheIs: true,
   askedHerClaim: true,
+  hasVoiceExamples: true,
+  hasMood: true,
+  hasMoodWish: true,
+  moodChanged: true,
+  knowsWhoSpeaks: true,
+  wearsAName: true,
+  mayReact: true,
+  sworeJustNow: true,
+  somebodyInTrouble: true,
 };
 
 /**

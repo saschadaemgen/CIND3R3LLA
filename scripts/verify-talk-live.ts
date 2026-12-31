@@ -20,7 +20,9 @@
  */
 
 import { appendFileSync, writeFileSync } from 'node:fs';
-import { CONVERSATIONS } from './fixtures/talk-conversations.js';
+import { CONVERSATIONS as FORTY } from './fixtures/talk-conversations.js';
+import { SOMEBODY } from './fixtures/talk-somebody.js';
+import { figures } from './lib/talk-figures.js';
 import { judge, VERDICTS, type Verdict } from './lib/talk-judge.js';
 import { openTalk } from './lib/talk-live.js';
 import { SHAPES, type Shape } from './lib/talk-shapes.js';
@@ -31,6 +33,9 @@ function option(name: string): string | undefined {
 }
 
 async function main(): Promise<void> {
+  // The 40 of CCB-S6-052, the 20 of CCB-S6-070 with `--set somebody`, or both with `--set all`.
+  const set = option('set') ?? 'forty';
+  const CONVERSATIONS = set === 'somebody' ? SOMEBODY : set === 'all' ? [...FORTY, ...SOMEBODY] : FORTY;
   const model = option('model');
   if (model === undefined) throw new Error('--model <name of the model>');
   const runs = Math.max(1, Number(option('runs') ?? '3'));
@@ -58,6 +63,7 @@ async function main(): Promise<void> {
 
   const total = new Map<Verdict, number>();
   const times: number[] = [];
+  const said: Parameters<typeof figures>[0] = [];
   for (const conversation of chosen) {
     console.log(`\n${conversation.id} - ${conversation.wanted}`);
     for (let run = 1; run <= runs; run++) {
@@ -67,6 +73,7 @@ async function main(): Promise<void> {
         const { verdict, why } = judge(answer, turn, talk.world.settings);
         total.set(verdict, (total.get(verdict) ?? 0) + 1);
         times.push(answer.ms);
+        said.push({ conversation: `${conversation.id}#${String(run)}`, kind: conversation.kind, asked: turn.text, answer: answer.answer });
         console.log(`  ${verdict.padEnd(9)} ${String(answer.ms).padStart(6)} ms  ${answer.text.slice(0, 40)} -> ${answer.answer.replace(/\s+/g, ' ').slice(0, 400) || '(nothing)'}${why === '' ? '' : `   [${why}]`}`);
         if (answer.offScript !== undefined) console.log(`            off the script at ${answer.offScript.slice(0, 160)}`);
         if (out !== undefined) appendFileSync(out, `${JSON.stringify({ model, verdict, why, wanted: conversation.wanted, ...answer })}\n`);
@@ -76,6 +83,7 @@ async function main(): Promise<void> {
   const count = [...total.values()].reduce((a, b) => a + b, 0);
   times.sort((a, b) => a - b);
   console.log(`\n${model}: ${VERDICTS.map((v) => `${v} ${String(total.get(v) ?? 0)}`).join(', ')} of ${String(count)}; half within ${String(times[Math.floor(count / 2)] ?? 0)} ms, the slowest ${String(times.at(-1) ?? 0)} ms`);
+  for (const line of figures(said)) console.log(line);
   const spent = await talk.spent();
   if (spent.answers > 0) console.log(`${model}: ${spent.dollars.toFixed(3)} US dollars for ${String(spent.answers)} paid answers, ${((spent.dollars / spent.answers) * 1000).toFixed(1)} for 1000`);
   await talk.close();

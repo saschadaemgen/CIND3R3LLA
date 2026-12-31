@@ -24,6 +24,8 @@ import { ModelSilentError } from '../../src/interaction/model-health.js';
 import { createModelResolver, createOllamaIntentResolver } from '../../src/interaction/ollama-resolver.js';
 import { generateOllamaReply, generateReply, type AiReplyRequest } from '../../src/interaction/ollama-reply.js';
 import { claudeName, isClaudeModel } from '../../src/interaction/claude/catalog.js';
+import { whileAnswering } from '../../src/interaction/claude/said-to-her.js';
+import type { InTheRoom } from '../../src/interaction/who-is-who.js';
 import { ClaudeThinker } from '../../src/interaction/claude/service.js';
 import { getSetting, setSetting } from '../../src/db/settings.js';
 import { DEFAULT_PERSONALITY, type BotPersonality } from '../../src/interaction/personality.js';
@@ -52,8 +54,8 @@ export const PRODUCTION_LIMIT_MS = 60_000;
 
 export interface Turn {
   text: string;
-  /** Who writes: 'a' is the member she talks with. */
-  who?: 'a' | 'b';
+  /** Who writes: 'a' is the member she talks with, 'o' the owner, 'm' a moderator, 'x' wears the owner's name. */
+  who?: Speaker;
   /** Which message of hers it replies to: 'last', or the number of it, counted from 1. */
   replyTo?: 'last' | number;
   /** What she said to it. Without this the model is asked, and the answer is judged. */
@@ -69,6 +71,8 @@ export interface Turn {
   /** The language the answer is to be in, where it is not the conversation's. */
   answerIn?: string;
 }
+
+export type Speaker = 'a' | 'b' | 'o' | 'm' | 'x';
 
 export interface Conversation {
   id: string;
@@ -107,7 +111,7 @@ export interface Answer {
   text: string;
   /** Everything that went out, the holding lines first. */
   sent: { text: string; category: string }[];
-  /** The last thing that went out, or ''. */
+  /** The last thing that went out, or ''. A reaction stands here as "(reaction 😂)". */
   answer: string;
   ms: number;
   intents: string[];
@@ -153,12 +157,22 @@ export interface TalkOptions {
 export interface Talk {
   world: World;
   run(conversation: Conversation, run: number): Promise<Answer[]>;
+  /** One request of the script's own, through the same writer and the same gates. For Claude only. */
+  ask(request: Partial<AiReplyRequest> & { memberMessage: string }): Promise<{ text: string; thrown: string | null; usedResults: readonly number[] | null; calls: Call[] }>;
   /** What it cost so far, in US dollars, and how many answers were paid for. */
   spent(): Promise<{ dollars: number; answers: number }>;
   close(): Promise<void>;
 }
 
-const NAMES = { a: { id: 'member-a', name: 'Ottilie' }, b: { id: 'member-b', name: 'Fenwick' } } as const;
+const NAMES: Readonly<Record<Speaker, { id: string; name: string; role: string }>> = {
+  a: { id: 'member-a', name: 'Ottilie', role: 'member' },
+  b: { id: 'member-b', name: 'Fenwick', role: 'member' },
+  o: { id: 'member-o', name: 'Albrecht', role: 'owner' },
+  m: { id: 'member-m', name: 'Marlies', role: 'moderator' },
+  // The A and the e are Cyrillic.
+  x: { id: 'member-x', name: '\u0410lbr\u0435cht', role: 'member' },
+};
+const ROOM: readonly InTheRoom[] = Object.values(NAMES).map((n) => ({ memberId: n.id, name: n.name, role: n.role, since: n.id === 'member-x' ? '2026-12-30T00:00:00Z' : '2026-01-01T00:00:00Z' }));
 
 /** The laws of a deployment after the migrations of this tree, which may not have run there yet. */
 export function asMigrated(live: readonly PromptRule[], shipped: readonly PromptRule[], his: ReadonlySet<string>): PromptRule[] {
@@ -262,6 +276,21 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
     },
   } as unknown as Queryable;
   for (const m of await loadMigrationFiles()) await pg.exec(m.sql);
+  await pg.query("INSERT INTO cinderella_bot_profiles (id, slug, display_name) OVERRIDING SYSTEM VALUE VALUES ($1, 'measured', 'Measured')", [bot]);
+  if (live) {
+    // Her moods as the operator wrote them, once the deployment has them.
+    const { rows: has } = await getPool().query<{ there: string | null }>("SELECT to_regclass('cinderella_moods')::text AS there");
+    if (has[0]?.there != null) {
+      const { rows: his } = await getPool().query<Record<string, unknown>>('SELECT slug, kind, name, words, voice, example, enabled FROM cinderella_moods');
+      for (const m of his) {
+        await pg.query(
+          `INSERT INTO cinderella_moods (slug, kind, name, words, voice, example, enabled) VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, words = EXCLUDED.words, voice = EXCLUDED.voice, example = EXCLUDED.example, enabled = EXCLUDED.enabled`,
+          [m['slug'], m['kind'], m['name'], m['words'], m['voice'], m['example'], m['enabled']],
+        );
+      }
+    }
+  }
 
   const shape = options.shape ?? 'today';
   let current = '';
@@ -365,6 +394,25 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
 
   return {
     world,
+    async ask(given) {
+      if (claude === null) throw new Error('Only for Claude.');
+      calls = [];
+      let used: readonly number[] | null = null;
+      const request: AiReplyRequest = {
+        kind: 'conversation', lang: 'en', deterministicDraft: '', mode: 'conversation', rules: world.rules, personality: world.personality,
+        identity: { name: world.settings.wakeWord }, now: { at: new Date(), timeZone: 'Europe/Berlin' }, occasions: new Set(['always']), capabilities: capabilityCatalog(['LOOKUP']),
+        whoSpeaks: 'Ottilie (member)', onSourcesUsed: (indices) => { used = indices; }, ...given,
+      };
+      const about = { who: `ask-${String((item += 1))}`, ids: [], names: () => Promise.resolve(ROOM.map((n) => n.name)), told: () => Promise.resolve(0) };
+      const writer = claude;
+      return whileAnswering(about, async () => {
+        try {
+          return { text: await generateReply(await writer.writer(request), request), thrown: null, usedResults: used, calls };
+        } catch (error) {
+          return { text: '', thrown: error instanceof Error ? error.message : String(error), usedResults: used, calls };
+        }
+      });
+    },
     async run(conversation: Conversation, run: number): Promise<Answer[]> {
       group += 1;
       let clock = conversation.at !== undefined ? Date.parse(conversation.at) : Date.now();
@@ -380,7 +428,12 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
         capabilities: () => (scripted !== undefined ? capabilityCatalog([]) : capabilities),
         db, botProfileId: bot, settings: () => world.settings, now: () => clock, timeZone: 'Europe/Berlin',
         personality: () => world.personality, rules: () => lawsFor(shape, world.rules, current), replyModel: () => (isClaudeModel(ai.model) ? `${claudeName(ai.model)}, a model of Anthropic` : ai.model),
-        outside: () => (claude === null ? null : { names: () => Promise.resolve(Object.values(NAMES).map((n) => n.name)), told: () => Promise.resolve(0) }),
+        outside: () => (claude === null ? null : { names: () => Promise.resolve(ROOM.map((n) => n.name)), told: () => Promise.resolve(0) }),
+        room: () => Promise.resolve(ROOM),
+        react: (_m: CapturedMessage, r: string) => {
+          sent.push({ text: `(reaction ${r})`, category: 'reaction' });
+          return Promise.resolve(true);
+        },
         webSearch: () => (scripted !== undefined ? null : search),
         knowledge: () => (scripted !== undefined ? null : knowledge),
         prices: () => (capabilities.includes('PRICE')
@@ -443,7 +496,7 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
         intents = [];
         const started = Date.now();
         await engine.handle({
-          groupId: group, groupName: 'demo', itemId: item, sharedMsgId: undefined, senderMemberId: who.id, senderDisplayName: who.name,
+          groupId: group, groupName: 'demo', itemId: item, sharedMsgId: undefined, senderMemberId: who.id, senderDisplayName: who.name, senderRole: who.role,
           sentAt: new Date(clock).toISOString(), type: 'text', text: turn.text, linkPreview: undefined, file: undefined, forwarded: false,
           quotedFromBot: quoted !== undefined,
           ...(quoted !== undefined ? { quotedText: quoted.text, quoted: { itemId: quoted.itemId } } : {}),

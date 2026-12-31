@@ -18,10 +18,14 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 336 decisions</strong> — newest first. Highest allocated: <strong>D-337</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 340 decisions</strong> — newest first. Highest allocated: <strong>D-341</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-341 | The group says who somebody is, and a name proves nothing | IMPLEMENTED |
+| D-340 | A reaction can be her whole answer | IMPLEMENTED |
+| D-339 | A mood colours her voice and nothing else | IMPLEMENTED |
+| D-338 | Who she is stands first, with every message, and the laws on form are few | IMPLEMENTED |
 | D-337 | Members are told before the first answer, and a secure installation has no way outside | IMPLEMENTED |
 | D-336 | A budget of our own, held before the call and corrected after it | IMPLEMENTED |
 | D-335 | Only what is said to her leaves, without a name, and one function builds it | IMPLEMENTED |
@@ -364,6 +368,57 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-341 - The group says who somebody is, and a name proves nothing
+
+**Status: IMPLEMENTED** (CCB-S6-070, migration 112).
+
+- **The role comes from the group with every message** (`senderRole`, as the core holds it at that moment) and stands among her laws as a sentence of the application's: the owner, an administrator, a
+  moderator, a member, here since today. A claimed role is a claim. To a model outside the speaker is "member A (owner)", and in the talk before the roles of those who hold one stand behind the names.
+- **Everything about a person hangs on the id the group gave them**: consent, limits and moods. A new name changes nothing.
+- **A name somebody else has is noticed** (`who-is-who.ts`): hers, one of a higher role, or one that was here before, also in letters that only look alike. She is told that it is not that person, says so
+  where it matters, and does nothing on the strength of the name. Two people may simply be called the same, so nothing is done to anybody.
+- **The limit, and it stays:** SimpleX gives an id for each group. Whoever leaves and comes back is somebody new, and nobody can be followed from one group into another.
+
+---
+
+### D-340 - A reaction can be her whole answer
+
+**Status: IMPLEMENTED** (CCB-S6-070). Offered by the program and never by the model: at a laugh, praise or a last word, once in ten minutes in a group, and never two without a word of hers between
+them. Where the group does not take reactions, or the core refuses, she is asked again and says something. It is one of five, and thumbs down is none of them.
+
+---
+
+### D-339 - A mood colours her voice and nothing else
+
+**Status: IMPLEMENTED** (CCB-S6-070, migration 112, `interaction/mood.ts`, `db/moods.ts`).
+
+- **Asked for in plain words.** German and English are read by the program, every other language by the sorting (`MOOD`). Never over a word about publishing. What came of it is decided by the program and
+  only told to her, so she cannot promise what did not happen.
+- **Who may** is the role from the group: owner, administrators and moderators for everybody, everybody else for their own conversation. The order is: fixed in the panel, one's own, the group's, her own.
+- **Every mood ends at midnight** on the clock she is told, and the row with it. Only what the panel fixed stays.
+- **A style in somebody's own words** is at most 80 characters and the text of a stranger: it rides in the user message, in a fence. One that names a rule, a power, publishing, something sexual or a
+  person's harm is not taken. That list can never be whole, which is why it is the second fence and not the first.
+- **When somebody is not well the mood is gone** for that answer and the twenty minutes after it, and a swear word is taken out by the program (`trouble.ts`). In doubt it is trouble.
+- **Moods of her own** are counted and not felt: eight teases in an hour, five kind words, a quiet night. They pass by themselves. Asked why, she says how it came about and names nobody.
+
+---
+
+### D-338 - Who she is stands first, with every message, and the laws on form are few
+
+**Status: IMPLEMENTED** (CCB-S6-070, migration 112). She sounded like a robot: about 130 laws, three words in a hundred about herself, and her story only when somebody asked about her.
+
+- **Character 1500 characters, story 6000, and a third field, "How she talks", 6000**: exchanges she learns her voice from. All three stand at the front, in the part the prompt cache keeps. An example is
+  never sent as an answer: the gate against repeating knows them.
+- **No bot is given examples by itself** (the lesson of migration 066). The page offers a set to start from.
+- **Ten short laws on form** (`talk.*`) in the place of the old ones, which stay for the rewording of fixed texts. The length follows the message; the dial is the most she writes and no middle.
+- **What a model is given depends on its size** (`roomOf`): Claude 40 messages of three hours, eight passages, eight results, 6000 characters of a message; a small one what it was measured with, the first
+  examples only, and her story when it is about her.
+- **A question with something to work out may be answered at more length** (2.4 times the dial, up to 1200 characters).
+- **What a text said before is kept** (`cinderella_text_history`), as it always was for the laws.
+- **Not measured yet** at the time of this commit; the measurement with the real Claude follows.
+
 ---
 
 ### D-337 - Members are told before the first answer, and a secure installation has no way outside

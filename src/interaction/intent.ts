@@ -28,6 +28,7 @@ export const INTENTS = [
   'RESTORE', // bring hidden content back (CCB-S3-013)
   'LOOKUP', // look something up on the web (CCB-S4-037)
   'MUSIC', // the library: which playlists, what's on one, play something (CCB-S5-044)
+  'MOOD', // be a diva, talk like a pirate, be yourself again (CCB-S6-070)
   'UNKNOWN', // not understood
 ] as const;
 
@@ -45,6 +46,7 @@ export const CORE_INTENTS: readonly Intent[] = [
   'HELP',
   'UNDO',
   'RESTORE',
+  'MOOD',
   'UNKNOWN',
 ];
 
@@ -105,6 +107,10 @@ export interface IntentSlots {
    * presence means REFUSE (§4.2) — consent is first-person only, even for admins.
    */
   targetName?: string;
+  /** MOOD: the mood or the style in the words of the message, or "normal". */
+  mood?: string;
+  /** MOOD: only for the one who asks, and not for the group. */
+  onlyMe?: boolean;
 }
 
 export interface IntentResult {
@@ -127,6 +133,8 @@ export interface IntentResult {
   langMatched?: boolean;
   /** The language as the sorting model heard it, any language and not only a shipped one (CCB-S6-052). */
   heard?: string;
+  /** The sorting model heard somebody who is not well (CCB-S6-070). Never "no": only what it said. */
+  trouble?: boolean;
   /**
    * What sorts the messages failed and the rules that stood in found nothing (CCB-S6-057): nobody
    * sorted this one, and no page may say that it was taken for something.

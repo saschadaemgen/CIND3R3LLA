@@ -20,6 +20,7 @@ import { CLAUDE, claudeName, type ClaudeModel } from './catalog.js';
 import { hideNames, type Hidden } from './names.js';
 import { chatFormFor, type ChatForm } from '../model-traits.js';
 import { alwaysAlong } from '../occasions.js';
+import { withoutRole } from '../who-is-who.js';
 import { lawsFor, messagesFor, replyTokenCap, responseSchema, type AiReplyRequest } from '../ollama-reply.js';
 import { promptRulePlaceholders, type PromptRule, type PromptRuleCondition } from '../prompt-rules.js';
 
@@ -43,14 +44,14 @@ export interface Outgoing {
 const ABOUT_THE_BOT: ReadonlySet<PromptRuleCondition> = new Set([
   'always', 'has-personality', 'has-no-personality', 'has-character', 'has-personality-no-character', 'has-origin', 'has-no-origin',
   'has-name', 'has-no-name', 'has-label', 'has-archive-url', 'has-project-url', 'has-given-facts-with-origin',
-  'has-given-facts-without-origin', 'has-nicknames', 'has-web-search', 'has-abilities', 'goes-by-reply',
+  'has-given-facts-without-origin', 'has-nicknames', 'has-web-search', 'has-abilities', 'goes-by-reply', 'has-voice-examples',
 ]);
 /**
  * An allow-list, because the names are not taken out of this part: a placeholder nobody thought of could
  * hold a member's words.
  */
 const SAME_FOR_EVERYBODY: ReadonlySet<string> = new Set([
-  'name', 'label', 'archiveUrl', 'projectUrl', 'abilities', 'cannot', 'nicknames', 'baseCharacter', 'origin', 'dialAxes',
+  'name', 'label', 'archiveUrl', 'projectUrl', 'abilities', 'cannot', 'nicknames', 'baseCharacter', 'origin', 'voiceExamples', 'dialAxes',
   'fence', 'historyFence', 'knowledgeFence', 'repliedToFence', 'maxChars',
 ]);
 
@@ -65,7 +66,7 @@ export function staysTheSame(rule: PromptRule): boolean {
 /** What holds only while an outside model writes. Contracts of this file, and so not in the Book. */
 const contract = (model: ClaudeModel): string =>
   [
-    'People are not named to you. They are written as member A, member B and so on, and the application puts their names in afterwards. Write them exactly like that, in every language. If somebody asks about it, say that names are not passed on to the model that words your answers.',
+    'People are not named to you. They are written as member A, member B and so on, and the application puts their names in afterwards. Write them exactly like that, in every language, and without what stands in brackets behind them: that is their role, and the group itself says it. If somebody asks about it, say that names are not passed on to the model that words your answers.',
     'Of this chat you are given only what was said to you and what you answered. Everything else in it is not shown to you. Asked about it, say so.',
     `Your answers are worded by ${claudeName(model)}, a model made and run by Anthropic on its own computers. If a text about you says that you think on your maker's own hardware, or without a cloud, that was so before and is not so now. Say it when somebody asks which model you are or where your thinking happens, and otherwise leave it alone.`,
     'You are a program and never say that you are a human.',
@@ -132,7 +133,7 @@ export interface AskedOf {
 /** Parts of a request that hold nothing a member wrote, or that never reach the text. Every other one is cleaned. */
 const OURS: ReadonlySet<string> = new Set([
   'rules', 'nameableRules', 'personality', 'identity', 'music', 'now', 'occasions', 'capabilities', 'protectedMarkers', 'requiredLiterals',
-  'blockedLiterals', 'mode', 'kind', 'lang', 'truth', 'botProfileId', 'maxChars', 'ruleOverview',
+  'blockedLiterals', 'mode', 'kind', 'lang', 'truth', 'botProfileId', 'maxChars', 'ruleOverview', 'reactions',
 ]);
 
 function withoutNames(request: AiReplyRequest, hidden: Hidden): AiReplyRequest {
@@ -154,7 +155,7 @@ const KEPT_BACK =
 /** Her answer. `request` has been through {@link forOutside}. */
 export function replyRequest(given: AiReplyRequest, maxChars: number, of: AskedOf): { outgoing: Outgoing; hidden: Hidden } {
   // Whoever speaks in what is sent is a name as well, also one who wrote for the first time just now.
-  const speakers = [...(given.history ?? []).map((l) => l.speaker), given.repliedTo?.speaker ?? ''].filter((n) => n !== '' && n !== 'You');
+  const speakers = [...(given.history ?? []).map((l) => withoutRole(l.speaker)), given.repliedTo?.speaker ?? ''].filter((n) => n !== '' && n !== 'You');
   const hidden = hideNames([...of.names, ...speakers], { hers: [given.identity?.name ?? '', given.identity?.label ?? ''], ids: of.ids });
   const request = withoutNames(given, hidden);
   const laws = lawsFor(request, maxChars);
@@ -164,7 +165,7 @@ export function replyRequest(given: AiReplyRequest, maxChars: number, of: AskedO
   const messages = talk.map((m) => ({ role: m.role, content: hidden.hide(m.content) }));
   // A talk begins with somebody else, never with her.
   if (messages[0]?.role === 'assistant') messages.unshift({ role: 'user', content: '(What came before this is not shown.)' });
-  const shape = responseSchema(maxChars, (request.webResults?.length ?? 0) > 0, (request.knowledgePassages?.length ?? 0) > 0) as {
+  const shape = responseSchema(maxChars, (request.webResults?.length ?? 0) > 0, (request.knowledgePassages?.length ?? 0) > 0, request.reactions) as {
     required: string[];
     properties: Record<string, unknown>;
   };

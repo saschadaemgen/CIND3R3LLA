@@ -44,7 +44,9 @@ export type ConversationOutcome =
    */
   | 'repeated'
   /** Every attempt said the member's own message back to them (CCB-S6-057). */
-  | 'echoed';
+  | 'echoed'
+  /** She put a reaction on the message and wrote nothing (CCB-S6-070). */
+  | 'reacted';
 
 export interface ConversationEvent {
   /** Epoch ms. */
@@ -68,6 +70,7 @@ export const CONVERSATION_OUTCOMES: Record<ConversationOutcome, string> = {
   unavailable: 'Model could not speak; the guards decided what followed',
   repeated: 'Every attempt repeated a recent reply; the deterministic line went out instead',
   echoed: "Every attempt said the member's own words back; the deterministic line went out, or nothing after a word that ends an exchange",
+  reacted: 'She put a reaction on the message and wrote nothing',
 };
 
 const buffer: ConversationEvent[] = [];

@@ -358,6 +358,8 @@ async function main(): Promise<void> {
       'HELP',
       'UNDO',
       'RESTORE',
+      // "I will not be nice to you" is how she talks, and no lie about a power (CCB-S6-070).
+      'MOOD',
       'UNKNOWN',
     ];
     const covered = new Set<string>([...Object.keys(ABILITY_VOCABULARY), ...EXCLUDED]);

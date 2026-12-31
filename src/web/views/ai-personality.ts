@@ -28,7 +28,9 @@ import {
   BASE_CHARACTER_MAX_CHARS,
   DEFAULT_ORIGIN,
   DEFAULT_PERSONALITY,
+  DEFAULT_VOICE_EXAMPLES,
   ORIGIN_MAX_CHARS,
+  VOICE_EXAMPLES_MAX_CHARS,
   PERSONALITY_AXES,
   VERBOSITY_BUDGET_CHARS,
   bandFor,
@@ -43,10 +45,11 @@ import {
 } from '../../profiles/bot-onboarding.js';
 import { invalidateBotPersonality } from '../../profiles/bot-personality.js';
 import { listPromptRules } from '../../db/prompt-rules.js';
+import { oldTexts, type OldText } from '../../db/text-history.js';
 import { ceilingRuleTexts, type PromptRuleSet } from '../../interaction/prompt-rules.js';
 import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
-import { field, flash, linkButton, notice, pageHead, row, section, textLink, type Control, symbolFor } from './ui.js';
+import { field, flash, fmtDate, linkButton, notice, pageHead, row, section, textLink, type Control, symbolFor } from './ui.js';
 import { resolveSelectedBot } from '../selected-bot.js';
 import { failureText } from '../failure.js';
 
@@ -172,14 +175,14 @@ function characterSection(active: BotOnboardingProfile, csrf: string): SafeHtml 
     title: 'Who she is',
     id: 'character',
     purpose:
-      'Her character and her history, in your own words. A change holds from her next reply, with no restart.',
+      'Her character, her history and the way she talks, in your own words. They stand in front of everything else she is told, with every message. A change holds from her next reply, with no restart.',
     scope: 'bot',
     botName: active.displayName,
     form: { action: '/ai/personality', csrf, hidden: { id: active.id }, id: FORM_ID, save: 'Save personality' },
     rows: [
       row({
-        label: 'Base character',
-        hint: html`How she sounds. Up to ${String(BASE_CHARACTER_MAX_CHARS)} characters, given to her at the top of
+        label: 'Character',
+        hint: html`Who she is, in a few sentences. Up to ${String(BASE_CHARACTER_MAX_CHARS)} characters, given to her at the top of
           every conversation. Left empty she has no character of her own and speaks from the dials alone.`,
         control: field.area('baseCharacter', personality.baseCharacter, {
           rows: 5,
@@ -191,10 +194,10 @@ function characterSection(active: BotOnboardingProfile, csrf: string): SafeHtml 
       }),
       row({
         label: 'Origin',
-        hint: html`Up to ${String(ORIGIN_MAX_CHARS)} characters. The base character is how she sounds; this is what
-          she is and where she came from. She may speak from it when somebody asks who or what she is. She is told
-          not to recite it, not to quote it and not to bring it up herself. She may not invent a past, so this is
-          where a true one comes from. Left empty she has no history to draw on.`,
+        hint: html`Her story: what she is, where she came from, what she likes. Up to
+          ${String(ORIGIN_MAX_CHARS)} characters. She knows it all the time and is told not to recite it. She may not
+          invent a past, so this is where a true one comes from, and what stands here has to be true. Left empty she
+          has no history to draw on.`,
         control: field.area('origin', personality.origin, {
           rows: 14,
           maxlength: ORIGIN_MAX_CHARS,
@@ -202,6 +205,20 @@ function characterSection(active: BotOnboardingProfile, csrf: string): SafeHtml 
           placeholder: 'What she is and where she came from.',
           def: DEFAULT_ORIGIN,
           defText: 'the history a new bot starts with',
+        }),
+      }),
+      row({
+        label: 'How she talks',
+        hint: html`Examples she learns her voice from: one to a line, what somebody wrote and what she answered. Up to
+          ${String(VOICE_EXAMPLES_MAX_CHARS)} characters. They shape how she sounds more than any description. She never
+          sends one of them. A small model of your own is given the first ones only.`,
+        control: field.area('voiceExamples', personality.voiceExamples, {
+          rows: 14,
+          maxlength: VOICE_EXAMPLES_MAX_CHARS,
+          mono: true,
+          placeholder: '"hello" - "Hey. Still up, or up already?"',
+          def: DEFAULT_VOICE_EXAMPLES,
+          defText: 'a set of examples to start from',
         }),
       }),
     ],
@@ -263,7 +280,7 @@ function toldSection(active: BotOnboardingProfile, fromUrl: boolean): SafeHtml {
     title: 'The text this makes',
     id: 'told',
     purpose:
-      'What the character, the origin and the dials above turn into when they are handed to the model. It is read on a page of its own and changed here.',
+      'What the character, the origin, the examples and the dials above turn into when they are handed to the model. It is read on a page of its own and changed here.',
     scope: 'bot',
     botName: active.displayName,
     rows: [
@@ -273,6 +290,30 @@ function toldSection(active: BotOnboardingProfile, fromUrl: boolean): SafeHtml {
         control: linkButton(href, 'Read it'),
       }),
     ],
+  });
+}
+
+const SUBJECT: Readonly<Record<string, string>> = { character: 'Character', origin: 'Origin', 'voice-examples': 'How she talks', dials: 'Dials' };
+
+/** What stood there before, to read and to copy. Nothing is ever put back unasked. */
+function earlierSection(active: BotOnboardingProfile, old: readonly OldText[]): SafeHtml {
+  return section({
+    title: 'Earlier texts',
+    id: 'earlier',
+    purpose: 'What a text said before it was changed, newest first. To have one back, copy it into its field above and save.',
+    scope: 'bot',
+    botName: active.displayName,
+    body: html`<div class="cb">
+      ${old.map(
+        (o) => html`<details class="dial-ex" data-dz id="earlier-${String(o.id)}">
+          <summary class="tb">
+            <span>${SUBJECT[o.subject] ?? o.subject}, until ${fmtDate(o.changedAt)}</span>
+            <svg class="chv" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 8l4 4-4 4" /></svg>
+          </summary>
+          <div class="dzc"><div><pre class="code told-text">${o.text}</pre></div></div>
+        </details>`,
+      )}
+    </div>`,
   });
 }
 
@@ -291,11 +332,12 @@ export function registerAiPersonality(app: FastifyInstance, ctx: ViewContext): v
     const active = selectedProfile(profiles, selection.selectedId);
     reply.type('text/html');
 
+    const old = active ? await oldTexts(ctx.db, active.id) : [];
     const body = active
       ? html`${characterSection(active, csrf)}${dialsSection(active)}${ceilingSection(rules)}${toldSection(
           active,
           selection.fromUrl,
-        )}`
+        )}${old.length > 0 ? earlierSection(active, old) : ''}`
       : notice(
           'warn',
           'There is no bot yet',
@@ -331,6 +373,7 @@ export function registerAiPersonality(app: FastifyInstance, ctx: ViewContext): v
         {
           baseCharacter: text(req.body['baseCharacter']),
           origin: text(req.body['origin']),
+          voiceExamples: text(req.body['voiceExamples']),
           sharpness: text(req.body['sharpness']),
           verbosity: text(req.body['verbosity']),
           warmth: text(req.body['warmth']),

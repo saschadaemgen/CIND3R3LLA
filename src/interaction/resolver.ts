@@ -86,6 +86,8 @@ function sanitize(raw: unknown, lang: string, catalog: readonly Intent[]): Inten
     const v = rawSlots[key];
     if (typeof v === 'string' && v.trim()) slots[key] = v.trim().slice(0, 40);
   }
+  if (typeof rawSlots['mood'] === 'string' && rawSlots['mood'].trim()) slots.mood = rawSlots['mood'].trim().slice(0, 120);
+  if (rawSlots['onlyMe'] === true) slots.onlyMe = true;
   // An amount that is not a finite positive number is dropped rather than
   // coerced — the caller's default of 1 is always safe, a NaN never is.
   if (typeof rawSlots['amount'] === 'number' && Number.isFinite(rawSlots['amount'])) {
@@ -103,6 +105,7 @@ function sanitize(raw: unknown, lang: string, catalog: readonly Intent[]): Inten
     // language it did not establish.
     langMatched: r['langMatched'] === true,
     ...(typeof r['heard'] === 'string' ? { heard: r['heard'] } : {}),
+    ...(r['trouble'] === true ? { trouble: true } : {}),
   };
 }
 
@@ -188,7 +191,7 @@ function explicitOnly(result: IntentResult, text: string): IntentResult {
     `Intent resolver "${active.name}" claimed ${result.intent} for a message that ${bar.why}; ` +
       'answering it as conversation instead (D-183).',
   );
-  return { ...unknownResult(result.lang), ...(result.heard === undefined ? {} : { heard: result.heard }) };
+  return { ...unknownResult(result.lang), ...(result.heard === undefined ? {} : { heard: result.heard }), ...(result.trouble === true ? { trouble: true } : {}) };
 }
 
 /**

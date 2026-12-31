@@ -5194,6 +5194,17 @@ that stand in a public stream.
 - **The card**: `card-room.ts`, asked from `ModelWatch.tick`, read by `web/panel/attention.ts`.
 - **Checks.** `verify:plain-talk` offline; `verify:talk-live`, `measure:talk-series` and `measure:talk-laws` with the real model.
 
+## Who she is, moods, and who is who (CCB-S6-070, D-338 to D-341)
+
+- **In front of everything**: name, character (205), story (206 to 208), how she talks (209), all `always` and all in the cached part (`staysTheSame`). Then the laws of `talk.*` and `people.roles`.
+- **`sceneFor`** in the engine reads, for each answer in her own words, what stands behind the cache: who speaks, whose name they wear, the mood that holds, whether they are not well. The three places that ask
+  for such an answer (conversation, a lookup, something counted) spread it into their request, so none of them has a mood of its own.
+- **Moods**: `cinderella_moods` (one list for all bots; `kind` `own` is what she gets into by herself) and `cinderella_mood_now` (one row for each group, layer and member; `ends_at` is a midnight or, for
+  `fixed`, nothing). `moodFor` picks the one that holds. A row with neither a mood nor a wish means: as always, for this one member. Rows that are over are deleted when they are read and every five minutes.
+- **`trouble.ts`** (not well, swear words, dares, a laugh) and **`who-is-who.ts`** (`glance`, `wearsNameOf`) are pure. The members of a group come from the core (`room`), kept for a minute.
+- **A reaction** goes through `reactInGroup` in the runtime. The model is offered it as a field of the answer, only then.
+- **`forRoom`** cuts a request to what a model carries, before it is judged, so what is judged is what was sent.
+
 ## Who thinks for her: fixed rules, a local model, or Claude (CCB-S6-066, D-334 to D-337)
 
 - **The seam.** The engine asks for an answer (`personalize`) and for the kind of a message (`resolveIntent`) and does not know who does it. Below them stand `ReplyWriter`

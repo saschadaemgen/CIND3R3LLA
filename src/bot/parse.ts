@@ -207,6 +207,9 @@ export function parseGroupMessage(aChatItem: T.AChatItem): CapturedMessage | nul
     // from a role nobody in this codebase recognises would be a guess.
     senderRole: asMemberRole(member.memberRole),
     senderGroupMemberId: member.groupMemberId,
+    // The core notes when it first heard of somebody. Of those who were here before the bot that is the
+    // day the BOT came, so it counts only for whoever joined after it.
+    ...(String(member.memberCategory) === 'post' ? { senderJoinedAt: member.createdAt } : {}),
     sentAt: chatItem.meta.itemTs,
     arrivedAt: chatItem.meta.createdAt,
     type: classifyType(msgContent, file !== undefined),

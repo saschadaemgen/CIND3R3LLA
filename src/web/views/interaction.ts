@@ -676,6 +676,7 @@ const CONVERSATION_WHAT: Record<ConversationOutcome, string> = {
   unavailable: 'The model could not answer',
   repeated: 'Every try repeated a recent answer, so the fixed line went out',
   echoed: "Every try said the member's own words back, so it was not sent",
+  reacted: 'She put a reaction on the message and wrote nothing',
 };
 
 /**

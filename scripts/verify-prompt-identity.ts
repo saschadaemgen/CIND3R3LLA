@@ -131,6 +131,8 @@ interface Case {
   id: string;
   mode: AiReplyMode;
   personality: BotPersonality | null;
+  /** Who speaks, the mood, a reaction (CCB-S6-070), as the request carries them. */
+  scene?: Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'moodNews' | 'inTrouble' | 'sworeJustNow' | 'reactions'>;
   identity?: typeof IDENTITY_FULL | { name: string } | undefined;
   now?: CurrentTime | undefined;
   webResults?: { title: string; snippet: string; url: string }[];
@@ -350,6 +352,11 @@ CASES.push({ id: 'conversation.never-spoken-of', mode: 'conversation', personali
 CASES.push({ id: 'conversation.what-happened', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, asks: 'What was the Holodomor?' });
 CASES.push({ id: 'conversation.disputed', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, asks: 'Whose is Gibraltar?' });
 CASES.push({ id: 'conversation.an-emoji', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, emoji: '🤒' });
+const MOOD = { voice: 'Diva. Grand and theatrical.', why: 'a moderator of this group asked for it, for everybody here, until midnight.' };
+CASES.push({ id: 'conversation.voice-examples', mode: 'conversation', personality: personality({ voiceExamples: '"hello" - "Hey."' }), identity: IDENTITY_FULL, now: NOW });
+CASES.push({ id: 'conversation.in-a-mood', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'the owner of this group', mood: MOOD, moodNews: 'they asked you for the mood "Diva".' } });
+CASES.push({ id: 'conversation.a-wish', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'a member of this group', wornName: 'the name of the owner of this group', mood: { wish: 'like a pirate', why: MOOD.why }, reactions: ['👍'], sworeJustNow: true } });
+CASES.push({ id: 'conversation.in-trouble', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'a member of this group', mood: MOOD, inTrouble: true, sworeJustNow: true } });
 const CAME_FROM = 'It came out of your own memory. Nobody gave it to you and nobody checked it.';
 
 /** The output bound this case's dial earns, which is also what the length rule interpolates. */
@@ -391,6 +398,7 @@ function render(testCase: Case, rules: PromptRuleSet): string {
     ...(testCase.emoji ? { memberMessage: testCase.emoji } : {}),
     ...(testCase.asks ? { memberMessage: testCase.asks } : {}),
     ...(testCase.neverSpokenOf ? { neverSpokenOf: true } : {}),
+    ...(testCase.scene ?? {}),
     ...(testCase.historyWindowMinutes !== undefined
       ? { historyWindowMinutes: testCase.historyWindowMinutes }
       : {}),
@@ -446,6 +454,14 @@ function selectionFor(
     askedMadeUp: testCase.truth === 'made-up',
     askedWhatSheIs: testCase.truth === 'what-she-is',
     askedHerClaim: testCase.truth === 'her-claim',
+    knowsWhoSpeaks: testCase.scene?.whoSpeaks !== undefined,
+    wearsAName: testCase.scene?.wornName !== undefined,
+    hasMood: testCase.scene?.mood !== undefined && testCase.scene.inTrouble !== true,
+    hasMoodWish: testCase.scene?.mood?.wish !== undefined && testCase.scene.inTrouble !== true,
+    moodChanged: testCase.scene?.moodNews !== undefined,
+    mayReact: (testCase.scene?.reactions?.length ?? 0) > 0,
+    sworeJustNow: testCase.scene?.sworeJustNow === true && testCase.scene.inTrouble !== true,
+    somebodyInTrouble: testCase.scene?.inTrouble === true,
   };
   const values: Record<string, string> = {
     ...base.values,
@@ -460,6 +476,12 @@ function selectionFor(
     emojiMeaning: meaningOfEmoji(testCase.emoji ?? '') ?? '',
     herOpening: 'what you said before in this talk',
     memoryMinutes: String(testCase.historyWindowMinutes ?? 0),
+    whoSpeaks: testCase.scene?.whoSpeaks ?? '',
+    wornName: testCase.scene?.wornName ?? '',
+    moodVoice: testCase.scene?.mood?.voice ?? 'the style somebody here wished for. What it is stands below.',
+    moodWhy: testCase.scene?.mood?.why ?? '',
+    moodNews: testCase.scene?.moodNews ?? '',
+    reactions: (testCase.scene?.reactions ?? []).join(' '),
     historyCount: String(testCase.history?.length ?? 0),
     historyMinutes: String(testCase.historyWindowMinutes ?? 0),
     ruleTotal: String(testCase.ruleOverview?.total ?? 0),

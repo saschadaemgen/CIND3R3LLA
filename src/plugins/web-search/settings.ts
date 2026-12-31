@@ -88,9 +88,10 @@ export interface WebSearchSettings {
 export const WEB_SEARCH_DEFAULTS: Readonly<WebSearchSettings> = Object.freeze({
   provider: 'brave',
   apiKey: '',
-  maxResults: 5,
+  // Raised with CCB-S6-070 for a large model. A small one is given five and 2400 (`model-traits.ts`).
+  maxResults: 8,
   perResultChars: 400,
-  totalChars: 2400,
+  totalChars: 4000,
   timeoutMs: 6000,
   // Deliberately tight. Every search is an outbound request that may cost money, and a
   // busy group asking her things is the normal case rather than an attack.

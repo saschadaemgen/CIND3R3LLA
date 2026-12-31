@@ -98,7 +98,7 @@ function bool(value: unknown, fallback: boolean): boolean {
  * The ceilings are enforced here rather than trusted from the form, for the reason the web
  * search normaliser gives: a stored document written by a different version must not be able
  * to hand the prompt builder a budget nobody typed. `budgetChars` has the tightest ceiling
- * of the lot at 6000, matching web search exactly, because it is the same quantity.
+ * of the lot: 20000 since CCB-S6-070, when a large model could be chosen.
  */
 export function normalizeKnowledge(raw: unknown): KnowledgeSettings {
   const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
@@ -121,7 +121,7 @@ export function normalizeKnowledge(raw: unknown): KnowledgeSettings {
     vectorWeight: clampFloat(o['vectorWeight'], 0, 10, d.vectorWeight),
     // Cosine similarity, so the bounds are the metric's own.
     minScore: clampFloat(o['minScore'], -1, 1, d.minScore),
-    budgetChars: clampInt(o['budgetChars'], 200, 6000, d.budgetChars),
+    budgetChars: clampInt(o['budgetChars'], 200, 20_000, d.budgetChars),
     trigger: (RETRIEVAL_TRIGGERS as readonly string[]).includes(trigger)
       ? (trigger as RetrievalTrigger)
       : d.trigger,

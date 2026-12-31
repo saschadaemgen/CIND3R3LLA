@@ -139,6 +139,16 @@ export const MEMBER_DATA_SOURCES: readonly MemberDataSource[] = Object.freeze([
       'Deleted when it is a day old.',
   },
 
+  {
+    table: 'cinderella_mood_now',
+    memberColumns: ['member_id', 'setter_member_id'],
+    category: 'archive',
+    class: 'archive',
+    label:
+      'The mood you asked her for, and that it was you. No word of yours but the style you wished ' +
+      'for. Deleted at midnight.',
+  },
+
   /* ── consent provenance: the legal backbone, retained by design ─────────── */
   {
     table: 'consent',

@@ -83,7 +83,7 @@ async function main(): Promise<void> {
   console.log('\n2. What the menu says');
   const NOW = Date.parse('2026-12-27T21:00:00Z');
   const model = (over: Partial<AiRuntimeSnapshot>): AiRuntimeSnapshot =>
-    ({ enabled: true, baseUrl: 'http://127.0.0.1:9', routing: { replyModel: 'qwen3:14b', intentModel: 'qwen3:8b' }, ...over }) as unknown as AiRuntimeSnapshot;
+    ({ enabled: true, baseUrl: 'http://127.0.0.1:9', routing: { replyModel: 'qwen3:14b', intentModel: 'qwen3:8b' }, inUse: { enabled: over.enabled ?? true, routing: over.routing ?? { replyModel: 'qwen3:14b', intentModel: 'qwen3:8b' } }, ...over }) as unknown as AiRuntimeSnapshot;
   let clock = NOW;
   const health = new ModelHealth(() => clock);
   const silent = new ModelSilentError('x', 'timeout');

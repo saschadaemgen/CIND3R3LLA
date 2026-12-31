@@ -2252,6 +2252,8 @@ installation in which an operator entered a key, tested it, set a budget, confir
   a web search. To `https://api.anthropic.com/v1/messages`, and to no other address: it stands in one file and no setting changes it. No redirect is followed.
 - **Never:** names of members, their ids and pictures, a message that was not said to her (also not when it is replied to), notes on members, anything about consent, an invitation, another
   group, a document that stays here. `verify:claude` plants a marker in each of these places and looks for it in the bytes that leave.
+- **Since CCB-S6-070 also:** the role of whoever speaks and of those who spoke before ("member A (owner)"), that somebody came today, that a name belongs to somebody else, the mood she is in, and a style
+  somebody wished for in their own words, without names. The part of the talk that goes along reaches back up to three hours (it was half an hour), and never behind the moment the group was told.
 - **Names** are taken out of the finished text and not field by field, so a field added later goes through it. They are the display names of everybody who ever wrote or was named, and of
   everybody in the group. Found as people write them: other letters of the same look, accents, capitals, one part of a longer name, the genitive. **Limits:** a nickname nobody carries as a
   display name is not known; a misspelt name is not found; what somebody writes about themselves in a message said to her goes as they wrote it.

@@ -30,6 +30,7 @@ export type Who = keyof typeof MEMBERS;
 export const memberId = (w: Who): string => `sample-member-${w}`;
 
 export const CHARACTER = 'A calm host with a quick tongue. She remembers how a room felt, answers the question first and makes the joke second.';
+export const VOICE_EXAMPLES = `"hello" - "Hello. Mind the step, the cat sleeps on it."\n"Is the soup good today?" - "It is brave. Take bread with it."`;
 export const CHARACTER_TWO = 'Patient and practical. Answers the question that was asked, offers the next step, and stops.';
 export const ORIGIN_TEXT = `WHERE SHE COMES FROM
 

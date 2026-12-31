@@ -25,8 +25,11 @@ import {
   normalizeWakeWord,
   wakeWordProblem,
 } from '../interaction/settings.js';
+import { keepOldTexts } from '../db/text-history.js';
 import type { MemberRole } from '../adapter/types.js';
 import {
+  AXIS_DEFINITIONS,
+  PERSONALITY_AXES,
   normalizePersonality,
   type BotPersonality,
   type PersonalityInput,
@@ -463,6 +466,7 @@ function mapRow(row: {
   max_pending_contact_requests: number;
   base_character: string | null;
   origin: string | null;
+  voice_examples: string | null;
   axis_sharpness: number;
   axis_warmth: number;
   axis_humor: number;
@@ -509,6 +513,7 @@ function mapRow(row: {
     personality: normalizePersonality({
       baseCharacter: row.base_character ?? '',
       origin: row.origin ?? '',
+      voiceExamples: row.voice_examples ?? '',
       sharpness: row.axis_sharpness,
       warmth: row.axis_warmth,
       humor: row.axis_humor,
@@ -562,6 +567,7 @@ const SELECT_COLUMNS = `
   max_pending_contact_requests,
   base_character,
   origin,
+  voice_examples,
   axis_sharpness,
   axis_warmth,
   axis_humor,
@@ -916,6 +922,17 @@ export async function updateBotPersonality(
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Bot profile ID is invalid.');
 
   const personality = normalizePersonality(raw);
+  // What stood there is kept first (CCB-S6-070). If it cannot be, nothing is changed.
+  const before = await botPersonalityById(db, id);
+  if (before !== null) {
+    const dials = (p: BotPersonality): string => PERSONALITY_AXES.map((a) => `${AXIS_DEFINITIONS[a].label} ${String(p[a])}`).join(', ');
+    await keepOldTexts(db, id, actor, [
+      ['character', before.baseCharacter, personality.baseCharacter],
+      ['origin', before.origin, personality.origin],
+      ['voice-examples', before.voiceExamples, personality.voiceExamples],
+      ['dials', dials(before), dials(personality)],
+    ]);
+  }
   const result = await db.query(
     `UPDATE cinderella_bot_profiles
         SET base_character = NULLIF($2, ''),
@@ -925,6 +942,7 @@ export async function updateBotPersonality(
             axis_humor = $6,
             axis_verbosity = $7,
             axis_permissiveness = $8,
+            voice_examples = NULLIF($9, ''),
             updated_at = now()
       WHERE id = $1`,
     [
@@ -939,6 +957,7 @@ export async function updateBotPersonality(
       personality.humor,
       personality.verbosity,
       personality.permissiveness,
+      personality.voiceExamples,
     ],
   );
 
@@ -952,6 +971,7 @@ export async function updateBotPersonality(
     // paragraphs belong. Clearing a history is a real change, so it has to be visible.
     originConfigured: personality.origin !== '',
     originChars: personality.origin.length,
+    voiceExamplesChars: personality.voiceExamples.length,
     sharpness: personality.sharpness,
     warmth: personality.warmth,
     humor: personality.humor,
@@ -986,13 +1006,14 @@ async function readBotPersonality(
   const result = await db.query<{
     base_character: string | null;
     origin: string | null;
+    voice_examples: string | null;
     axis_sharpness: number;
     axis_warmth: number;
     axis_humor: number;
     axis_verbosity: number;
     axis_permissiveness: number;
   }>(
-    `SELECT base_character, origin, axis_sharpness, axis_warmth, axis_humor, axis_verbosity,
+    `SELECT base_character, origin, voice_examples, axis_sharpness, axis_warmth, axis_humor, axis_verbosity,
             axis_permissiveness
        FROM cinderella_bot_profiles
       ${where}
@@ -1006,6 +1027,7 @@ async function readBotPersonality(
   return normalizePersonality({
     baseCharacter: row.base_character ?? '',
     origin: row.origin ?? '',
+    voiceExamples: row.voice_examples ?? '',
     sharpness: row.axis_sharpness,
     warmth: row.axis_warmth,
     humor: row.axis_humor,

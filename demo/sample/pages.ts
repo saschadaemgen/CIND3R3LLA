@@ -6,6 +6,7 @@
 export const PAGES: Record<string, string[]> = {
   '/home': ['Needs you', 'publication request', 'Harbour Café'],
   '/character/personality': ['A calm host with a quick tongue', 'WHERE SHE COMES FROM'],
+  '/character/moods': ['Best friend', 'Harbour Café', 'You, here in the panel'],
   '/character/voice': ['CIND3R3LLA'],
   '/character/about': ['back room of the café'],
   '/character/language': ['English'],

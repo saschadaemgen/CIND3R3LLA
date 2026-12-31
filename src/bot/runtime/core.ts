@@ -1132,6 +1132,11 @@ export class MultiProfileRuntime {
     });
   }
 
+  /** A reaction of hers on a message in one of her groups, as the bot that holds the group (CCB-S6-070). */
+  async reactInGroup(simplexUserId: number, groupId: number, itemId: number, emoji: string): Promise<void> {
+    await this.setReaction(simplexUserId, T.ChatType.Group, groupId, itemId, true, { type: 'emoji', emoji });
+  }
+
   private requireChat(): api.ChatApi {
     if (this.chatApiInstance === undefined) {
       throw new Error('Runtime: not started.');

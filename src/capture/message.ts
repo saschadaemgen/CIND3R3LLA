@@ -77,6 +77,8 @@ export interface CapturedMessage {
    * not have to widen this type on a live deployment; nothing reads it today.
    */
   senderGroupMemberId: number | undefined;
+  /** They came into the group after this bot, and this is when (CCB-S6-070). Absent: before it, or not known. */
+  senderJoinedAt?: string | undefined;
   /**
    * When it was sent (ISO 8601): the moment the sender's server took it, which the core calls the
    * item's time. A phone that was offline sends when it is back, and nobody is told more.

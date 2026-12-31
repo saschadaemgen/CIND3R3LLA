@@ -83,6 +83,7 @@ export const GROUPS: PanelGroup[] = [
     icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5',
     pages: [
       p('character', 'personality', 'Personality', 'Her character, and how strongly it shows.'),
+      p('character', 'moods', 'Moods', 'What colours her voice for an evening, who asked for it, and which moods there are.'),
       p('character', 'voice', 'Voice and texts', 'The sentences she says in fixed situations, per language.'),
       p(
         'character',

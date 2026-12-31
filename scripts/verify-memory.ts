@@ -22,6 +22,7 @@
  *   npx tsx scripts/verify-memory.ts
  */
 
+import { roomOf } from '../src/interaction/model-traits.js';
 import { PGlite } from '@electric-sql/pglite';
 import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
@@ -428,15 +429,17 @@ async function main(): Promise<void> {
 
   const bare = systemPrompt(request({ history: [] }), replyCharBudget(5)).length;
   const atDefault = sizeAt(DEFAULT_HISTORY_LIMITS);
-  const atMax = sizeAt(MAX_HISTORY_LIMITS);
+  // A model with a small window is given no more than this of it, whatever the console allows (CCB-S6-070).
+  const small = roomOf('qwen3:14b');
+  const atMax = sizeAt({ ...MAX_HISTORY_LIMITS, maxMessages: Math.min(MAX_HISTORY_LIMITS.maxMessages, small.historyLines), maxChars: Math.min(MAX_HISTORY_LIMITS.maxChars, small.history) });
   measured('prompt with no history', `${String(bare)} chars`);
   measured('at the default limits', `${String(atDefault)} chars`);
-  measured('at the maximum the console allows', `${String(atMax)} chars`);
+  measured('at the maximum the console allows, for a small model', `${String(atMax)} chars`);
 
   // 8192 tokens at a conservative 3 characters per token is about 24000 characters of
   // budget. The reply takes some of it, so the prompt has to stay well inside.
   check(
-    'the maximum the console allows still leaves real headroom in an 8192-token context',
+    'the maximum the console allows still leaves a small model real headroom in an 8192-token context',
     atMax < 20000,
     `${String(atMax)} chars, roughly ${String(Math.round(atMax / 3.2))} tokens`,
   );

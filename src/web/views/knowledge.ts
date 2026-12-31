@@ -501,7 +501,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
             hint: 'When the passages found are longer than this together, whole passages are left out from the bottom of the list. No passage is ever cut short.',
             control: field.number('budgetChars', settings.budgetChars, {
               min: 200,
-              max: 6000,
+              max: 20000,
               unit: 'characters',
               def: KNOWLEDGE_DEFAULTS.budgetChars,
             }),

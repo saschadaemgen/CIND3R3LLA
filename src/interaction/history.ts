@@ -72,9 +72,11 @@ export interface HistoryLimits {
  * Neither number is trying to be a biography; that is explicitly not this briefing.
  */
 export const DEFAULT_HISTORY_LIMITS: Readonly<HistoryLimits> = Object.freeze({
-  maxMessages: 20,
-  windowMinutes: 30,
-  maxChars: 4000,
+  // Raised with CCB-S6-070 to what a large model carries. A small one is given 20, 30 and 4000 by
+  // the program, whatever stands here (`model-traits.ts`).
+  maxMessages: 40,
+  windowMinutes: 180,
+  maxChars: 12_000,
 });
 
 /**
@@ -99,7 +101,7 @@ export const DEFAULT_HISTORY_LIMITS: Readonly<HistoryLimits> = Object.freeze({
 export const MAX_HISTORY_LIMITS: Readonly<HistoryLimits> = Object.freeze({
   maxMessages: 100,
   windowMinutes: 720,
-  maxChars: 8000,
+  maxChars: 20_000,
 });
 
 function clamp(value: unknown, fallback: number, min: number, max: number): number {

@@ -32,6 +32,7 @@ import {
   updateBotPersonality,
 } from '../../src/profiles/bot-onboarding.js';
 import { DEFAULT_ORIGIN, DEFAULT_PERSONALITY } from '../../src/interaction/personality.js';
+import { listMoods, setMood } from '../../src/db/moods.js';
 import { recordBlockedName } from '../../src/interaction/blocked-name-log.js';
 import { SettingsService } from '../../src/settings/service.js';
 import { WebSearchService, setWebSearchService } from '../../src/plugins/web-search/service.js';
@@ -328,6 +329,15 @@ export async function buildPreviewApp(PORT: number, quiet = false): Promise<Prev
     },
     'admin-preview',
   );
+
+  // One mood fixed for a group and one a member asked for, so that the page of moods shows both.
+  {
+    const at = new Date();
+    const moods = await listMoods(db);
+    const mood = (slug: string): number | null => moods.find((m) => m.slug === slug)?.id ?? null;
+    await setMood(db, { botProfileId: previewBotId, groupId: 4, memberId: null, layer: 'fixed', moodId: mood('calm'), wish: null, setBy: 'panel', setterMemberId: null, at, endsAt: null });
+    await setMood(db, { botProfileId: previewBotId, groupId: 4, memberId: 'member-alice', layer: 'asked', moodId: null, wish: 'like a pirate', setBy: 'member', setterMemberId: 'member-alice', at, endsAt: new Date(at.getTime() + 6 * 60 * 60_000) });
+  }
 
   // One standard law switched off for the support bot, so the Book shows a real
   // deviation rather than an empty per-bot section.

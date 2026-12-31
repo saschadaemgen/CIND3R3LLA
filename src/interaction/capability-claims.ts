@@ -52,7 +52,7 @@
  * a first-person "no" near those words is far more often consent copy than a lie about
  * a capability, and one predicate cannot serve both readings (D-201). The claimable set
  * is the abilities where a refusal has exactly one reading: going and doing the thing
- * for the member.
+ * for the member. MOOD is out for the same reason: "I will not be nice to you" is how she talks.
  *
  * ── RUNTIME USE IS COUNTED, WHICH IS WHY IT IS ALLOWED ───────────────────────
  *
@@ -75,7 +75,7 @@ import type { Intent } from './intent.js';
  */
 export type ClaimableAbility = Exclude<
   Intent,
-  'PUBLISH' | 'UNPUBLISH' | 'STATUS' | 'HELP' | 'UNDO' | 'RESTORE' | 'UNKNOWN'
+  'PUBLISH' | 'UNPUBLISH' | 'STATUS' | 'HELP' | 'UNDO' | 'RESTORE' | 'MOOD' | 'UNKNOWN'
 >;
 
 /**

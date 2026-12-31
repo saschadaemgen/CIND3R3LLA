@@ -195,6 +195,13 @@ import { UNKNOWN_TONGUE, asksForATongue, nameOfTongue, saysNothingOfItsTongue } 
 import { admitsIt, claimsALife, truthAsked, type TruthAsked } from './truth.js';
 import { disputedQuestion } from './disputed.js';
 import { isGreeting, occasionsOf, type Occasion } from './occasions.js';
+import {
+  maySetForAll, midnightAfter, moodAsked, moodFor, moodFromSorting, moodNews, moodVoice, moodWhy, ownMood, setterFor, toneOf,
+  type MoodAsked, type OwnMood, type Tone,
+} from './mood.js';
+import { endMood, moodDesk, setMood, type MoodDesk } from '../db/moods.js';
+import { canBeTapped, daresToSwear, inTrouble, swears, withoutSwearing } from './trouble.js';
+import { behindAName, wearsNameOf, whoSpeaks, wornNameWords, type InTheRoom } from './who-is-who.js';
 import { recordSelfClaim } from './self-claim-log.js';
 import { claudeNotice, dataNote, isClaudeLine, stillHere } from './claude/words.js';
 import { whileAnswering, type OutsideModel, type SaidToHer } from './claude/said-to-her.js';
@@ -572,6 +579,13 @@ export interface InteractionDeps {
    */
   replyModel?: () => string | null;
   /**
+   * Who is in a group, as the core has it now (CCB-S6-070). For a name somebody else already has. Null or
+   * absent: it cannot be told, and then nothing is said about names.
+   */
+  room?: (groupId: number) => Promise<readonly InTheRoom[]>;
+  /** Puts a reaction on a message. False: this group does not allow it, or it did not work. */
+  react?: (msg: CapturedMessage, reaction: string) => Promise<boolean>;
+  /**
    * A model of somebody else words her answers (CCB-S6-066). Null while none does. What it needs of a
    * message is asked for here and not known here.
    */
@@ -841,6 +855,7 @@ const MEMBER_CATEGORY_FOR_INTENT: Record<string, MemberCategory | null> = {
   UNPUBLISH: 'consent',
   UNDO: 'consent',
   RESTORE: 'consent',
+  MOOD: null,
   UNKNOWN: null,
 };
 
@@ -1036,7 +1051,18 @@ const WITHOUT_REPLY_MS = 10 * 60_000;
 /** A hint is only for somebody who goes on at once. */
 const HINT_WITHIN_MS = 120_000;
 /** The most of a replied-to message she is given. */
-const REPLIED_TO_CHARS = 1200;
+const REPLIED_TO_CHARS = 3000;
+
+/** What she may put on a message, of the ones the core takes. Thumbs down is none of hers. */
+const HER_REACTIONS: readonly string[] = ['👍', '😂', '❤', '😀', '🚀'];
+/** Now and then, and not more: one in a group in this time, and never two without a word between them. */
+const REACT_AGAIN_MS = 10 * 60_000;
+/** How long somebody who was not well is still taken for it. */
+const TROUBLE_MS = 20 * 60_000;
+const ROOM_FOR_MS = 60_000;
+
+/** What goes along with one message about who wrote it and how things stand (CCB-S6-070). */
+type Scene = Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'inTrouble' | 'moodNews'>;
 
 /** A question about a member's own words, as the methods that act on it take it. */
 interface ConsentQuestion {
@@ -1426,6 +1452,7 @@ export class InteractionEngine {
       const list = this.heardTongues.get(msg.groupId) ?? [];
       this.heardTongues.set(msg.groupId, [...list, tongue.lang].slice(-12));
     }
+    this.cameAt.set(msg.groupId, [...(this.cameAt.get(msg.groupId) ?? []).filter((at) => now - at < 60 * 60_000), now].slice(-60));
     const room = this.lastHeard.get(msg.groupId) ?? new Map<string, number>();
     room.set(msg.senderMemberId, now);
     for (const [member, at] of room) if (now - at > 60 * 60_000) room.delete(member);
@@ -1974,6 +2001,7 @@ export class InteractionEngine {
     // Warm the feature list once per message, so the prompt facts below are read from it
     // synchronously and every lane tells her the same thing about herself.
     await this.features();
+    this.noteTone(msg, toneOf(instruction));
     // The language of THIS message, decided before anything is resolved, so the
     // not-understood reply is covered too (§6). It is refined AFTER resolution when
     // a keyword set matched, which is authoritative (CCB-S3-005 Addendum A).
@@ -2013,6 +2041,17 @@ export class InteractionEngine {
       return false;
     }
 
+    // ── A WISH FOR A MOOD (CCB-S6-070, D-339) ────────────────────────────
+    //
+    // Said to her outright and never over a word about publishing. In a language these words do not
+    // know, the sorting says it below.
+    const mayWish = forced === undefined && explicit && !mentionsConsent(instruction);
+    const desk = mayWish ? await this.moodDeskOf(msg.groupId) : null;
+    if (desk !== null) {
+      const wished = moodAsked(instruction, desk.moods);
+      if (wished !== null) return this.changeMood(msg, s, lang, desk, wished);
+    }
+
     let result = forced !== undefined
       ? ({ intent: forced, confidence: 1, slots: {}, lang } as Awaited<ReturnType<typeof resolveIntent>>)
       : await resolveIntent(instruction, {
@@ -2023,6 +2062,13 @@ export class InteractionEngine {
       // the model is never shown the intent, and the seam downgrades a claim to it.
       intents: this.deps.capabilities(),
     });
+
+    if (result.trouble === true) this.noteTrouble(msg);
+    if (result.intent === 'MOOD') {
+      const wished = desk === null || result.confidence < threshold ? null : moodFromSorting(result.slots, desk.moods);
+      if (desk !== null && wished !== null) return this.changeMood(msg, s, this.settleTongue(msg, s, instruction, lang, result, now), desk, wished);
+      result = { ...result, intent: 'UNKNOWN', slots: {} };
+    }
 
     // §7c — an elliptical follow-up inside the window inherits the previous
     // READ-ONLY intent: "monero?" after a price answer is a price question. The
@@ -2875,6 +2921,195 @@ export class InteractionEngine {
       this.state.rememberLanguage(msg.groupId, msg.senderMemberId, shipped);
     }
     return shipped;
+  }
+
+  /* ── Who speaks, and how things stand (CCB-S6-070) ────────────────────── */
+
+  /** The answers among the examples she learns her voice from. */
+  private examplesOfHers(): string[] {
+    const text = this.deps.personality?.()?.voiceExamples ?? '';
+    return text.split('\n').flatMap((line) => {
+      const said = /[-:>]\s*["“„](.+)["”“]\s*$/u.exec(line.trim())?.[1];
+      return said === undefined ? [] : [said];
+    });
+  }
+
+  private readonly rooms = new Map<number, { at: number; members: readonly InTheRoom[] }>();
+  private async roomOf(groupId: number): Promise<readonly InTheRoom[]> {
+    const had = this.rooms.get(groupId);
+    if (had !== undefined && this.now() - had.at < ROOM_FOR_MS) return had.members;
+    if (this.deps.room === undefined) return [];
+    try {
+      const members = await this.deps.room(groupId);
+      this.rooms.set(groupId, { at: this.now(), members });
+      return members;
+    } catch (error) {
+      log.warn(`Interaction: who is in group ${String(groupId)} could not be read, so nothing is said about names (${describeError(error)}).`);
+      return [];
+    }
+  }
+
+  /** The talk with the roles behind the names, and with two people of one name told apart. */
+  private async withRoles(groupId: number, entries: readonly HistoryEntry[]): Promise<HistoryEntry[]> {
+    const room = await this.roomOf(groupId);
+    return entries.map((e) => (e.fromBot || room.length === 0 ? e : { ...e, displayName: `${e.displayName}${behindAName({ memberId: e.memberId ?? '', name: e.displayName }, room)}` }));
+  }
+
+  private async moodDeskOf(groupId: number): Promise<MoodDesk | null> {
+    if (this.deps.botProfileId == null) return null;
+    try {
+      return await moodDesk(this.deps.db, this.deps.botProfileId, groupId, new Date(this.now()));
+    } catch (error) {
+      log.warn(`Interaction: the moods could not be read, so she is as always (${describeError(error)}).`);
+      return null;
+    }
+  }
+
+  /** Members who are not well, until when. */
+  private readonly troubled = new Map<string, number>();
+  private noteTrouble(msg: CapturedMessage): void {
+    if (this.troubled.size > 1000) this.troubled.clear();
+    this.troubled.set(`${String(msg.groupId)}:${msg.senderMemberId}`, this.now() + TROUBLE_MS);
+  }
+
+  /** The role is read from the group with every message, and never from what somebody writes. */
+  private async sceneFor(msg: CapturedMessage, s: InteractionSettings): Promise<Scene> {
+    const now = this.now();
+    const own = this.instructionOf(msg.text, s);
+    if (inTrouble(own)) this.noteTrouble(msg);
+    // Somebody who laughs again is spoken to as always.
+    else if (canBeTapped(own)) this.troubled.delete(`${String(msg.groupId)}:${msg.senderMemberId}`);
+    const trouble = (this.troubled.get(`${String(msg.groupId)}:${msg.senderMemberId}`) ?? 0) > now;
+
+    const hers = [s.wakeWord, this.facts(s).name ?? ''].filter((n) => n !== '');
+    const role = msg.senderRole ?? null;
+    const worn = role === null ? null : wearsNameOf({ memberId: msg.senderMemberId, name: msg.senderDisplayName, role }, await this.roomOf(msg.groupId), hers);
+    const today = midnightAfter(now, this.timeZone) - 24 * 60 * 60_000;
+    const joined = Date.parse(msg.senderJoinedAt ?? '');
+
+    const desk = await this.moodDeskOf(msg.groupId);
+    if (desk !== null) await this.herOwnMood(msg, desk);
+    const mood = desk === null ? null : moodFor(desk.now, msg.senderMemberId, now);
+    return {
+      ...(role === null
+        ? {}
+        : { whoSpeaks: whoSpeaks({ role, newToday: Number.isFinite(joined) && joined >= today, ...(this.deps.outside?.() ? { name: msg.senderDisplayName } : {}) }) }),
+      ...(worn === null ? {} : { wornName: wornNameWords(worn) }),
+      ...(mood === null ? {} : { mood: { ...(mood.mood !== null ? { voice: moodVoice(mood.mood) } : { wish: mood.wish ?? '' }), why: moodWhy(mood) } }),
+      ...(trouble ? { inTrouble: true } : {}),
+    };
+  }
+
+  /** How the messages said to her were meant, for a mood of her own. Nobody's name is kept with it. */
+  private readonly tones = new Map<number, { at: number; tone: Tone }[]>();
+  private noteTone(msg: CapturedMessage, tone: Tone | null): void {
+    if (tone === null) return;
+    const now = this.now();
+    this.tones.set(msg.groupId, [...(this.tones.get(msg.groupId) ?? []).filter((t) => now - t.at < 60 * 60_000), { at: now, tone }].slice(-100));
+  }
+
+  /** When the last messages of a group came, whoever wrote them. */
+  private readonly cameAt = new Map<number, number[]>();
+
+  /** Sets, keeps or ends the mood she is in by herself, and puts it on the desk that was read. */
+  private async herOwnMood(msg: CapturedMessage, desk: MoodDesk): Promise<void> {
+    const botProfileId = this.deps.botProfileId;
+    if (botProfileId == null) return;
+    const now = this.now();
+    const had = desk.now.find((r) => r.layer === 'own');
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: this.timeZone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(now)));
+    const wanted = desk.ownMoods
+      ? ownMood({ tones: this.tones.get(msg.groupId) ?? [], messages: (this.cameAt.get(msg.groupId) ?? []).filter((at) => now - at < 60 * 60_000).length, hour, now: (had?.mood?.slug as OwnMood | undefined) ?? null }, now)
+      : null;
+    if ((had?.mood?.slug ?? null) === wanted) return;
+    const mood = desk.moods.find((m) => m.kind === 'own' && m.slug === wanted && m.enabled);
+    try {
+      if (mood === undefined) {
+        if (had === undefined) return;
+        await endMood(this.deps.db, { botProfileId, groupId: msg.groupId, layer: 'own', memberId: null });
+        desk.now = desk.now.filter((r) => r.layer !== 'own');
+        return;
+      }
+      const row = { botProfileId, groupId: msg.groupId, memberId: null, layer: 'own' as const, moodId: mood.id, wish: null, setBy: 'herself' as const, setterMemberId: null, at: new Date(now), endsAt: new Date(midnightAfter(now, this.timeZone)) };
+      await setMood(this.deps.db, row);
+      desk.now = [...desk.now.filter((r) => r.layer !== 'own'), { id: 0, groupId: msg.groupId, memberId: null, layer: 'own', mood, wish: null, setBy: 'herself', setterMemberId: null, setAt: row.at.toISOString(), endsAt: row.endsAt.toISOString() }];
+    } catch (error) {
+      log.warn(`Interaction: a mood of her own could not be kept (${describeError(error)}).`);
+    }
+  }
+
+  /**
+   * Somebody wished for a mood. Who may do what is decided here, from the role the group gives, and the
+   * model is only told what came of it.
+   */
+  private async changeMood(msg: CapturedMessage, s: InteractionSettings, lang: string, desk: MoodDesk, wished: MoodAsked): Promise<boolean> {
+    const botProfileId = this.deps.botProfileId;
+    if (botProfileId == null) return false;
+    const now = this.now();
+    const by = setterFor(msg.senderRole);
+    const forAll = wished.to !== 'refused' && maySetForAll(by) && !wished.onlyMe;
+    const mine = { botProfileId, groupId: msg.groupId, layer: 'asked' as const, memberId: msg.senderMemberId };
+    let did: Parameters<typeof moodNews>[0]['did'];
+    let name: string | undefined;
+    if (wished.to === 'refused') did = 'refused';
+    else if (desk.now.some((r) => r.layer === 'fixed')) did = 'fixed';
+    else {
+      const base = { ...mine, setBy: by, setterMemberId: msg.senderMemberId, at: new Date(now), endsAt: new Date(midnightAfter(now, this.timeZone)) };
+      if (wished.to === 'normal') {
+        const hadOwn = await endMood(this.deps.db, mine);
+        if (forAll) {
+          const had = await endMood(this.deps.db, { ...mine, memberId: null });
+          const hers = await endMood(this.deps.db, { ...mine, layer: 'own', memberId: null });
+          // What was said before counts no more, or she would be in it again with the next message.
+          this.tones.delete(msg.groupId);
+          did = had || hers || hadOwn ? 'ended' : 'was-normal';
+        } else if (desk.now.some((r) => r.memberId === null)) {
+          await setMood(this.deps.db, { ...base, moodId: null, wish: null });
+          did = 'ended';
+        } else did = hadOwn ? 'ended' : 'was-normal';
+      } else {
+        // For all: what this one had for themselves ends with it, or they alone would not hear it.
+        if (forAll) await endMood(this.deps.db, mine);
+        await setMood(this.deps.db, { ...base, memberId: forAll ? null : msg.senderMemberId, moodId: wished.to === 'mood' ? wished.mood.id : null, wish: wished.to === 'wish' ? wished.wish : null });
+        did = 'set';
+        name = wished.to === 'mood' ? wished.mood.name : undefined;
+      }
+    }
+    log.info('Interaction: a mood was asked for', { did, by, forAll });
+    const came = await this.freeConversation(msg, s, lang, null, null, moodNews({ did, forAll, name }));
+    if (came === 'answered') return true;
+    const line = did === 'refused' ? 'moodRefused' : did === 'fixed' ? 'moodFixed' : did === 'set' ? (forAll ? 'moodSet' : 'moodSetForYou') : 'moodEnded';
+    await this.replyWithText(msg, s, lang, plainLine(line, lang, this.random), 'conversation');
+    return true;
+  }
+
+  /** When she last put a reaction somewhere in a group, and whether she has said anything since. */
+  private readonly reactedAt = new Map<number, number>();
+  private readonly wordsAfterReaction = new Set<number>();
+
+  private mayReact(msg: CapturedMessage, own: string, s: InteractionSettings): boolean {
+    if (this.deps.react === undefined || own.includes('?')) return false;
+    const last = this.reactedAt.get(msg.groupId);
+    if (last !== undefined && (this.now() - last < REACT_AGAIN_MS || !this.wordsAfterReaction.has(msg.groupId))) return false;
+    if (!canBeTapped(own) && !endsTheExchange(own, s.carryOverStopWords) && this.aboutWhat(msg, s).occasions?.has('a-closing-word') !== true) return false;
+    return this.state.wouldAllowReply(msg.groupId, msg.senderMemberId, this.now(), s.replyLimitPerMember, s.replyLimitPerChat);
+  }
+
+  private async putReaction(msg: CapturedMessage, reaction: string): Promise<boolean> {
+    // Not on a message that was deleted meanwhile, like every other answer.
+    if (this.answersDeleted(msg)) return true;
+    try {
+      if ((await this.deps.react?.(msg, reaction)) !== true) return false;
+    } catch (error) {
+      log.info(`Interaction: a reaction did not work in group ${String(msg.groupId)}, so she answers in words (${describeError(error)}).`);
+      return false;
+    }
+    const now = this.now();
+    this.reactedAt.set(msg.groupId, now);
+    this.wordsAfterReaction.delete(msg.groupId);
+    this.state.noteReply(msg.groupId, msg.senderMemberId, now);
+    pulse.sent(msg.groupId);
+    return true;
   }
 
   /* ── The truth about herself (CCB-S6-052) ─────────────────────────────── */
@@ -4002,6 +4237,7 @@ export class InteractionEngine {
             kind: 'lookup',
             lang: this.speaks(msg, s, lang),
             ...this.aboutWhat(msg, s),
+            ...(await this.sceneFor(msg, s)),
             memberMessage: msg.text,
             deterministicDraft: '',
             mode: 'conversation',
@@ -4023,7 +4259,7 @@ export class InteractionEngine {
             repliedTo,
             // The room she is standing in (CCB-S4-044). A lookup is still a conversation:
             // "and what about the other one" only means anything with the thread in view.
-            history: toPromptHistory(history, HISTORY_FENCE),
+            history: toPromptHistory(await this.withRoles(msg.groupId, history), HISTORY_FENCE),
             historyWindowMinutes: s.memory.windowMinutes,
             ...disclosure,
             onSourcesUsed: (indices) => {
@@ -5248,6 +5484,7 @@ export class InteractionEngine {
               kind: 'conversation',
               lang: this.speaks(msg, s, lang),
               ...this.aboutWhat(msg, s),
+              ...(await this.sceneFor(msg, s)),
               memberMessage: msg.text,
               deterministicDraft: '',
               mode: 'conversation',
@@ -6290,6 +6527,7 @@ export class InteractionEngine {
     s: InteractionSettings,
     now: number,
   ): Promise<boolean> {
+    this.noteTone(msg, 'teased');
     // The instruction is DISCARDED, not resolved (§6). Nothing below reads it.
     const allowed = this.state.noteNickname(
       msg.groupId,
@@ -6828,6 +7066,8 @@ export class InteractionEngine {
     asked: NamedThing | null = null,
     /** What of the truth is wanted, if it is (CCB-S6-052). */
     truth: TruthAsked | null = null,
+    /** What just became of a wish for a mood (CCB-S6-070). She says it, and nothing is looked up. */
+    news: string | null = null,
   ): Promise<'answered' | 'model-silent' | 'no-usable-answer' | 'nothing-to-say' | 'no-model-chosen'> {
     const personalize = this.personalizeForThisBot();
     let spoken: string | null = null;
@@ -6952,6 +7192,12 @@ export class InteractionEngine {
     }
     const history = await this.recentHistory(msg, s);
     const repliedTo = await this.repliedTo(msg, s);
+    const scene = await this.sceneFor(msg, s);
+    const own = this.instructionOf(msg.text, s);
+    const lastOfHers = [...history].reverse().find((e) => e.fromBot);
+    const sworeJustNow = lastOfHers !== undefined && swears(lastOfHers.text) && !daresToSwear(own);
+    let mayReact = news === null && scene.inTrouble !== true && this.mayReact(msg, own, s);
+    let reaction: string | null = null;
     // `page` is pulled OUT of what goes to the model rather than merely left unread there.
     // The rest of this object is spread straight into the reply request, and a spread carries
     // whatever it holds: leaving the law text and its number in would put both within reach of
@@ -6996,7 +7242,7 @@ export class InteractionEngine {
     // Gating here rather than discarding the result afterwards has a second effect worth
     // having: a reaction no longer costs an embedding call at all, so the second model stops
     // being invoked on the reply path for messages that were never going to use it.
-    if (knowledge && this.deps.botProfileId != null && truth === null && hasRetrievableContent(msg.text)) {
+    if (knowledge && this.deps.botProfileId != null && truth === null && news === null && hasRetrievableContent(msg.text)) {
       // NOTE: the fuller gate (is this message asking anything at all?) lives in
       // `KnowledgeService.query` since D-243, so that it holds for every caller rather than
       // for this one. This cheap check stays because it is what makes a reaction cost no
@@ -7090,6 +7336,10 @@ export class InteractionEngine {
               lang: this.speaks(msg, s, lang),
               ...(truth !== null ? { truth, claimCameFrom: this.whereItCameFrom(msg, s) } : {}),
               ...this.aboutWhat(msg, s, truth, repliedTo?.answered),
+              ...scene,
+              ...(news !== null ? { moodNews: news } : {}),
+              sworeJustNow,
+              ...(mayReact ? { reactions: HER_REACTIONS, onReaction: (r: string): void => { reaction = r; } } : {}),
               herOpening: openingOf(history, msg.senderMemberId) ?? (repliedTo?.speaker === 'You' ? { said: repliedTo.text, to: repliedTo.answered, at: repliedTo.at } : null),
               neverSpokenOf: neverSpokenOf(this.instructionOf(msg.text, s), history),
               askedForUnknownName: this.unknownNames.has(`${String(msg.groupId)}:${String(msg.itemId)}`),
@@ -7120,7 +7370,7 @@ export class InteractionEngine {
             // THE ROOM (CCB-S4-044, D-147). The whole group thread, hers included, fenced
             // in the user message and incapable of causing anything. This is the field
             // that turns "what did I just say" into an answerable question.
-            history: toPromptHistory(thread, HISTORY_FENCE),
+            history: toPromptHistory(await this.withRoles(msg.groupId, thread), HISTORY_FENCE),
             historyWindowMinutes: s.memory.windowMinutes,
             // WHAT THIS REPLIES TO (CCB-S6-041), fenced like the history and beside it.
             repliedTo,
@@ -7170,7 +7420,19 @@ export class InteractionEngine {
         // she does refuse gets its refusal; the gate only takes the line that says nothing.
         const attempt = async (): Promise<string | null> => {
           // "What do you mean?" is about the one sentence it replies to, which she has.
-          const first = await ask(repliedTo !== undefined && asksWhy(this.instructionOf(msg.text, s)) ? [] : history);
+          let first = await ask(repliedTo !== undefined && asksWhy(own) ? [] : history);
+          // THE REACTION IS HER ANSWER (CCB-S6-070). Where the group does not take it, she says something.
+          if (first === null && reaction !== null) {
+            if (await this.putReaction(msg, reaction)) return null;
+            mayReact = false;
+            reaction = null;
+            first = await ask(history);
+          }
+          // NO SWEARING AT SOMEBODY'S GRAVE (D-339). A law says so; this is what holds it.
+          if (first !== null && scene.inTrouble === true && swears(first)) {
+            const again = (await ask([])) ?? '';
+            return withoutSwearing(again) || plainLine('hereForYou', lang, this.random);
+          }
           // THE FACT STANDS IN HER FIRST SENTENCES, OR THE APPLICATION SAYS IT (CCB-S6-052).
           const holds = (text: string): boolean => admitsIt(text, lang) && !isEcho(text, this.saidToHer(msg, s));
           if (first !== null && (truth === 'made-up' || truth === 'what-she-is') && !holds(first)) {
@@ -7204,6 +7466,10 @@ export class InteractionEngine {
     // A PAGE ANSWER IS THE EXCEPTION (CCB-S5-005), because the answer is not hers: the
     // application is holding the law the member asked for, and going quiet over a model
     // failure would withhold something it already has. The page goes out on its own.
+    if (reaction !== null && spoken === null) {
+      this.noteConversation(msg, { at: this.now(), outcome: 'reacted', latencyMs: this.now() - startedAt });
+      return 'answered';
+    }
     if (spoken === null && !page) {
       this.noteConversation(msg, {
         at: this.now(),
@@ -7528,6 +7794,7 @@ export class InteractionEngine {
       }
     }
 
+    this.wordsAfterReaction.add(msg.groupId);
     const sent = await this.replyWithText(msg, s, lang, body, 'conversation', {
       foot,
       ...(offered ? { asks: await this.offerFor(msg, s), how: 'search' as const } : {}),
@@ -7798,7 +8065,8 @@ export class InteractionEngine {
      */
     said: readonly string[],
   ): Promise<{ text: string | null; gaveUp: 'repeated' | 'echoed' | null }> {
-    const priors = this.state.recentModelReplies(groupId);
+    // Her examples as well: they show how she sounds and are nothing she says (CCB-S6-070).
+    const priors = [...this.state.recentModelReplies(groupId), ...this.examplesOfHers()];
     let echoes = 0;
     // Locked, or fresh: either way this candidate ships. Checked on EVERY candidate, not
     // only the first, because a resample can land on a restated fact too.

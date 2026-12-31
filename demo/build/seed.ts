@@ -28,6 +28,7 @@ import { noteSource } from '../../src/db/source-pictures.js';
 import { writeAudit } from '../../src/db/audit.js';
 import { InteractionService } from '../../src/interaction/settings.js';
 import { DEFAULT_PERSONALITY } from '../../src/interaction/personality.js';
+import { listMoods, setMood } from '../../src/db/moods.js';
 import { Embedder } from '../../src/knowledge/embed.js';
 import { checksumOf, KnowledgeService, setKnowledgeService, singleConnectionTransaction } from '../../src/knowledge/service.js';
 import { storeChapterImage } from '../../src/media/assets.js';
@@ -109,8 +110,10 @@ export async function seed(folder: string): Promise<Seeded> {
     }, ACTOR);
   const first = await bot(W.BOTS.first);
   const second = await bot(W.BOTS.second);
-  await updateBotPersonality(db, first, { ...DEFAULT_PERSONALITY, baseCharacter: W.CHARACTER, origin: W.ORIGIN_TEXT, sharpness: 6, warmth: 7, humor: 7, permissiveness: 4 }, ACTOR);
+  await updateBotPersonality(db, first, { ...DEFAULT_PERSONALITY, baseCharacter: W.CHARACTER, origin: W.ORIGIN_TEXT, voiceExamples: W.VOICE_EXAMPLES, sharpness: 6, warmth: 7, humor: 7, permissiveness: 4 }, ACTOR);
   await updateBotPersonality(db, second, { ...DEFAULT_PERSONALITY, baseCharacter: W.CHARACTER_TWO, origin: W.ORIGIN_TEXT_TWO, sharpness: 2, warmth: 8, humor: 2, permissiveness: 2 }, ACTOR);
+  // One that stays: a mood of an evening would be over by the time somebody looks.
+  await setMood(db, { botProfileId: first, groupId: W.GROUPS.cafe, memberId: null, layer: 'fixed', moodId: (await listMoods(db)).find((m) => m.slug === 'best-friend')?.id ?? null, wish: null, setBy: 'panel', setterMemberId: null, at: new Date(now - DAY), endsAt: null });
   const portraits: string[] = [];
   for (const i of [0, 1, 2]) portraits.push((await storeChapterImage(roots.assets, await portrait(i), 'portrait')).relativePath);
   const avatar = await storeChapterImage(roots.assets, await portrait(0, 640, 640), 'bot-avatar');

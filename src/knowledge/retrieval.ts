@@ -127,11 +127,13 @@ export interface RetrievalSettings {
  */
 export const RETRIEVAL_DEFAULTS: Readonly<RetrievalSettings> = Object.freeze({
   candidatesPerSearch: 20,
-  maxChunks: 4,
+  // Raised with CCB-S6-070 for a large model. A small one is given the first 4 and 2400 characters of
+  // them, which is what everything above was measured with (`model-traits.ts`).
+  maxChunks: 8,
   keywordWeight: 1.0,
   vectorWeight: 1.0,
   minScore: 0.6,
-  budgetChars: 2400,
+  budgetChars: 12_000,
 });
 
 /**

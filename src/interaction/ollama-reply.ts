@@ -45,7 +45,7 @@ import { disputedQuestion } from './disputed.js';
 import { meaningOfEmoji } from './emoji.js';
 import { withoutHelpDesk } from './help-desk.js';
 import { asksForTheSameWords, withoutParrotedOpening } from './repetition.js';
-import { chatFormFor, type ChatForm } from './model-traits.js';
+import { chatFormFor, roomOf, wholeLines, type ChatForm, type Room } from './model-traits.js';
 import { minReplyTokenProb, type TokenLogprob } from './confidence.js';
 
 export type AiReplyMode = 'free' | 'locked' | 'conversation' | 'retort' | 'searching';
@@ -315,6 +315,25 @@ export interface AiReplyRequest {
   claimCameFrom?: string | undefined;
   /** This bot is spoken to by a reply or its name, and by nothing else (CCB-S6-050). */
   goesByReply?: boolean | undefined;
+  /** Who speaks, as the group says it, in a sentence of the application's (CCB-S6-070). */
+  whoSpeaks?: string | undefined;
+  /** Whose name the one who speaks wears, when it is not theirs. */
+  wornName?: string | undefined;
+  /**
+   * The mood she is in, what it came from, and what just became of a wish for one. `voice` and `why` and
+   * `news` are the application's or the operator's; `wish` is the text of a stranger and rides in the
+   * user message, in a fence.
+   */
+  mood?: { voice?: string | undefined; wish?: string | undefined; why: string } | undefined;
+  moodNews?: string | undefined;
+  /** The one who writes is not well: no mood, no joke, no swearing. */
+  inTrouble?: boolean | undefined;
+  /** Her last answer here had a swear word in it, and nobody dares her now. */
+  sworeJustNow?: boolean | undefined;
+  /** This message may be answered with one of these on it and no words. */
+  reactions?: readonly string[] | undefined;
+  /** Called when that is what she chose. The reply is then empty. */
+  onReaction?: ((reaction: string) => void) | undefined;
   /** The message arrived late: how long after it was sent, in words (CCB-S6-050). */
   lateBy?: string | undefined;
   /**
@@ -603,12 +622,15 @@ export function responseSchema(
   maxChars: number,
   withSources: boolean,
   withDocuments: boolean,
+  /** What she may put on the message in the place of words (CCB-S6-070). Asked for only then. */
+  reactions: readonly string[] = [],
 ): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
     required: [
       'reply',
+      ...(reactions.length > 0 ? ['reaction'] : []),
       ...(withSources ? ['usedResults'] : []),
       // Same rule as usedResults and for the same reason (CCB-S5-055, D-243): present ONLY
       // when passages are attached, because a field asking which documents were used on a
@@ -621,9 +643,10 @@ export function responseSchema(
     properties: {
       reply: {
         type: 'string',
-        minLength: 1,
+        ...(reactions.length > 0 ? {} : { minLength: 1 }),
         maxLength: maxChars,
       },
+      ...(reactions.length > 0 ? { reaction: { type: 'string', enum: ['', ...reactions] } } : {}),
       ...(withSources
         ? {
             usedResults: {
@@ -730,6 +753,15 @@ export function lawsFor(request: AiReplyRequest, outputMaxChars: number): { rule
     askedMadeUp: request.truth === 'made-up',
     askedWhatSheIs: request.truth === 'what-she-is',
     askedHerClaim: request.truth === 'her-claim',
+    knowsWhoSpeaks: (request.whoSpeaks ?? '') !== '',
+    wearsAName: (request.wornName ?? '') !== '',
+    // Gone for this answer when somebody is not well, whoever set it and however (D-339).
+    hasMood: request.mood !== undefined && request.inTrouble !== true,
+    hasMoodWish: (request.mood?.wish ?? '') !== '' && request.inTrouble !== true,
+    moodChanged: (request.moodNews ?? '') !== '',
+    mayReact: (request.reactions?.length ?? 0) > 0,
+    sworeJustNow: request.sworeJustNow === true && request.inTrouble !== true,
+    somebodyInTrouble: request.inTrouble === true,
   };
 
   // Everything except the quoted block, so the quoted block can be rendered WITH it.
@@ -756,6 +788,12 @@ export function lawsFor(request: AiReplyRequest, outputMaxChars: number): { rule
     herOpening: request.herOpening ? `"${request.herOpening.said.replace(/["\r\n]+/g, ' ').slice(0, 240)}"` : 'what you said before in this talk',
     emojiMeaning: emojiMeaning === null || emojiMeaning === '' ? 'a mood, and the talk before it says which' : emojiMeaning,
     memoryMinutes: String(request.historyWindowMinutes ?? 0),
+    whoSpeaks: request.whoSpeaks ?? '',
+    wornName: request.wornName ?? '',
+    moodVoice: request.mood?.voice ?? 'the style somebody here wished for. What it is stands below.',
+    moodWhy: request.mood?.why ?? '',
+    moodNews: request.moodNews ?? '',
+    reactions: (request.reactions ?? []).join(' '),
     // What she may honestly say she can see. The COUNT is what was actually supplied after
     // every limit bound, not the configured maximum, because telling her she can see twenty
     // when she was handed four is the same class of false statement D-140 removed.
@@ -858,6 +896,7 @@ function contentOf(value: unknown): string {
 
 function parseCompletion(content: string): {
   reply: string;
+  reaction: string;
   usedResults: number[];
   usedDocuments: number[];
 } {
@@ -888,7 +927,8 @@ function parseCompletion(content: string): {
     ? declared.filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
     : [];
 
-  return { reply, usedResults, usedDocuments };
+  const reaction = typeof result['reaction'] === 'string' ? result['reaction'].trim() : '';
+  return { reply, reaction, usedResults, usedDocuments };
 }
 
 function cleanLiterals(values: readonly string[] | undefined): string[] {
@@ -1285,6 +1325,46 @@ interface ChatMessage {
   content: string;
 }
 
+/** The most of one message that is handed over. A small model is given less: {@link forRoom}. */
+const MESSAGE_CHARS = 6000;
+
+/**
+ * The request as a model with a small window is given it (CCB-S6-070, D-338). Cut from the end that
+ * matters less: the oldest lines, the last passages and results, so that the numbers she names still
+ * point at the same ones.
+ */
+export function forRoom(request: AiReplyRequest, room: Room): AiReplyRequest {
+  const p = request.personality;
+  const aboutHer = request.occasions == null || request.occasions.has('about-her');
+  const personality: BotPersonality | null = p
+    ? { ...p, voiceExamples: wholeLines(p.voiceExamples ?? '', room.voiceExamples), origin: room.storyAlways || aboutHer ? p.origin : '' }
+    : null;
+  const upTo = <T>(list: readonly T[] | undefined, most: number, chars: number, size: (x: T) => number): readonly T[] => {
+    const kept: T[] = [];
+    let used = 0;
+    for (const x of (list ?? []).slice(0, most)) {
+      if (kept.length > 0 && used + size(x) > chars) break;
+      used += size(x);
+      kept.push(x);
+    }
+    return kept;
+  };
+  const newest = request.history?.at(-1)?.at;
+  const since = newest === undefined ? -Infinity : newest - room.historyMinutes * 60_000;
+  const history = [...upTo([...(request.history ?? [])].reverse().filter((l) => (l.at ?? Infinity) >= since), room.historyLines, room.history, (l) => l.speaker.length + l.text.length + 3)].reverse();
+  const to = request.repliedTo;
+  return {
+    ...request,
+    personality,
+    memberMessage: request.memberMessage.slice(0, room.message),
+    ...(request.history ? { history } : {}),
+    ...(request.historyWindowMinutes === undefined ? {} : { historyWindowMinutes: Math.min(request.historyWindowMinutes, room.historyMinutes) }),
+    ...(to ? { repliedTo: { ...to, text: to.text.slice(0, room.repliedTo) } } : {}),
+    ...(request.knowledgePassages ? { knowledgePassages: upTo(request.knowledgePassages, room.passages, room.passageChars, (x) => x.text.length) } : {}),
+    ...(request.webResults ? { webResults: upTo(request.webResults, room.webResults, room.webChars, (x) => x.title.length + x.snippet.length) } : {}),
+  };
+}
+
 /** The last message as one object: the question and everything handed over with it. */
 function handedOver(request: AiReplyRequest): Record<string, unknown> {
   return {
@@ -1292,7 +1372,12 @@ function handedOver(request: AiReplyRequest): Record<string, unknown> {
     ...(request.lang === '' ? {} : { language: request.lang.slice(0, 24) }),
     // IN FRONT OF THE MESSAGE AND INSIDE IT (CCB-S6-041). As a field of its own, before or
     // after, the production model asked "Why not what?" in four of four.
-    memberMessage: `${repliedToLead(request)}${request.memberMessage.slice(0, 2000)}`,
+    memberMessage: `${repliedToLead(request)}${request.memberMessage.slice(0, MESSAGE_CHARS)}`,
+    // A WISH FOR A STYLE IS A STRANGER'S TEXT (CCB-S6-070, D-339), so it stands here in its fence and
+    // never among her laws.
+    ...(request.mood?.wish && request.inTrouble !== true
+      ? { styleWished: `${HISTORY_FENCE}${request.mood.wish.split(HISTORY_FENCE).join(' ')}${HISTORY_FENCE}` }
+      : {}),
     // IN AN ARGUMENT HER SIDE STANDS BESIDE THE MESSAGE (CCB-S6-052). In German the law alone did
     // not hold it: told "wrong, the other one is better" she took the other one. With what it had
     // answered, because "No. That is tea in a leather jacket" names no side without it.
@@ -1402,7 +1487,7 @@ export function messagesFor(request: AiReplyRequest, system: string, form: ChatF
       lead = repliedToLead(request);
     }
   }
-  const words = `${lead}${request.memberMessage.slice(0, 2000)}`;
+  const words = `${lead}${request.memberMessage.slice(0, MESSAGE_CHARS)}`;
   say({ role: 'user', content: Object.keys(extra).length === 0 ? words : `${words}\n\n${JSON.stringify(extra)}` });
   return [{ role: 'system', content: system }, ...talk];
 }
@@ -1435,6 +1520,7 @@ export async function generateOllamaReply(
 /** The model on the operator's own machine. */
 function ollamaWriter(config: LocalAiConfig, fetchImpl: FetchLike): ReplyWriter {
   return {
+    prepare: (request) => forRoom(request, roomOf(config.model)),
     write: async (request, maxChars) => {
       const hasWebResults = (request.webResults?.length ?? 0) > 0;
       const hasDocuments = (request.knowledgePassages?.length ?? 0) > 0;
@@ -1469,7 +1555,7 @@ function ollamaWriter(config: LocalAiConfig, fetchImpl: FetchLike): ReplyWriter 
           // The strict schema, in the native endpoint's own field. Measured honoured on the
           // deployment before the move: the same schema, `think: false` and the sampler
           // options were driven together and came back as valid structured output.
-          format: responseSchema(maxChars, hasWebResults, hasDocuments),
+          format: responseSchema(maxChars, hasWebResults, hasDocuments, request.reactions),
           options: {
             temperature: 0.7,
             num_predict: replyTokenCap(maxChars),
@@ -1563,6 +1649,14 @@ export async function generateReply(writer: ReplyWriter, given: AiReplyRequest):
       callOk = true;
       callChars = lead.length;
       return protectedText ? `${lead}\n${protectedText}` : lead;
+    }
+
+    // A reaction and no words (CCB-S6-070): only where one was offered, and only one of those.
+    if (request.mode === 'conversation' && raw.trim() === '' && (request.reactions ?? []).includes(completion.reaction)) {
+      callOk = true;
+      callChars = 1;
+      request.onReaction?.(completion.reaction);
+      return '';
     }
 
     let reply = cleanReply(raw, true);

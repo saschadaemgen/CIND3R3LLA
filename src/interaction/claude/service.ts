@@ -15,12 +15,14 @@ import { getSetting, setSetting } from '../../db/settings.js';
 import { log } from '../../log.js';
 import { decryptSecret, encryptSecret } from '../../plugins/secrets.js';
 import type { ModelHealth } from '../model-health.js';
-import type { AiReplyRequest, ReplyWriter } from '../ollama-reply.js';
+import { forRoom, type AiReplyRequest, type ReplyWriter } from '../ollama-reply.js';
+import { roomOf } from '../model-traits.js';
+import { longReplyCharBudget } from '../personality.js';
 import type { Sorter } from '../ollama-resolver.js';
 import { Budget, type Held, type Purpose, type SpendingRow, type Spent } from './budget.js';
 import { CLAUDE, claudeName, costOf, isClaudeModel, mostItCanCost, SORTS, TAKES_OVER, type ClaudeModel } from './catalog.js';
 import { askClaude, NotAnsweredError, NoUsableAnswerError, type Answered, type FetchLike } from './connector.js';
-import { effortFor } from './effort.js';
+import { effortFor, needsThought } from './effort.js';
 import { forOutside, replyRequest, sortRequest, testRequest, type Effort, type Outgoing } from './outgoing.js';
 import { saidToHer, type SaidToHer } from './said-to-her.js';
 
@@ -223,7 +225,7 @@ export class ClaudeThinker {
 
   /** What has to be free for one more answer: the room an ordinary one is given beforehand. */
   private ordinary(): number {
-    return mostItCanCost(this.writes(), { ownBytes: 24_000, otherBytes: 4000, maxTokens: 4000 });
+    return mostItCanCost(this.writes(), { ownBytes: 48_000, otherBytes: 6000, maxTokens: 4000 });
   }
 
   spending(): Promise<SpendingRow[]> {
@@ -297,8 +299,10 @@ export class ClaudeThinker {
     const { who, names, toldAt } = await this.open(true);
     const model = this.writes();
     const effort = effortFor(request, this.stored.effort);
+    // Where there is something to work out she may write more, and the dial stays the measure of it (D-338).
+    const long = request.maxChars === undefined && needsThought(request) ? { maxChars: longReplyCharBudget(request.personality?.verbosity ?? 5) } : {};
     return {
-      prepare: (r) => forOutside(r, toldAt),
+      prepare: (r) => ({ ...forRoom(forOutside(r, toldAt), roomOf(model)), ...long }),
       write: async (r, maxChars) => {
         const { outgoing, hidden } = replyRequest(r, maxChars, { model, effort, names, ids: who.ids, form: this.deps.form });
         const { text } = await this.call(outgoing, 'reply', REPLY_MS);
@@ -326,6 +330,7 @@ export class ClaudeThinker {
     return {
       name: `claude:${this.stored.sortModel}`,
       rulesFirst: true,
+      feels: true,
       sort: async (question) => {
         const { who, names } = await this.open(false);
         const { outgoing, hidden } = sortRequest(question, { model: this.stored.sortModel, effort: 'low', names, ids: who.ids });

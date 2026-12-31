@@ -140,6 +140,12 @@ export const INTENT_DEFINITIONS: Record<Intent, string> = {
     'is on a named playlist, "play me something", "play <title>", or asking the bot to make ' +
     'an audio file the sender uploaded playable. Talking ABOUT music without asking the bot ' +
     'to list or play anything is conversation, not MUSIC.',
+  MOOD:
+    'A wish that the BOT itself changes HOW IT SOUNDS from now on, in any language: be a diva, be nice, be ' +
+    'serious, talk like a pirate, or be yourself again. Put the mood or the style in slots.mood in a few ' +
+    'English words, or "normal" when they want the usual voice back, and set slots.onlyMe when they want it ' +
+    'for themselves only. A remark on how it sounds ("you are such a diva"), a question about it, and a ' +
+    'request to write one text in a style are NOT this.',
   UNKNOWN:
     'Anything unclear, conversational, negated, quoted, hypothetical, descriptive, or outside ' +
     'the active catalog.',
@@ -181,11 +187,11 @@ const CROSS_REFERENCES: readonly { on: Intent; needs: Intent; text: string }[] =
   },
 ]);
 
-function responseSchema(active: readonly Intent[]): Record<string, unknown> {
+function responseSchema(active: readonly Intent[], feels: boolean): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['intent', 'confidence', 'slots', 'lang'],
+    required: ['intent', 'confidence', 'slots', 'lang', ...(feels ? ['trouble'] : [])],
     properties: {
       intent: {
         type: 'string',
@@ -213,8 +219,10 @@ function responseSchema(active: readonly Intent[]): Record<string, unknown> {
             type: 'number',
             exclusiveMinimum: 0,
           },
+          ...(active.includes('MOOD') ? { mood: { type: 'string' }, onlyMe: { type: 'boolean' } } : {}),
         },
       },
+      ...(feels ? { trouble: { type: 'boolean' } } : {}),
       // Any language (CCB-S6-052). It was "en" or "de", so a message in Ukrainian came back English.
       lang: {
         type: 'string',
@@ -225,7 +233,7 @@ function responseSchema(active: readonly Intent[]): Record<string, unknown> {
   };
 }
 
-function systemPrompt(active: readonly Intent[]): string {
+function systemPrompt(active: readonly Intent[], feels = false): string {
   const has = (intent: Intent): boolean => active.includes(intent);
   const definitions = active.map(
     (intent) =>
@@ -276,6 +284,8 @@ function systemPrompt(active: readonly Intent[]): string {
     ['- "Search the web for the latest release." means LOOKUP, never SEARCH.', ['LOOKUP', 'SEARCH']],
     ['- "Search the archive for what Bob said." means SEARCH, never LOOKUP.', ['SEARCH', 'LOOKUP']],
     ['- "Veröffentliche meine Nachrichten." means PUBLISH.', ['PUBLISH']],
+    ['- "Sois une diva ce soir." means MOOD with slots.mood "diva".', ['MOOD']],
+    ['- "Write me a poem like a pirate." means UNKNOWN.', ['MOOD']],
   ];
 
   return [
@@ -316,7 +326,11 @@ function systemPrompt(active: readonly Intent[]): string {
     ...(has('PRICE')
       ? ['- Use slots.base, slots.quote, slots.amount, and slots.baseAlternates only for PRICE.']
       : []),
+    ...(has('MOOD') ? ['- Use slots.mood and slots.onlyMe only for MOOD.'] : []),
     '- Use an empty object for all other slots.',
+    ...(feels
+      ? ['- trouble is true when the one who writes is sad, grieving, afraid, ill, desperate or in trouble themselves, or somebody close to them is. A complaint about a thing, a joke and a question about such a subject are false.']
+      : []),
     '- lang is the two-letter ISO 639-1 code of the language the member message is WRITTEN in, whichever it is: "en", "de", "fr", "uk", "la".',
     '',
     'Examples:',
@@ -362,6 +376,10 @@ function parseSlots(value: unknown): IntentSlots {
   if (typeof amount === 'number' && Number.isFinite(amount) && amount > 0) {
     slots.amount = amount;
   }
+
+  const mood = optionalString(raw, 'mood');
+  if (mood !== undefined) slots.mood = mood;
+  if (raw['onlyMe'] === true) slots.onlyMe = true;
 
   const alternates = raw['baseAlternates'];
   if (Array.isArray(alternates)) {
@@ -431,6 +449,7 @@ function parseCompletion(content: string, catalog: readonly Intent[]): IntentRes
     slots: parseSlots(raw['slots']),
     lang,
     ...(heard === null ? {} : { heard }),
+    ...(raw['trouble'] === true ? { trouble: true } : {}),
   };
 }
 
@@ -484,6 +503,8 @@ export interface Sorter {
   sort: (question: SortQuestion) => Promise<string>;
   /** Where the fixed rules are sure, this one is not asked. */
   rulesFirst?: boolean;
+  /** It can also say that somebody is not well (CCB-S6-070). A small model is not asked for one thing more. */
+  feels?: boolean;
 }
 
 async function classify(text: string, sorter: Sorter, catalog: readonly Intent[]): Promise<IntentResult> {
@@ -492,7 +513,7 @@ async function classify(text: string, sorter: Sorter, catalog: readonly Intent[]
   // absence is in the vocabulary rather than in a refusal it could be talked out of.
   const active = [...catalog];
   pulse.modelCalled();
-  return parseCompletion(await sorter.sort({ system: systemPrompt(active), text, schema: responseSchema(active) }), catalog);
+  return parseCompletion(await sorter.sort({ system: systemPrompt(active, sorter.feels), text, schema: responseSchema(active, sorter.feels === true) }), catalog);
 }
 
 /** The model on the operator's own machine. */
@@ -560,7 +581,7 @@ export function createModelResolver(sorter: Sorter, deps: Pick<OllamaResolverDep
         }
         const model = await classify(text, sorter, ctx.intents);
         let result: IntentResult;
-        const heard = model.heard === undefined ? {} : { heard: model.heard };
+        const heard = { ...(model.heard === undefined ? {} : { heard: model.heard }), ...(model.trouble === true ? { trouble: true } : {}) };
 
         if (model.intent === 'UNKNOWN' || model.confidence < ctx.threshold) {
           result = unknownResult(model.lang);
