@@ -123,9 +123,11 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
                   : html`SimpleX keeps a copy of its own until <a class="tb" href="#core">Delete emptied messages in SimpleX</a> is switched on.`}
               </p>`}
           <p>
-            A removed message keeps its outline: which room, which member id, the name shown at that time,
-            when, and what kind of thing it was. It keeps nothing it said: no text, no link, no picture, and
-            the file is removed from disk. That outline is what lets moderation counts, deletion records and recording
+            A removed message keeps its outline: which room, which member id, when, and what kind of thing it
+            was. It keeps nothing it said: no text, no link, no picture, and the file is removed from disk.
+            It keeps no readable name either, but a fingerprint of the name shown at that time, made with a
+            secret of this installation. By it a name is still recognised when somebody writes it, so that
+            nobody is taken for somebody else, named to a model outside or looked up on the web. That outline is what lets moderation counts, deletion records and recording
             stay correct.
           </p>
           <p>

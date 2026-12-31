@@ -277,7 +277,7 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
          FROM consent c
          LEFT JOIN LATERAL (
            SELECT sender_display_name, group_id FROM messages
-            WHERE sender_member_id = c.member_id ORDER BY sent_at DESC LIMIT 1
+            WHERE sender_member_id = c.member_id AND sender_display_name <> '' ORDER BY sent_at DESC LIMIT 1
          ) last ON TRUE
         WHERE c.revoked_at IS NULL AND c.approved_at IS NOT NULL
         ORDER BY name`,

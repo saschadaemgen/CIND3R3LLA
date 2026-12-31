@@ -301,7 +301,8 @@
 }
 .ch-bp {
   margin: 4px 0 0;
-  padding: 0 var(--px) 12px;
+  /* The text ends at a readable width, the line under it goes through. */
+  padding: 0 max(var(--px), calc(100% - 760px)) 12px var(--px);
   border-bottom: 1px solid var(--rule);
   color: var(--mute);
 }
