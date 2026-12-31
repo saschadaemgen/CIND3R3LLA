@@ -56,6 +56,7 @@ import type { Config } from '../../config.js';
 import type { Queryable } from '../../db/pool.js';
 import { log } from '../../log.js';
 import { status } from '../../web/status.js';
+import { Outbox, outboxDirFor } from '../outbox.js';
 import { configureFilesFolder, ensureDirs, type StartBotOptions } from '../client.js';
 import { loadAvatarDataUri } from '../avatar.js';
 import { resolveAssetPath } from '../../media/assets.js';
@@ -220,9 +221,17 @@ export async function startRuntimeHost(
     bots: configured.map((b) => b.displayName).join(', '),
   });
 
+  const outbox = new Outbox(outboxDirFor(cfg.simplexFilesFolder));
+  const tidy = (): void => {
+    void outbox.sweep().then((n) => n > 0 && log.info(`outbox: ${String(n)} sent copy(ies) removed.`));
+  };
+  tidy();
+  setInterval(tidy, 60 * 60_000).unref();
+
   const runtime = new MultiProfileRuntime({
     dbPrefix: cfg.simplexDbPrefix,
     sendVia: cfg.simplexSendVia,
+    outbox,
     profiles: toRuntimeSpecs(configured, anyBound),
     profileFor: (displayName) => {
       // The words belong to the bot being CREATED, so they are looked up by the name the

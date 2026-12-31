@@ -34,6 +34,7 @@ import { setCoreDeletePort } from './bot/core-delete.js';
 import { enforcementAvailable, liveEnforcementPort, setEnforcementHandle } from './bot/enforcement.js';
 import { flushAvatarToGroups } from './bot/avatar.js';
 import { sendViaRuntime } from './bot/send.js';
+import { moveOriginals } from './bot/originals.js';
 import { sdkRecitalPort, setRecitalSendPort } from './bot/recital-port.js';
 import { bridgeSendPort, sdkBridgePort, setBridgeSendPort } from './bot/bridge-port.js';
 import { musicSendPort, sdkMusicPort, setMusicSendPort } from './bot/music-port.js';
@@ -999,6 +1000,7 @@ async function startCaptureWorker(
     // `BOT_RUNTIME_HOSTING` rollback lever are gone, as D-125 said they would be when
     // this arrived: that path cannot host a second profile, so keeping it would have been
     // a switch that silently reduced the deployment to one bot.
+    await moveOriginals(getPool(), { bridge: cfg.bridgeMediaRoot, music: cfg.musicRoot });
     const host = await startRuntimeHost(cfg, getPool(), {
       getFileTimeoutMs: () => settings.fileTimeoutMs,
     });

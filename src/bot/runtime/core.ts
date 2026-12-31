@@ -54,6 +54,7 @@ export { botProfileFor, type RuntimeProfile, type RuntimeProfileSpec };
 import { GroupOwnership, UnknownGroupOwnerError, type OwnedGroup } from './ownership.js';
 import { describeChatError } from './chat-error.js';
 import type { SendVia } from '../../config.js';
+import type { Outbox } from '../outbox.js';
 import {
   emptyCounters,
   ROUTED_TAGS,
@@ -163,6 +164,8 @@ export interface RuntimeOptions {
    * and dropped. Passing the factory closes it.
    */
   handlerFor?: (profile: RuntimeProfile) => ProfileHandler | undefined;
+  /** Where a file is copied before the core hears of it. Without one no file can be sent. */
+  outbox?: Pick<Outbox, 'pack'>;
   /** Where a real failure is surfaced, beyond the log. */
   onError?: (message: string) => void;
   onTransition?: (from: RuntimeState, to: RuntimeState, detail: TransitionDetail) => void;
@@ -919,15 +922,23 @@ export class MultiProfileRuntime {
     });
   }
 
-  /** Send one composed message (an image with its caption) as a given bot. */
+  /**
+   * Send one composed message (an image with its caption) as a given bot. The one door for files:
+   * the core is given a copy and never the path of a file of hers (`bot/outbox.ts`).
+   */
   async sendGroupComposed(
     simplexUserId: number,
     groupId: number,
     composed: T.ComposedMessage[],
   ): Promise<T.AChatItem[]> {
     const chat = this.requireChat();
+    const { outbox } = this.options;
+    if (outbox === undefined && composed.some((m) => m.fileSource !== undefined)) {
+      throw new Error('Runtime: a file was to be sent and there is no folder for the copy the core is given.');
+    }
+    const packed = outbox === undefined ? composed : await outbox.pack(composed);
     return await this.scheduler.run(simplexUserId, `sendComposed:${String(groupId)}`, async () =>
-      chat.apiSendMessages([T.ChatType.Group, groupId], composed),
+      chat.apiSendMessages([T.ChatType.Group, groupId], packed),
     );
   }
 

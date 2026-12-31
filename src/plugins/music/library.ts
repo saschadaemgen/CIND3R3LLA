@@ -32,6 +32,7 @@ import { parseFile, type IAudioMetadata } from 'music-metadata';
 import type { Queryable } from '../../db/pool.js';
 import { openPicture } from '../../media/picture.js';
 import { ENCODE_VERSION, EncodeError, encodeMusicVideo, probeMedia } from '../../media/encode.js';
+import { freshName } from '../../media/fresh-name.js';
 import { log } from '../../log.js';
 import { getTrack, insertTrack, setTrackCover, setTrackEncoded, type Track, type TrackKind } from './store.js';
 
@@ -220,10 +221,12 @@ export async function ensureEncoded(
   ) {
     return track.encodedPath;
   }
-  const outPath = join(musicRoot, String(track.id), `video-v${String(ENCODE_VERSION)}.mp4`);
+  // A name of its own each time (CCB-S6-072): the core may still hold the path of an earlier one.
+  const outPath = freshName(join(musicRoot, String(track.id), `video-v${String(ENCODE_VERSION)}.mp4`));
   try {
     await encodeMusicVideo({ coverPath: track.coverPath, audioPath: track.filePath, outPath });
     await setTrackEncoded(db, track.id, outPath, ENCODE_VERSION);
+    if (track.encodedPath !== null) await rm(track.encodedPath, { force: true });
     return outPath;
   } catch (error) {
     const message =
