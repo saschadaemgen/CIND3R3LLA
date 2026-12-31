@@ -258,6 +258,9 @@ async function main(): Promise<void> {
     check('CONTROL: never over a word about publishing', (await consent.say(ANNA, 'Cinderella, publish me like a diva')).request?.moodNews === undefined && (await consent.desk()).now.length === 0);
     const mute = room({ noModel: true });
     check('without a model she still says what came of it', (await mute.say(OWNER, 'Cinderella, be a diva')).sent.at(-1)?.includes('Until midnight') === true);
+    const two = room();
+    await two.say(ANNA, 'Cinderella, sei mal lieb');
+    check('CONTROL: what one member asked for reaches nobody else, also where the group has no mood', !/in a mood/.test((await two.say(BERT, 'Cinderella, soup?')).prompt));
     const other = room();
     check('CONTROL: another group has nothing to do with it', !/in a mood/.test((await other.say(ANNA, 'Cinderella, soup?')).prompt));
   }
