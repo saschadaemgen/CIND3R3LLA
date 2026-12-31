@@ -52,7 +52,6 @@ import type { BridgeSendPort } from '../src/bot/bridge-port.js';
 import { buildOrigin, channelKeyFor } from '../src/plugins/channel-bridge/origin.js';
 import {
   insertBridgeMapping,
-  recordBridgeForward,
   upsertBridgeChannel,
   deleteBridgeChannel,
 } from '../src/plugins/channel-bridge/store.js';
@@ -275,20 +274,18 @@ async function main(): Promise<void> {
           ).rows[0]?.id,
         ),
       };
-      await recordBridgeForward(db, {
-        mappingId: mapping,
-        postId: post.id,
-        kind: 'featured',
-        sentItemId: 500 + i,
-        sentSharedMsgId: `sent-legacy-${String(i)}`,
-        origin: buildOrigin({
-          channelKey: channelKeyFor(LINK, BOT, CHANNEL_GROUP),
-          channelName: 'TownCrier',
-          postedAt: NOW,
-          sharedMsgId: `legacy-${String(i)}`,
-        }),
-        messageId: legacy[i] ?? null,
+      const origin = buildOrigin({
+        channelKey: channelKeyFor(LINK, BOT, CHANNEL_GROUP),
+        channelName: 'TownCrier',
+        postedAt: NOW,
+        sharedMsgId: `legacy-${String(i)}`,
       });
+      await db.query(
+        `INSERT INTO cinderella_bridge_forwards
+           (mapping_id, post_id, kind, sent_item_id, sent_shared_msg_id, origin, message_id)
+         VALUES ($1, $2, 'featured', $3, $4, $5::jsonb, $6)`,
+        [mapping, post.id, 500 + i, `sent-legacy-${String(i)}`, JSON.stringify(origin), legacy[i] ?? null],
+      );
     }
 
     await pg.exec(migration062.sql);

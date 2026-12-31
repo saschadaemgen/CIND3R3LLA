@@ -184,6 +184,7 @@
     "measure:talk-laws": "tsx scripts/measure-talk-laws.ts",
     "verify:lookup-honesty": "tsx scripts/verify-lookup-honesty.ts",
     "verify:bridge": "tsx scripts/verify-bridge.ts",
+    "verify:bridge-files": "tsx scripts/verify-bridge-files.ts",
     "verify:channel-publication": "tsx scripts/verify-channel-publication.ts",
     "verify:channel-pages": "tsx scripts/verify-channel-pages.ts",
     "verify:channel-look": "tsx scripts/verify-channel-look.ts",

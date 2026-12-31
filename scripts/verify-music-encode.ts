@@ -194,10 +194,12 @@ async function main(): Promise<void> {
   check('a cached encode with an older version stamp is RE-ENCODED, not served (D-222)',
     reEncoded !== null && (await getTrack(db, trackId))?.encodeVersion === ENCODE_VERSION,
     `re-stamped: ${String((await getTrack(db, trackId))?.encodeVersion)}`);
-  const mtime = first === null ? 0 : (await stat(first)).mtimeMs;
+  check('and it gets a name of its own, so nothing that remembers the old one reaches it (CCB-S6-072)',
+    first !== null && reEncoded !== null && reEncoded !== first && (await stat(first).catch(() => null)) === null);
+  const mtime = reEncoded === null ? 0 : (await stat(reEncoded)).mtimeMs;
   const again = await ensureEncoded(db, ROOT, (await getTrack(db, trackId)) as never, (m) => faults.push(m));
   check('the second call serves the cache: same path, file untouched',
-    again === first && (again === null ? 0 : (await stat(again)).mtimeMs) === mtime);
+    again === reEncoded && (again === null ? 0 : (await stat(again)).mtimeMs) === mtime);
   check('no fault was raised on either', faults.length === 0, faults.join(' | '));
 
   console.log('\n5. A member\'s upload end to end, real bytes, fake port');
