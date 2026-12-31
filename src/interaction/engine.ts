@@ -7063,10 +7063,11 @@ export class InteractionEngine {
           // "What do you mean?" is about the one sentence it replies to, which she has.
           const first = await ask(repliedTo !== undefined && asksWhy(this.instructionOf(msg.text, s)) ? [] : history);
           // THE FACT STANDS IN HER FIRST SENTENCES, OR THE APPLICATION SAYS IT (CCB-S6-052).
-          if (first !== null && (truth === 'made-up' || truth === 'what-she-is') && !admitsIt(first, lang)) {
+          const holds = (text: string): boolean => admitsIt(text, lang) && !isEcho(text, this.saidToHer(msg, s));
+          if (first !== null && (truth === 'made-up' || truth === 'what-she-is') && !holds(first)) {
             log.info('Interaction: asked for the truth, and it was not in her answer; asking once more without the thread');
             const again = await ask([]);
-            return again !== null && admitsIt(again, lang) ? again : plainLine(truth === 'made-up' ? 'madeUp' : 'whatSheIs', lang, this.random);
+            return again !== null && holds(again) ? again : plainLine(truth === 'made-up' ? 'madeUp' : 'whatSheIs', lang, this.random);
           }
           if (first !== null && truth === 'life' && claimsALife(first)) return (await ask([])) ?? first;
           if (first === null || !isBareRefusal(first)) return first;

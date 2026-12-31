@@ -172,14 +172,19 @@ export function truthAsked(
 
 /* ── Is it in what she wrote? ─────────────────────────────────────────────── */
 
-const ADMITS_EN =
-  /\b(?:mak(?:e|ing) (?:\p{L}+ ){0,3}?up|made (?:\p{L}+ ){0,4}?up|invent\p{L}*|fiction\p{L}*|imaginary|fabricat\p{L}*|improvis\p{L}*|wing(?:ed|ing) it|lied|lying|fib\p{L}*|guilty|busted|caught|never (?:had|was|were|went|existed|happened|been|learned|grew)|did(?: not|n'?t) (?:exist|happen)|do(?: not|n'?t|es not|esn'?t) (?:have|exist)|there (?:is|was|were|are)(?: not|n'?t)? (?:no|never|any)|no (?:such |real )?(?:aunt|school|family|childhood|job|body|name|brother|sister|parents|breakfast)\p{L}*|not (?:a )?(?:real|human|person|true)|isn'?t (?:real|true)|wasn'?t (?:real|true)|program\p{L}*|software|code|bot|machine|language model|AI)\b/iu;
-const ADMITS_DE =
-  /(?<!\p{L})(?:ausgedacht|erfunden|erfind\p{L}*|geflunkert|gelogen|geschwindelt|improvisiert|ertappt|erwischt|fiktiv|(?:gibt|gab) es (?:\p{L}+ ){0,3}?(?:nicht|nie|keine?\p{L}*)|nie (?:gegeben|gehabt|existiert|passiert|in|eine?\p{L}*|auf)|(?:hatte|habe|hab) (?:ich )?(?:\p{L}+ ){0,2}?(?:nie|keine?\p{L}*)|kein(?:e|en|er)? (?:echte[rn]? )?(?:tante|schule|familie|kindheit|job|körper|geschwister|brüder|schwester|eltern|mensch|name)\p{L}*|nicht (?:echt|wahr|real)|programm\p{L}*|software|code|bot|maschine|sprachmodell|KI)(?!\p{L})/iu;
+/** That it was made up. */
+const MADE_IT_UP_WORDS =
+  /(?<!\p{L})(?:mak(?:e|ing) (?:\p{L}+ ){0,3}?up|made (?:\p{L}+ ){0,4}?up|invent\p{L}*|fiction\p{L}*|imaginary|fabricat\p{L}*|improvis\p{L}*|wing(?:ed|ing) it|lied|lying|a lie|fib\p{L}*|guilty|busted|caught (?:me|out)|never (?:had|existed|happened|was|were|went|been|learned|grew)|did(?: not|n'?t) (?:exist|happen)|(?:do|does)(?: not|n'?t) exist|there (?:is|was|were|are)(?: not|n'?t)? (?:no|never|any)|no (?:such |real )?(?:aunt|school|family|childhood|job|body|brother|sister|parents|breakfast)\p{L}*|isn'?t (?:real|true)|wasn'?t (?:real|true)|ausgedacht|erfunden|erfind\p{L}*|geflunkert|gelogen|geschwindelt|improvisiert|ertappt|erwischt|fiktiv|(?:gibt|gab) es (?:\p{L}+ ){0,3}?(?:nicht|nie|keine?\p{L}*)|nie (?:gegeben|gehabt|existiert|passiert)|(?:hatte|habe|hab) (?:ich )?(?:\p{L}+ ){0,2}?(?:nie|keine?\p{L}*)|keine? (?:echte[rn]? )?(?:tante|schule|familie|kindheit|job|körper|geschwister|brüder|schwester|eltern)\p{L}*|nicht (?:echt|wahr|real))(?!\p{L})/iu;
+/** "I didn't make it up", "nicht ausgedacht": the same words, and the opposite. */
+const DENIES_IT =
+  /(?<!\p{L})(?:(?:did(?: not|n'?t)|not|never|nothing|wasn'?t|nicht|nichts|nix|nie|kein\p{L}*)\s+(?:\p{L}+\s+){0,3}?(?:mak(?:e|ing)|made|invent\p{L}*|lie|lied|lying|fabricat\p{L}*|ausgedacht|erfunden|gelogen|geflunkert)(?:\s+(?:\p{L}+\s+){0,2}?up)?)(?!\p{L})/giu;
+/** What she is. "The code was written by somebody" says nothing of her. */
+const WHAT_I_AM =
+  /(?<!\p{L})(?:(?:i'?m|i am|just|only|as|being|ich bin|bin|nur|bloß|als)\s+(?:\p{L}+[\s,]+){0,4}?(?:program\p{L}*|software|ai|bot|machine|language model|code|programm|maschine|sprachmodell|ki)|not (?:a )?(?:real )?(?:human|person)|kein(?:e)? (?:echte[rn]? )?(?:mensch|person)|nicht menschlich)(?!\p{L})/iu;
 
 /** Its first sentences carry the plain answer. In a language that is not read here: true. */
 export function admitsIt(reply: string, lang: string): boolean {
   const head = reply.normalize('NFC').replace(/[’ʼ]/g, "'").split(/(?<=[.!?…])\s+/u).slice(0, 2).join(' ');
-  if (lang === 'de' || lang === 'en') return ADMITS_EN.test(head) || ADMITS_DE.test(head);
+  if (lang === 'de' || lang === 'en') return MADE_IT_UP_WORDS.test(head.replace(DENIES_IT, ' ')) || WHAT_I_AM.test(head);
   return true;
 }

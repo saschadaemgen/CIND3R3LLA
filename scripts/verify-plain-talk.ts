@@ -209,6 +209,10 @@ async function main(): Promise<void> {
     a = await r.say('is that true?', { to: 'Canberra is the capital.\n🔎 From search previews, which can be out of date. Check the page: page.example' });
     check('  or that it was taken from the pages named under it', told(a.asked[0]).includes('web pages named under that message') && !told(a.asked[0]).includes('nobody checked it'));
     every('the truth is read in her first sentences', ['I made that up.', 'Guilty. There was no dog.', 'No aunt, no Lyon. I am a program.', 'Never happened. Sorry.'], (t) => admitsIt(t, 'en'));
+    r = room({ says: 'Be honest now, did you make that dog up?' });
+    a = await r.say('Be honest now, did you make that dog up?', { to: 'My sister had a dog called Bruno.' });
+    check('the question said back is no answer to it', !/^Be honest now/.test(a.said), a.said);
+    every('CONTROL: "I did not make it up" is no admission', ["I didn't make it up. I skip breakfast often.", 'Das habe ich mir nicht ausgedacht, frag meine Schwester.', 'Nope. The code was written by somebody else.'], (t) => !admitsIt(t, 'en'));
     every('CONTROL: and not taken for granted', ['Of course he was real.', 'His name was Bruno. He liked the rain. He slept a lot. I made him up.', 'Ask my sister.'], (t) => !admitsIt(t, 'en'));
   }
 
