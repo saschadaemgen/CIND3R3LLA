@@ -24,7 +24,7 @@ export function fieldsOf(page: string, action: string): [string, string][] {
     const m = new RegExp(`\\s${name}="([^"]*)"`).exec(tag);
     return m ? text(m[1] ?? '') : null;
   };
-  for (const m of form.matchAll(/<input\b[^>]*>|<select\b[^>]*>[\s\S]*?<\/select>|<textarea\b[^>]*>[\s\S]*?<\/textarea>/g)) {
+  for (const m of form.matchAll(/<input\b[^>]*>|<select\b[^>]*>[\s\S]*?<\/select>|<textarea\b[^>]*>[\s\S]*?<\/textarea\s*>/g)) {
     const tag = m[0];
     const name = attr(/^<[^>]*>/.exec(tag)?.[0] ?? '', 'name');
     if (!name) continue;
@@ -33,7 +33,7 @@ export function fieldsOf(page: string, action: string): [string, string][] {
       const chosen = options.find((o) => /\sselected\b/.test(o)) ?? options[0];
       out.push([name, chosen ? (attr(chosen, 'value') ?? '') : '']);
     } else if (tag.startsWith('<textarea')) {
-      out.push([name, text(tag.replace(/^<[^>]*>\n?/, '').replace(/<\/textarea>$/, ''))]);
+      out.push([name, text(tag.replace(/^<[^>]*>\n?/, '').replace(/<\/textarea\s*>$/, ''))]);
     } else if (/\stype="(checkbox|radio)"/.test(tag)) {
       if (/\schecked\b/.test(tag)) out.push([name, attr(tag, 'value') ?? 'on']);
     } else out.push([name, attr(tag, 'value') ?? '']);

@@ -1873,7 +1873,7 @@ async function main(): Promise<void> {
   check('help lists PRICE while the plugin is enabled here', /price of bitcoin/i.test(helpText));
   check(
     'help names the slash forms as the quick ways, under the plain words',
-    helpText.indexOf('Quick ways') > helpText.indexOf('publish me') && /\/publish · \/unpublish · \/status/.test(helpText),
+    helpText.indexOf('Quick ways') > helpText.indexOf('publish me') && /\/publish · \/unpublish · \/republish · \/status/.test(helpText),
   );
 
   setCatalog([]);

@@ -77,6 +77,7 @@
     "verify:conversation-findings": "tsx scripts/verify-conversation-findings.ts",
     "verify:own-consent": "tsx scripts/verify-own-consent.ts",
     "verify:whole-question": "tsx scripts/verify-whole-question.ts",
+    "verify:new-terms": "tsx scripts/verify-new-terms.ts",
     "verify:legal-browser": "tsx scripts/verify-legal-browser.ts",
     "verify:publish-routing": "tsx scripts/verify-publish-routing.ts",
     "verify:archive": "tsx scripts/verify-archive.ts",

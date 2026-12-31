@@ -185,13 +185,13 @@ export async function buildPreviewApp(PORT: number, quiet = false): Promise<Prev
   // Two requests waiting on the Approvals page (CCB-S6-023): one standing, one single post.
   await createRequest(db, {
     kind: 'standing', state: 'pending', memberId: B, groupId: 1, displayName: 'Bob',
-    withPicture: true, withReactions: true, source: 'natural', lang: 'en',
+    withPicture: true, withReactions: true, source: 'natural', lang: 'en', termsVersion: 1,
     requestedAt: '2026-07-14T10:30:00Z',
   });
   const single = await db.query<{ id: string }>('SELECT id FROM messages WHERE group_msg_id = 6');
   await createRequest(db, {
     kind: 'single', state: 'pending', memberId: A, groupId: 1, displayName: 'Alice',
-    messageId: Number(single.rows[0]?.id), source: 'natural', lang: 'en',
+    messageId: Number(single.rows[0]?.id), source: 'natural', lang: 'en', termsVersion: 1,
     requestedAt: '2026-07-16T08:00:00Z',
   });
 
