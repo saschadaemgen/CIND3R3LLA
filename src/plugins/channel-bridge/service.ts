@@ -21,6 +21,7 @@
  * instructions is no more privileged there than a member typing the same words.
  */
 
+import { stat } from 'node:fs/promises';
 import type { Queryable } from '../../db/pool.js';
 import type { ChannelPost } from '../../bot/parse.js';
 import type { CapturedFile } from '../../capture/message.js';
@@ -31,6 +32,7 @@ import { markDeleted } from '../../db/messages.js';
 import { log } from '../../log.js';
 import { status } from '../../web/status.js';
 import {
+  AT_ONCE,
   afterAnnouncement,
   planTick,
   repeatsOf,
@@ -56,10 +58,12 @@ import {
   postsInSentMessage,
   recordBridgeForward,
   resolveBridgePost,
+  sentContentOf,
   setMappingLastSent,
   setPostMedia,
   touchChannelPostAt,
   upsertBridgeChannel,
+  whyWithoutFile,
   type BridgeChannel,
   type BridgeMapping,
   type BridgePostRow,
@@ -112,6 +116,11 @@ export interface BridgeDeps {
   now?: () => Date;
 }
 
+const megabytes = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+/** How many posts one look brings into a group at once. The rest have their turn a minute later. */
+const AT_ONCE_PER_LOOK = 10;
+
 const nowOf = (deps: BridgeDeps): Date => (deps.now ? deps.now() : new Date());
 
 /* ── intake ───────────────────────────────────────────────────────────────── */
@@ -155,6 +164,7 @@ export async function intakeChannelPost(
     text: post.text,
     formatted: post.formatted,
     postedAt: new Date(post.postedAt),
+    media: post.media,
   });
   if (!inserted.created) return { stored: true, loopRefused: false };
 
@@ -173,12 +183,12 @@ export async function intakeChannelPost(
     if (post.file.fileSize > cap) {
       await setPostMedia(deps.db, inserted.id, {
         state: 'too-large',
-        error: `${String(post.file.fileSize)} bytes against a ${String(cap)} byte bound; the text still forwards.`,
+        error: `${megabytes(post.file.fileSize)}, and up to ${megabytes(cap)} are fetched`,
       });
     } else if (deps.storeMedia === null) {
       await setPostMedia(deps.db, inserted.id, {
         state: 'failed',
-        error: 'no media store is wired (nothing is hosting); the text still forwards.',
+        error: 'she was not running',
       });
     } else {
       await setPostMedia(deps.db, inserted.id, { state: 'pending' });
@@ -194,8 +204,8 @@ export async function intakeChannelPost(
         await syncStreamPost(deps, inserted.id, { create: false });
       } catch (error) {
         // A fault, not a choice (CCB-S3-023): the file was wanted and the fetch
-        // failed, so the state says so and the console shows it. The text still
-        // forwards; the announcement does not wait for bytes that may never come.
+        // failed, so the state says so and the console shows it. While the file is on
+        // its way the post waits for it (`tickOneMapping`); from here on it goes without.
         const message = describeChatError(error);
         await setPostMedia(deps.db, inserted.id, { state: 'failed', error: message });
         log.error(
@@ -274,9 +284,12 @@ export async function runBridgeTick(deps: BridgeDeps): Promise<TickReport> {
     if (!deps.isEnabledFor(mapping.botProfileId)) continue;
     report.mappingsConsidered += 1;
     try {
-      const outcome = await inTurn(() => tickOneMapping(deps, port, mapping, channelOf));
-      report.announcementsSent += outcome.announced;
-      report.postsResolved += outcome.resolved;
+      for (let n = 0; n < AT_ONCE_PER_LOOK; n++) {
+        const outcome = await inTurn(() => tickOneMapping(deps, port, mapping, channelOf));
+        report.announcementsSent += outcome.announced;
+        report.postsResolved += outcome.resolved;
+        if (mapping.intervalMinutes !== AT_ONCE || outcome.announced === 0) break;
+      }
     } catch (error) {
       // One mapping's failure must not silence the others. Logged with its
       // mapping, kept as the console's last error, and escalated: the bridge is
@@ -330,8 +343,16 @@ export async function bringNow(deps: BridgeDeps, mappingId: number, postId: numb
   if (port === null) throw new NothingBroughtError('She is not running, so nothing can be sent now.');
   const channels = await listBridgeChannels(deps.db, mapping.botProfileId);
   const channelOf = new Map(channels.map((c) => [`${String(c.botProfileId)}:${String(c.sourceGroupId)}`, c]));
-  const done = await inTurn(() => tickOneMapping(deps, port, mapping, channelOf, postId ?? 'pairing'));
-  if (done.announced === 0) throw new NothingBroughtError('Nothing is waiting there any more, so nothing was sent.');
+  if (postId !== null && (await getBridgePost(deps.db, postId))?.mediaState === 'pending') {
+    throw new NothingBroughtError('Its file is still being fetched. It goes in with its file as soon as that is here.');
+  }
+  let brought = 0;
+  do {
+    const done = await inTurn(() => tickOneMapping(deps, port, mapping, channelOf, postId ?? 'pairing'));
+    if (done.announced === 0) break;
+    brought += 1;
+  } while (postId === null && mapping.intervalMinutes === AT_ONCE && brought < AT_ONCE_PER_LOOK);
+  if (brought === 0) throw new NothingBroughtError('Nothing is waiting there any more, so nothing was sent.');
   // The post gets its place in the streams with it, as after every look.
   await archiveCarriedPosts(deps);
 }
@@ -419,7 +440,9 @@ async function tickOneMapping(
   );
   await endLeftOut(deps.db, mapping, siblings, now);
   const since = await memberMessagesSince(deps.db, mapping.destGroupId, mapping.lastSentAt);
-  const waiting = await postsForPairing(deps.db, mapping, siblings);
+  // A post waits for its file (CCB-S6-072). That ends by itself: the file arrives, it fails, its time
+  // is over, or the program was stopped, and each of those is written on the post.
+  const waiting = (await postsForPairing(deps.db, mapping, siblings)).filter((p) => p.mediaState !== 'pending');
   const posts = typeof asked === 'number' ? waiting.filter((p) => p.id === asked) : waiting;
   const plan = planTick(mapping, posts, now, since, asked === null ? null : asked === 'pairing' ? 'pairing' : 'post');
 
@@ -471,12 +494,17 @@ async function tickOneMapping(
   // The featured post's stored file rides along; summarized posts send their
   // excerpts only (their file gets its turn if they reach the featured slot).
   const featured = await getBridgePost(deps.db, plan.announce.full.id);
+  const file = featured?.mediaState === 'stored' ? featured.mediaPath : null;
+  const there = file !== null && (await stat(file).catch(() => null)) !== null;
   const sent =
-    featured !== null && featured.mediaState === 'stored' && featured.mediaPath !== null
-      ? // The MIME the intake already stored decides image-versus-file, and therefore whether
-        // a bridged picture renders as a picture (D-214). It was recorded and never used.
-        await port.sendFile(mapping.destGroupId, featured.mediaPath, text, featured.mediaMime)
+    file !== null && there && featured !== null
+      ? await port.sendFile(mapping.destGroupId, file, text, featured.media)
       : await port.sendText(mapping.destGroupId, text);
+  const without =
+    file !== null && !there
+      ? 'The file was fetched and is no longer on the disk.'
+      : (sent.fileNote ?? whyWithoutFile('featured', featured?.mediaState ?? 'none', featured?.mediaError ?? null));
+  if (without !== null) log.warn(`bridge: post ${String(plan.announce.full.id)} went into group ${String(mapping.destGroupId)} without its file. ${without}`);
 
   const messageId = await archiveOwnSend(deps, sent, text, footLines, lines.lang, {
     channelKey,
@@ -498,6 +526,9 @@ async function tickOneMapping(
         sharedMsgId: post.sharedMsgId,
       }),
       messageId,
+      ...(post.id === plan.announce.full.id
+        ? { sentContent: sent.content, fileNote: without }
+        : { fileNote: whyWithoutFile('summarized', waiting.find((p) => p.id === post.id)?.mediaState ?? 'none', null) }),
     });
   }
 
@@ -657,7 +688,7 @@ export async function propagateForPost(
         remainderLine: (n) => lines.remainderLine(channelName, n),
       },
     );
-    await port.updateText(mapping.destGroupId, fwd.sentItemId, text);
+    await port.updateText(mapping.destGroupId, fwd.sentItemId, text, await sentContentOf(deps.db, fwd.mappingId, fwd.sentItemId));
     await rewriteAnnouncement(deps.db, mapping.destGroupId, fwd.sentItemId, text, footLines);
     await recordBridgeForward(deps.db, {
       mappingId: fwd.mappingId,

@@ -543,7 +543,7 @@ function waitingList(v: ChannelView, c: RowContext): SafeHtml | '' {
   if (v.waiting.length === 0) return '';
   return html`<div class="ch-b" id="${channelRowId(v.row.groupId)}-waiting" data-waiting-list>
     <h3 class="ch-bh"><span>Posts that wait</span></h3>
-    <p class="ch-bp">When several go in at one turn they are one announcement: the newest in full, up to four older ones as one line each, and the rest counted.</p>
+    <p class="ch-bp">A post waits until its file is here. Where posts go in at once, each goes in by itself. Where they have a rhythm, several at one turn are one announcement: the newest in full with its file, up to four older ones as one line each, and the rest counted.</p>
     ${v.waiting.map(
       ({ post: p, when, now }) => html`<div class="rw" id="waiting-${String(p.id)}" data-waiting="${String(p.id)}">
         <div class="rl rl-wide">

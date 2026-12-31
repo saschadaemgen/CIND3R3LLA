@@ -63,10 +63,12 @@ export class FileReceiver {
   /**
    * Issues the receive-file command and resolves once the file finishes
    * downloading. `storeEncrypted: false` keeps the on-disk file readable so it
-   * can be moved into the media store and later served.
+   * can be moved into the media store and later served. `atLeastMs` gives a large file more time
+   * than the setting does, never less.
    */
-  async receive(file: CapturedFile): Promise<ReceivedFile> {
+  async receive(file: CapturedFile, atLeastMs = 0): Promise<ReceivedFile> {
     const { fileId, fileName } = file;
+    const timeoutMs = Math.max(this.getTimeoutMs(), atLeastMs);
 
     // Already receiving this file — attach to the in-flight receipt.
     const existing = this.pending.get(fileId);
@@ -87,10 +89,10 @@ export class FileReceiver {
       this.reject(
         fileId,
         new Error(
-          `file receive timed out after ${this.getTimeoutMs()}ms (${fileName}, id=${fileId})`,
+          `file receive timed out after ${timeoutMs}ms (${fileName}, id=${fileId})`,
         ),
       );
-    }, this.getTimeoutMs());
+    }, timeoutMs);
     if (typeof entry.timer.unref === 'function') entry.timer.unref();
 
     try {

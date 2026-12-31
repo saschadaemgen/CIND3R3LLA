@@ -102,7 +102,7 @@ const QUALITIES = [72, 64, 56, 48, 40];
  * inside the message, so it must fit the same envelope. Hence the same descent, and hence a
  * bridged image that blew it produced `largeMsg` and lost its picture entirely.
  */
-export async function buildCoverPreview(source: Buffer): Promise<string | null> {
+export async function buildCoverPreview(source: Buffer, maxChars = MAX_DATA_URI_CHARS): Promise<string | null> {
   for (const px of SIZES) {
     for (const quality of QUALITIES) {
       const buf = await openPicture(source)
@@ -111,7 +111,7 @@ export async function buildCoverPreview(source: Buffer): Promise<string | null> 
         .jpeg({ quality })
         .toBuffer();
       const uri = `data:image/jpg;base64,${buf.toString('base64')}`;
-      if (uri.length <= MAX_DATA_URI_CHARS) return uri;
+      if (uri.length <= maxChars) return uri;
     }
   }
   // No fallback to the smallest attempt, unlike the avatar: an oversized preview is what

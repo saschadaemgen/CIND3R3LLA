@@ -11,6 +11,8 @@ import type { Queryable } from '../../db/pool.js';
 import { channelKeyFor, type BridgeOrigin } from './origin.js';
 import { ensureChannelPublication } from './publication.js';
 import type { PendingPost, PostResolution } from './cadence.js';
+import type { PostMedia } from '../../bot/parse.js';
+import type { SentContent } from '../../bot/bridge-port.js';
 
 export interface BridgeChannel {
   botProfileId: number;
@@ -63,6 +65,7 @@ export interface BridgePostRow extends PendingPost {
   mediaSize: number | null;
   mediaState: BridgeMediaState;
   mediaError: string | null;
+  media: PostMedia;
 }
 
 export type ForwardKind = 'featured' | 'summarized' | 'edit' | 'withdrawal';
@@ -77,6 +80,20 @@ export interface BridgeForward {
   sentSharedMsgId: string | null;
   origin: BridgeOrigin;
   messageId: number | null;
+  /** Why the post's file is not with it. Null: it is, or there was none. */
+  fileNote: string | null;
+}
+
+/**
+ * Why a post went into a group without its file, in words for the operator. Null when it had none or
+ * it went along. Asked when it is sent, and again by the log for what was sent before 114.
+ */
+export function whyWithoutFile(kind: ForwardKind, media: BridgeMediaState, error: string | null): string | null {
+  if (media === 'none' || (kind !== 'featured' && kind !== 'summarized')) return null;
+  if (kind === 'summarized') return 'It was one line of a list of several posts, and a list carries the file of its newest post only.';
+  if (media === 'too-large') return `The file is larger than the limit: ${error ?? ''}`;
+  if (media === 'failed') return `The file could not be fetched: ${error ?? ''}`;
+  return null;
 }
 
 export type SuppressionReason = 'aged-out' | 'dismissed' | 'loop-refused' | 'left-out';
@@ -543,6 +560,19 @@ interface PostRow {
   media_size: string | number | null;
   media_state: string;
   media_error: string | null;
+  media_kind: string | null;
+  media_preview: string | null;
+  media_seconds: number | null;
+}
+
+/** How a post's file is shown. A post from before migration 114 tells it by the kind of its file. */
+function mediaOf(r: PostRow): PostMedia {
+  const mime = r.media_mime ?? '';
+  return {
+    kind: (r.media_kind as PostMedia['kind'] | null) ?? (mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : 'file'),
+    preview: r.media_preview,
+    seconds: r.media_seconds,
+  };
 }
 
 function mapPost(r: PostRow): BridgePostRow {
@@ -565,6 +595,7 @@ function mapPost(r: PostRow): BridgePostRow {
     mediaSize: r.media_size === null ? null : Number(r.media_size),
     mediaState: r.media_state as BridgeMediaState,
     mediaError: r.media_error,
+    media: mediaOf(r),
   };
 }
 
@@ -577,6 +608,7 @@ export interface NewBridgePost {
   /** The core's parsed runs of the text, for the archive's own row of the post. */
   formatted?: unknown;
   postedAt: Date;
+  media?: PostMedia | undefined;
 }
 
 /**
@@ -592,8 +624,9 @@ export async function insertBridgePost(
 ): Promise<{ id: number; created: boolean }> {
   const inserted = await db.query<{ id: string }>(
     `INSERT INTO cinderella_bridge_posts
-       (bot_profile_id, source_group_id, shared_msg_id, item_id, text_body, posted_at, formatted)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+       (bot_profile_id, source_group_id, shared_msg_id, item_id, text_body, posted_at, formatted,
+        media_kind, media_preview, media_seconds)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)
      ON CONFLICT ON CONSTRAINT cinderella_bridge_posts_item_unique DO NOTHING
      RETURNING id`,
     [
@@ -604,6 +637,9 @@ export async function insertBridgePost(
       p.text,
       p.postedAt,
       p.formatted ? JSON.stringify(p.formatted) : null,
+      p.media?.kind ?? null,
+      p.media?.preview ?? null,
+      p.media?.seconds ?? null,
     ],
   );
   if (inserted.rows[0] !== undefined) return { id: Number(inserted.rows[0].id), created: true };
@@ -777,12 +813,14 @@ export async function recordBridgeForward(
     sentSharedMsgId: string | null;
     origin: BridgeOrigin;
     messageId: number | null;
+    sentContent?: SentContent | undefined;
+    fileNote?: string | null | undefined;
   },
 ): Promise<number> {
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO cinderella_bridge_forwards
-       (mapping_id, post_id, kind, sent_item_id, sent_shared_msg_id, origin, message_id)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+       (mapping_id, post_id, kind, sent_item_id, sent_shared_msg_id, origin, message_id, sent_content, file_note)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8::jsonb, $9)
      RETURNING id`,
     [
       f.mappingId,
@@ -792,6 +830,8 @@ export async function recordBridgeForward(
       f.sentSharedMsgId,
       JSON.stringify(f.origin),
       f.messageId,
+      f.sentContent ? JSON.stringify(f.sentContent) : null,
+      f.fileNote ?? null,
     ],
   );
   return Number(rows[0]?.id);
@@ -807,6 +847,7 @@ interface ForwardRow {
   sent_shared_msg_id: string | null;
   origin: unknown;
   message_id: string | number | null;
+  file_note: string | null;
 }
 
 function mapForward(r: ForwardRow): BridgeForward {
@@ -820,7 +861,45 @@ function mapForward(r: ForwardRow): BridgeForward {
     sentSharedMsgId: r.sent_shared_msg_id,
     origin: (typeof r.origin === 'string' ? JSON.parse(r.origin) : r.origin) as BridgeOrigin,
     messageId: r.message_id === null ? null : Number(r.message_id),
+    fileNote: r.file_note,
   };
+}
+
+/**
+ * What one sent message holds beside its words, for an edit. A message from before migration 114 is
+ * asked of the archive, which kept it as the core made it. The file belongs to the post that stood
+ * in full; once that one was withdrawn from the channel, its picture goes with its words.
+ */
+export async function sentContentOf(db: Queryable, mappingId: number, sentItemId: number): Promise<SentContent> {
+  const { rows } = await db.query<{ content: unknown; withdrawn: boolean }>(
+    `SELECT COALESCE(f.sent_content, m.raw_json #> '{chatItem,content,msgContent}') AS content,
+            p.deleted_at IS NOT NULL AS withdrawn
+       FROM cinderella_bridge_forwards f
+       JOIN cinderella_bridge_posts p ON p.id = f.post_id
+       LEFT JOIN messages m ON m.id = f.message_id
+      WHERE f.mapping_id = $1 AND f.sent_item_id = $2 AND f.kind = 'featured'
+      ORDER BY f.id LIMIT 1`,
+    [mappingId, sentItemId],
+  );
+  const c = rows[0]?.content as { type?: unknown; image?: unknown; duration?: unknown } | null | undefined;
+  const image = typeof c?.image === 'string' ? c.image : '';
+  const duration = typeof c?.duration === 'number' ? c.duration : 0;
+  if (!c || rows[0]?.withdrawn) return { type: 'text' };
+  if (c.type === 'image') return { type: 'image', image };
+  if (c.type === 'video') return { type: 'video', image, duration };
+  if (c.type === 'voice') return { type: 'voice', duration };
+  return { type: c.type === 'file' ? 'file' : 'text' };
+}
+
+/** A file whose fetching a stop of the program cut off never comes: said, and the post goes on. */
+export async function endCutOffFetches(db: Queryable, botProfileId: number): Promise<number> {
+  const { rowCount } = await db.query(
+    `UPDATE cinderella_bridge_posts
+        SET media_state = 'failed', media_error = 'the program was stopped while the file was on its way'
+      WHERE bot_profile_id = $1 AND media_state = 'pending'`,
+    [botProfileId],
+  );
+  return rowCount ?? 0;
 }
 
 /**
@@ -904,7 +983,7 @@ export interface ForwardLogFilter {
 export async function bridgeForwardLog(
   db: Queryable,
   filter: ForwardLogFilter = {},
-): Promise<(BridgeForward & { destGroupId: number; postText: string })[]> {
+): Promise<(BridgeForward & { destGroupId: number; postText: string; media: BridgeMediaState; mediaError: string | null })[]> {
   const conds: string[] = [];
   const params: unknown[] = [];
   const add = (cond: string, value: unknown): void => {
@@ -916,8 +995,8 @@ export async function bridgeForwardLog(
   if (filter.since !== undefined) add(`f.sent_at >= ?`, filter.since);
   if (filter.until !== undefined) add(`f.sent_at <= ?`, filter.until);
   params.push(Math.min(filter.limit ?? 100, 500));
-  const { rows } = await db.query<ForwardRow & { dest_group_id: string | number; post_text: string }>(
-    `SELECT f.*, m.dest_group_id, p.text_body AS post_text
+  const { rows } = await db.query<ForwardRow & { dest_group_id: string | number; post_text: string; media_state: string; media_error: string | null }>(
+    `SELECT f.*, m.dest_group_id, p.text_body AS post_text, p.media_state, p.media_error
        FROM cinderella_bridge_forwards f
        JOIN cinderella_bridge_mappings m ON m.id = f.mapping_id
        JOIN cinderella_bridge_posts p ON p.id = f.post_id
@@ -930,6 +1009,8 @@ export async function bridgeForwardLog(
     ...mapForward(r),
     destGroupId: Number(r.dest_group_id),
     postText: r.post_text,
+    media: r.media_state as BridgeMediaState,
+    mediaError: r.media_error,
   }));
 }
 

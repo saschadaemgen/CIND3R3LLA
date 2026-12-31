@@ -271,6 +271,14 @@ export function planTick(
 
   // Newest gets the featured slot; the rest ride oldest-first so a busy channel
   // cannot starve its older posts out of ever being shown.
+  //
+  // At once is one post after the other, the oldest first (CCB-S6-072). Several pictures chosen
+  // together arrive as several posts in one second, and a list of them would carry one picture and
+  // leave the others behind. The caller asks again until nothing is waiting.
+  if (mapping.intervalMinutes === AT_ONCE) {
+    const oldest = fresh.reduce((a, b) => (b.postedAt.getTime() < a.postedAt.getTime() || (b.postedAt.getTime() === a.postedAt.getTime() && b.id < a.id) ? b : a));
+    return { due, announce: { full: oldest, summarized: [], remainder: 0 }, resolutions };
+  }
   const byNewest = [...fresh].sort((a, b) => b.postedAt.getTime() - a.postedAt.getTime());
   const full = byNewest[0] as PendingPost;
   const rest = byNewest.slice(1).sort((a, b) => a.postedAt.getTime() - b.postedAt.getTime());

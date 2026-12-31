@@ -45,7 +45,8 @@ export const CHANNEL_BRIDGE_DEFAULTS: Readonly<ChannelBridgeSettings> = Object.f
   // 25 MiB: covers images, documents and short clips, and caps the cost of a
   // busy channel at a number an operator can reason about. Settable on the
   // bridge page, because the right bound is a property of the host's disk.
-  maxFileBytes: 25 * 1024 * 1024,
+  // 100 MB since CCB-S6-072: a minute of video from a phone is 60 to 90, and 25 left those behind.
+  maxFileBytes: 100 * 1024 * 1024,
   mediaRetentionEnabled: false,
   mediaRetentionDays: 30,
 });

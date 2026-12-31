@@ -297,6 +297,27 @@ function quotedRef(quote: T.CIQuote | undefined): Pick<CapturedMessage, 'quoted'
  * One parser accepting both would need every downstream consumer to re-check
  * which world it is in; two parsers make the wrong world unrepresentable.
  */
+/** A file as a chat shows it: the still in the message and how long it plays. */
+export interface PostMedia {
+  kind: 'image' | 'video' | 'voice' | 'file';
+  preview: string | null;
+  seconds: number | null;
+}
+
+function postMediaOf(content: T.MsgContent, hasFile: boolean): PostMedia | undefined {
+  if (!hasFile) return undefined;
+  switch (content.type) {
+    case 'image':
+      return { kind: 'image', preview: content.image || null, seconds: null };
+    case 'video':
+      return { kind: 'video', preview: content.image || null, seconds: content.duration };
+    case 'voice':
+      return { kind: 'voice', preview: null, seconds: content.duration };
+    default:
+      return { kind: 'file', preview: null, seconds: null };
+  }
+}
+
 export interface ChannelPost {
   groupId: number;
   channelName: string;
@@ -307,6 +328,8 @@ export interface ChannelPost {
   /** The text's formatting as the core parsed it, opaque here (CCB-S6-038). Null for plain text. */
   formatted?: unknown;
   file: CapturedFile | undefined;
+  /** How the channel shows the file (CCB-S6-072). Undefined for words alone. */
+  media?: PostMedia | undefined;
   /** True when the reporting core marks the group as relay-mediated. */
   isChannelGroup: boolean;
   /** The link this profile joined through, when the core retained it. */
@@ -337,6 +360,7 @@ export function parseChannelPost(aChatItem: T.AChatItem): ChannelPost | null {
     text: msgContent.text ?? '',
     formatted: chatItem.formattedText ?? null,
     file: buildCapturedFile(chatItem.file),
+    media: postMediaOf(msgContent, chatItem.file !== undefined),
     // Both signals the installed types carry; either one makes it a channel.
     // First-ever reader of these fields in this codebase (D-105 noted: new
     // surface, covered by verify:bridge rather than assumed covered).

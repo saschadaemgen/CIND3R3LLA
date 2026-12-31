@@ -36,6 +36,7 @@ import {
   intakeChannelPost,
   type BridgeDeps,
 } from './service.js';
+import { endCutOffFetches } from './store.js';
 import { enqueueBridgePropagation } from '../../queue/jobs/bridge.js';
 
 export interface BridgeIntakeHost {
@@ -68,6 +69,11 @@ const MIME_BY_EXT: Record<string, string> = {
   '.webp': 'image/webp',
   '.gif': 'image/gif',
   '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.m4a': 'audio/mp4',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
   '.pdf': 'application/pdf',
 };
 
@@ -92,7 +98,8 @@ export function bridgeMediaStore(
   size: number;
 }> {
   return async (botProfileId, postId, file) => {
-    const received = await fileReceiver.receive(file);
+    // A large file gets the time it needs: five minutes, and one more for every 6 MB.
+    const received = await fileReceiver.receive(file, 5 * 60_000 + (file.fileSize / 100_000) * 1000);
     const dir = join(bridgeMediaRoot, String(botProfileId));
     await mkdir(dir, { recursive: true });
     const dest = join(dir, `${String(postId)}-${sanitizeFileName(received.fileName)}`);
@@ -115,6 +122,10 @@ export function registerBridgeIntake(
   botProfileId: number,
   deps: () => BridgeDeps,
 ): void {
+  void endCutOffFetches(deps().db, botProfileId)
+    .then((n) => n > 0 && log.warn(`bridge: ${String(n)} channel file(s) were on their way when the program stopped and are not fetched again.`))
+    .catch((err: unknown) => log.error(`bridge: cut-off files could not be marked: ${err instanceof Error ? err.message : String(err)}`));
+
   host.chat.on('newChatItems', async ({ chatItems }) => {
     for (const item of chatItems) {
       const post = parseChannelPost(item);

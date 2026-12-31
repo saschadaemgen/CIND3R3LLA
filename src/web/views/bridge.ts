@@ -74,6 +74,8 @@ import { resolveSelectedBot, type SelectedBot } from '../selected-bot.js';
 import { switchOnStep, switchReturnTo } from './plugins.js';
 import {
   bridgeForwardLog,
+  whyWithoutFile,
+  type BridgeMediaState,
   deleteBridgeMapping,
   dismissBridgePost,
   getBridgeMapping,
@@ -193,6 +195,13 @@ const KIND_WORDS: Record<ForwardKind, string> = {
   edit: 'corrected',
   withdrawal: 'taken back',
 };
+
+/** A post that went out without its file says so, and why. */
+function withoutFile(f: { kind: ForwardKind; fileNote: string | null; media: BridgeMediaState; mediaError: string | null }): SafeHtml | '' {
+  const why = f.fileNote ?? whyWithoutFile(f.kind, f.media, f.mediaError);
+  if (why === null) return '';
+  return html`<div data-without-file>${tag(why.startsWith('It arrived as') ? 'as a file to download' : 'without its file', 'warn')} <span class="mut">${why}</span></div>`;
+}
 
 /** Why a post ended without ever being announced. */
 const REASON_WORDS: Record<SuppressionReason, string> = {
@@ -736,7 +745,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
                     v.faces.group([f.destGroupId], names.get(f.destGroupId) ?? '?', true),
                     names.get(f.destGroupId) ?? v.withId(f.destGroupId),
                   )}</td>
-                  <td>${truncate(f.postText, 100)}</td>
+                  <td>${truncate(f.postText, 100)}${withoutFile(f)}</td>
                 </tr>`,
               ),
               760,
@@ -844,7 +853,7 @@ export function registerBridge(app: FastifyInstance, ctx: ViewContext): void {
       advanced: [
         row({
           label: 'Largest file fetched',
-          hint: `Now ${fmtBytes(settings.maxFileBytes)}. A post with a larger file is brought over as text alone, and the list of waiting posts says that its file was left out.`,
+          hint: `Now ${fmtBytes(settings.maxFileBytes)}. A post with a larger file is brought over as text alone, and the log says so with the reason.`,
           control: field.number('maxFileBytes', settings.maxFileBytes, {
             min: 65536,
             max: 1073741824,
