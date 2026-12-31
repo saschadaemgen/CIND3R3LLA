@@ -194,6 +194,9 @@ export class MultiProfileRuntime {
    */
   readonly ownership = new GroupOwnership();
 
+  /** Groups of profiles that are not hosted, and whose they are, as {@link lookAtItems} found them. */
+  private readonly holderOf = new Map<number, number>();
+
   /** Settled when the machine reaches `ready`, or rejected when it stops first. */
   private readyResolve: (() => void) | undefined;
   private readyReject: ((err: Error) => void) | undefined;
@@ -925,8 +928,11 @@ export class MultiProfileRuntime {
 
   /**
    * What the core holds under these numbers in one group (CCB-S6-072). Each is one local read, so a
-   * long list never keeps anything else from its turn. A group the core no longer has took its
-   * messages with it, and only the core's own word for that counts, asked as every hosted bot.
+   * long list never keeps anything else from its turn.
+   *
+   * A group none of the hosted bots has may be one of a bot that no longer runs: its profile and
+   * everything it heard are still in the core. So the core is asked as EVERY profile it knows, and a
+   * message is gone only when each of them says so.
    */
   async lookAtItems(
     groupId: number,
@@ -935,7 +941,12 @@ export class MultiProfileRuntime {
     const chat = this.requireChat();
     const out = new Map<number, InCore>();
     const owner = this.ownership.owner(groupId);
-    const ask = owner === undefined ? this.hosted.map((p) => p.simplexUserId) : [owner];
+    const first = this.hosted[0]?.simplexUserId;
+    if (owner === undefined && first === undefined) throw new UnknownGroupOwnerError(groupId);
+    const ask =
+      owner !== undefined
+        ? [owner]
+        : (await this.scheduler.run(first as number, 'listUsers', () => chat.apiListUsers())).map((u) => u.user.userId);
     for (const { itemId, sharedMsgId } of items) {
       const answers: InCore[] = [];
       for (const user of ask) {
@@ -944,12 +955,17 @@ export class MultiProfileRuntime {
             chat.apiGetChatItemInfo(T.ChatType.Group, groupId, itemId),
           );
           answers.push(info.chatItem.chatItem.meta.itemSharedMsgId === sharedMsgId ? 'same' : 'other');
+          this.holderOf.set(groupId, user);
         } catch (err) {
           const why = storeErrorOf(err);
           answers.push(why === 'chatItemNotFound' || why === 'groupNotFound' ? 'gone' : 'unknown');
         }
       }
-      out.set(itemId, answers.length > 0 && answers.every((a) => a === answers[0]) ? (answers[0] as InCore) : 'unknown');
+      out.set(
+        itemId,
+        answers.find((a) => a === 'same' || a === 'other') ??
+          (answers.length > 0 && answers.every((a) => a === 'gone') ? 'gone' : 'unknown'),
+      );
     }
     return out;
   }
@@ -957,7 +973,9 @@ export class MultiProfileRuntime {
   /** Delete these in the core and nowhere else, and say which it took. */
   async eraseItems(groupId: number, itemIds: readonly number[]): Promise<Set<number>> {
     const chat = this.requireChat();
-    const deletions = await this.runForGroup(groupId, 'eraseItems', () =>
+    const owner = this.ownership.owner(groupId) ?? this.holderOf.get(groupId);
+    if (owner === undefined) throw new UnknownGroupOwnerError(groupId);
+    const deletions = await this.scheduler.run(owner, `eraseItems:g${String(groupId)}`, () =>
       chat.apiDeleteChatItems(T.ChatType.Group, groupId, [...itemIds], T.CIDeleteMode.Internal),
     );
     return new Set(deletions.filter((d) => d.toChatItem === undefined).map((d) => d.deletedChatItem.chatItem.meta.itemId));
