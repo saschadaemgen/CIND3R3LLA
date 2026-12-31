@@ -208,6 +208,7 @@ import { behindAName, wearsNameOf, whoSpeaks, wornNameWords, type InTheRoom } fr
 import { recordSelfClaim } from './self-claim-log.js';
 import { claudeNotice, dataNote, isClaudeLine, stillHere } from './claude/words.js';
 import { whileAnswering, type OutsideModel, type SaidToHer } from './claude/said-to-her.js';
+import { wholeMarksOf } from '../members/name-marks.js';
 import { neverSpokenOf, openingOf, toPromptHistory, trimHistory, type HistoryEntry } from './history.js';
 import { markersFromTemplates, stripProtectedLines } from './protected-text.js';
 import {
@@ -1396,6 +1397,7 @@ export class InteractionEngine {
       who: `${String(this.deps.botProfileId ?? 0)}:${String(msg.groupId)}:${msg.senderMemberId}`,
       ids: [msg.senderMemberId],
       names: async () => [msg.senderDisplayName, ...(await outside.names(msg.groupId))],
+      marks: () => outside.marks?.() ?? Promise.resolve(new Set<string>()),
       told: () =>
         (told ??= outside.told(msg.groupId, () => {
           // Not without the page: what it is about has to be readable for whoever is told.
@@ -5331,6 +5333,12 @@ export class InteractionEngine {
       );
       const asked = fold(named.subject).trim();
       if (rows.some((row) => fold(row.name ?? '').trim() === asked)) return null;
+      // And somebody whose messages were emptied: their name is a fingerprint by now (CCB-S6-072).
+      const marked = await this.deps.db.query(
+        'SELECT 1 FROM messages WHERE group_id = $1 AND sender_name_marks && $2::text[] LIMIT 1',
+        [msg.groupId, wholeMarksOf(named.subject)],
+      );
+      if (marked.rows.length > 0) return null;
     } catch (error) {
       log.warn(
         `Interaction: could not check a name against the room (${error instanceof Error ? error.message : String(error)}); treating it as a thing.`,

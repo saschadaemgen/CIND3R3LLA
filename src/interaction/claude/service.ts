@@ -25,6 +25,7 @@ import { askClaude, NotAnsweredError, NoUsableAnswerError, type Answered, type F
 import { effortFor } from './effort.js';
 import { forOutside, replyRequest, sortRequest, testRequest, type Effort, type Outgoing } from './outgoing.js';
 import { saidToHer, type SaidToHer } from './said-to-her.js';
+import { namesIn, textsIn } from '../../members/name-marks.js';
 
 const KEY = 'claude-thinker';
 const REPLY_MS = 45_000;
@@ -273,7 +274,7 @@ export class ClaudeThinker {
   }
 
   /** Whose message this is, that the group was told, and that this member has answers left. */
-  private async open(counts: boolean): Promise<{ who: SaidToHer; names: readonly string[]; toldAt: number }> {
+  private async open(counts: boolean): Promise<{ who: SaidToHer; namesFor: (request: unknown) => string[]; toldAt: number }> {
     if (!this.active()) throw new NotAskedError('off');
     const who = saidToHer();
     if (who === null) throw new NotAskedError('not-said-to-her');
@@ -291,19 +292,22 @@ export class ClaudeThinker {
       if (this.asked.size > 5000) this.asked.clear();
       this.asked.set(who.who, hour);
     }
-    return { who, names: await who.names(), toldAt };
+    const names = await who.names();
+    const marks = (await who.marks?.()) ?? new Set<string>();
+    // A name that is only a fingerprint here is found in the very words that are about to leave.
+    return { who, namesFor: (request) => [...names, ...namesIn(textsIn(request), marks)], toldAt };
   }
 
   /** Writes one answer. What it gives is judged by the same gates as every other answer. */
   async writer(request: AiReplyRequest): Promise<ReplyWriter> {
-    const { who, names, toldAt } = await this.open(true);
+    const { who, namesFor, toldAt } = await this.open(true);
     const model = this.writes();
     const effort = effortFor(request, this.stored.effort);
     const maxChars = lengthFor(request);
     return {
       prepare: (r) => ({ ...forRoom(forOutside(r, toldAt), roomOf(model)), ...(maxChars === undefined ? {} : { maxChars }) }),
       write: async (r, maxChars) => {
-        const { outgoing, hidden } = replyRequest(r, maxChars, { model, effort, names, ids: who.ids, form: this.deps.form });
+        const { outgoing, hidden } = replyRequest(r, maxChars, { model, effort, names: namesFor(r), ids: who.ids, form: this.deps.form });
         const { text } = await this.call(outgoing, 'reply', REPLY_MS);
         let given: Record<string, unknown>;
         try {
@@ -331,8 +335,8 @@ export class ClaudeThinker {
       rulesFirst: true,
       feels: true,
       sort: async (question) => {
-        const { who, names } = await this.open(false);
-        const { outgoing, hidden } = sortRequest(question, { model: this.stored.sortModel, effort: 'low', names, ids: who.ids });
+        const { who, namesFor } = await this.open(false);
+        const { outgoing, hidden } = sortRequest(question, { model: this.stored.sortModel, effort: 'low', names: namesFor(question), ids: who.ids });
         const { text } = await this.call(outgoing, 'sort', SORT_MS);
         // A slot can hold a piece of the message, and in it a name.
         const back = JSON.parse(text, (_key, value: unknown) => (typeof value === 'string' ? (hidden.restore(value) ?? value) : value)) as unknown;

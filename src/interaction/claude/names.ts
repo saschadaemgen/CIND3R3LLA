@@ -14,7 +14,7 @@ export interface Hidden {
 }
 
 /** Letters as they sound: 𝓑𝓸𝓫 and BÓB are bob. The second list says where each one stood. */
-function folded(text: string): { letters: string; at: number[] } {
+export function folded(text: string): { letters: string; at: number[] } {
   let letters = '';
   const at: number[] = [];
   let i = 0;
@@ -31,7 +31,7 @@ function folded(text: string): { letters: string; at: number[] } {
 }
 
 /** Words that are part of many names and no name by themselves. */
-const NO_NAME = new Set(
+export const NO_NAME: ReadonlySet<string> = new Set(
   ('the der die das ein eine and und von van de la le el of mr mrs dr sir captain master big little old new dark black white red blue green ' +
     'king queen lord lady ghost wolf cat dog moon star night light fire ice bot admin user member mitglied anonymous guest gast test ' +
     'simplex simple chat group team crypto bitcoin privacy news free open real just only not you she her his with from').split(' '),

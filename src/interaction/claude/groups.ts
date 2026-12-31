@@ -4,6 +4,7 @@
 
 import type { Queryable } from '../../db/pool.js';
 import { log } from '../../log.js';
+import { allNameMarks } from '../../members/name-marks.js';
 import type { OutsideModel } from './said-to-her.js';
 
 const NAMES_FOR_MS = 60_000;
@@ -21,6 +22,7 @@ export function outsideModelFor(
   const now = o.now ?? ((): number => Date.now());
   const telling = new Map<number, Promise<number | null>>();
   const known = new Map<number, { at: number; names: string[] }>();
+  let marked: { at: number; marks: ReadonlySet<string> } | null = null;
 
   const tell = async (groupId: number, say: () => Promise<boolean>): Promise<number | null> => {
     const { rows } = await db.query<{ told_at: string | Date }>(
@@ -49,6 +51,11 @@ export function outsideModelFor(
       const mine = tell(groupId, say).finally(() => telling.delete(groupId));
       telling.set(groupId, mine);
       return mine;
+    },
+    marks: async () => {
+      if (marked !== null && now() - marked.at < NAMES_FOR_MS) return marked.marks;
+      marked = { at: now(), marks: await allNameMarks(db) };
+      return marked.marks;
     },
     names: async (groupId) => {
       const had = known.get(groupId);

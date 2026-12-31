@@ -17,6 +17,8 @@ export interface SaidToHer {
   who: string;
   /** Every name of a member that is known here. They are taken out of whatever is sent. */
   names: () => Promise<readonly string[]>;
+  /** Fingerprints of names that are not readable here any more. What fits one is taken out as well. */
+  marks?: () => Promise<ReadonlySet<string>>;
   /** Ids that may stand in a text by accident. Taken out as well. */
   ids: readonly string[];
   /**
@@ -32,6 +34,8 @@ export interface SaidToHer {
 export interface OutsideModel {
   /** Names of members that are known here, apart from the one who wrote. */
   names: (groupId: number) => Promise<readonly string[]>;
+  /** Fingerprints of the names of members whose messages were emptied. */
+  marks?: () => Promise<ReadonlySet<string>>;
   /** Since when this group knows of it. `say` sends the notice where it does not yet. */
   told: (groupId: number, say: () => Promise<boolean>) => Promise<number | null>;
 }
