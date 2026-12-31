@@ -4,6 +4,7 @@
  * later as it would, and nobody is ever reached.
  */
 
+import { setCoreTidyPort } from '../../src/bot/core-delete.js';
 import { setBridgeSendPort } from '../../src/bot/bridge-port.js';
 import { setEnforcementHandle } from '../../src/bot/enforcement.js';
 import { setMusicSendPort } from '../../src/bot/music-port.js';
@@ -43,6 +44,7 @@ export async function playCore(db: Queryable, plugins: PluginService, botIds: { 
     const link = g.link === undefined ? undefined : `${g.link}-full`;
     return {
       groupId: g.id, localDisplayName: g.name, createdAt: new Date(Date.now() - 86_400_000).toISOString(), useRelays: g.channel,
+      fullGroupPreferences: { timedMessages: g === groups.find((x) => !x.channel) ? { enable: 'on', ttl: 90 * 86_400 } : { enable: 'off' } },
       groupProfile: { displayName: g.name, ...(g.channel ? { publicGroup: { groupType: 'channel', ...(g.link ? { groupLink: g.link } : {}) } } : {}) },
       membership: { memberStatus: g.status, memberRole: g.role, memberId: `sample-self-${String(g.user)}`, memberProfile: { displayName: bots.find((b) => b.simplexUserId === g.user)?.displayName, peerType: 'bot' } },
       ...(link ? { viaGroupLinkUri: link } : {}),
@@ -171,6 +173,11 @@ export async function playCore(db: Queryable, plugins: PluginService, botIds: { 
   };
   setRoomRefresher(rooms);
   setGroupSizeSource({ listGroups, listMembers } as never);
+  setCoreTidyPort({
+    look: async (_group, items) => { await wait(400); return new Map(items.map((i) => [i.itemId, 'same' as const])); },
+    erase: (_group, items) => Promise.resolve(new Set(items)),
+    limitPrivateChats: () => Promise.resolve({ set: 4, failed: 0 }),
+  });
   setBridgeSendPort({ sendText: send, sendFile: (id: number, _f: string, caption: string) => send(id, caption), updateText: () => wait(100), deleteBroadcast: () => wait(100) } as never);
   setMusicSendPort({ sendText: send, sendVideo: (id: number, _f: string, caption: string) => send(id, caption), sendVoice: (id: number) => send(id, '') } as never);
   await rooms();

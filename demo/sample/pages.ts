@@ -41,7 +41,7 @@ export const PAGES: Record<string, string[]> = {
   '/publishing/archive/recorded': ['Publish her replies'],
   '/publishing/streams': ['Harbour stream'],
   '/publishing/announcements': ['Harbour News'],
-  '/publishing/retention': ['CIND3R3LLA'],
+  '/publishing/retention': ['disappear after', '90 days'],
   '/publishing/retention/channel-media': ['Files kept in all 3'],
   '/publishing/retention/backups': ['14'],
   '/publishing/media-safety': ['Paper Boats'],

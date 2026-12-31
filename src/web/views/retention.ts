@@ -18,20 +18,21 @@
  *
  * ── BOTH COPIES, ON ONE PAGE ─────────────────────────────────────────────────
  *
- * There are two databases holding everything said in his rooms: the archive's Postgres,
- * and the SimpleX core's own SQLite beside it. A page that swept one and said nothing
- * about the other would be a page that let him believe the promise was kept. So the core
- * control is here, on the same page, showing what the core is set to RIGHT NOW by asking
- * it rather than by remembering what we last sent.
+ * There are two databases holding what is said in the rooms: the archive's, and SimpleX's own
+ * beside it. What is emptied in the first is deleted in the second (CCB-S6-072), and the page
+ * says when, how many, what was left and why, and what else still holds it for a while. SimpleX's
+ * own time limit is not offered: it takes public posts with the rest. Where one is on, it is shown
+ * with what it does and a way to switch it off.
  */
 
 import type { FastifyInstance } from 'fastify';
 import type { ViewContext } from '../server.js';
-import { html, page, raw } from '../html.js';
-import { asks } from '../panel/ask.js';
+import { html, page, type SafeHtml } from '../html.js';
+import { readFaces, withFace } from '../panel/faces.js';
 import { actionForm, field, fmtDate, notice, pageHead, row, section, statusTile, statusTiles, table, tag } from './ui.js';
 import {
   DEFAULT_RETENTION,
+  PRIVATE_DAYS,
   RETENTION_MAX_HOURS,
   RETENTION_MIN_HOURS,
   cutoffFor,
@@ -43,8 +44,11 @@ import {
   sweepableCount,
   tombstoneCount,
 } from '../../archive/retention.js';
+import { lastCoreTidy, waitingInCore } from '../../archive/core-tidy.js';
+import { coreTidyPending, enqueueCoreTidy } from '../../queue/jobs/core-tidy.js';
 import {
   readCoreRetention,
+  readGroupTimers,
   runtimeAdminAvailable,
   setCoreRetention,
 } from '../../bot/runtime/admin-actions.js';
@@ -52,28 +56,15 @@ import { writeAudit } from '../../db/audit.js';
 import { log } from '../../log.js';
 import { failureText } from '../failure.js';
 
-/**
- * The core's own vocabulary, from `ciTTL` in `Commands.hs` (D-209).
- *
- * Not our own scale of numbers: these are the five values the core itself names, so the
- * operator's choice maps exactly onto what SimpleX understands, and there is no arithmetic
- * between the label and the command.
- */
-const CORE_TTL_CHOICES: { seconds: number; label: string }[] = [
-  { seconds: 0, label: 'For ever (no expiry)' },
-  { seconds: 86_400, label: 'One day' },
-  { seconds: 7 * 86_400, label: 'One week' },
-  { seconds: 30 * 86_400, label: 'One month' },
-  { seconds: 365 * 86_400, label: 'One year' },
-];
-
-function describeCoreTtl(seconds: number): string {
-  const match = CORE_TTL_CHOICES.find((c) => c.seconds === seconds);
-  if (match) return match.label;
-  // A value we did not offer is a value somebody set elsewhere. Say the number rather than
-  // rounding it to the nearest thing on our list, which would misreport the core's state.
-  return `${String(seconds)} seconds`;
+/** A length of time as people say it. SimpleX counts in seconds. */
+function inWords(seconds: number): string {
+  const units: [number, string][] = [[86_400, 'day'], [3_600, 'hour'], [60, 'minute'], [1, 'second']];
+  const [size, name] = units.find(([u]) => seconds % u === 0 && seconds >= u) ?? [1, 'second'];
+  const n = seconds / size;
+  return `${String(n)} ${name}${n === 1 ? '' : 's'}`;
 }
+
+const PRIVATE_LABELS: Record<number, string> = { 0: 'For ever', 7: 'One week', 30: 'One month', 90: 'Three months' };
 
 /** The bounds the operator may pick, in the units he thinks in. */
 const BOUND_CHOICES: { hours: number; label: string }[] = [
@@ -98,7 +89,7 @@ const RETENTION = '/publishing/retention';
 export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): void {
   const { db } = ctx;
 
-  app.get<{ Querystring: { saved?: string; error?: string; swept?: string } }>(
+  app.get<{ Querystring: { saved?: string; started?: string; error?: string; swept?: string } }>(
     RETENTION,
     async (req, reply) => {
       const csrf = req.session?.csrfToken ?? '';
@@ -108,7 +99,10 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
       const tombstones = await tombstoneCount(db);
       const lastSwept = await lastSweptAt(db);
       const nextRun = nextMidnight(new Date());
+      const { waiting: inSimplex, kept } = await waitingInCore(db);
       const running = runtimeAdminAvailable();
+      const timers = running ? await readGroupTimers() : { timers: [], failed: [] };
+      const faces = await readFaces(db);
       const core = running
         ? await readCoreRetention()
         : { ok: [], failed: [] as { displayName: string; error: string }[] };
@@ -121,6 +115,13 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
         scope: 'all',
         body: html`<div class="cb pb-prose">
           <p class="pb-say">The content is gone. The fact that a message existed is not.</p>
+          ${settings.core && inSimplex === 0
+            ? html`<p>That holds for the archive and for SimpleX's own copy on this machine. Backups keep it for a while, see the end of this page.</p>`
+            : html`<p data-core-missing>
+                ${tag('not yet everywhere', 'warn')} That holds for the archive. ${settings.core
+                  ? html`SimpleX may still hold ${String(inSimplex)} of these messages; they are deleted there the next night.`
+                  : html`SimpleX keeps a copy of its own until <a class="tb" href="#core">Delete emptied messages in SimpleX</a> is switched on.`}
+              </p>`}
           <p>
             A removed message keeps its outline: which room, which member id, the name shown at that time,
             when, and what kind of thing it was. It keeps nothing it said: no text, no link, no picture, and
@@ -202,86 +203,132 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
         ],
       });
 
-      const coreSelected = core.ok[0]?.seconds;
+      const pending = await coreTidyPending(db);
+      const last = await lastCoreTidy(db);
+      const limited = core.ok.filter((c) => c.seconds !== 0);
+      const button = (what: 'count' | 'delete'): SafeHtml =>
+        actionForm({
+          action: '/retention/core/now',
+          csrf,
+          fields: { what },
+          label: what === 'count' ? 'Look now' : 'Delete them now',
+          ...(what === 'count'
+            ? {}
+            : {
+                tone: 'danger' as const,
+                confirm: {
+                  ask: 'Delete the emptied messages in SimpleX now? Only on this machine. This cannot be undone.',
+                  yes: 'Yes, delete them',
+                  done: 'Started',
+                },
+              }),
+        });
       const coreSection = section({
-        title: "The chat core's own copy",
+        title: "SimpleX's own copy",
         id: 'core',
-        purpose: html`SimpleX, the chat program she runs on, keeps its own full copy of every room on this
-          machine, and by default for ever. It also keeps the text of messages members have
-          <strong>deleted</strong>: a delete older than 78 hours is refused outright, and a normal delete marks
-          the item and does not empty it. Removing from the archive and leaving this would keep the promise in
-          one database and break it in the one beside it.`,
+        purpose:
+          'SimpleX, the chat program she runs on, keeps a database of its own on this machine. With the switch on, what is emptied here is deleted there as well, message by message, with its earlier versions and its reactions. Only on this machine: nothing is sent to a group, and no phone changes.',
         scope: 'all',
+        form: { action: '/retention/core', csrf },
         rows: [
           row({
-            label: 'The chat core keeps messages for',
-            id: 'core-keeps',
-            hint: html`One answer for the whole machine, not one per bot.
-              <strong>This takes effect immediately, not just from now on.</strong> A shorter time makes the
-              core delete everything already older than it, at once, for every bot on this host. There is no
-              undo and no export first.`,
-            ...(running
-              ? {
-                  control: html`<form method="post" action="/retention/core" class="pb-inline">
-                    <input type="hidden" name="_csrf" value="${csrf}" />
-                    <span class="fw"
-                      ><select name="seconds" class="fd" aria-label="The chat core keeps messages for">
-                        ${CORE_TTL_CHOICES.map(
-                          (c) =>
-                            html`<option value="${String(c.seconds)}" ${coreSelected === c.seconds ? raw('selected') : ''}>
-                              ${c.label}
-                            </option>`,
-                        )}
-                      </select></span
-                    >
-                    <button
-                      type="submit"
-                      class="bt b3"
-                      ${asks({
-                        ask: 'Apply this to every bot? Everything in the chat core that is already older is deleted at once.',
-                        yes: 'Yes, apply it',
-                        done: 'Applied',
-                      })}
-                    >
-                      Apply to every bot
-                    </button>
-                  </form>`,
-                  free: true,
-                }
-              : {
-                  blocked:
-                    'She is not running, so the chat core cannot be asked what it keeps. Start her to see and change this.',
-                }),
+            label: 'Delete emptied messages in SimpleX',
+            id: 'core-delete',
+            hint: 'Once a night, right after the emptying. Her answers that were emptied with them go too. What is public, waits for an answer, was reported, was decided on or is held as evidence is never among them.',
+            control: field.toggle('core', settings.core, { value: 'yes', def: DEFAULT_RETENTION.core }),
+          }),
+          row({
+            label: 'SimpleX keeps private chats with her for',
+            id: 'core-private',
+            hint: 'Chats of one person with her, and no others: not a group, not a channel, and not what a member writes to the admins inside a group. A shorter time takes effect the next night, and what is older is then gone for good.',
+            control: field.select(
+              'privateDays',
+              String(settings.privateDays),
+              PRIVATE_DAYS.map((d): [string, string] => [String(d), PRIVATE_LABELS[d] ?? `${String(d)} days`]),
+              { def: String(DEFAULT_RETENTION.privateDays) },
+            ),
           }),
         ],
-        body: running
-          ? table(
-              ['Bot', 'Its core keeps messages for', ''],
-              [
-                ...core.ok.map(
-                  (c) => html`<tr>
-                    <td class="pb-strong">${c.displayName}</td>
-                    <td>${describeCoreTtl(c.seconds)}</td>
-                    <td class="mut">${c.seconds === 0 ? 'keeps everything' : 'deletes what is older'}</td>
-                  </tr>`,
-                ),
-                ...core.failed.map(
-                  (f) => html`<tr>
-                    <td class="pb-strong">${f.displayName}</td>
-                    <td>${tag('could not be read', 'warn')}</td>
-                    <td class="mut">${f.error}</td>
-                  </tr>`,
-                ),
-              ],
-              480,
-            )
-          : html``,
+        body: html`<div class="cb pb-prose" data-core-state>
+          ${pending ? html`<p>${tag('at work', 'on')} She is looking through SimpleX. Load this page again in a moment.</p>` : ''}
+          <p>
+            ${inSimplex === 0
+              ? 'No emptied message is left to be looked for in SimpleX.'
+              : html`<strong>${String(inSimplex)}</strong> emptied message${inSimplex === 1 ? '' : 's'} may still be in SimpleX.`}
+            ${kept > 0 ? html` ${String(kept)} more stay there, because they were reported, decided on, are held or wait for an answer.` : ''}
+          </p>
+          ${last === null
+            ? ''
+            : html`<p class="mut">
+                Last time, ${fmtDate(last.at)}:
+                ${last.messages === 'leave'
+                  ? 'only the private chats.'
+                  : `${String(last.looked)} looked for, ${String(last.found)} found, ${last.messages === 'count' ? 'none deleted because it was only a look' : `${String(last.deleted)} deleted`}.`}
+                ${last.otherMessage > 0 ? ` ${String(last.otherMessage)} left alone: SimpleX has another message under that number.` : ''}
+                ${last.refused > 0 ? ` ${String(last.refused)} not deleted: SimpleX refused or did not answer.` : ''}
+                ${last.privateChats > 0 ? ` ${String(last.privateChats)} private chats have their limit.` : ''}
+              </p>`}
+        </div>`,
+      });
+      const coreNow = section({
+        title: 'Look, or delete, now',
+        id: 'core-now',
+        purpose: 'The same as at night, at once. Looking changes nothing.',
+        scope: 'all',
+        rows: [
+          row({ label: 'How many are still there', id: 'core-look', hint: 'Asks SimpleX about each emptied message.', ...(running ? { control: button('count'), free: true } : { blocked: 'She is not running, so SimpleX cannot be asked.' }) }),
+          row({ label: 'Delete them in SimpleX', id: 'core-now-delete', hint: 'Whether the switch above is on or off.', ...(running ? { control: button('delete'), free: true } : { blocked: 'She is not running, so nothing can be deleted there.' }) }),
+          ...limited.map((c) =>
+            row({
+              label: `${c.displayName}: a time limit of SimpleX itself is on (${inWords(c.seconds)})`,
+              hint: 'It deletes every message older than that, the public ones as well. After that no reaction to them is counted, and a moderator who deletes one does not reach the stream. Switch it off: the emptied messages are deleted above, and only those.',
+              control: actionForm({ action: '/retention/core/limit-off', csrf, label: 'Switch it off' }),
+              free: true,
+            }),
+          ),
+          ...core.failed.map((f) => row({ label: `${f.displayName}: SimpleX did not say whether it has a time limit`, hint: 'Load the page again. If it stays, the server log has the reason.', control: tag('could not be read', 'warn'), free: true })),
+        ],
+      });
+      const holds = section({
+        title: 'What still holds it for a while',
+        id: 'holds',
+        purpose: 'Where emptied content can still be after a night.',
+        scope: 'all',
+        body: html`<div class="cb pb-prose">
+          <p>
+            <strong>The backups.</strong> One is made every night, encrypted, and up to 14 are kept. Content that was
+            emptied is still in the older ones until they have been replaced.
+          </p>
+          <p>
+            <strong>Answers that quote it.</strong> SimpleX keeps the quoted words with the message that quotes them.
+            They go when that message goes.
+          </p>
+        </div>`,
+      });
+      const timed = section({
+        title: 'Groups with disappearing messages',
+        id: 'timers',
+        purpose:
+          'Set by the owner of the group in SimpleX. When the time is up, the message goes from every phone and from SimpleX on this machine. What is public stays in the stream until its author withdraws it, with its files and the reactions it had.',
+        scope: 'all',
+        body: !running
+          ? html`<div class="cb mut">She is not running, so SimpleX cannot be asked.</div>`
+          : timers.timers.length === 0
+            ? html`<div class="cb mut">${timers.failed.length > 0 ? 'SimpleX did not answer. Load the page again.' : 'None of her groups has them switched on.'}</div>`
+            : html`${table(
+                ['Group', 'Messages disappear after'],
+                timers.timers.map((t) => html`<tr><td class="pb-strong">${withFace(faces.group([t.groupId], t.name, true), t.name)}</td><td>${inWords(t.seconds)}</td></tr>`),
+                420,
+              )}
+              <div class="cb mut">Once the time is up, new reactions to a public post are no longer counted, because SimpleX no longer has the message.</div>`,
       });
 
       const said = req.query.error
         ? notice('warn', 'That did not work', req.query.error)
         : req.query.swept
           ? notice('ok', `${req.query.swept} message(s) now hold no content.`)
+          : req.query.started
+            ? notice('ok', 'Started. The numbers below change in a moment.')
           : req.query.saved
             ? notice('ok', 'Saved')
             : '';
@@ -291,7 +338,7 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
         title: 'Retention',
         active: 'publishing:retention',
         csrfToken: csrf,
-        body: html`${pageHead('publishing:retention', { tab: 'messages' })}${said}${what}${tiles}${automatic}${now}${coreSection}`,
+        body: html`${pageHead('publishing:retention', { tab: 'messages' })}${said}${what}${tiles}${automatic}${now}${coreSection}${coreNow}${timed}${holds}`,
       });
     },
   );
@@ -302,6 +349,7 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
     const hours = Number.parseInt(bodyStr(req.body, 'hours'), 10);
     const enabled = bodyStr(req.body, 'enabled') === 'yes';
     const saved = await saveRetentionSettings(db, {
+      ...(await getRetentionSettings(db)),
       enabled,
       hours: Number.isFinite(hours) ? hours : DEFAULT_RETENTION.hours,
     });
@@ -337,13 +385,28 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
   });
 
   app.post<{ Body: Record<string, unknown> }>('/retention/core', async (req, reply) => {
-    const seconds = Number.parseInt(bodyStr(req.body, 'seconds'), 10);
-    if (!Number.isFinite(seconds) || seconds < 0) {
-      return reply.redirect(`${RETENTION}?error=Pick+a+time+first.`);
-    }
-    const result = await setCoreRetention(seconds);
+    const saved = await saveRetentionSettings(db, {
+      ...(await getRetentionSettings(db)),
+      core: bodyStr(req.body, 'core') === 'yes',
+      privateDays: Number.parseInt(bodyStr(req.body, 'privateDays'), 10) || 0,
+    });
     await writeAudit(db, req.session?.username ?? 'unknown', 'retention.core', 'simplex', {
-      seconds,
+      core: saved.core,
+      privateDays: saved.privateDays,
+    });
+    return reply.redirect(`${RETENTION}?saved=1`);
+  });
+
+  app.post<{ Body: Record<string, unknown> }>('/retention/core/now', async (req, reply) => {
+    const what = bodyStr(req.body, 'what') === 'delete' ? 'delete' : 'count';
+    await enqueueCoreTidy(db, what);
+    await writeAudit(db, req.session?.username ?? 'unknown', `retention.core.${what}`, 'simplex', {});
+    return reply.redirect(`${RETENTION}?started=1#core`);
+  });
+
+  app.post('/retention/core/limit-off', async (req, reply) => {
+    const result = await setCoreRetention(0);
+    await writeAudit(db, req.session?.username ?? 'unknown', 'retention.core.limit-off', 'simplex', {
       applied: result.applied,
       failed: result.failed.map((f) => f.displayName),
     });

@@ -128,6 +128,7 @@ export const unlink = soon(unlinkSync);
 export const rm = soon(rmSync);
 export const rename = soon(renameSync);
 export const copyFile = soon(copyFileSync);
+export const link = copyFile;
 export const access = soon((p: unknown) => void statSync(p));
 export const chmod = async (): Promise<void> => undefined;
 export const realpath = soon((p: unknown) => (statSync(p), clean(p)));
