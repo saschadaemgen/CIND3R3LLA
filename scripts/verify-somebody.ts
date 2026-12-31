@@ -385,6 +385,11 @@ async function main(): Promise<void> {
     check('the owner is "member A (owner)", in the law and in the talk', (whole.match(/member [A-Z] \(owner\)/g) ?? []).length === 2 && new Set(whole.match(/member [A-Z] \(owner\)/g)).size === 1, whole.match(/member [A-Z] \(\w+\)/g));
     const system = outgoing.body['system'] as { text: string }[];
     check('nothing about one message stands in the cached part', !/member [A-Z] \(owner\)|wished for a style\. It|can be answered with a reaction/.test(system[0]?.text ?? '') && /can be answered with a reaction/.test(system[1]?.text ?? ''));
+    const first = (more: Partial<AiReplyRequest>, most: number): string => {
+      const o = replyRequest({ ...request, ...more }, most, { model: 'claude-opus-5-6', effort: 'low', names: ['Ottilie', 'Fenwick'], ids: [] }).outgoing;
+      return (o.body['system'] as { text: string }[])[0]?.text ?? '';
+    };
+    check('the cached part is the same to the byte, whoever asks what, and however long the answer may be', first({}, 380) === first({ memberMessage: 'Why is that?', whoSpeaks: 'Fenwick (member)', mood: undefined, inTrouble: true, sworeJustNow: true, occasions: new Set(['always', 'argued-with']), now: { at: new Date(), timeZone: 'UTC' } }, 912));
     every('CONTROL: no law about a message counts as always the same', ['people.who-speaks', 'people.another-ones-name', 'mood.voice', 'mood.wish', 'mood.only-colour', 'mood.changed', 'talk.reaction', 'talk.trouble-now', 'talk.swore-just-now'], (id) => rules.some((x) => x.id === id && !staysTheSame(x)));
     every('and those on her voice do', ['voice.examples', 'talk.length', 'talk.tease-things', 'people.roles', 'origin.text'], (id) => rules.some((x) => x.id === id && staysTheSame(x)));
   }

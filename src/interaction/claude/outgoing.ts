@@ -48,11 +48,12 @@ const ABOUT_THE_BOT: ReadonlySet<PromptRuleCondition> = new Set([
 ]);
 /**
  * An allow-list, because the names are not taken out of this part: a placeholder nobody thought of could
- * hold a member's words.
+ * hold a member's words. Not `maxChars`: since CCB-S6-070 it depends on the question, and one figure that
+ * changes makes the cache worth nothing.
  */
 const SAME_FOR_EVERYBODY: ReadonlySet<string> = new Set([
   'name', 'label', 'archiveUrl', 'projectUrl', 'abilities', 'cannot', 'nicknames', 'baseCharacter', 'origin', 'voiceExamples', 'dialAxes',
-  'fence', 'historyFence', 'knowledgeFence', 'repliedToFence', 'maxChars',
+  'fence', 'historyFence', 'knowledgeFence', 'repliedToFence',
 ]);
 
 export function staysTheSame(rule: PromptRule): boolean {
