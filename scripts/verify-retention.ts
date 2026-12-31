@@ -523,10 +523,8 @@ async function main(): Promise<void> {
     /setChatItemTTL[\s\S]{0,600}this\.scheduler\.run/.test(coreSrc),
   );
   check(
-    'the immediate-expiry warning is on the page the operator presses',
-    (await readFile('src/web/views/retention.ts', 'utf8')).includes(
-      'This takes effect immediately, not just from now on.',
-    ),
+    'and the page can only take a limit of SimpleX off, never set one (CCB-S6-072)',
+    (await readFile('src/web/views/retention.ts', 'utf8')).match(/setCoreRetention\([^)]*\)/g)?.join() === 'setCoreRetention(0)',
   );
 
   /* ── 10. the page, operated ──────────────────────────────────────────────── */

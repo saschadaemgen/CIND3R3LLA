@@ -150,6 +150,7 @@
     "calibrate:knowledge-floor": "tsx scripts/calibrate-knowledge-floor.ts",
     "calibrate:knowledge-relevance": "tsx scripts/calibrate-knowledge-relevance.ts",
     "verify:cheap-queries": "tsx scripts/verify-cheap-queries.ts",
+    "verify:emptied": "tsx scripts/verify-emptied.ts",
     "verify:retention": "tsx scripts/verify-retention.ts",
     "verify:attribution": "tsx scripts/verify-attribution.ts",
     "verify:honesty-gates": "tsx scripts/verify-honesty-gates.ts",
