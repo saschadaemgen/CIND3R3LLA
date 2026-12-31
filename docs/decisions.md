@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 345 decisions</strong> — newest first. Highest allocated: <strong>D-346</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 346 decisions</strong> — newest first. Highest allocated: <strong>D-347</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-347 | The terms have a version, and one word of the member's moves them to the next | IMPLEMENTED |
 | D-346 | A fingerprint in the place of a name | IMPLEMENTED |
 | D-345 | What the archive empties, SimpleX deletes | IMPLEMENTED |
 | D-344 | A public post outlives the timer of its group | IMPLEMENTED |
@@ -373,6 +374,29 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-347 - The terms have a version, and one word of the member's moves them to the next
+
+**Status: IMPLEMENTED** (CCB-S6-071, migration 117, `src/db/terms.ts`, `src/consent/terms.ts`).
+
+- **Every consent says for which version of the terms it was given.** Everybody who agreed before there were versions has the 1. The text of a version is kept as it was asked.
+- **New terms pause whoever agreed to older ones.** What is public stays, and nothing new of theirs goes public: no post, no old post changed now, no reaction, no new profile picture, no name in an answer of hers.
+  The pause is worked out from the two versions and stored nowhere, like the rest of publication (D-003).
+- **`/republish` is the consent itself**, or the same in plain words. No question and no yes: the announcement was the question. The start, the approval, picture and reactions stay as they were. What was
+  written in between stays private for good, which is why the end of a pause is stored.
+- **Only the member's own message does it.** One function writes it, the engine is its one caller, and it takes the sender of the message. The panel has no button and no route for it, also not for the operator's
+  own profiles. A forwarded word, an edited message, a word from before the change and the word inside a sentence are none.
+- **What counts in words is a list of complete sentences.** "I agree" counts as a reply to a message of hers that names the word, and nowhere else. Where it is not certain she changes nothing and names the word. No
+  model is asked.
+- **A yes counts for the terms its question was about.** A question from before the change is asked again. A request that waits from before cannot be approved any more, because approving it would publish something on
+  terms that are over; the member asks again.
+- **A consent that forgets its version gets the oldest one**, so a mistake pauses somebody and publishes nobody.
+- **Two clocks.** What reached her after the change is judged by the clock of the server, what was written before the word by the member's.
+- **She announces it once in each group**, written down with the version, marked as begun before it is sent, and looked for in the chat after a restart. Where the chat cannot tell, she says nothing and the panel says
+  that. Where a group has not been told about Claude yet and the text does so, it is that notice as well (D-337). A text that names Claude while Claude is off is refused.
+- **Bringing back hidden posts works as before.** It shows what was public and leaves the pause as it is.
+
 ---
 
 ### D-346 - A fingerprint in the place of a name

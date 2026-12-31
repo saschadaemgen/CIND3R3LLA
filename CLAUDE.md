@@ -25,7 +25,8 @@ here for five seasons; every other reference in the tree says SimpleGo).
 **Nothing a member posts appears on the public archive unless that member opted
 in** — by sending `/publish` or asking her in plain language, and saying yes when she asks
 back (CCB-S6-056: one question for both, naming name, picture and reactions; consent is
-always first-person). This is the product's legal backbone. Publication is _derived_
+always first-person). When the terms change, whoever agreed to older ones is paused until they
+say `/republish` themselves (CCB-S6-071, D-347): one word, and nobody can say it for them. This is the product's legal backbone. Publication is _derived_
 (never a stale flag) from the `consent` table, `sent_at` (forward-only from
 opt-in), `deleted`/`group_deleted`, `moderation_state`, and the `consent_gaps` a
 hide/restore cycle leaves behind — see the `message_publish_state` /
@@ -813,6 +814,7 @@ a promise kept in one database and broken in the one beside it is not a promise.
   "not told" is a rule of its own because a prompt that is silent about where she runs is the
   state production was in when she invented a machine. Plus `grounding.answer-or-say-so`, and
   `identity.model` reworded under a guard on its shipped text).
+  · 117 the terms have a version, and whoever agreed to older ones is paused (D-347)
   · 116 a fingerprint in the place of a name (D-346) · 115 what SimpleX was seen not to hold any more (D-345) · 114 how a channel post is shown, what was sent, and why a file stayed behind (D-343)
   · 113 nobody is remembered yet, and seven laws without an effect are off (D-338)
   · 112 she becomes somebody: room for a character, the way she talks, moods, who speaks, and a history of her own texts (D-338 to D-341)
@@ -829,7 +831,8 @@ a promise kept in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **116**, a fingerprint in the place of a name (D-346), so the next is 117;
+  (the highest on disk is currently **117**, the terms have a version (D-347), so the next is 118;
+  116, a fingerprint in the place of a name (D-346);
   112, she becomes somebody (D-338);
   111, Claude answers for her (D-334);
   110, whose word and what hurts (D-332);
@@ -1125,6 +1128,10 @@ carries `data-of`, or it stays when its post is withdrawn. A change of the list 
 using it. Its `dock` and `large` parts (CCB-S6-054, D-317) compare the centre of the opening in her bubble with the portrait's
 and hold the channel pictures and fans to their sizes. Its `signs` part (CCB-S6-060) gives bubbles of one word one to eight reactions. Its `scene` part (CCB-S6-055) samples her exchange every 50 ms while it
 changes and is red on the code before,
+`verify:new-terms` (CCB-S6-071, D-347): new terms pause whoever agreed to older ones, in every public view, until the member's own `/republish`; everything that must NOT count as the word; two changes
+in a row; the announcement once in each group, stopped in the middle; the page. No model, twenty seconds. **`agreeToTerms` has one caller, the engine, and a second one turns this red. Whatever reads a consent to
+decide about something new asks `consent_now` and its `paused_from`, never `consent` alone. A yes is recorded with the version its question was about (`termsVersion`), and one that forgets it is paused. A check
+that publishes terms runs on the real clock.**
 `verify:whole-question` (CCB-S6-056, D-320): every way of agreeing in every state, with and without approval, what is asked and
 what is public after it, the one private notice, the Legal pages section, and every public route for its links; about ten seconds.
 **A check joins the commands to the engine with `consentCommandsFor`, as production does, and

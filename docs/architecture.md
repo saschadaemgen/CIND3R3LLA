@@ -153,6 +153,7 @@ Configuration is env-driven (`config.ts`), from a git-ignored `.env` in developm
 - **019** `bot_onboarding` — bot onboarding (parallel local-AI work).
 - **020** `revocation_holds` — revocation hide/delete plus evidence holds, including the BEFORE DELETE hold trigger.
 - **021** `consent_gaps` — a restore never publishes what was said while hidden.
+- **117** `consent_terms`, `consent_pauses`, `consent_now` — whoever agreed to older terms is paused until their own word (CCB-S6-071, D-347).
 - **022** `quarantine_withholds` — a hash match or an escalation is served to nobody.
 
 Each migration is applied once, inside a transaction, by `db/migrate.ts`. **Three numbers
@@ -5186,6 +5187,21 @@ that stand in a public stream.
 - **A slow search** is told of by `sayWhatTakesSoLong`, two seconds after it began, with a line of the text `lookingUp`.
 - **The card**: `card-room.ts`, asked from `ModelWatch.tick`, read by `web/panel/attention.ts`.
 - **Checks.** `verify:plain-talk` offline; `verify:talk-live`, `measure:talk-series` and `measure:talk-laws` with the real model.
+
+## New terms, and one word to stay published (CCB-S6-071, D-347)
+
+- **Migration 117.** `consent_terms` (one row a version), `consent.terms_version`, `publication_requests.terms_version`, `consent_pauses` (pauses that ended), `messages.edited_at` (set by a trigger when a text
+  changes) and the view `consent_now`, a consent with `paused_from`. `message_publish_state` and `published_messages` read that view. Every reader of a consent that decides about something new asks there.
+- **`db/terms.ts`**: `agreeToTerms` is the member's word, one statement for pause, journal and consent. `publishTerms` writes a version and what each group is told, in the caller's transaction. `claimTermsHint` gives
+  the one line under the next answer, once for each version.
+- **`consent/terms.ts`** holds every sentence and `saysAboutTerms`, which knows a clear, a bare and an unclear one. Pure.
+- **The way of the word**: `/republish` goes through `parseConsentCommand` and the command handler, plain words through `takeTheWord` in the engine, before anything is sorted. Both end in `republish`. Somebody who
+  is not published gets `askToPublish`.
+- **`consent/terms-announce.ts`** works through `consent_terms_announcements` with the notices, every 15 seconds and at once after publishing. `bot/terms-port.ts` sends and finds. `outsideModelFor` asks it before
+  it would tell a group about Claude by itself.
+- **`consent/terms-plan.ts`** says which groups: where somebody published has written, through the bot that records the room.
+- **Panel**: Publishing, New terms (`web/views/terms.ts`, `POST /terms/publish`).
+- **Check**: `verify:new-terms`.
 
 ## What SimpleX holds, and what it is told to delete (CCB-S6-072, D-343 to D-346)
 

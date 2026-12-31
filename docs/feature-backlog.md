@@ -2363,6 +2363,13 @@ has the same problem in the other direction (it suggests video channels).
 - **The words of the occasions, the truth and the disputed questions are German and English**, some more for the truth. In another language every law goes along.
 - **Not seen:** the answers in a real group over several days.
 
+### After CCB-S6-071 (new terms, one word)
+
+- **Not seen:** the announcement in a real group, and a member writing `/republish` in a real app.
+- **A member who asked before the change and still waits** is told nothing by herself. The operator sees it at the request and can say it in the reason for a refusal.
+- **There is no export of a member's data** in the program. The version stands in the tables such an export would read, and the list of a member's data names it.
+- **A group with published members in which no bot is any more** cannot be told. The page names it.
+
 ### After CCB-S6-072 (what is emptied is gone everywhere)
 
 - **The conversation of a member with the admins inside a group** is kept by SimpleX without a limit. A time for it needs a decision.

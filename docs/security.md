@@ -2250,3 +2250,13 @@ installation in which an operator entered a key, tested it, set a budget, confir
 - **`SECURE_INSTALLATION=true`** is read from the environment only. Then a key left in the database is not even read, every step of the panel is refused, and no request is made. A value
   that is neither yes nor no stops the start. It is about models: web search and crypto prices ask outside services too and have switches of their own.
 - **A copy of the database** holds the encrypted key; without `SESSION_SECRET` it is worth nothing.
+
+## New terms (CCB-S6-071, D-347)
+
+- **Nobody can agree for a member.** `agreeToTerms` has one caller, the engine, and takes the sender of a message. `verify:new-terms` fails when another file calls it. An administrator of the panel can publish new
+  terms, which only takes things out of what goes public, and can move nobody to them.
+- **What does not count as the word**: a forwarded one, one that arrives as an edit, one written before the new terms were there, one inside a sentence, a web result or a document. Only the text of the member's
+  own message is read, and only a complete sentence on a fixed list counts.
+- **It fails closed.** A consent that names no version has the oldest. A pause that cannot be read is no reason to publish: the view decides, and it needs no program to run.
+- **What is kept**: the version and time of each agreement in `consent` and `consent_actions`, and when a pause began and ended. No text of a member. Without a time limit, like the record of consent itself.
+- **What a member withdraws goes at once, also while paused.**
