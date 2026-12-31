@@ -20,6 +20,7 @@
  *   npx tsx scripts/verify-visitor.ts
  */
 
+import './lib/made-up-secret.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { readFileSync } from 'node:fs';

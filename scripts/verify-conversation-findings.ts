@@ -7,6 +7,7 @@
  *   npx tsx scripts/verify-conversation-findings.ts
  */
 
+import './lib/made-up-secret.js';
 import { recordOptIn, recordOptOut } from '../src/db/consent.js';
 import { preApproveConsents } from './lib/pre-approved.js';
 import { readFileSync } from 'node:fs';

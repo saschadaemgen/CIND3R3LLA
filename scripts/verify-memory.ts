@@ -22,6 +22,7 @@
  *   npx tsx scripts/verify-memory.ts
  */
 
+import './lib/made-up-secret.js';
 import { roomOf } from '../src/interaction/model-traits.js';
 import { PGlite } from '@electric-sql/pglite';
 import { preApproveConsents } from './lib/pre-approved.js';

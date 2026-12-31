@@ -9,6 +9,7 @@
  *   npx tsx scripts/verify-plain-talk.ts [truth|language|ways|filters|laws|world|card]
  */
 
+import './lib/made-up-secret.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { T } from '@simplex-chat/types';

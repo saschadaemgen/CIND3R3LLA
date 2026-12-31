@@ -29,6 +29,7 @@ import { claimFromMemory } from '../src/interaction/confidence.js';
 import { namedThing } from '../src/interaction/named-thing.js';
 import { stripProtectedLines } from '../src/interaction/protected-text.js';
 import { setLogLevel } from '../src/log.js';
+import { markEmptiedNames } from '../src/members/name-marks.js';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = ''): void {
@@ -213,6 +214,11 @@ async function main(): Promise<void> {
   check('a member of the room is not sent to a search engine', r.searched.length === 0 && r.memory === 1, JSON.stringify(r));
   r = await ask('Cinderella, who is Bob?', { says: 'Somebody who says hello.', model: 'LOOKUP' });
   check('  not even when the model calls it a web search', r.searched.length === 0 && r.memory === 1, JSON.stringify(r));
+  await db.query("UPDATE messages SET content_swept_at = now(), text_body = NULL, raw_json = '{}'::jsonb WHERE sender_member_id = 'member-b'");
+  process.env['SESSION_SECRET'] ??= 'a-made-up-secret-for-this-check-only-0123456789';
+  await markEmptiedNames(db);
+  r = await ask('Cinderella, who was Bob?', { says: 'Somebody who says hello.' });
+  check('  nor one whose name is only a fingerprint here (CCB-S6-072)', r.searched.length === 0, JSON.stringify(r));
   r = await ask('Cinderella, look up who Bob is', { says: 'x', model: 'LOOKUP' });
   check('CONTROL: told outright to look somebody up, she does', r.searched.length === 1, JSON.stringify(r));
   r = await ask('Cinderella, who was Alan Turing?', { says: STORY });

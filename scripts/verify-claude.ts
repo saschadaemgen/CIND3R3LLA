@@ -40,6 +40,7 @@ import { DEFAULT_PERSONALITY } from '../src/interaction/personality.js';
 import { resolveIntent } from '../src/interaction/resolver.js';
 import { DEFAULT_INTERACTION, normalizeInteraction, type InteractionSettings } from '../src/interaction/settings.js';
 import { setLogLevel } from '../src/log.js';
+import { markEmptiedNames } from '../src/members/name-marks.js';
 import { seededPromptRules } from './seeded-rules.js';
 
 process.env['SESSION_SECRET'] ??= 'a-made-up-secret-for-this-check-only-0123456789';
@@ -270,6 +271,14 @@ async function leaves(): Promise<void> {
   await r.say('Cinderella, who was that just now?', { name: 'Fenwick' });
   const later = anthropic.calls.map((c) => c.raw).join('\n');
   check('  also right after a line break, and of somebody who wrote for the first time a moment ago', !/fenwick|ottilie|sigismund|walburga/i.test(later) && later.includes('I am new here'), later.match(/.{40}(?:fenwick|ottilie|sigismund|walburga).{20}/i)?.[0]);
+  // Somebody whose messages were emptied: the name stands nowhere here any more (CCB-S6-072).
+  await r.overheard('Theobald Quist', 'words');
+  await db.query("UPDATE messages SET content_swept_at = now(), text_body = NULL, links_text = NULL, search_body = NULL WHERE sender_display_name = 'Theobald Quist'");
+  await markEmptiedNames(db);
+  clock.at += 120_000;
+  await r.say('Cinderella, was it THEOBALD QUIST who said it, or Quists brother, or theobald alone?', { name: 'Fenwick' });
+  const marked = anthropic.calls.map((c) => c.raw).join('\n');
+  check('NEVER a name that is only a fingerprint here, however it is written', !/theobald|quist/i.test(marked) && marked.includes('who said it'), marked.match(/.{40}(?:theobald|quist).{20}/i)?.[0]);
   check('NEVER an id of a member', !all.includes('m-Fenwick') && !all.includes('m-Ottilie'));
 
   const quotedId = r.last();

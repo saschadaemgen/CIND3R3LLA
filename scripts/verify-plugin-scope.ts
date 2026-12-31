@@ -27,6 +27,7 @@
  *   npx tsx scripts/verify-plugin-scope.ts
  */
 
+import './lib/made-up-secret.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { T } from '@simplex-chat/types';

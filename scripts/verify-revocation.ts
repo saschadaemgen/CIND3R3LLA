@@ -17,6 +17,7 @@
  *   npx tsx scripts/verify-revocation.ts
  */
 
+import './lib/made-up-secret.js';
 import { mkdir, writeFile, readdir, stat } from 'node:fs/promises';
 import { preApproveConsents } from './lib/pre-approved.js';
 import { join } from 'node:path';

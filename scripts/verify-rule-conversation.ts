@@ -10,6 +10,7 @@
  *   npx tsx scripts/verify-rule-conversation.ts
  */
 
+import './lib/made-up-secret.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { loadMigrationFiles } from '../src/db/migrate.js';

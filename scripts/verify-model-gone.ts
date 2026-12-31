@@ -18,6 +18,7 @@
  * member, panel, search and echo have to be red.
  */
 
+import './lib/made-up-secret.js';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { PGlite } from '@electric-sql/pglite';

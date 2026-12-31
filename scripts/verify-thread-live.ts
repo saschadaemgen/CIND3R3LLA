@@ -14,6 +14,7 @@
  * READ THE ANSWERS. The count is a pattern's opinion. Needs Ollama; not in the offline set.
  */
 
+import './lib/made-up-secret.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { T } from '@simplex-chat/types';

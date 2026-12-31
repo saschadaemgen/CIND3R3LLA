@@ -11,6 +11,7 @@
  *   npx tsx scripts/verify-small-print.ts
  */
 
+import './lib/made-up-secret.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { ADA, DEMO, buildStage } from './lib/full-view-stage.js';

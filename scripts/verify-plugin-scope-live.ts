@@ -23,6 +23,7 @@
  *   npm run verify:plugin-scope-live      (needs Ollama on 127.0.0.1:11434)
  */
 
+import './lib/made-up-secret.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { T } from '@simplex-chat/types';

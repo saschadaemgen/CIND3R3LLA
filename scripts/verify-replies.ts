@@ -16,6 +16,7 @@
  *   npx tsx scripts/verify-replies.ts          both languages; "en" or "de" behind it for one
  */
 
+import './lib/made-up-secret.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { T } from '@simplex-chat/types';

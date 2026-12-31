@@ -173,6 +173,7 @@
     "measure:rule-references": "tsx scripts/rule-references.ts",
     "verify:lookup-announcement": "tsx scripts/verify-lookup-announcement.ts",
     "verify:lookup-announcement-live": "tsx scripts/verify-lookup-announcement-live.ts",
+    "verify:name-marks": "tsx scripts/verify-name-marks.ts",
     "verify:named-thing": "tsx scripts/verify-named-thing.ts",
     "verify:replies": "tsx scripts/verify-replies.ts",
     "verify:thread": "tsx scripts/verify-thread.ts",

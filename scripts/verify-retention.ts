@@ -22,6 +22,7 @@
  *   npx tsx scripts/verify-retention.ts
  */
 
+import './lib/made-up-secret.js';
 import { PGlite } from '@electric-sql/pglite';
 import { preApproveConsents } from './lib/pre-approved.js';
 import { vector } from '@electric-sql/pglite-pgvector';
@@ -382,7 +383,7 @@ async function main(): Promise<void> {
 
   console.log('\n5. The content is gone; the fact that a message existed is not');
   const { rows: tomb } = await db.query<Record<string, unknown>>(
-    `SELECT text_body, links_text, raw_json::text AS raw, sender_display_name, media_path,
+    `SELECT text_body, links_text, raw_json::text AS raw, sender_display_name, sender_name_marks, media_path,
             media_mime, video_title, group_id, group_msg_id, sender_member_id,
             sent_at::text AS sent_at, type::text AS type
        FROM messages WHERE id = $1`,
@@ -397,8 +398,11 @@ async function main(): Promise<void> {
   // (D-241). Who said something is not what they said, and removing a sender from
   // `resolveMemberByDisplayName`'s DISTINCT set can turn an ambiguous name into a confident
   // one - which publishes a mention on the strength of the wrong member's consent. Section
-  // 12 drives that case.
-  check('THE SKELETON IS KEPT: who said it', t['sender_display_name'] === 'Nobody Consented');
+  // 12 drives that case. Since CCB-S6-072 a fingerprint keeps the sender in that set, not the name.
+  check(
+    'THE SKELETON IS KEPT: who said it, by the member id and a fingerprint, and no readable name (CCB-S6-072)',
+    String(t['sender_member_id']) !== '' && t['sender_display_name'] === '' && Array.isArray(t['sender_name_marks']) && t['sender_name_marks'].length > 0,
+  );
   check('  the room', Number(t['group_id']) === 7);
   check('  the chat item', Number(t['group_msg_id']) > 0);
   check('  the member id, which consent binds to', t['sender_member_id'] === 'm-never');

@@ -11,6 +11,7 @@
  * stand on a page is `verify:legal-browser`.
  */
 
+import './lib/made-up-secret.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import * as argon2 from 'argon2';

@@ -33,6 +33,7 @@
  * it shipped. Section 6 pins the corrected semantics and mutation-proves them.
  */
 
+import './lib/made-up-secret.js';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';

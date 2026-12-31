@@ -24,6 +24,7 @@
  *   npx tsx scripts/verify-coin-words.ts
  */
 
+import './lib/made-up-secret.js';
 import * as argon2 from 'argon2';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';

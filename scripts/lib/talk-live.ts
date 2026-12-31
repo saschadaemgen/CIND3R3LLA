@@ -10,6 +10,7 @@
  * that a filter can be counted and not guessed at.
  */
 
+import './made-up-secret.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
