@@ -1963,7 +1963,8 @@ export class InteractionEngine {
     if (
       forced === undefined &&
       how === 'name' &&
-      !mentionsConsent(instruction) &&
+      // In its first sentence: "the backups are in place", further down, is no wish of the member's.
+      !mentionsConsent(instruction.split(/(?<=[.!?])\s/u)[0] ?? '') &&
       isTalkAboutHer({ text: msg.text, instruction, greeted: this.greets(msg, s), reply: msg.quotedFromBot === true })
     ) {
       this.noteNearMiss(msg, s, now, 'about-her', instruction, undefined);
