@@ -403,6 +403,7 @@ This has gone wrong twice.
 - **Private chats with her have a time of their own**, by the limit SimpleX has for one chat. It is taken off and set again each night, because that is when SimpleX deletes; tried on throwaway profiles, neither
   the same limit said twice nor a new start did it.
 - **Both ship switched off**, and the panel counts before it deletes.
+- **The limit of it:** where several bots are in one room, SimpleX holds a copy for each, and only the copy of the bot that records the room is found.
 
 ---
 

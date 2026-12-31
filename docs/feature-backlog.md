@@ -2366,6 +2366,8 @@ has the same problem in the other direction (it suggests video channels).
 ### After CCB-S6-072 (what is emptied is gone everywhere)
 
 - **The conversation of a member with the admins inside a group** is kept by SimpleX without a limit. A time for it needs a decision.
+- **Several bots in one room**: SimpleX keeps a copy of each message for every one of them, and the archive records it once. The nightly deletion finds the copy of the bot that records, not the others. With one bot
+  in a room, as recording rooms are meant to be, there is no second copy. What a bot leaves behind when it is given up has to be cleared by hand.
 - **Private chats of a bot that no longer runs** get no limit: only the bots that run are asked.
 - **Files of channel posts whose record is gone** stay on the disk while the limit for channel media is off (Publishing, Retention, Channel media).
 - **A file fetched from a channel that was cut off by a stop** is not fetched again.
