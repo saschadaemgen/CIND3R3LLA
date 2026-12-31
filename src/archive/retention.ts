@@ -57,12 +57,8 @@
  *
  * ── WHAT IS NOT HERE, AND WHY ────────────────────────────────────────────────
  *
- * The core's own copy. SimpleX keeps everything too, on the same disk, and on his host
- * 2,709 items a member had DELETED still held their text, because `fullDelete` is off
- * by default and a delete later than 78 hours is refused outright. A sweep that cleaned
- * Postgres and left that would be a promise kept in one database and broken in the one
- * next to it. That is `setCoreRetention` in `src/bot/runtime/admin-actions.ts`, driven
- * from the same page, and it is part of the same piece of work rather than a follow-up.
+ * SimpleX's own copy. It is `core-tidy.ts`, which runs after each pass of this one and deletes
+ * there exactly the messages this one has emptied (CCB-S6-072).
  */
 
 import { unlink } from 'node:fs/promises';
@@ -121,7 +117,14 @@ export interface RetentionSettings {
    * comment claimed to be doing and was not.
    */
   hours: number;
+  /** Whether what was emptied is deleted in SimpleX as well, after each night (CCB-S6-072). */
+  core: boolean;
+  /** Days SimpleX keeps a private chat with her. 0 is for ever. */
+  privateDays: number;
 }
+
+/** What may be chosen for a private chat, in days. */
+export const PRIVATE_DAYS: readonly number[] = [0, 7, 30, 90];
 
 /**
  * Twice the longest window anything can read message content over (D-241).
@@ -145,6 +148,8 @@ export const RETENTION_MAX_HOURS = 24 * 365;
 export const DEFAULT_RETENTION: RetentionSettings = {
   enabled: false,
   hours: RETENTION_MIN_HOURS,
+  core: false,
+  privateDays: 0,
 };
 
 const SETTING_KEY = 'retention';
@@ -159,6 +164,8 @@ export function normalizeRetention(raw: unknown): RetentionSettings {
       Number.isFinite(hours) && hours >= RETENTION_MIN_HOURS && hours <= RETENTION_MAX_HOURS
         ? Math.floor(hours)
         : DEFAULT_RETENTION.hours,
+    core: o['core'] === true,
+    privateDays: PRIVATE_DAYS.includes(Number(o['privateDays'])) ? Number(o['privateDays']) : 0,
   };
 }
 
@@ -531,6 +538,8 @@ export interface RetentionSchedule {
 export function startRetentionSweeper(
   runner: RetentionRunner,
   now: () => Date = () => new Date(),
+  /** What follows each pass, whatever became of it: SimpleX's own copy. */
+  afterwards: () => Promise<void> = () => Promise.resolve(),
 ): RetentionSchedule {
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
@@ -547,6 +556,11 @@ export function startRetentionSweeper(
           status.error(
             `The retention sweep failed: ${message} Content nobody consented to is still being kept.`,
           );
+        })
+        .then(afterwards)
+        .catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          status.error(`SimpleX was not told to delete what the archive emptied: ${message} It is tried again the next night.`);
         })
         .finally(arm);
     }, wait);

@@ -52,8 +52,9 @@ import {
 
 export { botProfileFor, type RuntimeProfile, type RuntimeProfileSpec };
 import { GroupOwnership, UnknownGroupOwnerError, type OwnedGroup } from './ownership.js';
-import { describeChatError } from './chat-error.js';
+import { describeChatError, storeErrorOf } from './chat-error.js';
 import type { SendVia } from '../../config.js';
+import type { InCore } from '../core-delete.js';
 import type { Outbox } from '../outbox.js';
 import {
   emptyCounters,
@@ -920,6 +921,76 @@ export class MultiProfileRuntime {
     await this.scheduler.run(owner, `deleteChatItems:${String(chatId)}`, async () => {
       await chat.apiDeleteChatItems(chatType, chatId, [...itemIds], T.CIDeleteMode.Internal);
     });
+  }
+
+  /**
+   * What the core holds under these numbers in one group (CCB-S6-072). Each is one local read, so a
+   * long list never keeps anything else from its turn. A group the core no longer has took its
+   * messages with it, and only the core's own word for that counts, asked as every hosted bot.
+   */
+  async lookAtItems(
+    groupId: number,
+    items: readonly { itemId: number; sharedMsgId: string }[],
+  ): Promise<Map<number, InCore>> {
+    const chat = this.requireChat();
+    const out = new Map<number, InCore>();
+    const owner = this.ownership.owner(groupId);
+    const ask = owner === undefined ? this.hosted.map((p) => p.simplexUserId) : [owner];
+    for (const { itemId, sharedMsgId } of items) {
+      const answers: InCore[] = [];
+      for (const user of ask) {
+        try {
+          const info = await this.scheduler.run(user, `lookAtItem:g${String(groupId)}`, () =>
+            chat.apiGetChatItemInfo(T.ChatType.Group, groupId, itemId),
+          );
+          answers.push(info.chatItem.chatItem.meta.itemSharedMsgId === sharedMsgId ? 'same' : 'other');
+        } catch (err) {
+          const why = storeErrorOf(err);
+          answers.push(why === 'chatItemNotFound' || why === 'groupNotFound' ? 'gone' : 'unknown');
+        }
+      }
+      out.set(itemId, answers.length > 0 && answers.every((a) => a === answers[0]) ? (answers[0] as InCore) : 'unknown');
+    }
+    return out;
+  }
+
+  /** Delete these in the core and nowhere else, and say which it took. */
+  async eraseItems(groupId: number, itemIds: readonly number[]): Promise<Set<number>> {
+    const chat = this.requireChat();
+    const deletions = await this.runForGroup(groupId, 'eraseItems', () =>
+      chat.apiDeleteChatItems(T.ChatType.Group, groupId, [...itemIds], T.CIDeleteMode.Internal),
+    );
+    return new Set(deletions.filter((d) => d.toChatItem === undefined).map((d) => d.deletedChatItem.chatItem.meta.itemId));
+  }
+
+  /**
+   * The core's own limit for each private chat, and nothing else: no group and no channel.
+   *
+   * Taken off and set again, because that is when the core deletes what is older. Tried on a
+   * throwaway core: saying the same limit twice deletes nothing, and neither does a new start.
+   */
+  async limitPrivateChats(seconds: number): Promise<{ set: number; failed: number }> {
+    const chat = this.requireChat();
+    const out = { set: 0, failed: 0 };
+    for (const profile of this.hosted) {
+      const user = profile.simplexUserId;
+      const contacts = await this.scheduler.run(user, 'listContacts', () => chat.apiListContacts(user));
+      for (const { contactId } of contacts) {
+        try {
+          for (const limit of seconds === 0 ? [0] : [0, seconds]) {
+            const r = await this.scheduler.run(user, `limitPrivateChat:${String(contactId)}`, () =>
+              chat.sendChatCmd(`/_ttl ${String(user)} @${String(contactId)} ${String(limit)}`),
+            );
+            if (r.type !== 'cmdOk') throw new Error(`answered ${r.type}`);
+          }
+          out.set += 1;
+        } catch (err) {
+          out.failed += 1;
+          log.error('runtime: the limit of a private chat could not be set', { contactId, error: describeChatError(err) });
+        }
+      }
+    }
+    return out;
   }
 
   /**

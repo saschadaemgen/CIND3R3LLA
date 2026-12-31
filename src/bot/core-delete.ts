@@ -76,6 +76,29 @@ export interface CoreDeletePort {
   eraseAsOwner(chatType: T.ChatType, chatId: number, itemId: number): Promise<void>;
 }
 
+/** What SimpleX holds under a number: the message meant, another one, nothing, or it did not say. */
+export type InCore = 'same' | 'other' | 'gone' | 'unknown';
+
+/** What the nightly tidying needs (CCB-S6-072): look first, then delete, only on this machine. */
+export interface CoreTidyPort {
+  look(groupId: number, items: readonly { itemId: number; sharedMsgId: string }[]): Promise<Map<number, InCore>>;
+  /** The numbers SimpleX says it deleted. */
+  erase(groupId: number, itemIds: readonly number[]): Promise<Set<number>>;
+  /** Every private chat with a hosted bot keeps this many seconds, 0 for ever. What is older goes at once. */
+  limitPrivateChats(seconds: number): Promise<{ set: number; failed: number }>;
+}
+
+let tidyPort: CoreTidyPort | null = null;
+
+export function setCoreTidyPort(p: CoreTidyPort | null): void {
+  tidyPort = p;
+}
+
+/** Null while nothing is hosting: the job then waits and is tried again. */
+export function coreTidyPort(): CoreTidyPort | null {
+  return tidyPort;
+}
+
 /** The live port, when a core is running. Absent in harnesses and one-shot scripts. */
 let port: CoreDeletePort | null = null;
 

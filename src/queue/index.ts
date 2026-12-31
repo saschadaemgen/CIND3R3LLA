@@ -4,7 +4,7 @@
  * here; nothing else needs to know the store or the worker exist.
  */
 
-import type { Queryable } from '../db/pool.js';
+import { getPool, type Queryable } from '../db/pool.js';
 import { QueueWorker } from './worker.js';
 import { getJobHandler, registerJobHandler } from './registry.js';
 import { RECITAL_JOB, handleRecitalBeat } from './jobs/recital.js';
@@ -27,6 +27,7 @@ import {
 import { DELETION_APPLY_JOB, deletionApplyHandler, deletionApplyKey } from './jobs/deletion.js';
 import { SCREENING_SCAN_JOB, screeningScanHandler, screeningScanKey } from './jobs/screening.js';
 import { CORE_ERASE_JOB, coreEraseHandler, coreEraseKey } from './jobs/core-erase.js';
+import { CORE_TIDY_JOB, makeCoreTidyHandler } from './jobs/core-tidy.js';
 import {
   DESTRUCTION_RUN_JOB,
   HOLD_EXPIRE_JOB,
@@ -79,6 +80,9 @@ export function registerBuiltinJobs(): void {
   // member's erasure that lives outside our own database.
   if (!getJobHandler(CORE_ERASE_JOB)) {
     registerJobHandler(CORE_ERASE_JOB, coreEraseHandler);
+  }
+  if (!getJobHandler(CORE_TIDY_JOB)) {
+    registerJobHandler(CORE_TIDY_JOB, (payload, ...rest) => makeCoreTidyHandler(getPool())(payload, ...rest));
   }
   // Lifting a timed mute (CCB-S4-035). MUST be registered, and for the sharpest version
   // of the reason the destruction handlers give: the worker builds its claim list from the

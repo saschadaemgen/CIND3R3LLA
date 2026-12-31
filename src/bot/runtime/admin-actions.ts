@@ -988,6 +988,34 @@ export interface CoreRetention {
   seconds: number;
 }
 
+/** A group whose messages disappear after a time its owner set (CCB-S6-072). */
+export interface GroupTimer {
+  groupId: number;
+  name: string;
+  seconds: number;
+}
+
+/** Read from the core at the moment of asking, because the group's owner can change it any day. */
+export async function readGroupTimers(): Promise<{ timers: GroupTimer[]; failed: string[] }> {
+  const out: { timers: GroupTimer[]; failed: string[] } = { timers: [], failed: [] };
+  for (const identity of hostedIdentities()) {
+    try {
+      const { host, simplexUserId } = requireReadyBot('its groups cannot be read', identity.botProfileId);
+      for (const g of await host.runtime.listGroups(simplexUserId)) {
+        const timer = g.fullGroupPreferences?.timedMessages;
+        if (isChannelRecord(g) || !membershipIsCurrent(g.membership?.memberStatus)) continue;
+        if (String(timer?.enable) !== 'on' || !timer?.ttl) continue;
+        if (out.timers.some((t) => t.groupId === g.groupId)) continue;
+        out.timers.push({ groupId: g.groupId, name: g.groupProfile?.displayName || g.localDisplayName, seconds: timer.ttl });
+      }
+    } catch (err) {
+      out.failed.push(identity.displayName);
+      log.warn(`runtime: the group timers of one bot could not be read (${describeChatError(err)})`);
+    }
+  }
+  return out;
+}
+
 /**
  * What the core is currently keeping, per hosted bot, read from the core itself.
  *

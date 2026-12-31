@@ -30,7 +30,8 @@ import { setRuntimeAdminHandle } from './bot/runtime/admin-actions.js';
 import { describeChatError } from './bot/runtime/chat-error.js';
 import { registerContactRequestListener } from './profiles/contact-requests.js';
 import { registerGroupInvitationListener } from './profiles/group-invitations.js';
-import { setCoreDeletePort } from './bot/core-delete.js';
+import { setCoreDeletePort, setCoreTidyPort } from './bot/core-delete.js';
+import { enqueueCoreTidy } from './queue/jobs/core-tidy.js';
 import { enforcementAvailable, liveEnforcementPort, setEnforcementHandle } from './bot/enforcement.js';
 import { flushAvatarToGroups } from './bot/avatar.js';
 import { sendViaRuntime } from './bot/send.js';
@@ -1020,6 +1021,11 @@ async function startCaptureWorker(
       eraseAsOwner: (chatType, chatId, itemId) =>
         host.runtime.deleteChatItems(chatType, chatId, [itemId]),
     });
+    setCoreTidyPort({
+      look: (groupId, items) => host.runtime.lookAtItems(groupId, items),
+      erase: (groupId, itemIds) => host.runtime.eraseItems(groupId, itemIds),
+      limitPrivateChats: (seconds) => host.runtime.limitPrivateChats(seconds),
+    });
     // The capability that arming needs (CCB-S4-035). Registered beside the delete port
     // and cleared beside it on shutdown, so "can the bot act" is one fact with one
     // lifetime rather than two that can disagree.
@@ -1851,7 +1857,7 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
   // would put that back on the restart clock. A missed night costs nothing: the bound is an
   // AGE, so tomorrow's pass takes what last night's would have.
   try {
-    startRetentionSweeper(retentionRunner(getPool(), cfg.mediaRoot, withTransaction));
+    startRetentionSweeper(retentionRunner(getPool(), cfg.mediaRoot, withTransaction), undefined, () => enqueueCoreTidy(getPool(), 'night'));
     // A mood is over at midnight, and so is the row that says who asked for it, also where nobody writes (CCB-S6-070).
     setInterval(() => void endMoodsThatAreOver(getPool(), new Date()).catch((err: unknown) => log.warn(`Moods: those that are over could not be deleted (${err instanceof Error ? err.message : String(err)}).`)), 5 * 60_000).unref();
     startApprovalNotices(interaction);
@@ -1883,6 +1889,7 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
         // keeps answering yes against a chat client that has been shut down, and the
         // erasure path would report a capability it no longer has (CCB-S3-023).
         setCoreDeletePort(null);
+        setCoreTidyPort(null);
         setEnforcementHandle(null);
         setRuntimeAdminHandle(null);
         // Same reasoning as the delete port: the bridge must not go on

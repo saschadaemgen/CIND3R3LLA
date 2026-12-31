@@ -91,6 +91,12 @@ interface ChatCommandErrorish {
   response?: unknown;
 }
 
+/** The core's own name for what it did not find (`chatItemNotFound`), or null. */
+export function storeErrorOf(err: unknown): string | null {
+  const store = ((err as ChatCommandErrorish | null)?.chatError as { storeError?: { type?: unknown } } | undefined)?.storeError;
+  return typeof store?.type === 'string' ? store.type : null;
+}
+
 /** JSON that cannot throw and cannot run away with the log line. */
 function brief(value: unknown, max = 400): string | null {
   if (value === undefined || value === null) return null;
