@@ -24,14 +24,8 @@ VALUES
 -- Kept, because they do something: dials.never-name (without it she read out all five), grounding.memory-window and
 -- grounding.no-memory-beyond (without them she promised to keep whoever asks). Kept, because it belongs to the
 -- fences: web.fence.rejected-is-not-used.
-WITH off AS (
-  UPDATE cinderella_prompt_rules r SET enabled = FALSE, updated_at = now()
-   WHERE r.enabled AND NOT r.critical
-     AND r.id IN ('prompt.json-only', 'task.conversation.no-draft', 'task.conversation.one-turn', 'task.conversation.talking-to-you',
-                  'dials.no-reuse', 'clock.do-not-announce', 'grounding.recourse-is-voice')
-     AND NOT EXISTS (SELECT 1 FROM cinderella_prompt_rule_history h WHERE h.rule_id = r.id AND h.actor NOT LIKE 'CCB-%')
-  RETURNING r.id, r.rule_text, r.ord, r.nameable
-)
-INSERT INTO cinderella_prompt_rule_history
-  (rule_id, actor, action, old_text, new_text, old_enabled, new_enabled, old_ord, new_ord, old_nameable, new_nameable)
-SELECT id, 'CCB-S6-070', 'disable', rule_text, rule_text, TRUE, FALSE, ord, ord, nameable, nameable FROM off;
+UPDATE cinderella_prompt_rules r SET enabled = FALSE, updated_at = now()
+ WHERE r.enabled AND NOT r.critical
+   AND r.id IN ('prompt.json-only', 'task.conversation.no-draft', 'task.conversation.one-turn', 'task.conversation.talking-to-you',
+                'dials.no-reuse', 'clock.do-not-announce', 'grounding.recourse-is-voice')
+   AND NOT EXISTS (SELECT 1 FROM cinderella_prompt_rule_history h WHERE h.rule_id = r.id AND h.actor NOT LIKE 'CCB-%');

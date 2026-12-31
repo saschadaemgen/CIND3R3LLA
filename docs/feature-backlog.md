@@ -2368,11 +2368,13 @@ has the same problem in the other direction (it suggests video channels).
 - **Phase 2 waits for the operator's word**: "remember me" with a yes of the member's own, a card of at most 1500 characters, "what do you know about me?" in private, "forget me", and the names an id has
   appeared under for moderation. Until then her story may not promise that she can be asked to remember somebody.
 - **A small local model with all of this** was not measured: there is none. It is given what it was measured with, and the new laws on form.
+- **Her reaction in a real app** was not seen yet: the core takes it, and how a member sees it only a running app can say.
+- **An answer of one word** does not come: the shortest of 127 had ten.
 - **Moods of her own** are lost with a restart as far as the counting goes; the mood itself is kept.
 
 ### After CCB-S6-066 (Claude answers for her)
 
-- **DONE with CCB-S6-070:** the limits of the small model. Hidden orders with the real Claude and the superfluous laws are measured next (`measure:somebody`).
+- **DONE with CCB-S6-070:** the limits of the small model, hidden orders with the real Claude and the superfluous laws (`measure:somebody`).
 - **The live checks against hidden orders** (`verify:memory-live`, `verify:search-live`, `verify:disclosure-live`) know the local model only. With the real Claude they have not been run.
 - **The chat as turns for Claude** was not compared with the list (`--form turns`).
 - **Limits that exist because of the old small model** and were not changed unasked: 20 messages, 30 minutes and 4000 characters of history; how many passages of a document and how many characters;

@@ -97,11 +97,12 @@ export function mostItCanCost(model: ClaudeModel, o: { ownBytes: number; otherBy
 }
 
 /**
- * What an ordinary answer uses, for a price in the panel before there is a figure of its own: a short
- * talk, a few sentences and a little thinking. The laws and the character are about 2000 tokens, and
- * the cache holds them for five minutes: half of the answers find them there and half write them anew.
+ * What an ordinary answer uses, for a price in the panel before there is a figure of its own. MEASURED on
+ * 2026-12-31 over 123 answers (CCB-S6-070): 6850 tokens in, 5300 of them the laws, the character and the
+ * examples, 85 out. The cache holds those for five minutes: half of the answers find them there and half
+ * write them anew. A little more out than measured, because a harder question is thought about.
  */
-export const ORDINARY: Used = { input: 1200, written: 1000, read: 1000, output: 450 };
+export const ORDINARY: Used = { input: 1650, written: 2650, read: 2650, output: 150 };
 
 export const dollars = (micro: number): number => micro / 1_000_000;
 

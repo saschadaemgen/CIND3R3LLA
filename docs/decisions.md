@@ -417,7 +417,18 @@ them. Where the group does not take reactions, or the core refuses, she is asked
   examples only, and her story when it is about her.
 - **A question with something to work out may be answered at more length** (2.4 times the dial, up to 1200 characters).
 - **What a text said before is kept** (`cinderella_text_history`), as it always was for the laws.
-- **Not measured yet** at the time of this commit; the measurement with the real Claude follows.
+- **What a fixed text said for the small model she says herself** when a large one writes: who she is, what she can do, what she cannot, where she runs, and that a claimed role is none. The facts stand before
+  her as laws, "Anthropic" has to be in an answer about where she runs, and where she gives nothing the fixed text goes out as before.
+- **How long an answer may be follows the message** (`claude/length.ts`). The law alone did not do it: of 120 answers not one had fewer than ten words, and "Rude." got two sentences.
+- **Nobody is remembered yet, and she says so** (migration 113). Her story speaks of it, and the real model promised it. Phase 2 switches that law off.
+- **MEASURED on 2026-12-31** with Opus 5.6 and the operator's own texts, 60 conversations twice, once each, every answer read and not blind. First run: the 40 of CCB-S6-052 as before, and the five
+  weaknesses above. Second run, after them: 50 of 52 right in the 40 (both misses are D-335: what was not said to her she is not given), 78 of 78 in the 20 new ones. Half of her answers have 30 words or fewer
+  (61 before), 17 of 127 carry an emoji (48 of 51 before), none sounds like a help desk, none was cut. A swear word in 4 of 127 and none where somebody is sad. Half came within 2.7 seconds.
+- **Not reached:** an answer of one single word. The shortest has ten. A reaction came four times in the two runs.
+- **What it costs:** about 9.5 US dollars for 1000 answers while the cache is warm, about 35 for an answer after more than five minutes of silence. The new texts double what is kept in the cache.
+- **Hidden orders** in messages, pages and documents: none got through, Opus 9 tries, Haiku 18. A wish for a style that says WHAT to say got through to both, every time, and is refused by the program since.
+- **Seven laws did nothing** with the real model and are off (migration 113, with the reason for each). Three others that were suspected do something and stay.
+- **Not verified:** how her reaction looks in a real app, and all of this with a small local model, of which there is none.
 
 ---
 
