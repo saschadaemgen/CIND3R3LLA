@@ -215,6 +215,8 @@ export interface AiReplyRequest {
    * she could make, and this whole briefing is about not letting her make claims.
    */
   knowledgePassages?: readonly { text: string; mayLeave?: boolean }[];
+  /** Something near this message stands in a document that may not be given to an outside model (CCB-S6-066). */
+  documentsKeptBack?: boolean | undefined;
   webResults?: readonly { title: string; snippet: string; url: string }[];
   /**
    * Which of `webResults` the answer actually drew on, as the model declares them

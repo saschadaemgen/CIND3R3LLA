@@ -581,12 +581,17 @@ async function papers(): Promise<void> {
   const knowledge = {
     query: async (_b: number, q: string) => {
       const c = await searchChunksByWords(db, 1, q, 5);
-      return { passages: c.map((x) => ({ title: x.documentTitle, text: x.body, mayLeave: x.localOnly === false })), sources: c.map((x) => x.documentTitle), outcome: { candidates: [], selected: [], charsUsed: 0, emptyBecauseOfFloor: false } };
+      return { askedFor: /your notes/.test(q), passages: c.map((x) => ({ title: x.documentTitle, text: x.body, mayLeave: x.localOnly === false })), sources: c.map((x) => x.documentTitle), outcome: { candidates: [], selected: [], charsUsed: 0, emptyBecauseOfFloor: false } };
     },
   };
   const r = room(db, { deps: { knowledge: () => knowledge } as unknown as Partial<InteractionDeps> });
-  let out = await r.say('Cinderella, tell me how the lighthouse keeper of Brindle Rock is paid');
-  check('every document stays here until somebody lets it go: she says that she cannot look it up here', out.some((t) => /may not leave this machine/.test(t)), out);
+  let out = await r.say('Cinderella, how do I get paid like a lighthouse keeper of Brindle Rock?');
+  check('something near a document is answered, and Claude is told that one is kept back', out.every((t) => !/may not leave this machine/.test(t)) && told(anthropic.replies().at(-1)).includes('may not leave their machine'), out);
+  check('  without its text', !anthropic.calls.map((c) => c.raw).join('').includes('MARK-'));
+  await r.say('Cinderella, good evening');
+  check('CONTROL: where nothing was found it is not told', !told(anthropic.replies().at(-1)).includes('may not leave their machine'));
+  out = await r.say('Cinderella, check your notes: how is the lighthouse keeper of Brindle Rock paid?');
+  check('every document stays here until somebody lets it go: asked for it she says that she cannot look it up here', out.some((t) => /may not leave this machine/.test(t)), out);
   check('  and neither its text nor its title left', !anthropic.calls.map((c) => c.raw).join('').includes('MARK-'));
   const bare = { memberMessage: 'x', mode: 'conversation' } as unknown as AiReplyRequest;
   check('one passage that may not leave, or that nobody looked at, holds all of them back', forOutside({ ...bare, knowledgePassages: [{ text: 'a', mayLeave: true }, { text: 'b' }] }, 0).knowledgePassages === undefined && forOutside({ ...bare, knowledgePassages: [{ text: 'a', mayLeave: true }] }, 0).knowledgePassages?.length === 1);

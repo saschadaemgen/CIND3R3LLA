@@ -147,6 +147,10 @@ function withoutNames(request: AiReplyRequest, hidden: Hidden): AiReplyRequest {
   return Object.fromEntries(Object.entries(request).map(([key, value]) => [key, OURS.has(key) ? value : clean(value)])) as unknown as AiReplyRequest;
 }
 
+/** Said only where the search found something in such a document. Most of the time it is a coincidence of words. */
+const KEPT_BACK =
+  'A document of your operator may hold something near the words of this message, and it is not given to you, because it may not leave their machine. If the member asks about the projects, the software or the documents of your operator and the answer is not in front of you, say that you have something on it which you cannot look up here, and do not guess. In every other case answer as you would without this note and do not mention documents.';
+
 /** Her answer. `request` has been through {@link forOutside}. */
 export function replyRequest(given: AiReplyRequest, maxChars: number, of: AskedOf): { outgoing: Outgoing; hidden: Hidden } {
   // Whoever speaks in what is sent is a name as well, also one who wrote for the first time just now.
@@ -155,7 +159,7 @@ export function replyRequest(given: AiReplyRequest, maxChars: number, of: AskedO
   const request = withoutNames(given, hidden);
   const laws = lawsFor(request, maxChars);
   const same = `${laws.filter((l) => staysTheSame(l.rule)).map((l) => l.text).join('\n')}\n${contract(of.model)}`;
-  const now = hidden.hide(laws.filter((l) => !staysTheSame(l.rule)).map((l) => l.text).join('\n'));
+  const now = hidden.hide([...laws.filter((l) => !staysTheSame(l.rule)).map((l) => l.text), ...(request.documentsKeptBack === true ? [KEPT_BACK] : [])].join('\n'));
   const [, ...talk] = messagesFor(request, '', of.form ?? chatFormFor(of.model));
   const messages = talk.map((m) => ({ role: m.role, content: hidden.hide(m.content) }));
   // A talk begins with somebody else, never with her.

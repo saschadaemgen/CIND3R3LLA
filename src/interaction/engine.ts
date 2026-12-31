@@ -677,6 +677,8 @@ export interface KnowledgeLookup {
     /** Verbatim passages, already budgeted and above the relevance floor. */
     /** `mayLeave`: may be given to a model run by somebody else. Missing means no (CCB-S6-066). */
     passages: { title: string; text: string; mayLeave?: boolean }[];
+    /** The documents were asked for in so many words. */
+    askedFor?: boolean;
     /** Document titles the APPLICATION prints. Never model-written (D-137). */
     sources: string[];
   }>;
@@ -6973,6 +6975,7 @@ export class InteractionEngine {
     // shown. See `AiReplyRequest.knowledgePassages` for what that buys and what it costs.
     let knowledgePassages: { text: string; mayLeave: boolean }[] = [];
     let staysHere = false;
+    let askedForDocuments = false;
     // The document title behind each passage, in the ORDER the passages were handed over,
     // so the model's declaration can be mapped back through the same list it was shown
     // (CCB-S5-055, D-243). Index n here is index n in `referenceDocuments`.
@@ -7003,7 +7006,8 @@ export class InteractionEngine {
         // While a model of somebody else words her answers, a document that stays here is not used at
         // all: what an answer is made of can be read in the answer (CCB-S6-066, D-335).
         const usable = this.deps.outside?.() ? found.passages.filter((p) => p.mayLeave) : found.passages;
-        staysHere = usable.length === 0 && found.passages.length > 0;
+        staysHere = usable.length < found.passages.length;
+        askedForDocuments = found.askedFor === true;
         knowledgePassages = usable.map((p) => ({ text: p.text, mayLeave: p.mayLeave === true }));
         knowledgeSources = usable.length === found.passages.length ? found.sources : [...new Set(usable.map((p) => p.title))];
         passageTitles = usable.map((p) => p.title);
@@ -7029,7 +7033,9 @@ export class InteractionEngine {
       //
       // It also cannot contradict the attribution: the same emptiness that suppresses the
       // line here suppresses `knowledgeSources` under the answer.
-      if (staysHere && asked === null) {
+      // Only where the documents were asked for. What the search finds is near the words of a message and
+      // often not near its meaning: a joke about a password was answered with this line (CCB-S6-066).
+      if (staysHere && knowledgePassages.length === 0 && askedForDocuments) {
         await this.replyWithText(msg, s, lang, stillHere(lang), 'conversation');
         this.noteConversation(msg, { at: this.now(), outcome: 'spoken', latencyMs: this.now() - startedAt });
         return 'answered';
@@ -7124,6 +7130,7 @@ export class InteractionEngine {
             // incapable of causing anything, exactly as the history and the search
             // results are. Empty unless something cleared the relevance floor.
             ...(knowledgePassages.length ? { knowledgePassages } : {}),
+            documentsKeptBack: staysHere,
             // WHICH OF THEM THE ANSWER USED (CCB-S5-055, D-243), the web mechanism one
             // source along. Fires only when passages were attached and the model answered,
             // so a thrown request or a missing field leaves this null and nothing is

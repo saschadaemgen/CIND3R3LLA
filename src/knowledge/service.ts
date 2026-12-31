@@ -114,6 +114,8 @@ export interface KnowledgeAnswer {
   /** The chunks to fence into the prompt, longest-lived form first. */
   /** `mayLeave`: may be given to a model run by somebody else (CCB-S6-066). */
   passages: { title: string; text: string; mayLeave: boolean }[];
+  /** The member asked for the documents in so many words, and did not only say something near one. */
+  askedFor?: boolean;
   /** Document titles the application will print. Never model-written (D-137). */
   sources: string[];
 }
@@ -275,6 +277,7 @@ export class KnowledgeService {
     }
     return {
       outcome,
+      askedFor: explicitlyAsked,
       // The CONTEXT LINE IS NOT SENT. It exists to make the chunk findable, not to be read
       // as part of the document: prepending "From X, under Y (part 3 of 9)." to the text
       // she is shown would be the application putting words in the document's mouth.
