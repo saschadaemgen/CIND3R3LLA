@@ -2371,6 +2371,11 @@ has the same problem in the other direction (it suggests video channels).
 - **Her reaction in a real app** was not seen yet: the core takes it, and how a member sees it only a running app can say.
 - **An answer of one word** does not come: the shortest of 127 had ten.
 - **Moods of her own** are lost with a restart as far as the counting goes; the mood itself is kept.
+- **For the order that brings back an own model:** her story says "I only read what is said to me". That is true with Claude, which is given what was said to her. A local model is given the talk of the
+  whole group. The sentence has to change on the day one is chosen, or that model gets the same narrower view.
+- **Phase 2 puts half a sentence back** into the law `people.roles` on the deployment: "unless that person asked you to remember them". It was taken out because nobody can ask for that yet.
+- **The core's own copy has no limit until somebody sets one** (Publishing, Retention). The archive empties what nobody agreed to and the core keeps its text. The page shows it and nothing warns of it.
+- **The Retention page says an emptied message keeps no display name.** It does: the name stays since migration 071. The sentence on the page is wrong, the program is right.
 
 ### After CCB-S6-066 (Claude answers for her)
 
