@@ -122,9 +122,9 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
         body: html`<div class="cb pb-prose">
           <p class="pb-say">The content is gone. The fact that a message existed is not.</p>
           <p>
-            A removed message keeps its outline: which room, which member id, when, and what kind of thing it
-            was. It keeps nothing it said: no text, no link, no picture, no display name, and the file is
-            removed from disk. That outline is what lets moderation counts, deletion records and recording
+            A removed message keeps its outline: which room, which member id, the name shown at that time,
+            when, and what kind of thing it was. It keeps nothing it said: no text, no link, no picture, and
+            the file is removed from disk. That outline is what lets moderation counts, deletion records and recording
             stay correct.
           </p>
           <p>
