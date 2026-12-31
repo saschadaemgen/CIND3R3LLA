@@ -2365,7 +2365,8 @@ has the same problem in the other direction (it suggests video channels).
 
 ### After CCB-S6-066 (Claude answers for her)
 
-- **The 40 conversations with Haiku, Sonnet, Opus and Fable** (step 3 of the order), then the entry for Claude in `model-traits.ts`: turns or list, by reading.
+- **The live checks against hidden orders** (`verify:memory-live`, `verify:search-live`, `verify:disclosure-live`) know the local model only. With the real Claude they have not been run.
+- **The chat as turns for Claude** was not compared with the list (`--form turns`).
 - **Limits that exist because of the old small model** and were not changed unasked: 20 messages, 30 minutes and 4000 characters of history; how many passages of a document and how many characters;
   the length of an answer by the dial; 2000 characters of a message. The report names them with a proposal.
 - **Laws written to keep a small model on the rails** are listed in the report. None was changed.

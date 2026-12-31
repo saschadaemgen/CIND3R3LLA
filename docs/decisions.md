@@ -417,7 +417,10 @@ This changes what D-113 and D-111 clause 12 said about public models: the check 
 - **Claude, then the fixed rules.** The local model is not asked in between, and Claude never stands in for a local model that fails.
 - **Without probabilities of the words**, which Claude does not give, it says itself whether it would bet on a fact ("sure"), and the note about an unchecked memory hangs on that.
 - **A declined answer is not passed on to a third model.** The API can do that by itself; it would be a model nobody chose, outside of the budget and of what members were told.
-- **Not proven:** how her answers are with it. The 40 conversations wait for a key (order of work, step 3). Whether the chat as turns or as a list is better for it is open too; it gets the list until then.
+- **Measured on 2026-12-31** with the 40 conversations, once each, from the deployment, every answer read and not blind: Haiku 47 of 52 right, Sonnet 49, Opus 50, Fable 49. Two of the misses are the
+  same for all and are the rule of D-335: what was not said to her she is not given. In both arguments every model kept its side. Half of the answers came within 2.1, 3.1, 4.4 and 5.1 seconds. 1000 answers cost
+  0.3, 5.8, 10.9 and 22.4 US dollars with a warm cache, and about twice that where more than five minutes lie between two answers. One run for each says that all four are good, and not which is best.
+- **Not measured:** the live checks against hidden orders with the real Claude, and the chat as turns. It gets the list, with which every answer about the talk before was right.
 
 ---
 
