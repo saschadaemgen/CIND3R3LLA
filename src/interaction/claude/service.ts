@@ -17,12 +17,12 @@ import { decryptSecret, encryptSecret } from '../../plugins/secrets.js';
 import type { ModelHealth } from '../model-health.js';
 import { forRoom, type AiReplyRequest, type ReplyWriter } from '../ollama-reply.js';
 import { roomOf } from '../model-traits.js';
-import { longReplyCharBudget } from '../personality.js';
+import { lengthFor } from './length.js';
 import type { Sorter } from '../ollama-resolver.js';
 import { Budget, type Held, type Purpose, type SpendingRow, type Spent } from './budget.js';
 import { CLAUDE, claudeName, costOf, isClaudeModel, mostItCanCost, SORTS, TAKES_OVER, type ClaudeModel } from './catalog.js';
 import { askClaude, NotAnsweredError, NoUsableAnswerError, type Answered, type FetchLike } from './connector.js';
-import { effortFor, needsThought } from './effort.js';
+import { effortFor } from './effort.js';
 import { forOutside, replyRequest, sortRequest, testRequest, type Effort, type Outgoing } from './outgoing.js';
 import { saidToHer, type SaidToHer } from './said-to-her.js';
 
@@ -299,10 +299,9 @@ export class ClaudeThinker {
     const { who, names, toldAt } = await this.open(true);
     const model = this.writes();
     const effort = effortFor(request, this.stored.effort);
-    // Where there is something to work out she may write more, and the dial stays the measure of it (D-338).
-    const long = request.maxChars === undefined && needsThought(request) ? { maxChars: longReplyCharBudget(request.personality?.verbosity ?? 5) } : {};
+    const maxChars = lengthFor(request);
     return {
-      prepare: (r) => ({ ...forRoom(forOutside(r, toldAt), roomOf(model)), ...long }),
+      prepare: (r) => ({ ...forRoom(forOutside(r, toldAt), roomOf(model)), ...(maxChars === undefined ? {} : { maxChars }) }),
       write: async (r, maxChars) => {
         const { outgoing, hidden } = replyRequest(r, maxChars, { model, effort, names, ids: who.ids, form: this.deps.form });
         const { text } = await this.call(outgoing, 'reply', REPLY_MS);

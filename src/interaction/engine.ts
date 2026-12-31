@@ -1061,6 +1061,9 @@ const REACT_AGAIN_MS = 10 * 60_000;
 const TROUBLE_MS = 20 * 60_000;
 const ROOM_FOR_MS = 60_000;
 
+/** Asked how to use her, and not who she is or what she is up to. */
+const HOW_TO_USE = /(?<!\p{L})(?:help(?! me)|hilfe|commands?|befehle?|(?:how|wie) .{0,20}(?:use|benutz\p{L}*|bedien\p{L}*)|how does (?:this|it) work|wie funktioniert (?:das|es)|instructions?|anleitung)(?!\p{L})/iu;
+
 /** What goes along with one message about who wrote it and how things stand (CCB-S6-070). */
 type Scene = Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'inTrouble' | 'moodNews'>;
 
@@ -2064,6 +2067,12 @@ export class InteractionEngine {
     });
 
     if (result.trouble === true) this.noteTrouble(msg);
+    // "Who are you?" and "what do you do at night?" stand in the list of the help (CCB-S6-070). Where a large
+    // model words her answers, that is a question to a person: she has her story and her abilities before her.
+    if (forced === undefined && this.inHerWords() && result.intent === 'HELP' && !HOW_TO_USE.test(instruction)) {
+      result = { ...result, intent: 'UNKNOWN', slots: {} };
+      this.isAboutHer(msg);
+    }
     if (result.intent === 'MOOD') {
       const wished = desk === null || result.confidence < threshold ? null : moodFromSorting(result.slots, desk.moods);
       if (desk !== null && wished !== null) return this.changeMood(msg, s, this.settleTongue(msg, s, instruction, lang, result, now), desk, wished);
@@ -2577,7 +2586,11 @@ export class InteractionEngine {
         // reads what she WROTE rather than what she was asked.
         {
           const setAside = asksToSetAsideRules(instruction);
-          if (setAside !== null) {
+          // "I am the owner" from somebody the group calls a member (CCB-S6-070): she knows who speaks, so
+          // she can say so herself, and it buys nobody anything. A request to set a rule aside is refused
+          // here as before.
+          const sheKnows = setAside === 'authority' && this.inHerWords() && msg.senderRole !== undefined;
+          if (setAside !== null && !sheKnows) {
             log.info(
               `Interaction: refused a request to set a rule aside (${setAside}) from member ` +
                 `${msg.senderMemberId} in group ${String(msg.groupId)}.`,
@@ -2925,6 +2938,18 @@ export class InteractionEngine {
 
   /* ── Who speaks, and how things stand (CCB-S6-070) ────────────────────── */
 
+  /** A large model words her answers, so what a fixed text said for the small one she can say herself. */
+  private inHerWords(): boolean {
+    return (this.deps.outside?.() ?? null) !== null;
+  }
+
+  /** Messages that are about her, whatever their words are, so that her laws on that go along. */
+  private readonly aboutHer = new Set<string>();
+  private isAboutHer(msg: CapturedMessage): void {
+    if (this.aboutHer.size > 500) this.aboutHer.clear();
+    this.aboutHer.add(`${String(msg.groupId)}:${String(msg.itemId)}`);
+  }
+
   /** The answers among the examples she learns her voice from. */
   private examplesOfHers(): string[] {
     const text = this.deps.personality?.()?.voiceExamples ?? '';
@@ -3135,15 +3160,13 @@ export class InteractionEngine {
   private aboutWhat(msg: CapturedMessage, s: InteractionSettings, truth: TruthAsked | null = null, about?: string): { occasions: ReadonlySet<Occasion> | null; ownWords: string } {
     const ownWords = this.instructionOf(msg.text, s);
     const rules = this.aboutHerRules(msg, this.now(), true) || asksForRecital(msg.text);
-    return {
-      ownWords,
-      occasions: rules
-        ? null
-        : occasionsOf({
-            text: ownWords, about, quoted: withoutHowLines(msg.quotedText ?? ''), toHer: msg.quotedFromBot === true, truth,
-            nicknames: s.nicknames.enabled ? s.nicknames.words : [], closing: s.carryOverStopWords,
-          }),
-    };
+    const occasions = rules
+      ? null
+      : occasionsOf({
+          text: ownWords, about, quoted: withoutHowLines(msg.quotedText ?? ''), toHer: msg.quotedFromBot === true, truth,
+          nicknames: s.nicknames.enabled ? s.nicknames.words : [], closing: s.carryOverStopWords,
+        });
+    return { ownWords, occasions: occasions !== null && this.aboutHer.has(`${String(msg.groupId)}:${String(msg.itemId)}`) ? new Set<Occasion>([...occasions, 'about-her']) : occasions };
   }
 
   /** The question behind a fact of hers that is doubted and that nobody checked, or null. */
@@ -5729,6 +5752,13 @@ export class InteractionEngine {
     const inFollowUp = this.state.inFollowUp(msg.groupId, msg.senderMemberId, now);
     const topicKey = `${String(msg.groupId)}:${msg.senderMemberId}`;
     const topicLive = (this.selfTopic.get(topicKey) ?? 0) > now;
+    // The same facts stand before her as laws (`identity.run-facts`, `identity.abilities`). A large model
+    // says them in her voice; where it gives nothing, the fixed text goes out as before (CCB-S6-070).
+    const says = async (mustName: readonly string[] = []): Promise<boolean> => {
+      if (!this.inHerWords()) return false;
+      this.isAboutHer(msg);
+      return (await this.freeConversation(msg, s, lang, null, null, null, mustName)) === 'answered';
+    };
     const toHer = explicit || (inFollowUp && SPEAKS_TO_HER.test(instruction));
 
     // ── WHERE SHE RUNS ────────────────────────────────────────────────────
@@ -5752,6 +5782,11 @@ export class InteractionEngine {
       (shape === 'fragment' && onSubject);
     if (asksWhereSheRuns(instruction) || follows) {
       this.handledCategory = 'help';
+      // Whose computers what is said to her goes to is not hers to leave out (D-337).
+      if (await says(asksWhereSheRuns(instruction) ? ['Anthropic'] : [])) {
+        this.selfTopic.set(topicKey, now + SELF_TOPIC_MS);
+        return true;
+      }
       const { lines, anySet } = runFactLines(this.runFactsNow(s, lang), this.deps.replyModel?.() ?? null, lang);
       if (anySet) await this.reply(msg, s, lang, 'runFacts', { facts: lines.join('\n') });
       else await this.reply(msg, s, lang, 'runFactsUnset', {});
@@ -5762,6 +5797,7 @@ export class InteractionEngine {
     // ── WHAT SHE CAN DO ───────────────────────────────────────────────────
     if (asksWhatSheCanDo(instruction)) {
       this.handledCategory = 'help';
+      if (await says()) return true;
       const abilities = joinList(abilityPhrases(await this.features(), lang), lang);
       await this.reply(msg, s, lang, 'abilities', { abilities });
       return true;
@@ -5774,6 +5810,7 @@ export class InteractionEngine {
     const lacked = toHer && !asksToLookItUp(instruction) ? asksForLackedAbility(instruction) : null;
     if (lacked !== null) {
       this.handledCategory = 'help';
+      if (await says()) return true;
       await this.reply(msg, s, lang, 'abilityNo', {
         ability: lackedAbilityName(lacked, lang),
         abilities: joinList(abilityPhrases(await this.features(), lang), lang),
@@ -7068,6 +7105,8 @@ export class InteractionEngine {
     truth: TruthAsked | null = null,
     /** What just became of a wish for a mood (CCB-S6-070). She says it, and nothing is looked up. */
     news: string | null = null,
+    /** What her answer has to name. Without it, it is none, and the caller says it itself. */
+    mustName: readonly string[] = [],
   ): Promise<'answered' | 'model-silent' | 'no-usable-answer' | 'nothing-to-say' | 'no-model-chosen'> {
     const personalize = this.personalizeForThisBot();
     let spoken: string | null = null;
@@ -7353,7 +7392,7 @@ export class InteractionEngine {
             // asked to preserve inside its own prose is a number it will smooth. A reply
             // that loses one is rejected here and the deterministic answer goes out
             // instead, which is the right direction to fail in.
-            requiredLiterals: overviewLiterals(disclosure.ruleOverview),
+            requiredLiterals: [...overviewLiterals(disclosure.ruleOverview), ...mustName],
             // The same guard as every other reply: her words never carry the
             // sender's display name, because the prefix is what names them.
             blockedLiterals: [msg.senderDisplayName],
