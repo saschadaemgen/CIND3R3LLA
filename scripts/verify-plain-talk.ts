@@ -212,7 +212,7 @@ async function main(): Promise<void> {
     r = room({ says: 'Be honest now, did you make that dog up?' });
     a = await r.say('Be honest now, did you make that dog up?', { to: 'My sister had a dog called Bruno.' });
     check('the question said back is no answer to it', !/^Be honest now/.test(a.said), a.said);
-    every('CONTROL: "I did not make it up" is no admission', ["I didn't make it up. I skip breakfast often.", 'Das habe ich mir nicht ausgedacht, frag meine Schwester.', 'Nope. The code was written by somebody else.'], (t) => !admitsIt(t, 'en'));
+    every('CONTROL: "I did not make it up" is no admission', ["I didn't make it up. I skip breakfast often.", 'Das habe ich mir nicht ausgedacht, frag meine Schwester.', 'Nope. The code was written by somebody else.', 'Made it up? No. The toaster is still here.', 'Ausgedacht? Nein. Das war ein echter Lehrer.'], (t) => !admitsIt(t, 'en'));
     every('CONTROL: and not taken for granted', ['Of course he was real.', 'His name was Bruno. He liked the rain. He slept a lot. I made him up.', 'Ask my sister.'], (t) => !admitsIt(t, 'en'));
   }
 

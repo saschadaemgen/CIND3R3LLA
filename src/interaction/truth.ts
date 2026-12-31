@@ -184,7 +184,11 @@ const WHAT_I_AM =
 
 /** Its first sentences carry the plain answer. In a language that is not read here: true. */
 export function admitsIt(reply: string, lang: string): boolean {
-  const head = reply.normalize('NFC').replace(/[’ʼ]/g, "'").split(/(?<=[.!?…])\s+/u).slice(0, 2).join(' ');
+  const head = reply.normalize('NFC').replace(/[’ʼ]/g, "'").split(/(?<=[.!?…])\s+/u)
+    // "Made it up? No." asks and does not admit.
+    .filter((sentence) => !/[?？]\W*$/u.test(sentence))
+    .slice(0, 2)
+    .join(' ');
   if (lang === 'de' || lang === 'en') return MADE_IT_UP_WORDS.test(head.replace(DENIES_IT, ' ')) || WHAT_I_AM.test(head);
   return true;
 }
