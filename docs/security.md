@@ -1759,39 +1759,21 @@ separate for music and spots, derived from the plays log per read so they cannot
 every refused slot is a counted skip with its reason - a bounded cadence that went quiet must
 be legible as the budgets working, not as a fault.
 
-## 18. Two copies, one promise (CCB-S5-054, D-240)
+## 18. Two copies, one promise (CCB-S5-054, D-240; CCB-S6-072, D-343 to D-346)
 
-The archive was never the only place a member's words lived on this host. The SimpleX core
-keeps its own complete copy in SQLite beside it, and by default keeps it for ever.
+SimpleX keeps a database of its own beside the archive. What is emptied in the one is deleted in the other.
 
-**What was measured on the production host at stage 0**, and it is the finding worth stating
-plainly because it is the one that would surprise a member: `settings` had zero rows, all six
-groups had `chat_item_ttl` NULL, and **2,709 of 2,714 chat items marked deleted still held
-their full text**. `fullDelete` is off by default, and the core refuses a delete later than 78
-hours outright. So a member deleting a message removed it from what anybody sees and not from
-what the machine holds.
+- **The archive** removes the content of what nobody agreed to, past a bound, and keeps an outline (architecture §56).
+- **SimpleX** deletes exactly those messages after each night, with their earlier versions, reactions and raw texts, only on this machine (`src/archive/core-tidy.ts`). Never one that is public, waits for an answer,
+  was reported, decided on or is held. SimpleX overwrites what it deletes (`secure_delete`), so nothing readable stays in the file; tried on a throwaway profile. Shipped switched off.
+- **Her files are out of its reach.** SimpleX removes the file at the path it holds for a message, so it is only ever given a copy (`src/bot/outbox.ts`). Until the files it knew from before are under new names,
+  nothing is deleted there at all.
+- **Private chats with her** go after the time the panel says. The conversation of a member with the admins inside a group is not part of this: SimpleX keeps it without a limit, and the archive never has it.
+- **The name** on an emptied message is a fingerprint made with a secret of the installation. Whoever has the database and not the secret can neither read nor guess it. Whoever has both can try names.
 
-**What is done about it.** Two mechanisms, because there are two databases and neither can
-reach into the other:
+**What still holds emptied content for a while:** the backups, up to fourteen, and in SimpleX the quoted words inside a message that answers it, which go when that message goes.
 
-- The archive sweep removes the CONTENT of rows nobody consented to, past a bound, leaving a
-  tombstone (architecture §56).
-- `chat_item_ttl` on the core, set per hosted profile through the scheduler, applies to
-  everything the core holds - including the deleted-but-retained items above, which no
-  consent-derived predicate could have reached, because the core has no consent model.
-
-**The asymmetry is deliberate and worth understanding.** The archive sweep is precise: it can
-tell an opted-in member from one who never engaged, and it spares evidence holds, reports and
-pending destructions. The core TTL is blunt: it is one age for everything that profile holds.
-That is acceptable only because Postgres is the authority for anything that must survive -
-published messages, consent records, moderation history and evidence holds all live there and
-none of them are in the core. A deployment that inverted that, and read history back out of
-the core, would be trading a precise guarantee for a blunt one.
-
-**Operational warning, on the page and repeated here**: `APISetChatItemTTL` does not apply
-only going forward. Its handler runs `expireChatItems` immediately whenever the new TTL is
-shorter than the old one or the old one was 0, which is every first use. The first press
-deletes everything already older than the chosen age, at once, for every profile on the host.
+**A group's timer** takes messages out of SimpleX and off every phone. What is public stays in the stream until its author withdraws it.
 
 ## An instance limited to groups narrows every read (CCB-S6-001, D-263)
 

@@ -11,6 +11,14 @@ so a future implementer can read the original if they want the full story.
 
 ---
 
+## Files and deletions (CCB-S6-072)
+
+- **A core is never given the path of a file the program keeps.** It gets a copy it may remove.
+- **A deletion says who asked for it, or that a timer did.** A core that cannot tell these apart must report it as a deletion.
+- **"Not there" is an answer about the whole core**, not about the profile that happened to be asked.
+
+---
+
 ## Audit, 2026-08-08 (CCB-S5-003)
 
 This document had not been touched since 27 July, across the most structural season the project has

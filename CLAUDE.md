@@ -37,8 +37,8 @@ D-240). Until retention, everything was KEPT whether anybody opted in or not - 6
 archive - and it was found by the operator asking about his own data rather than by anything we
 ran. The content of messages from members who have never touched consent AT ALL is now removed
 past a bound, leaving a tombstone: *the content is gone, the fact that a message existed is
-not*. The SimpleX core's own second copy is bounded from the same page, because a promise kept
-in one database and broken in the one beside it is not a promise.
+not*. The SimpleX core deletes exactly the same messages in its own copy (CCB-S6-072, D-345), because
+a promise kept in one database and broken in the one beside it is not a promise.
 
 ## Non-negotiables (base briefing §1)
 
@@ -404,8 +404,8 @@ in one database and broken in the one beside it is not a promise.
   fact that a message existed is not*. Nothing here can move the published set, and that is
   STRUCTURAL rather than careful: `message_publish_state` reads none of the columns the sweep
   clears, and opt-in is forward-only, so every swept row sits on the unreachable side of every
-  opt-in that has not happened yet. The core's own copy is the SECOND half of the same promise
-  and is set from the same page, `/_ttl <userId> <seconds>` through the scheduler),
+  opt-in that has not happened yet. The core's own copy is the SECOND half of the same promise:
+  `core-tidy.ts` deletes there exactly what the sweep emptied, never by the core's own time limit, D-345),
   `media/` (metadata detection and stripping, video matchers),
   `interaction/`
   (`her-messages.ts`: what she asked and in which message it stands open, D-315; wake word, intent resolver, dialogue engine, persona, help - **built line by line from what
@@ -813,6 +813,7 @@ in one database and broken in the one beside it is not a promise.
   "not told" is a rule of its own because a prompt that is silent about where she runs is the
   state production was in when she invented a machine. Plus `grounding.answer-or-say-so`, and
   `identity.model` reworded under a guard on its shipped text).
+  · 116 a fingerprint in the place of a name (D-346) · 115 what SimpleX was seen not to hold any more (D-345) · 114 how a channel post is shown, what was sent, and why a file stayed behind (D-343)
   · 113 nobody is remembered yet, and seven laws without an effect are off (D-338)
   · 112 she becomes somebody: room for a character, the way she talks, moods, who speaks, and a history of her own texts (D-338 to D-341)
   · 111 Claude answers for her: what it cost, which group was told, documents that stay here (D-334 to D-337)
@@ -828,7 +829,7 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **113**, nobody is remembered yet (D-338), so the next is 114;
+  (the highest on disk is currently **116**, a fingerprint in the place of a name (D-346), so the next is 117;
   112, she becomes somebody (D-338);
   111, Claude answers for her (D-334);
   110, whose word and what hurts (D-332);
@@ -1217,6 +1218,12 @@ real adapters with recorded provider answers, none pinned without a yes, the que
 answer in both languages, what counts as size, that only a coin with a price is asked about and
 a yes pins only with one (its fake network once priced everything, which hid that), and the page.
 Twenty-seven guards were removed one at a time, each turning it red),
+`verify:bridge-files` (CCB-S6-072, D-343: every sender's file as a copy, what a channel post arrives as, waiting for a file, edits, and the reason where a file stayed behind; five seconds. **Whatever sends a
+file goes through `sendGroupComposed`, and an edit of a message repeats its whole content.**),
+`verify:emptied` (CCB-S6-072, D-344, D-345: a group's timer beside a member and a moderator, exactly what was emptied and each spared kind beside it, private chats, the night, the page. **What is deleted in SimpleX is
+decided by `EMPTIED` in `archive/core-tidy.ts` and by nothing else, and "not there" is asked of every profile. Count without the program before a first run on a deployment.**),
+`verify:name-marks` (CCB-S6-072, D-346: no readable name on an emptied message, every way of writing it still recognised. **What asks "is this somebody's name?" asks the names AND the fingerprints. A check that empties
+messages or looks names up imports `scripts/lib/made-up-secret.ts`.**),
 `verify:full-view` (CCB-S6-025, D-286: the view document and its policy, the item read with its
 404s and its neighbours on a limited instance, "Metadata removed" only where the public file is
 the cleaned copy, the message reader's allow-list driven with 23 malformed messages beside 8

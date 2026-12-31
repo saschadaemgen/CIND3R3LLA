@@ -2363,6 +2363,14 @@ has the same problem in the other direction (it suggests video channels).
 - **The words of the occasions, the truth and the disputed questions are German and English**, some more for the truth. In another language every law goes along.
 - **Not seen:** the answers in a real group over several days.
 
+### After CCB-S6-072 (what is emptied is gone everywhere)
+
+- **The conversation of a member with the admins inside a group** is kept by SimpleX without a limit. A time for it needs a decision.
+- **Private chats of a bot that no longer runs** get no limit: only the bots that run are asked.
+- **Files of channel posts whose record is gone** stay on the disk while the limit for channel media is off (Publishing, Retention, Channel media).
+- **A file fetched from a channel that was cut off by a stop** is not fetched again.
+- **A moving gif** arrives as the picture it is in the channel; the apps show it as a still.
+
 ### After CCB-S6-070 (she becomes somebody), phase 1
 
 - **Phase 2 waits for the operator's word**: "remember me" with a yes of the member's own, a card of at most 1500 characters, "what do you know about me?" in private, "forget me", and the names an id has

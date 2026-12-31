@@ -4310,15 +4310,8 @@ WHERE clause is careful": `message_publish_state` reads none of the columns the 
 `verify:retention` proves it by comparing the published id list character for character across
 the sweep.
 
-**Both copies, in one piece of work.** The SimpleX core keeps its own full copy on the same
-disk and prunes nothing by default - measured on the host, all six groups had `chat_item_ttl`
-NULL, and **2,709 of 2,714 items a member had DELETED still held their text**, because
-`fullDelete` is off by default and a delete later than 78 hours is refused outright.
-`RuntimeCore.setChatItemTTL` sends `/_ttl <userId> <seconds>` through the scheduler (the
-grammar read off `Commands.hs`, not guessed; the SDK wraps no TTL command), and
-`setCoreRetention` applies it to every hosted profile. It takes effect IMMEDIATELY - the
-handler runs `expireChatItems` whenever the new TTL is shorter than the old - and the page says
-so above the control.
+**Both copies.** SimpleX keeps a database of its own on the same disk. After each pass of the sweep the job `core.tidy` deletes there what was
+emptied here (CCB-S6-072, D-345; the section at the end of this document). Its own time limit is no longer offered.
 
 **Where it lives.** `src/archive/retention.ts` (settings, predicate, sweep, hourly timer),
 migration 070 (the mark, the CHECK that makes a content-holding tombstone unrepresentable, two
@@ -5193,6 +5186,19 @@ that stand in a public stream.
 - **A slow search** is told of by `sayWhatTakesSoLong`, two seconds after it began, with a line of the text `lookingUp`.
 - **The card**: `card-room.ts`, asked from `ModelWatch.tick`, read by `web/panel/attention.ts`.
 - **Checks.** `verify:plain-talk` offline; `verify:talk-live`, `measure:talk-series` and `measure:talk-laws` with the real model.
+
+## What SimpleX holds, and what it is told to delete (CCB-S6-072, D-343 to D-346)
+
+- **Files go out through one door.** `MultiProfileRuntime.sendGroupComposed` hands every file to `Outbox.pack` (`bot/outbox.ts`), which copies it into `outbox/` beside the core's folder and gives the copy's path
+  on. Without a folder no file is sent. `bot/originals.ts` ran once and gave every file the core knew a new name; `originalsAreSafe` is what the deleting asks first.
+- **The bridge**: `parseChannelPost` reads the kind, still and length (`media`), the post keeps them, `sdkBridgePort.sendFile` says them again. What was sent is stored with the forward (`sent_content`) and is what
+  an edit repeats; `file_note` is why a file stayed behind. A post whose `media_state` is `pending` is not planned. `planTick` gives one post at a time where the rhythm is "at once".
+- **The timer of a group**: `chatItemsDeleted` with `timed` is ignored in `capture/handler.ts` and in the bridge's intake.
+- **`archive/core-tidy.ts`**: `EMPTIED` (the allow-list), `tidyCore` (look, ask again, delete, mark `core_erased_at`), through `CoreTidyPort` in `bot/core-delete.ts`. The job `core.tidy` takes `count`, `delete` or
+  `night`; the sweeper books `night` after each pass, also after one that failed. `lookAtItems` asks as the owner of the group, or as every profile the core knows where no hosted bot has it.
+- **`members/name-marks.ts`**: `marksOf` a name, `namesIn` texts, `markEmptiedNames` (the sweep, and each start). Asked by `resolveMemberByDisplayName`, by `ClaudeThinker` for the very words that are about to
+  leave, and by `thingAskedAbout` in the engine.
+- **Checks**: `verify:bridge-files`, `verify:emptied`, `verify:name-marks`; the last two protections in `verify:claude` and `verify:named-thing`.
 
 ## Who she is, moods, and who is who (CCB-S6-070, D-338 to D-341)
 

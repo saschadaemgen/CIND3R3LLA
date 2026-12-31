@@ -793,9 +793,14 @@ this document — whose subject they are — had no entry for them.
   a cover goes as **one `MsgContent.Video` message**; a track without goes as a title line plus
   a bare `MsgContent.Voice` player. Both were proven as sends before shipping
   (`src/bot/music-port.ts`, `verify:music-encode`).
-- **`/_ttl <userId> <seconds>`** is the raw command that bounds the SimpleX core's **own** copy
-  of message content — the second half of the retention promise, issued through the scheduler
-  from the same console page as the archive sweep (CCB-S5-054, D-240; `src/archive/retention.ts`).
+- **`/_ttl <userId> <seconds>`** bounds everything the core keeps for a profile, public posts included. The program only reads it and switches it off (CCB-S6-072, D-345).
+- **`/_ttl <userId> @<contactId> <seconds>`** bounds one private chat. The core deletes when a limit is set where there was none or a longer one (measured, 7.2.0). The same limit said again deletes nothing, and
+  neither did a start in half a minute of watching. So it is set to 0 and then to the limit.
+- **Deleting a message in the core with `internal`** answers with the items it took and reports those it did not have as a separate error event. With the item go its versions, reactions, raw message and **the file
+  at the path the core holds**, wherever that lies.
+- **`chatItemsDeleted`** comes for a member's deletion, a moderator's and a group's timer. Only the timer has `timed: true` (with `byUser: true`). The first two leave a marked item whose text is still there.
+- **An edit replaces the whole content.** An image message edited with a text content keeps its file and loses its picture in the apps. Repeat type, still and length.
+- **`apiGetChatItemInfo`** looks among the groups of the active profile only: `chatItemNotFound` or `groupNotFound` from one profile says nothing about another.
 - **File sends are no longer hypothetical.** §8b's "send a file" row was recorded as merely
   *usable*; it is now **used** by three paths — recital chapter images, bridge re-hosted media,
   and music — and the send-side events (`sndFileCompleteXFTP` / `sndFileError` / `sndFileWarning`)

@@ -18,10 +18,14 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 341 decisions</strong> — newest first. Highest allocated: <strong>D-342</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 345 decisions</strong> — newest first. Highest allocated: <strong>D-346</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-346 | A fingerprint in the place of a name | IMPLEMENTED |
+| D-345 | What the archive empties, SimpleX deletes | IMPLEMENTED |
+| D-344 | A public post outlives the timer of its group | IMPLEMENTED |
+| D-343 | The core gets a copy, and a channel post arrives as what it is | IMPLEMENTED |
 | D-342 | Her texts say only what the program does, and her midnight is midnight | IMPLEMENTED |
 | D-341 | The group says who somebody is, and a name proves nothing | IMPLEMENTED |
 | D-340 | A reaction can be her whole answer | IMPLEMENTED |
@@ -369,6 +373,60 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-346 - A fingerprint in the place of a name
+
+**Status: IMPLEMENTED** (CCB-S6-072, migration 116, `src/members/name-marks.ts`).
+
+- **An emptied message keeps no readable name.** It keeps values made from the name with a secret of the installation (`MEDIA_SECRET`, or `SESSION_SECRET` where that is not set). A plain hash would be none:
+  whoever has the table could try names until one fits.
+- **Three protections ask the fingerprint now**, each with a text in hand: a name two members carry belongs to nobody before something becomes public, no name goes to a model outside, and a member is not
+  looked up on the web. The whole name and each part that is a name by itself are marked, in plain letters, because people write a name without its accent, in capitals or by its first part.
+- **What was emptied before there were fingerprints and had lost its name already has none.** Such a member is recognised by name again as soon as they write again.
+- **A changed secret is said and nothing is marked with it**: two sets of fingerprints would each know half of the members.
+- Her own name on her own answers is no member's and stays.
+
+---
+
+### D-345 - What the archive empties, SimpleX deletes
+
+**Status: IMPLEMENTED** (CCB-S6-072, migration 115, `src/archive/core-tidy.ts`). Replaces the time limit of D-240, which the panel no longer offers.
+
+- **Exactly those messages, one by one, after each night.** Only on this machine: nothing is sent, and no phone changes. With a message go its earlier versions, its reactions and the raw text behind it.
+- **SimpleX's own time limit is no way to do it.** It takes public posts with the rest, and after that a reaction or a moderator's deletion of such a post reaches nobody. Where one is on, the panel shows it, says
+  what it does and offers to switch it off.
+- **An allow-list, asked again straight before** (D-201): emptied, not public, not waiting for an answer, not reported, not decided on, not held. Then the message is looked at in SimpleX and deleted only if it
+  carries the same shared id, because the number it has there is good for one membership.
+- **"Not there" counts only when every profile SimpleX knows says so.** A bot that no longer runs leaves its profile and all it heard behind, and the bots that run cannot see it. Counting twice, once without
+  the program, is what showed that.
+- **Private chats with her have a time of their own**, by the limit SimpleX has for one chat. It is taken off and set again each night, because that is when SimpleX deletes; tried on throwaway profiles, neither
+  the same limit said twice nor a new start did it.
+- **Both ship switched off**, and the panel counts before it deletes.
+
+---
+
+### D-344 - A public post outlives the timer of its group
+
+**Status: IMPLEMENTED** (CCB-S6-072). A group can let messages disappear after a time. When SimpleX removes one for that reason it says so (`timed`), and it says it about nothing else. Then the archive does
+nothing: what is public stays, with its files and the reactions it had, until its author withdraws it. A member's and a moderator's deletion come without that word and take the post out of the stream as before,
+and so does anything that is not plainly the timer. A channel's own timer takes nothing back either. New reactions to such a post cannot be counted, and the panel says it.
+
+---
+
+### D-343 - The core gets a copy, and a channel post arrives as what it is
+
+**Status: IMPLEMENTED** (CCB-S6-072, migration 114, `src/bot/outbox.ts`, `src/bot/originals.ts`).
+
+- **SimpleX remembers the path of a file it is given and removes what lies there when the message goes from its database.** So it is given a copy, in one place for every sender
+  (`MultiProfileRuntime.sendGroupComposed`), and never the path of a file of hers. Copies go after two days. Files it had been given before have new names it was never told; its database is not edited.
+- **A post keeps the kind it has in the channel**: a video plays, with the still and the length that came with it, a voice message has its player, a file stays a file. D-214 decided it by the kind of the file and
+  sent everything but pictures as a file to download.
+- **An edit says again what the message holds.** One that says "text" takes the picture out of the message on every phone.
+- **A post waits for its file.** That ends by itself: the file comes, it fails, its time is over, or the program was stopped. Others are not held up by it.
+- **At once means one after the other.** Several pictures chosen together arrive as several posts in one second, and a list of them carries only one picture.
+- **A file that stayed behind is said in the log, with the reason.** The largest file is 100 MB by default, 25 before: a minute of video from a phone is more than that.
+
 ---
 
 ### D-342 - Her texts say only what the program does, and her midnight is midnight
