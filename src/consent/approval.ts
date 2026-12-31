@@ -6,6 +6,7 @@
  */
 
 import { applyConsentChange } from './apply.js';
+import { currentTerms } from '../db/terms.js';
 import { approvalLine } from './approval-copy.js';
 import type { Queryable } from '../db/pool.js';
 import type { RequestStep } from '../db/publication.js';
@@ -18,6 +19,7 @@ import {
   listRequests,
   markDecided,
   needsApproval,
+  renewStanding,
   submitRequest,
   updateAsking,
   withdrawSingle,
@@ -47,6 +49,8 @@ export interface StandingAsk {
   at: string;
   source: 'slash' | 'natural';
   lang: string;
+  /** The version of the terms their yes was for (CCB-S6-071). */
+  termsVersion: number;
   /** Picture and reactions, which only a question naming them can ask for. */
   extras?: boolean | undefined;
   picture?: string | undefined;
@@ -72,6 +76,7 @@ export async function requestStanding(db: Queryable, ask: StandingAsk): Promise<
       at: ask.at,
       action: 'opt_in',
       source: ask.source,
+      termsVersion: ask.termsVersion,
       approvedBy: 'approval-off',
     });
     if (ask.extras === true) await grantExtras(db, ask.memberId, ask.at, ask.picture);
@@ -83,6 +88,18 @@ export async function requestStanding(db: Queryable, ask: StandingAsk): Promise<
     state: 'pending',
     kind: 'standing',
   });
+  if (waiting.some((r) => r.termsVersion < ask.termsVersion)) {
+    // Asked under older terms, which nobody can approve any more. This yes takes its place.
+    await renewStanding(db, {
+      memberId: ask.memberId,
+      requestedAt: ask.at,
+      termsVersion: ask.termsVersion,
+      withPicture: ask.extras === true,
+      withReactions: ask.extras === true,
+      picture: ask.extras === true ? ask.picture : undefined,
+    });
+    return 'pending';
+  }
   if (waiting.length > 0) {
     if (ask.extras === true) await addExtrasToPending(db, ask.memberId, ask.picture);
     return 'already-pending';
@@ -102,6 +119,7 @@ export async function requestStanding(db: Queryable, ask: StandingAsk): Promise<
     source: ask.source,
     lang: ask.lang,
     requestedAt: ask.at,
+    termsVersion: ask.termsVersion,
   });
   return 'pending';
 }
@@ -119,7 +137,8 @@ async function grantExtras(
 
 /* ── The operator's decision ──────────────────────────────────────────────── */
 
-export type Decision = 'approved' | 'refused' | 'not-waiting' | 'post-gone';
+/** `old-terms`: asked before the terms changed. Approving it would publish something on terms that are over. */
+export type Decision = 'approved' | 'refused' | 'not-waiting' | 'post-gone' | 'old-terms';
 
 export async function decide(
   runTx: TxRunner,
@@ -134,6 +153,7 @@ export async function decide(
     if (!approve) {
       return (await markDecided(db, id, 'refused', actor, reason)) ? 'refused' : 'not-waiting';
     }
+    if (request.termsVersion < (await currentTerms(db)).version) return 'old-terms';
     if (request.kind === 'single' && !(await postStillHeld(db, request.messageId))) {
       return 'post-gone';
     }
@@ -144,6 +164,7 @@ export async function decide(
         at: request.requestedAt,
         action: 'opt_in',
         source: request.source,
+        termsVersion: request.termsVersion,
         approvedBy: actor,
       });
       // The first asking time is the one that counts for reactions too.
@@ -222,7 +243,8 @@ const POST_COLUMNS = `m.id, m.sender_member_id, m.is_bot, m.text_body, m.type::t
   m.member_category, s.published,
   EXISTS (SELECT 1 FROM publication_requests q
            WHERE q.message_id = m.id AND q.kind = 'single'
-             AND q.state IN ('pending','approved')) AS requested`;
+             AND (q.state = 'approved'
+                  OR q.state = 'pending' AND q.terms_version = (SELECT max(version) FROM consent_terms))) AS requested`;
 
 export function quoteOf(text: string | null, type: string): string {
   const body = (text ?? '').replace(/\s+/g, ' ').trim();
@@ -358,6 +380,7 @@ export async function beginSingle(
     source: 'natural',
     lang: ask.lang,
     requestedAt: ask.at,
+    termsVersion: (await currentTerms(db)).version,
   });
   return {
     request,
@@ -419,7 +442,8 @@ export async function answerSingle(
       return approvalLine('whichPost', lang, { list: listText(posts) });
     }
     if (!saysYes(text)) return undefined;
-    await updateAsking(db, request.id, { step: 'agree' });
+    // What they are asked to agree to is what holds at this moment.
+    await updateAsking(db, request.id, { step: 'agree', termsVersion: (await currentTerms(db)).version });
     return approvalLine('agree', lang);
   }
 
@@ -429,6 +453,12 @@ export async function answerSingle(
   if (post.status !== 'ok') {
     await dropAsking(db, request.memberId);
     return approvalLine(post.status === 'not-yours' ? 'notYours' : post.status, lang);
+  }
+  const terms = await currentTerms(db);
+  if (request.termsVersion < terms.version) {
+    // The terms changed between the question and the yes: the same question, for the new ones.
+    await updateAsking(db, request.id, { termsVersion: terms.version });
+    return approvalLine('agree', lang);
   }
   if (anonymous) await updateAsking(db, request.id, { withName: false, withPicture: false });
   if (!(await submitRequest(db, request.id, at))) return approvalLine('failed', lang);

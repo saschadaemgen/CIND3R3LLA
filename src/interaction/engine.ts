@@ -38,6 +38,8 @@ import {
 import { applyConsentChange } from '../consent/apply.js';
 import { requestStanding } from '../consent/approval.js';
 import { approvalLine } from '../consent/approval-copy.js';
+import { asksForTheWord, saysAboutTerms, statusLine, termsLine, termsText, versionLine } from '../consent/terms.js';
+import { agreeToTerms, claimTermsHint, currentTerms, memberTerms, releaseTermsHint } from '../db/terms.js';
 import { isPublishing, listRequests, needsApproval, withdrawRequests } from '../db/publication.js';
 import {
   chooseDelete,
@@ -986,19 +988,6 @@ function asksWhoSongIsAbout(text: string): boolean {
   return WHO_SONG_ABOUT.test(text);
 }
 
-/**
- * The sentences a publish confirmation must carry, whatever its own text says.
- *
- * THEY NAME WORDS, NAME, PROFILE PICTURE AND REACTIONS. If a task would make anything else
- * about a member public: do NOT build another round of confirming. Stop and ask the operator
- * how he wants it handled (CCB-S6-015).
- */
-function publishNotice(lang: string): string {
-  return lang.toLowerCase().startsWith('de')
-    ? 'Dein Name und dein Profilbild erscheinen neben deinen Beiträgen. Deine Reaktionen auf öffentliche Beiträge werden dort auch gezählt, ohne deinen Namen.'
-    : 'Your name and your profile picture will appear next to your posts. Your reactions to public posts are counted there too, without your name.';
-}
-
 /** For a member who already publishes: exactly what the yes would add. */
 function extrasNotice(lang: string, picture: boolean, reactions: boolean): string {
   const de = lang.toLowerCase().startsWith('de');
@@ -1077,6 +1066,7 @@ interface ConsentQuestion {
   intent: Extract<Intent, 'PUBLISH' | 'UNPUBLISH'>;
   extrasOnly?: boolean | undefined;
   bySlash?: boolean | undefined;
+  terms?: number | undefined;
   lang: string;
   /** The open question itself, closed once it was acted on. Absent for a slash command. */
   question?: Question;
@@ -1249,13 +1239,13 @@ export class InteractionEngine {
     // tell a member to say, so each is handled here, and it resolves nothing: a slash
     // names the action by being one, so no model is asked what it meant.
     //
-    // `/publish` and `/unpublish` are NOT here. They belong to the consent handler,
+    // `/publish`, `/unpublish` and `/republish` are NOT here. They belong to the consent handler,
     // which runs for them whatever this engine does, and answering them twice is the
     // defect D-182 was written for.
     const slash = /^\/([a-z][a-z0-9_-]{0,31})(?:\s+(\S.*))?$/i.exec(msg.text.trim());
     if (slash) {
       const word = (slash[1] ?? '').toLowerCase();
-      if (word === 'publish' || word === 'unpublish') return false;
+      if (word === 'publish' || word === 'unpublish' || word === 'republish') return false;
       const now = this.now();
       this.state.prune(now);
       const slashLang = this.replyLanguage(msg, s, msg.text, now);
@@ -1387,7 +1377,18 @@ export class InteractionEngine {
    * (CCB-S6-066). One that only MAY be for her, in the window after an answer, is handled as before
    * and never leaves this machine.
    */
-  private forHer(msg: CapturedMessage, s: InteractionSettings, saidToHer: boolean, work: () => Promise<boolean>): Promise<boolean> {
+  private async forHer(msg: CapturedMessage, s: InteractionSettings, saidToHer: boolean, work: () => Promise<boolean>): Promise<boolean> {
+    if (!saidToHer || !(await this.takeTermsHint(msg))) return this.answering(msg, s, saidToHer, work);
+    try {
+      return await this.answering(msg, s, saidToHer, work);
+    } finally {
+      // Nothing was said that could carry it: the next answer does.
+      if (this.termsHints.get(this.keyOf(msg)) !== 'said') await this.giveTermsHintBack(msg);
+      this.termsHints.delete(this.keyOf(msg));
+    }
+  }
+
+  private answering(msg: CapturedMessage, s: InteractionSettings, saidToHer: boolean, work: () => Promise<boolean>): Promise<boolean> {
     const outside = this.deps.outside?.() ?? null;
     if (outside === null) return work();
     if (!saidToHer) return whileAnswering(null, work);
@@ -1418,6 +1419,7 @@ export class InteractionEngine {
     if (msg.type !== 'text' || msg.file) return false;
     if (this.her.openConsent(msg.groupId, msg.senderMemberId, this.sentAt(msg)) !== undefined) return true;
     if (mentionsConsent(msg.text)) return true;
+    if (saysAboutTerms(this.instructionOf(msg.text, this.deps.settings())) !== null) return true;
     // An answer to a question that is over is still part of that exchange, also after a restart.
     if (!msg.quotedFromBot) return false;
     const about = this.her.repliedTo(msg)?.question?.asked;
@@ -2023,6 +2025,7 @@ export class InteractionEngine {
     // A yes, a no, a number, "the second one": what it means stands in the message it replies
     // to. Nothing below may read it as something of its own.
     const how: AnswerWay = msg.quotedFromBot ? 'reply' : explicit ? 'name' : 'loose';
+    if (forced === undefined && explicit && (await this.takeTheWord(msg, s, lang, instruction))) return true;
     if (forced === undefined && (await this.takeAnswer(msg, s, instruction, how, now))) return true;
 
     // Inside the follow-up window she is listening to messages that were never
@@ -2492,10 +2495,12 @@ export class InteractionEngine {
         // Kept to one line on purpose (§4.6): there is no private channel to
         // move a personal answer into, so it says as little as it can.
         const counts = await memberArchiveCounts(this.deps.db, msg.senderMemberId);
+        // Which terms they agreed to, and whether they are paused (CCB-S6-071).
+        const mine = await memberTerms(this.deps.db, msg.senderMemberId);
         await this.reply(msg, s, lang, 'status', {
           total: counts.total,
           public: counts.published,
-        });
+        }, mine === null ? {} : { foot: [statusLine(mine, await currentTerms(this.deps.db), lang, this.timeZone)] });
         return true;
       }
 
@@ -3439,7 +3444,7 @@ export class InteractionEngine {
         // questions that had nothing to do with it. What was asked stays in.
         // The lines for a slow search are the application's too (D-180).
         .filter((row) => !(row.fromBot && Object.keys(s.persona).some((l) => this.holdingLines(s, l).includes(row.text.trim()))))
-        .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text) || isPrivacyAnswer(row.text) || isClaudeLine(row.text))));
+        .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text) || isPrivacyAnswer(row.text) || isClaudeLine(row.text) || asksForTheWord(row.text))));
       return trimHistory(rows, limits, now);
     } catch (error) {
       log.warn(
@@ -6068,11 +6073,19 @@ export class InteractionEngine {
     s: InteractionSettings,
     lang: string,
     bySlash: boolean,
+    /** The yes to the question before was for terms that are over. */
+    again = false,
   ): Promise<boolean> {
     const db = this.deps.db;
     const member = msg.senderMemberId;
     // Not approved is not publishing: an approval the operator took back is asked for anew.
     const active = await isPublishing(db, member);
+    const terms = await currentTerms(db);
+    if (active && (await memberTerms(db, member))?.pausedFrom) {
+      // Published, and paused. That takes the one word and no question.
+      await this.sayTheWord(msg, s, lang);
+      return true;
+    }
     const lacksPicture = active && !(await hasPictureConsent(db, member));
     const lacksReactions = active && !(await hasReactionConsent(db, member));
     const extrasOnly = lacksPicture || lacksReactions;
@@ -6083,16 +6096,17 @@ export class InteractionEngine {
     }
     // The sentences naming picture and reactions are the application's own, so that no edited
     // confirmation can ask for a yes without saying them.
-    const notice = extrasOnly
-      ? extrasNotice(lang, lacksPicture, lacksReactions)
-      : (await needsApproval(db, msg.groupId))
-        ? `${publishNotice(lang)} ${approvalLine('asksFirst', lang)}`
-        : publishNotice(lang);
+    const notice = [
+      again ? termsLine('askedAgain', lang) : '',
+      extrasOnly ? extrasNotice(lang, lacksPicture, lacksReactions) : termsText(terms, lang),
+      !extrasOnly && (await needsApproval(db, msg.groupId)) ? approvalLine('asksFirst', lang) : '',
+      extrasOnly ? '' : versionLine(terms, lang, this.timeZone),
+    ].filter((x) => x !== '').join(' ');
     // IT IS A REPLY TO THEIR REQUEST since CCB-S6-050, so everybody sees whose question it is and
     // they answer by replying to it. What that must not repeat to the group is kept in
     // `sendReply` and `withoutQuotedWords`.
     await this.reply(msg, s, lang, extrasOnly ? 'extrasConfirm' : 'publishConfirm', {}, {
-      asks: { kind: 'consent', intent: 'PUBLISH', extrasOnly, bySlash },
+      asks: { kind: 'consent', intent: 'PUBLISH', extrasOnly, bySlash, terms: terms.version },
       how: 'yes-no',
       suffix: notice,
       // The command was always answered, and it did something before: silence would read as done.
@@ -6120,6 +6134,12 @@ export class InteractionEngine {
    */
   async answerToHerQuestion(msg: CapturedMessage): Promise<boolean> {
     if (msg.type !== 'text' || msg.file || msg.forwarded || !msg.quotedFromBot) return false;
+    // The message that asks for the word may be answered in words, here as anywhere.
+    const s = this.deps.settings();
+    const word = asksForTheWord(msg.quotedText ?? '') ? saysAboutTerms(this.instructionOf(msg.text, s)) : null;
+    if (word === 'clear' || word === 'bare') {
+      return this.republish(msg, s, this.replyLanguage(msg, s, msg.text, this.now()), false);
+    }
     const kind = this.her.repliedTo(msg)?.question?.asked.kind;
     if (kind === undefined || !isConsentKind(kind)) return false;
     this.handledCategory = null;
@@ -6132,6 +6152,12 @@ export class InteractionEngine {
     pending: ConsentQuestion,
   ): Promise<boolean> {
     const action = pending.intent === 'PUBLISH' ? 'opt_in' : 'opt_out';
+    // A yes counts for the terms its question was about, and those have changed since.
+    const termsVersion = (await currentTerms(this.deps.db)).version;
+    if (action === 'opt_in' && pending.terms !== termsVersion) {
+      if (pending.question) pending.question.ended = 'replaced';
+      return this.askToPublish(msg, s, pending.lang, pending.bySlash === true, true);
+    }
     if (pending.extrasOnly === true) {
       await this.addExtras(msg);
       if (pending.question) pending.question.ended = 'answered';
@@ -6151,6 +6177,7 @@ export class InteractionEngine {
           at: msg.sentAt,
           source: pending.bySlash === true ? 'slash' : 'natural',
           lang: pending.lang,
+          termsVersion,
           extras: true,
           picture: msg.senderPicture,
         });
@@ -6342,7 +6369,9 @@ export class InteractionEngine {
 
     if (restored) {
       log.info(`Interaction: restore recorded for member ${msg.senderMemberId}.`);
-      await this.reply(msg, s, lang, 'restored', {}, { bypassLimit: true });
+      // What was public is back. What they write from now on waits for the word, where the terms changed.
+      const paused = (await memberTerms(this.deps.db, msg.senderMemberId))?.pausedFrom;
+      await this.reply(msg, s, lang, 'restored', {}, { bypassLimit: true, ...(paused ? { foot: [termsLine('hint', lang)] } : {}) });
       return true;
     }
 
@@ -7959,6 +7988,100 @@ export class InteractionEngine {
     );
   }
 
+  /* ── The terms and the one word (CCB-S6-071, D-347) ────────────────────── */
+
+  /** Messages of paused members whose answer ends with the word. Once for each member and version. */
+  private readonly termsHints = new Map<string, 'due' | 'said'>();
+
+  private keyOf(msg: CapturedMessage): string {
+    return `${String(msg.groupId)}:${String(msg.itemId)}`;
+  }
+
+  /** Is this the first time a paused member speaks to her since the terms changed? */
+  private async takeTermsHint(msg: CapturedMessage): Promise<boolean> {
+    try {
+      if (!(await claimTermsHint(this.deps.db, msg.senderMemberId))) return false;
+    } catch (error) {
+      log.warn(`Interaction: could not read whether a member is paused (${error instanceof Error ? error.message : String(error)}).`);
+      return false;
+    }
+    this.termsHints.set(this.keyOf(msg), 'due');
+    return true;
+  }
+
+  private async giveTermsHintBack(msg: CapturedMessage): Promise<void> {
+    try {
+      await releaseTermsHint(this.deps.db, msg.senderMemberId);
+    } catch (error) {
+      status.error(
+        `A paused member was not told that /republish brings them back, and will not be told by herself: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  /**
+   * "I agree to the new terms", "publish me again", or "I agree" in reply to the message that asks
+   * for the word. Told by fixed forms. Where it is not certain she changes nothing and names the word.
+   */
+  private async takeTheWord(msg: CapturedMessage, s: InteractionSettings, lang: string, instruction: string): Promise<boolean> {
+    if (msg.forwarded) return false;
+    const said = saysAboutTerms(instruction);
+    if (said === null) return false;
+    const toTheWord = msg.quotedFromBot && asksForTheWord(msg.quotedText ?? '');
+    if (said === 'clear' || (said === 'bare' && toTheWord)) return this.republish(msg, s, lang, false);
+    // "I agree", in reply to something else she said, is an answer to that.
+    if (said === 'bare' && this.repliesTo(msg)) return false;
+    const mine = await memberTerms(this.deps.db, msg.senderMemberId);
+    if (mine === null || mine.pausedFrom === null) return false;
+    await this.sayTheWord(msg, s, lang);
+    return true;
+  }
+
+  private async sayTheWord(msg: CapturedMessage, s: InteractionSettings, lang: string): Promise<void> {
+    this.handledCategory = 'consent';
+    await this.sayOwn(msg, s, withPrivacyLine(termsLine('word', lang), s.legalPages, lang));
+    if (this.termsHints.has(this.keyOf(msg))) this.termsHints.set(this.keyOf(msg), 'said');
+  }
+
+  /** The word itself. No question and no yes for whoever is published; for anybody else the ordinary question. */
+  private async republish(msg: CapturedMessage, s: InteractionSettings, lang: string, bySlash: boolean): Promise<boolean> {
+    this.handledCategory = 'consent';
+    let outcome: Awaited<ReturnType<typeof agreeToTerms>>;
+    try {
+      outcome = await agreeToTerms(this.deps.db, { memberId: msg.senderMemberId, at: msg.sentAt, source: bySlash ? 'slash' : 'natural' });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      log.error(`Interaction: the word for the new terms could not be recorded for member ${msg.senderMemberId}: ${message}`);
+      status.error(`A member agreed to the new terms and it could not be recorded; they are still paused: ${message}`);
+      await this.sayOwn(msg, s, approvalLine('failed', lang));
+      return true;
+    }
+    if (outcome === 'not-publishing') return this.askToPublish(msg, s, lang, bySlash);
+    if (outcome === 'too-early') {
+      await this.sayTheWord(msg, s, lang);
+      return true;
+    }
+    if (outcome === 'agreed') log.info(`Interaction: member ${msg.senderMemberId} agreed to the current terms (${bySlash ? '/republish' : 'in words'}).`);
+    if (this.termsHints.has(this.keyOf(msg))) this.termsHints.set(this.keyOf(msg), 'said');
+    await this.sayOwn(msg, s, withPrivacyLine(termsLine(outcome === 'agreed' ? 'back' : 'current', lang), s.legalPages, lang));
+    return true;
+  }
+
+  /** `/republish`: the consent handler's command. One somebody forwarded is nobody's word. */
+  async republishAfterSlash(msg: CapturedMessage): Promise<void> {
+    const s = this.deps.settings();
+    this.heard(msg, s);
+    this.noteExternalReply(msg.groupId, msg.senderMemberId);
+    const lang = this.state.rememberedLanguage(msg.groupId, msg.senderMemberId, this.now()) ?? s.defaultLanguage;
+    if (msg.forwarded) {
+      if ((await memberTerms(this.deps.db, msg.senderMemberId))?.pausedFrom) await this.sayTheWord(msg, s, lang);
+      return;
+    }
+    await this.republish(msg, s, lang, true);
+  }
+
   /** Messages under whose answer it was said that they came late. Once for each is enough. */
   private readonly lateSaid = new Set<string>();
 
@@ -7978,6 +8101,8 @@ export class InteractionEngine {
     }
     if (opts.how !== undefined) own.push(howLine(opts.how, lang));
     if (opts.privacy === true) own.push(privacyLine(s.legalPages, lang));
+    // Not under a holding line, and not beside a question: that is answered first.
+    if (this.termsHints.get(key) === 'due' && opts.uncounted !== true && opts.asks === undefined && !asksForTheWord((opts.foot ?? []).join())) own.push(termsLine('hint', lang));
     return own.length === 0 ? opts : { ...opts, foot: [...(opts.foot ?? []), ...own] };
   }
 
@@ -8233,6 +8358,7 @@ export class InteractionEngine {
       });
       // The question stands open from here on, in this message: one that never left asks nothing.
       this.remember(msg, ref ?? null, text, meta.lang, opts.topic ?? null, opts.asks ?? null);
+      if (this.termsHints.has(this.keyOf(msg)) && asksForTheWord(text)) this.termsHints.set(this.keyOf(msg), 'said');
       pulse.sent(msg.groupId);
     } catch (err) {
       // The core refuses to reply to a message that was deleted meanwhile, also when the news of

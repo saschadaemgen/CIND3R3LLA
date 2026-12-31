@@ -30,6 +30,8 @@ export interface ConsentRecord {
  * publishing stays forward-only from the latest opt-in.
  *
  * @param at - the /publish command's group-message timestamp (ISO 8601).
+ * @param termsVersion - the version of the terms the member's yes was for (CCB-S6-071). LEFT OUT,
+ *   it is the oldest one, so forgetting it pauses the member and never publishes them.
  * @param approvedBy - who approved it. LEFT OUT, the consent is not approved and publishes
  *   nothing (CCB-S6-023): the column has no default, so forgetting it fails closed.
  */
@@ -38,13 +40,16 @@ export async function recordOptIn(
   memberId: string,
   at: string,
   approvedBy?: string,
+  termsVersion = 1,
 ): Promise<void> {
   const columns = approvedBy === undefined ? '' : ', approved_at, approved_by';
-  const values = approvedBy === undefined ? '' : ', now(), $3';
+  const values = approvedBy === undefined ? '' : ', now(), $4';
   await db.query(
-    `INSERT INTO consent (member_id, opted_in_at, revoked_at, revocation_mode${columns})
-     VALUES ($1, $2, NULL, NULL${values})
+    `INSERT INTO consent (member_id, opted_in_at, revoked_at, revocation_mode, terms_version, terms_agreed_at${columns})
+     VALUES ($1, $2, NULL, NULL, $3, $2${values})
      ON CONFLICT (member_id) DO UPDATE SET
+       terms_version   = EXCLUDED.terms_version,
+       terms_agreed_at = EXCLUDED.terms_agreed_at,
        approved_at     = EXCLUDED.approved_at,
        approved_by     = EXCLUDED.approved_by,
        opted_in_at     = EXCLUDED.opted_in_at,
@@ -53,7 +58,7 @@ export async function recordOptIn(
        -- here would make a later revocation inherit a destructive decision the
        -- member never repeated.
        revocation_mode = NULL`,
-    approvedBy === undefined ? [memberId, at] : [memberId, at, approvedBy],
+    approvedBy === undefined ? [memberId, at, termsVersion] : [memberId, at, termsVersion, approvedBy],
   );
 }
 

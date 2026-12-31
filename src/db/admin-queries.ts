@@ -297,6 +297,9 @@ export interface ConsentView {
   /** When the member confirmed the picture and reactions, or null (CCB-S6-014). */
   pictureAt: string | null;
   reactionsAt: string | null;
+  /** The version of the terms they agreed to, and since when they are paused, if they are (CCB-S6-071). */
+  termsVersion: number;
+  pausedFrom: string | null;
   /** Set when picture or reactions came from a declaration and not from a yes in the chat. */
   declared: string | null;
   displayName: string | null;
@@ -314,6 +317,8 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
     picture_consented_at: string | null;
     reactions_consented_at: string | null;
     extras_declared: string | null;
+    terms_version: number;
+    paused_from: string | null;
     display_name: string | null;
     group_ids: (string | number)[] | null;
     message_count: string;
@@ -323,14 +328,14 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
     `WITH shown AS MATERIALIZED (SELECT id FROM published_message_index),
      counted AS (SELECT m.sender_member_id AS id, count(*) AS n FROM messages m JOIN shown USING (id) GROUP BY 1)
      SELECT c.member_id, c.opted_in_at, c.revoked_at, c.approved_at, c.picture_consented_at,
-            c.reactions_consented_at, c.extras_declared,
+            c.reactions_consented_at, c.extras_declared, c.terms_version, n.paused_from,
             (SELECT m.sender_display_name FROM messages m WHERE m.sender_member_id = c.member_id
               AND m.sender_display_name <> '' ORDER BY m.sent_at DESC LIMIT 1)                                               AS display_name,
             (SELECT array_agg(DISTINCT m.group_id) FROM messages m
               WHERE m.sender_member_id = c.member_id)                                        AS group_ids,
             (SELECT count(*) FROM messages m WHERE m.sender_member_id = c.member_id)          AS message_count,
             coalesce((SELECT n FROM counted WHERE id = c.member_id), 0)                        AS published_count
-     FROM consent c
+     FROM consent c JOIN consent_now n ON n.member_id = c.member_id
      ORDER BY c.opted_in_at DESC`,
   );
   return rows.map((r) => ({
@@ -340,6 +345,8 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
     approvedAt: r.approved_at,
     pictureAt: r.picture_consented_at,
     reactionsAt: r.reactions_consented_at,
+    termsVersion: r.terms_version,
+    pausedFrom: r.paused_from,
     declared: r.extras_declared,
     displayName: r.display_name,
     groupIds: (r.group_ids ?? []).map(Number),

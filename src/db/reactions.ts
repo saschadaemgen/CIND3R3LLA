@@ -51,7 +51,7 @@ const REACTED = `SELECT x.id, x.group_id FROM messages x WHERE x.group_id = $1 A
 /**
  * A reaction given or taken back in the group. It is stored only when the post is public, some
  * stream instance that would show it has reactions on, and the member who gave it had already
- * said yes to being counted. One statement, so the consent cannot change in between.
+ * said yes to being counted, under the terms in force (CCB-S6-071). One statement, so the consent cannot change in between.
  */
 export async function applyReaction(db: Queryable, r: MemberReaction): Promise<void> {
   if (!r.added) {
@@ -68,8 +68,8 @@ export async function applyReaction(db: Queryable, r: MemberReaction): Promise<v
      SELECT m.id, c.member_id, $4
        FROM (${REACTED}) m
        JOIN published_message_index p ON p.id = m.id
-       JOIN consent c ON c.member_id = $3 AND c.revoked_at IS NULL AND c.approved_at IS NOT NULL
-        AND c.reactions_consented_at <= $5::timestamptz
+       JOIN consent_now c ON c.member_id = $3 AND c.revoked_at IS NULL AND c.approved_at IS NOT NULL
+        AND c.paused_from IS NULL AND c.reactions_consented_at <= $5::timestamptz
       WHERE EXISTS (
           SELECT 1 FROM embed_instances e
            WHERE coalesce((e.settings->>'showReactions')::boolean, TRUE)

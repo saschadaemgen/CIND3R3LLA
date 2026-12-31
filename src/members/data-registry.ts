@@ -155,7 +155,7 @@ export const MEMBER_DATA_SOURCES: readonly MemberDataSource[] = Object.freeze([
     memberColumns: ['member_id'],
     category: 'consent',
     class: 'consent',
-    label: 'Your current publication decision.',
+    label: 'Your current publication decision, and which version of the terms you agreed to.',
     retainedBecause:
       'Deleting the record of consent decisions destroys the thing that proves consent.',
   },
@@ -164,7 +164,7 @@ export const MEMBER_DATA_SOURCES: readonly MemberDataSource[] = Object.freeze([
     memberColumns: ['member_id'],
     category: 'consent',
     class: 'consent',
-    label: 'The journal of every publication decision you made, and how.',
+    label: 'The journal of every publication decision you made, how, and for which version of the terms.',
     retainedBecause:
       'Deleting the record of consent decisions destroys the thing that proves consent.',
   },
@@ -175,6 +175,14 @@ export const MEMBER_DATA_SOURCES: readonly MemberDataSource[] = Object.freeze([
     class: 'consent',
     label: 'The stretches you spent unpublished, so a restore never publishes them.',
     retainedBecause: 'It is what keeps a restore from publishing what was said while hidden.',
+  },
+  {
+    table: 'consent_pauses',
+    memberColumns: ['member_id'],
+    category: 'consent',
+    class: 'consent',
+    label: 'When the terms changed and when you agreed to the new ones, so that what you wrote in between stays private.',
+    retainedBecause: 'It is what keeps the words you wrote in between from being published.',
   },
   {
     table: 'publication_requests',

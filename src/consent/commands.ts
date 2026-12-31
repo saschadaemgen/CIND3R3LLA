@@ -1,5 +1,5 @@
 /**
- * Consent commands: `/publish` and `/unpublish` (ASCII only, briefing §9).
+ * Consent commands: `/publish`, `/unpublish` and `/republish` (ASCII only, briefing §9).
  *
  * `/publish` RECORDS NOTHING (CCB-S6-056). It asks the question that "{wake}, publish me" asks,
  * through the same method of the engine, and the member answers by replying. It used to record a
@@ -7,6 +7,9 @@
  * their picture was not in it.
  *
  * `/unpublish` stays immediate: taking back is never made to wait for an answer.
+ *
+ * `/republish` IS the answer (CCB-S6-071): the word of somebody who is published and has not agreed
+ * to the terms as they are now. For anybody else it is `/publish`, with its question.
  */
 
 import { log } from '../log.js';
@@ -22,7 +25,7 @@ import { DEFAULT_INTERACTION, type InteractionSettings } from '../interaction/se
 import type { CapturedMessage } from '../capture/message.js';
 import type { BotReplyMeta } from '../capture/bot-message.js';
 
-export type ConsentCommand = 'publish' | 'unpublish';
+export type ConsentCommand = 'publish' | 'unpublish' | 'republish';
 
 /**
  * The transport a consent confirmation is sent through. Matches the interaction
@@ -34,11 +37,12 @@ export type ConsentSender = (
   opts: { quote: boolean } & BotReplyMeta,
 ) => Promise<unknown>;
 
-/** Recognizes an exact `/publish` or `/unpublish` command (ASCII, trimmed). */
+/** Recognizes an exact `/publish`, `/unpublish` or `/republish` command (ASCII, trimmed). */
 export function parseConsentCommand(text: string): ConsentCommand | null {
   const t = text.trim().toLowerCase();
   if (t === '/publish') return 'publish';
   if (t === '/unpublish') return 'unpublish';
+  if (t === '/republish') return 'republish';
   return null;
 }
 
@@ -166,6 +170,7 @@ export interface ConsentAsker {
   noteExternalReply(groupId: number, memberId: string): void;
   askToPublishAfterSlash(msg: CapturedMessage): Promise<unknown>;
   askRevokeChoiceAfterSlash(msg: CapturedMessage): Promise<void>;
+  republishAfterSlash(msg: CapturedMessage): Promise<unknown>;
 }
 
 /**
@@ -182,6 +187,7 @@ export function consentCommandsFor(
     ...opts,
     askToPublish: (msg) => engine.askToPublishAfterSlash(msg),
     askRevokeChoice: (msg) => engine.askRevokeChoiceAfterSlash(msg),
+    republish: (msg) => engine.republishAfterSlash(msg),
   });
 }
 
@@ -217,6 +223,8 @@ export function makeConsentHandler(
     askRevokeChoice?: (msg: CapturedMessage) => Promise<void>;
     /** Asks the whole question (CCB-S6-056): the engine's, which also takes the answer. */
     askToPublish: (msg: CapturedMessage) => Promise<unknown>;
+    /** Takes the word for the current terms (CCB-S6-071): the engine's, as the spoken way does. */
+    republish: (msg: CapturedMessage) => Promise<unknown>;
     /**
      * Does THIS bot act on a consent command in this group (CCB-S5-027, D-182)?
      *
@@ -277,6 +285,8 @@ export function makeConsentHandler(
         // and opens the follow-up window itself, BEFORE it asks.
         await opts.askToPublish(msg);
         log.info(`Consent: /publish from member ${msg.senderMemberId}; asked.`);
+      } else if (command === 'republish') {
+        await opts.republish(msg);
       } else {
         // Somebody who only had a request waiting has nothing to hide or delete.
         const nothingGiven =

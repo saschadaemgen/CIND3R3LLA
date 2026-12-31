@@ -17,19 +17,35 @@ const NAMES_FOR_MS = 60_000;
 export function outsideModelFor(
   db: Queryable,
   botProfileId: number,
-  o: { members?: (groupId: number) => Promise<readonly string[]>; now?: () => number } = {},
+  o: {
+    members?: (groupId: number) => Promise<readonly string[]>;
+    now?: () => number;
+    /**
+     * Says what waits to be said about new terms, where that tells of Claude too (CCB-S6-071): one
+     * message and not two. 'waits': it could not be said yet, so nothing is sent.
+     */
+    announce?: (groupId: number) => Promise<'nothing' | 'said' | 'waits'>;
+  } = {},
 ): OutsideModel {
   const now = o.now ?? ((): number => Date.now());
   const telling = new Map<number, Promise<number | null>>();
   const known = new Map<number, { at: number; names: string[] }>();
   let marked: { at: number; marks: ReadonlySet<string> } | null = null;
 
-  const tell = async (groupId: number, say: () => Promise<boolean>): Promise<number | null> => {
+  const toldAt = async (groupId: number): Promise<number | null> => {
     const { rows } = await db.query<{ told_at: string | Date }>(
       "SELECT told_at FROM cinderella_outside_notices WHERE bot_profile_id = $1 AND group_id = $2 AND provider = 'anthropic'",
       [botProfileId, groupId],
     );
-    if (rows[0]) return new Date(rows[0].told_at).getTime();
+    return rows[0] ? new Date(rows[0].told_at).getTime() : null;
+  };
+
+  const tell = async (groupId: number, say: () => Promise<boolean>): Promise<number | null> => {
+    const already = await toldAt(groupId);
+    if (already !== null) return already;
+    const terms = (await o.announce?.(groupId)) ?? 'nothing';
+    if (terms === 'waits') return null;
+    if (terms === 'said') return toldAt(groupId);
     if (!(await say())) {
       log.warn(`Claude: group ${String(groupId)} could not be told, so nothing of it is sent.`);
       return null;

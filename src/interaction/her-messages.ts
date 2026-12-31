@@ -19,6 +19,7 @@
 
 import type { Intent } from './intent.js';
 import { isPrivacyLine } from './legal-pages.js';
+import { isTermsLine } from '../consent/terms.js';
 import { normTokens } from './text.js';
 
 /** Where a message of hers can be found again. */
@@ -74,6 +75,8 @@ export type Asked =
       extrasOnly?: boolean;
       /** Asked after `/publish` and not after words: the record says which. */
       bySlash?: boolean;
+      /** The version of the terms this question was about. A yes counts for that one only. */
+      terms?: number;
     }
   | { kind: 'asset'; symbol: string; options: AssetOption[] }
   | { kind: 'coin'; symbol: string; option: AssetOption; slots: PriceSlots; asked: string }
@@ -319,7 +322,7 @@ export function asksForAReply(text: string): boolean {
 export function withoutHowLines(text: string): string {
   return text
     .split('\n')
-    .filter((line) => !HOW_START.some((start) => line.trimStart().startsWith(start)) && !isPrivacyLine(line))
+    .filter((line) => !HOW_START.some((start) => line.trimStart().startsWith(start)) && !isPrivacyLine(line) && !isTermsLine(line))
     .join('\n')
     .trim();
 }

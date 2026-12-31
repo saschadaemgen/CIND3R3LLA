@@ -9,6 +9,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { openPicture } from '../media/picture.js';
 import type { Queryable } from './pool.js';
+import { memberTerms } from './terms.js';
 
 const SIZE = 96;
 const MAX_URI = 400_000;
@@ -100,6 +101,8 @@ export async function noteMemberPicture(
   dataUri: string | undefined,
 ): Promise<void> {
   if (!(await hasPictureConsent(db, memberId))) return;
+  // A new picture is something new of theirs (CCB-S6-071). One they removed goes all the same.
+  if (readPicture(dataUri) !== null && (await memberTerms(db, memberId))?.pausedFrom) return;
   await storePicture(db, memberId, dataUri);
 }
 

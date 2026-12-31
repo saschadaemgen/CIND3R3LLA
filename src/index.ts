@@ -99,6 +99,8 @@ import { ApprovalChat } from './consent/approval-chat.js';
 import { NOTIFY_SETTING, runNotices, writeToOperator, type NoticeChannel } from './consent/approval-notices.js';
 import { isClaudeModel } from './interaction/claude/catalog.js';
 import { outsideModelFor } from './interaction/claude/groups.js';
+import { setTermsAnnouncer, TermsAnnouncer, termsAnnouncer } from './consent/terms-announce.js';
+import { sdkTermsPort } from './bot/terms-port.js';
 import { ClaudeThinker, setClaude } from './interaction/claude/service.js';
 import { OUTAGE_SETTING, readTold, startModelWatch } from './interaction/model-watch.js';
 import { makeApprovalTransport } from './bot/approval-port.js';
@@ -704,6 +706,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
       (await deps.host.runtime.listMembers(bot.simplexUserId, groupId)).flatMap((m) =>
         [m.memberProfile.displayName, m.localDisplayName, m.memberProfile.fullName].filter((n) => n !== ''),
       ),
+    announce: async (groupId) => (await termsAnnouncer()?.before(botProfileId, groupId)) ?? 'nothing',
   });
   const engine = new InteractionEngine({
     db: getPool(),
@@ -850,6 +853,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     botProfileId,
     lang: () => interaction.get(botProfileId).defaultLanguage,
     legalPages: () => interaction.get(botProfileId).legalPages,
+    timeZone: () => herTimeZone(interaction.get(botProfileId)),
     addressed: (msg) => msg.quotedFromBot || engine.isExplicitAddress(msg),
     afterHerName: (msg) => engine.afterHerName(msg),
     hint: (msg) => engine.hintToReply(msg),
@@ -1046,6 +1050,25 @@ async function startCaptureWorker(
         sendGroupText: (groupId, text, inReplyTo) => host.runtime.sendGroupTextAsOwner(groupId, text, inReplyTo),
         sendGroupComposedAsOwner: (groupId, composed) =>
           host.runtime.sendGroupComposedAsOwner(groupId, composed),
+      }),
+    );
+
+    // The new terms, said once in each group (CCB-S6-071). Not before the core is ready.
+    setTermsAnnouncer(
+      new TermsAnnouncer({
+        db: getPool(),
+        transaction: withTransaction,
+        port: sdkTermsPort({
+          ready: (id) => host.runtime.state === 'ready' && host.bots.some((b) => b.config.botProfileId === id),
+          sendGroupText: async (id, groupId, text) => {
+            const bot = host.bots.find((b) => b.config.botProfileId === id);
+            if (!bot) throw new Error('That bot is not running.');
+            return bot.sendGroupText(groupId, text);
+          },
+          readGroupItems: (groupId, count) => host.runtime.readGroupItemsAsOwner(groupId, count),
+        }),
+        legalPages: (id) => interaction.get(id).legalPages,
+        claudeAnswers: thinksOutside,
       }),
     );
 
@@ -1393,7 +1416,7 @@ function reportCoTenancy(host: RuntimeHost): void {
       `${names} are both in the group "${group.members[0]?.localDisplayName ?? 'unknown'}". ` +
         `Every message there is archived TWICE, once per bot, and consent derived for both ` +
         `copies; nothing merges them. Commands that name no bot (/search, /help, /publish, ` +
-        `/unpublish) are answered by ${electedName} alone, so they are not doubled. Remove ` +
+        `/unpublish, /republish) are answered by ${electedName} alone, so they are not doubled. Remove ` +
         `one of them from that group. A bot per group is the supported arrangement; two bots ` +
         `in one group is not.`,
     );
@@ -1531,6 +1554,7 @@ function startApprovalNotices(interaction: InteractionService): void {
         saveTarget: (target) => setSetting(getPool(), NOTIFY_SETTING, target),
         legalPages: () => interaction.get().legalPages,
       });
+      await termsAnnouncer()?.run();
     } catch (err) {
       status.error(
         `Publication notices failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -1894,6 +1918,7 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
         // erasure path would report a capability it no longer has (CCB-S3-023).
         setCoreDeletePort(null);
         setCoreTidyPort(null);
+        setTermsAnnouncer(null);
         setEnforcementHandle(null);
         setRuntimeAdminHandle(null);
         // Same reasoning as the delete port: the bridge must not go on

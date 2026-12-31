@@ -43,6 +43,8 @@ export interface PublicationRequest {
   questionItemId: number | null;
   questionSharedId: string | null;
   questionAt: string | null;
+  /** The version of the terms they agreed to, or are being asked about (CCB-S6-071). */
+  termsVersion: number;
 }
 
 interface Row {
@@ -72,6 +74,7 @@ interface Row {
   question_item_id: string | number | null;
   question_shared_id: string | null;
   question_at: string | Date | null;
+  terms_version: number;
 }
 
 const num = (v: string | number | null): number | null => (v === null ? null : Number(v));
@@ -105,6 +108,7 @@ function map(r: Row): PublicationRequest {
     questionItemId: num(r.question_item_id),
     questionSharedId: r.question_shared_id,
     questionAt: r.question_at === null ? null : iso(r.question_at),
+    termsVersion: r.terms_version,
   };
 }
 
@@ -195,6 +199,7 @@ export interface NewRequest {
   source: 'slash' | 'natural';
   lang: string;
   requestedAt: string;
+  termsVersion: number;
 }
 
 export async function createRequest(db: Queryable, r: NewRequest): Promise<PublicationRequest> {
@@ -202,8 +207,8 @@ export async function createRequest(db: Queryable, r: NewRequest): Promise<Publi
     `INSERT INTO publication_requests
        (kind, state, member_id, group_id, group_member_id, contact_id, bot_profile_id,
         display_name, message_id, step, channel, with_picture, with_reactions, picture,
-        source, lang, requested_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+        source, lang, requested_at, terms_version)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
      RETURNING *`,
     [
       r.kind,
@@ -223,6 +228,7 @@ export async function createRequest(db: Queryable, r: NewRequest): Promise<Publi
       r.source,
       r.lang,
       r.requestedAt,
+      r.termsVersion,
     ],
   );
   return map(rows[0]!);
@@ -238,6 +244,7 @@ export async function updateAsking(
     contactId?: number | null;
     withName?: boolean;
     withPicture?: boolean;
+    termsVersion?: number;
     /** Where the question now stands. Null: the last one does not count any more. */
     question?: { itemId: number | null; sharedId: string | null; at: Date } | null;
   },
@@ -254,6 +261,7 @@ export async function updateAsking(
   if (set.contactId !== undefined) add('contact_id', set.contactId);
   if (set.withName !== undefined) add('with_name', set.withName);
   if (set.withPicture !== undefined) add('with_picture', set.withPicture);
+  if (set.termsVersion !== undefined) add('terms_version', set.termsVersion);
   if (set.question !== undefined) {
     add('question_item_id', set.question?.itemId ?? null);
     add('question_shared_id', set.question?.sharedId ?? null);
@@ -267,6 +275,14 @@ export async function updateAsking(
 
 /** The member said yes: the request now waits for the operator. */
 export async function submitRequest(db: Queryable, id: number, at: string): Promise<boolean> {
+  // One about the same post that was asked under older terms can never be approved. This one takes its place.
+  await db.query(
+    `UPDATE publication_requests o SET state = 'withdrawn', step = NULL, picture = NULL, updated_at = now()
+       FROM publication_requests n
+      WHERE n.id = $1 AND o.id <> n.id AND o.member_id = n.member_id AND o.message_id = n.message_id
+        AND o.kind = 'single' AND o.state = 'pending' AND o.terms_version < n.terms_version`,
+    [id],
+  );
   const { rowCount } = await db.query(
     `UPDATE publication_requests
         SET state = 'pending', step = NULL, requested_at = $2, updated_at = now()
@@ -281,6 +297,23 @@ export async function dropAsking(db: Queryable, memberId: string): Promise<void>
   await db.query("DELETE FROM publication_requests WHERE member_id = $1 AND state = 'asking'", [
     memberId,
   ]);
+}
+
+/**
+ * A waiting request that was made under older terms, asked for anew: it counts from this yes on, and
+ * for the terms that yes was for (CCB-S6-071).
+ */
+export async function renewStanding(
+  db: Queryable,
+  r: Pick<NewRequest, 'memberId' | 'requestedAt' | 'termsVersion' | 'picture' | 'withPicture' | 'withReactions'>,
+): Promise<void> {
+  await db.query(
+    `UPDATE publication_requests
+        SET requested_at = $2, terms_version = $3, picture = $4, with_picture = $5, with_reactions = $6,
+            operator_notified_at = NULL, updated_at = now()
+      WHERE member_id = $1 AND kind = 'standing' AND state = 'pending'`,
+    [r.memberId, r.requestedAt, r.termsVersion, r.picture ?? null, r.withPicture ?? false, r.withReactions ?? false],
+  );
 }
 
 /** Adds picture and reactions to a standing request that is still waiting. */

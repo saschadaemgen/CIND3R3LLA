@@ -179,6 +179,8 @@ const COPY: Record<
       'yours leaves public view at once. I then ask whether to *hide* your words, which keeps ' +
       'them safe and lets you bring them back whenever you like, or *delete* them, which ' +
       'destroys them for good. Until you answer, they stay hidden.\n' +
+      '*When the terms change.* What is public stays, and nothing new of yours goes public until you ' +
+      'write /republish. With that one word you agree to the new terms, and there is no second question.\n' +
       'The quick ways are /publish and /unpublish.',
     pricesTopic:
       '💱 *Prices*\n' +
@@ -216,6 +218,9 @@ const COPY: Record<
       'dir verschwindet auf einmal aus der Öffentlichkeit. Dann frage ich, ob ich deine Worte ' +
       '*verbergen* soll, sicher aufbewahrt und jederzeit zurückholbar, oder *löschen*, also ' +
       'endgültig vernichten. Bis du antwortest, bleiben sie verborgen.\n' +
+      '*Wenn sich die Bedingungen ändern.* Was öffentlich ist, bleibt, und nichts Neues von dir wird ' +
+      'öffentlich, bis du /republish schreibst. Mit diesem einen Wort stimmst du den neuen Bedingungen zu, ' +
+      'eine zweite Frage gibt es nicht.\n' +
       'Die Abkürzungen sind /publish und /unpublish.',
     pricesTopic:
       '💱 *Kurse*\n' +
@@ -245,7 +250,7 @@ export function usableExampleTitle(title: string): string | null {
 /** The quick ways that exist for this bot, in the order the help shows them. */
 export function quickWays(features: Features): string[] {
   const ways: string[] = [];
-  if (features.publishing) ways.push('/publish', '/unpublish', '/status');
+  if (features.publishing) ways.push('/publish', '/unpublish', '/republish', '/status');
   if (features.archiveSearch) ways.push('/search ...');
   ways.push('/help');
   return ways;

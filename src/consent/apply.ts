@@ -29,6 +29,8 @@ export interface ConsentChange {
   source: ConsentSource;
   /** For an opt-in the operator approved, or one in a group that needs no approval. */
   approvedBy?: string;
+  /** For an opt-in: the version of the terms the member's yes was for (CCB-S6-071). */
+  termsVersion?: number;
 }
 
 export interface ConsentChangeResult {
@@ -49,7 +51,7 @@ export async function applyConsentChange(
 
   let hadActive = false;
   if (change.action === 'opt_in') {
-    await recordOptIn(db, change.memberId, change.at, change.approvedBy);
+    await recordOptIn(db, change.memberId, change.at, change.approvedBy, change.termsVersion);
     hadActive = prior.existed && prior.revokedAt === null;
   } else {
     hadActive = await recordOptOut(db, change.memberId, change.at);
@@ -61,6 +63,7 @@ export async function applyConsentChange(
     source: change.source,
     at: change.at,
     prior,
+    termsVersion: change.action === 'opt_in' ? (change.termsVersion ?? 1) : null,
   });
 
   return { hadActive };

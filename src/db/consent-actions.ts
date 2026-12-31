@@ -24,11 +24,14 @@ import { withdrawReactionConsent } from './reactions.js';
  * entry rather than a mutation of the `opt_out` that preceded it, so the journal
  * still reads as a list of decisions with their own timestamps.
  *
+ * `republish` is the member's word for a newer version of the terms (CCB-S6-071). Undoing it puts
+ * the older version back and with it the pause, which only takes content out of view.
+ *
  * Adding values here is safe by construction: `undoReducesExposure` returns true
- * only for `opt_in`, so every new action is non-undoable unless someone
+ * only for `opt_in` and `republish`, so every new action is non-undoable unless someone
  * deliberately says otherwise.
  */
-export type ConsentAction = 'opt_in' | 'opt_out' | 'hide' | 'delete' | 'restore';
+export type ConsentAction = 'opt_in' | 'opt_out' | 'hide' | 'delete' | 'restore' | 'republish';
 /** How the decision reached us. `natural` is the wake-word path (CCB-S3-002). */
 export type ConsentSource = 'slash' | 'natural' | 'admin';
 
@@ -42,6 +45,7 @@ export interface ConsentActionRow {
   prevOptedInAt: string | null;
   prevRevokedAt: string | null;
   prevRevocationMode: RevocationMode | null;
+  prevTermsVersion: number | null;
   undoneAt: string | null;
 }
 
@@ -55,6 +59,7 @@ interface RawRow {
   prev_opted_in_at: string | null;
   prev_revoked_at: string | null;
   prev_revocation_mode: string | null;
+  prev_terms_version: number | null;
   undone_at: string | null;
 }
 
@@ -69,6 +74,7 @@ function mapRow(r: RawRow): ConsentActionRow {
     prevOptedInAt: r.prev_opted_in_at,
     prevRevokedAt: r.prev_revoked_at,
     prevRevocationMode: (r.prev_revocation_mode as RevocationMode | null) ?? null,
+    prevTermsVersion: r.prev_terms_version,
     undoneAt: r.undone_at,
   };
 }
@@ -79,6 +85,8 @@ export interface PriorConsentState {
   revokedAt: string | null;
   /** The revocation choice as it stood, so an undo can put that back too. */
   revocationMode: RevocationMode | null;
+  /** The version of the terms it was given for, so an undo puts that back too. */
+  termsVersion: number | null;
 }
 
 /** Reads the consent row as it stands right now, for journalling as "previous". */
@@ -90,16 +98,18 @@ export async function readConsentState(
     opted_in_at: string;
     revoked_at: string | null;
     revocation_mode: string | null;
-  }>('SELECT opted_in_at, revoked_at, revocation_mode FROM consent WHERE member_id = $1', [
+    terms_version: number;
+  }>('SELECT opted_in_at, revoked_at, revocation_mode, terms_version FROM consent WHERE member_id = $1', [
     memberId,
   ]);
   const r = rows[0];
-  if (!r) return { existed: false, optedInAt: null, revokedAt: null, revocationMode: null };
+  if (!r) return { existed: false, optedInAt: null, revokedAt: null, revocationMode: null, termsVersion: null };
   return {
     existed: true,
     optedInAt: r.opted_in_at,
     revokedAt: r.revoked_at,
     revocationMode: (r.revocation_mode as RevocationMode | null) ?? null,
+    termsVersion: r.terms_version,
   };
 }
 
@@ -112,13 +122,15 @@ export async function journalConsentAction(
     source: ConsentSource;
     at: string;
     prior: PriorConsentState;
+    /** For an opt-in: the version of the terms it was given for. */
+    termsVersion?: number | null;
   },
 ): Promise<void> {
   await db.query(
     `INSERT INTO consent_actions
        (member_id, action, source, at, prev_existed, prev_opted_in_at, prev_revoked_at,
-        prev_revocation_mode)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        prev_revocation_mode, terms_version, prev_terms_version)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       entry.memberId,
       entry.action,
@@ -128,6 +140,8 @@ export async function journalConsentAction(
       entry.prior.optedInAt,
       entry.prior.revokedAt,
       entry.prior.revocationMode,
+      entry.termsVersion ?? null,
+      entry.prior.termsVersion,
     ],
   );
 }
@@ -142,6 +156,7 @@ export async function journalConsentAction(
  * again. Everything below asks this function; nothing decides for itself.
  *
  *   opt_in  → undoing it takes content OUT of public view. Safe. Allowed.
+ *   republish → undoing it pauses the member again. Safe. Allowed.
  *   opt_out → undoing it puts content BACK into public view. Not allowed.
  *
  * The second case is why this exists. `undoLastConsentAction` restored the prior
@@ -156,7 +171,7 @@ export async function journalConsentAction(
  * visible to them.
  */
 export function undoReducesExposure(action: ConsentAction): boolean {
-  return action === 'opt_in';
+  return action === 'opt_in' || action === 'republish';
 }
 
 /**
@@ -174,7 +189,7 @@ export async function lastUndoableAction(
 ): Promise<ConsentActionRow | null> {
   const { rows } = await db.query<RawRow>(
     `SELECT id, member_id, action, source, at, prev_existed, prev_opted_in_at,
-            prev_revoked_at, prev_revocation_mode, undone_at
+            prev_revoked_at, prev_revocation_mode, prev_terms_version, undone_at
      FROM consent_actions
      WHERE member_id = $1
        AND undone_at IS NULL
@@ -209,14 +224,22 @@ export async function undoLastConsentAction(
   // itself — see `undoReducesExposure`.
   if (!undoReducesExposure(action.action)) return null;
 
+  if (action.action === 'republish') {
+    // The older version again, and nothing else: what the consent covers did not change with the word.
+    await db.query('UPDATE consent SET terms_version = $2, terms_agreed_at = NULL WHERE member_id = $1', [memberId, action.prevTermsVersion ?? 1]);
+    await db.query('UPDATE consent_actions SET undone_at = $2 WHERE id = $1', [action.id, at]);
+    return action;
+  }
+
   if (action.prevExisted) {
     // `revocation_mode` is restored alongside `revoked_at` because the two are one
     // state: putting back a revocation without its mode would leave a revoked row
     // the rest of the system has no name for (CCB-S3-013).
     await db.query(
-      `UPDATE consent SET opted_in_at = $2, revoked_at = $3, revocation_mode = $4
+      `UPDATE consent SET opted_in_at = $2, revoked_at = $3, revocation_mode = $4,
+              terms_version = coalesce($5, 1)
        WHERE member_id = $1`,
-      [memberId, action.prevOptedInAt, action.prevRevokedAt, action.prevRevocationMode],
+      [memberId, action.prevOptedInAt, action.prevRevokedAt, action.prevRevocationMode, action.prevTermsVersion],
     );
   } else {
     // There was no consent row before this action, so putting things back means
@@ -239,7 +262,7 @@ export async function memberConsentHistory(
 ): Promise<ConsentActionRow[]> {
   const { rows } = await db.query<RawRow>(
     `SELECT id, member_id, action, source, at, prev_existed, prev_opted_in_at,
-            prev_revoked_at, prev_revocation_mode, undone_at
+            prev_revoked_at, prev_revocation_mode, prev_terms_version, undone_at
      FROM consent_actions
      WHERE member_id = $1
      ORDER BY at DESC, id DESC

@@ -28,6 +28,8 @@ import {
   updateAsking,
   type PublicationRequest,
 } from '../db/publication.js';
+import { currentTerms } from '../db/terms.js';
+import { termsForOnePost } from './terms.js';
 import { log } from '../log.js';
 import { status } from '../web/status.js';
 
@@ -44,6 +46,8 @@ export interface ApprovalChatDeps {
   lang: () => string;
   /** What the operator named as the legal pages, read at each use. */
   legalPages: () => LegalPages;
+  /** Her clock, for the day the terms are from. */
+  timeZone?: () => string;
   /** Whether this message names her or replies to her. */
   addressed: (msg: CapturedMessage) => boolean;
   /** What this message says after her name, or null when it does not begin with it. */
@@ -142,7 +146,7 @@ export class ApprovalChat {
     if (ref && ref.memberId === msg.senderMemberId && TAKE_BACK.test(msg.text)) {
       if (await takeBackPost(this.deps.db, msg.groupId, msg.senderMemberId, ref)) {
         this.open.delete(key(msg.groupId, msg.senderMemberId));
-        await this.deps.sayInGroup(msg, this.withRules(approvalLine('singleTakenBack', this.deps.lang()), this.deps.lang()));
+        await this.deps.sayInGroup(msg, await this.withRules(approvalLine('singleTakenBack', this.deps.lang()), this.deps.lang()));
         return true;
       }
     }
@@ -211,20 +215,23 @@ export class ApprovalChat {
 
   /**
    * The rules of publishing under the question that asks for the yes, and under the answer that a
-   * post is public or private again (CCB-S6-056).
+   * post is public or private again (CCB-S6-056). The question also says which terms it is about.
    */
-  private withRules(text: string, lang: string): string {
+  private async withRules(text: string, lang: string): Promise<string> {
     const about = (['agree', 'singlePublishedDirectly', 'singleTakenBack', 'requestCancelled'] as const).some(
       (key) => approvalLine(key, lang) === text,
     );
-    return about ? withPrivacyLine(text, this.deps.legalPages(), lang) : text;
+    const terms = text === approvalLine('agree', lang)
+      ? termsForOnePost(await currentTerms(this.deps.db), lang, this.deps.timeZone?.() ?? 'UTC')
+      : '';
+    return about ? withPrivacyLine(terms === '' ? text : `${text}\n${terms}`, this.deps.legalPages(), lang) : text;
   }
 
   /** Says it in the group, and keeps which message the question stands in while one is open. */
   private async askInGroup(msg: CapturedMessage, request: PublicationRequest, text: string): Promise<void> {
     await this.refresh(msg.groupId, msg.senderMemberId);
     const asks = this.open.has(key(msg.groupId, msg.senderMemberId));
-    const sent = await this.deps.sayInGroup(msg, this.withRules(text, request.lang), asks);
+    const sent = await this.deps.sayInGroup(msg, await this.withRules(text, request.lang), asks);
     if (asks) await this.standsIn(request.id, sent);
   }
 
@@ -292,7 +299,7 @@ export class ApprovalChat {
         this.open.delete(key(last.groupId, last.memberId));
         await this.deps.transport.sendDirect(
           contactId,
-          this.withRules(approvalLine(open ? 'requestCancelled' : 'singleTakenBack', last.lang), last.lang),
+          await this.withRules(approvalLine(open ? 'requestCancelled' : 'singleTakenBack', last.lang), last.lang),
         );
         return;
       }
@@ -316,7 +323,7 @@ export class ApprovalChat {
       const answer = await answerSingle(this.deps.db, asking, byMatter ?? text, at);
       if (answer === undefined) return;
       await this.refresh(asking.groupId, asking.memberId);
-      const sent = await this.deps.transport.sendDirect(contactId, this.withRules(answer, asking.lang));
+      const sent = await this.deps.transport.sendDirect(contactId, await this.withRules(answer, asking.lang));
       if (this.open.has(key(asking.groupId, asking.memberId))) await this.standsIn(asking.id, sent);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
