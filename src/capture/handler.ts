@@ -399,6 +399,11 @@ export function registerCapture(
   });
 
   botHandle.chat.on('chatItemsDeleted', async (ev) => {
+    // The timer of a group with disappearing messages took them out of the core (CCB-S6-072,
+    // D-344). Nobody deleted anything: what is public stays until its author withdraws it. The core
+    // says this about its own timer and about nothing else; a member's and a moderator's deletion
+    // come without it, and anything that is not plainly the timer goes on as a deletion.
+    if (ev.timed === true) return;
     const byGroup = new Map<number, number[]>();
     for (const deletion of ev.chatItemDeletions) {
       const aci = deletion.deletedChatItem;

@@ -175,6 +175,8 @@ export function registerBridgeIntake(
     await handleDeletion(deps, botProfileId, ev.groupInfo.groupId, ev.chatItemIDs);
   });
   host.chat.on('chatItemsDeleted', async (ev) => {
+    // A channel's own timer withdraws nothing, as in a group (`capture/handler.ts`).
+    if (ev.timed === true) return;
     const byGroup = new Map<number, number[]>();
     for (const deletion of ev.chatItemDeletions) {
       const aci = deletion.deletedChatItem;
