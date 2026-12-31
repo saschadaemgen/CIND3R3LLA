@@ -57,6 +57,10 @@ const OLD = new Date(Date.now() - 5 * DAY);
 interface Item { shared: string; group: number; versions: number; reactions: number }
 const items = new Map<number, Item>();
 const groupsInCore = new Set([1, 2]);
+/** A group of a profile that is still in the core and that no bot runs as any more. */
+const LEFT_BEHIND = 3;
+let active = 0;
+let silent = false;
 const contacts = new Map<number, { ttl: number | null; messages: number[] }>();
 const commands: string[] = [];
 let refuseErase = false;
@@ -64,7 +68,9 @@ let duringLook: (() => Promise<void>) | null = null;
 const storeError = (type: string): Error => Object.assign(new Error('Chat command error (see chatError property)'), { chatError: { type: 'errorStore', storeError: { type } } });
 const chat = {
   apiGetChatItemInfo: async (_t: string, group: number, id: number) => {
-    if (!groupsInCore.has(group)) throw storeError('groupNotFound');
+    if (silent) throw new Error('no answer');
+    // Measured: the core looks among the groups of the profile that is active, and of no other.
+    if (active === 2 ? group !== LEFT_BEHIND : !groupsInCore.has(group)) throw storeError('groupNotFound');
     const i = items.get(id);
     if (!i || i.group !== group) throw storeError('chatItemNotFound');
     return { chatItem: { chatItem: { meta: { itemId: id, itemSharedMsgId: i.shared } } } };
@@ -72,11 +78,13 @@ const chat = {
   apiDeleteChatItems: async (_t: string, group: number, ids: number[], mode: string) => {
     commands.push(`delete ${mode}`);
     if (refuseErase) return [];
+    if (active === 2 ? group !== LEFT_BEHIND : !groupsInCore.has(group)) throw storeError('groupNotFound');
     return ids.filter((id) => items.get(id)?.group === group).map((id) => {
       items.delete(id);
       return { deletedChatItem: { chatItem: { meta: { itemId: id } } } };
     });
   },
+  apiListUsers: async () => [{ user: { userId: 1 } }, { user: { userId: 2 } }],
   apiListContacts: async () => [...contacts.keys()].map((contactId) => ({ contactId })),
   sendChatCmd: async (cmd: string) => {
     const m = /^\/_ttl 1 (@)?(\d+)(?: (\d+))?$/.exec(cmd);
@@ -96,7 +104,7 @@ function runtime(): MultiProfileRuntime {
   const open = r as unknown as { chatApiInstance: unknown; schedulerInstance: unknown; hosted: unknown };
   open.chatApiInstance = chat;
   open.hosted = [{ simplexUserId: 1, displayName: 'CIND3R3LLA' }];
-  open.schedulerInstance = { run: (_u: number, _l: string, fn: () => Promise<unknown>) => fn() };
+  open.schedulerInstance = { run: (u: number, _l: string, fn: () => Promise<unknown>) => { active = u; return fn(); } };
   r.ownership.adopt(1, [...groupsInCore].map((groupId) => ({ groupId, localDisplayName: 'g', sharedKey: null }) as never));
   return r;
 }
@@ -177,6 +185,7 @@ async function main(): Promise<void> {
   const elsewhere = await add('nobody', { group: 2 });
   const notThere = await add('nobody', { inCore: false });
   const goneGroup = await add('nobody', { group: 9, inCore: false });
+  const leftBehind = await add('nobody', { group: LEFT_BEHIND });
   const other = await add('nobody', { shared: 'somebody-elses' });
   const spared = {
     'a public post': await add('pub'),
@@ -200,16 +209,17 @@ async function main(): Promise<void> {
   const before = items.size;
   const looked = await tidyCore({ db, port, messages: 'count', privateDays: null });
   check('counting deletes nothing and marks nothing', items.size === before && !(await erasedAt(a.id)) && looked.deleted === 0);
-  check('and counts what is there', looked.looked === 6 && looked.found === 4 && looked.otherMessage === 1, JSON.stringify(looked));
+  check('and counts what is there', looked.looked === 7 && looked.found === 5 && looked.otherMessage === 1, JSON.stringify(looked));
 
   const done = await tidyCore({ db, port, messages: 'delete', privateDays: null });
   check('the emptied message is gone in SimpleX', !items.has(a.item) && (await erasedAt(a.id)));
   check('her answer to it, too', !items.has(reply.item) && (await erasedAt(reply.id)));
   check('and one in another group', !items.has(elsewhere.item));
+  check('and one of a bot that no longer runs, which SimpleX still has', !items.has(leftBehind.item) && (await erasedAt(leftBehind.id)));
   check('one that was not there any more is done as well', (await erasedAt(notThere.id)) && (await erasedAt(goneGroup.id)));
   check('another message under the same number is left alone, and it is said', items.has(other.item) && !(await erasedAt(other.id)) && done.otherMessage === 1);
   for (const [what, m] of Object.entries(spared)) check(`${what} is still there`, items.has(m.item) && !(await erasedAt(m.id)));
-  check('the numbers are right', done.deleted === 3 && done.refused === 0, JSON.stringify(done));
+  check('the numbers are right', done.deleted === 4 && done.refused === 0, JSON.stringify(done));
   check('only on this machine: every deletion was "internal"', commands.filter((c) => c.startsWith('delete')).length > 0 && commands.filter((c) => c.startsWith('delete')).every((c) => c === 'delete internal'));
   check('what may not go is counted for the page', (await waitingInCore(db)).kept === 3 && (await waitingInCore(db)).waiting === 1, JSON.stringify(await waitingInCore(db)));
   check('and a second run has nothing to do', (await tidyCore({ db, port, messages: 'delete', privateDays: null })).deleted === 0);
@@ -221,7 +231,12 @@ async function main(): Promise<void> {
   await tidyCore({ db, port, messages: 'delete', privateDays: null });
   check('one that is reported while she looks is not deleted', items.has(late.item) && !(await erasedAt(late.id)) && !items.has(refused.item));
   const third = await add('nobody');
+  const far = await add('nobody', { group: 9, inCore: false });
   await sweep();
+  silent = true;
+  const mute = await tidyCore({ db, port, messages: 'delete', privateDays: null });
+  silent = false;
+  check('where SimpleX does not answer, nothing counts as gone', mute.deleted === 0 && mute.refused >= 2 && !(await erasedAt(third.id)) && !(await erasedAt(far.id)));
   refuseErase = true;
   const no = await tidyCore({ db, port, messages: 'delete', privateDays: null });
   refuseErase = false;
