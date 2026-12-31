@@ -291,6 +291,10 @@ async function main(): Promise<void> {
     check('CONTROL: beside a question that named nothing it stays with the talk', sameQuestionAbout('which processor is good for games?', 'what about AMD?') === null);
     check('CONTROL: "and you?" asks about her', sameQuestionAbout('what is a quasar?', 'and you?') === null);
 
+    for (const q of ['Cinderella, wer hat hier vorhin behauptet, die Erde sei flach?', 'Cinderella, was ist denn hier los?', 'Cinderella, who said here earlier that tea is better?']) {
+      a = await room().say(q);
+      check(`what was said here is not looked up: "${q}"`, a.searched.length === 0 && a.asked.length === 1, a.searched);
+    }
     a = await room().say('Cinderella, who is Barnaby?');
     check('a first name nobody knows is not searched', a.searched.length === 0 && told(a.asked[0]).includes('nobody with that name has written'), a.searched);
     check('  and the minutes come from the setting', told(a.asked[0]).includes(`the last ${String(DEFAULT_INTERACTION.memory.windowMinutes)} minutes`));

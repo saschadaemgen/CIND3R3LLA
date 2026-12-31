@@ -207,6 +207,14 @@ export function sameQuestionAbout(before: string, text: string): string | null {
   return at < 0 ? null : `${named.query.slice(0, at)}${other}${named.query.slice(at + named.subject.length)}`.trim();
 }
 
+/**
+ * Is this about what was said or what goes on in this chat (CCB-S6-052)? "Who claimed here earlier that
+ * the earth is flat?" has the shape of a question about the world and went to the web.
+ */
+const IN_THIS_CHAT =
+  /(?<![\p{L}])(?:(?:here|hier)(?![\p{L}]).{0,40}(?:said|say|wrote|claimed|asked|posted|told|mentioned|going on|happening|gesagt|geschrieben|behauptet|gefragt|gepostet|erzählt|erzaehlt|erwähnt|erwaehnt|los|passiert)|(?:said|wrote|claimed|asked|posted|told|mentioned|going on|happening|gesagt|geschrieben|behauptet|gefragt|gepostet|erzählt|erzaehlt|erwähnt|erwaehnt).{0,40}(?:here|hier)|(?:earlier|just now|a moment ago|vorhin|gerade eben|soeben)(?![\p{L}]).{0,40}(?:said|say|wrote|claimed|asked|posted|gesagt|geschrieben|behauptet|gefragt|gepostet|erzählt)|(?:said|wrote|claimed|asked|posted|gesagt|geschrieben|behauptet|gefragt|gepostet).{0,40}(?:earlier|just now|a moment ago|vorhin|soeben))(?![\p{L}])/iu;
+export const asksAboutThisChat = (text: string): boolean => IN_THIS_CHAT.test(text);
+
 const ABOUT_SOMEBODY = new RegExp(
   String.raw`^(?:(?:hey|hi|ok|okay|so|and|well|und|also|na)[\s,]+)*(?:who(?:'s|\s+is)|what\s+do\s+you\s+(?:know|think)\s+(?:about|of)|what\s+can\s+you\s+tell\s+(?:me|us)\s+about|(?:do\s+you\s+)?(?:know|remember)|tell\s+(?:me|us)\s+(?:something\s+|more\s+)?about|have\s+you\s+heard\s+of|wer\s+ist|was\s+wei(?:ß|ss)t\s+du\s+(?:über|ueber|von)|kennst\s+du|erz(?:ä|ae)hl\p{L}*\s+(?:mir\s+|uns\s+)?(?:etwas\s+|was\s+|mehr\s+)?(?:über|ueber|von))\s+(?:eigentlich\s+|denn\s+|actually\s+)?(\p{Lu}[\p{L}'’-]{1,30})(?:\s+(\p{Lu}[\p{L}'’-]{1,30}))?(?=\s*(?:[?!.,;]|$|and\b|und\b|again\b|here\b|hier\b|eigentlich\b|nochmal\b))`,
   'u',

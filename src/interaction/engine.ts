@@ -57,6 +57,7 @@ import { loadConfig } from '../config.js';
 import type { CapturedMessage } from '../capture/message.js';
 import { detectAddress } from './addressing.js';
 import {
+  asksAboutThisChat,
   asksWhatSomethingIs,
   carryOverSlots,
   mentionsConsent,
@@ -2552,7 +2553,7 @@ export class InteractionEngine {
         // And a first name nobody knows is not looked up: on the web it is a figure in a novel.
         again = await this.sameQuestion(msg, s, instruction, now);
         if (again !== null) named = namedThing(again);
-        else if (await this.asksAboutSomebody(msg, s, instruction)) named = null;
+        else if (asksAboutThisChat(instruction) || (await this.asksAboutSomebody(msg, s, instruction))) named = null;
         else named =
           // A question about her rules or her Book is conversation (D-150), and this route
           // went round that: "what is the book of eli?" was searched on the web (CCB-S6-003).
