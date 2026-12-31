@@ -41,7 +41,7 @@ const MEANS: readonly (readonly [string, string])[] = [
   ['🚀', 'here we go, up and away'], ['🐌', 'that is slow'], ['⏰⏳⌛', 'time is running, or waiting'],
 ];
 const TABLE = new Map<string, string>();
-const plain = (e: string): string => e.replace(/[\u{1F3FB}-\u{1F3FF}\uFE0F]/gu, '');
+const plain = (e: string): string => e.replace(/[\u{1F3FB}-\u{1F3FF}]|\uFE0F/gu, '');
 const parts = (s: string): string[] => [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(s)].map((g) => g.segment);
 for (const [list, means] of MEANS) for (const e of parts(list)) if (!TABLE.has(plain(e))) TABLE.set(plain(e), means);
 
