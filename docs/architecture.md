@@ -5201,6 +5201,7 @@ that stand in a public stream.
   for such an answer (conversation, a lookup, something counted) spread it into their request, so none of them has a mood of its own.
 - **Moods**: `cinderella_moods` (one list for all bots; `kind` `own` is what she gets into by herself) and `cinderella_mood_now` (one row for each group, layer and member; `ends_at` is a midnight or, for
   `fixed`, nothing). `moodFor` picks the one that holds. A row with neither a mood nor a wish means: as always, for this one member. Rows that are over are deleted when they are read and every five minutes.
+- **Her clock** (`her-day.ts`): `herTimeZone(settings)`, read anew with every message through `timeZone` of the engine. Whatever counts a day of hers asks it and never the process.
 - **`trouble.ts`** (not well, swear words, dares, a laugh) and **`who-is-who.ts`** (`glance`, `wearsNameOf`) are pure. The members of a group come from the core (`room`), kept for a minute.
 - **A reaction** goes through `reactInGroup` in the runtime. The model is offered it as a field of the answer, only then.
 - **`forRoom`** cuts a request to what a model carries, before it is judged, so what is judged is what was sent.

@@ -19,6 +19,8 @@
  * `undefined` at runtime.
  */
 
+import { isTimeZone } from './her-day.js';
+import { keepOldTexts } from '../db/text-history.js';
 import { getSetting, setSetting } from '../db/settings.js';
 import { botDisplayName, listSettingOverridesForBot } from '../db/interaction-overrides.js';
 import { applySettingOverrides } from './setting-scope.js';
@@ -569,6 +571,8 @@ export interface InteractionSettings {
   followUpSeconds: number;
   /** Minutes between sending and arriving from which a message counts as late (CCB-S6-050). */
   lateAfterMinutes: number;
+  /** The zone her day is counted in, an IANA name. Empty: the server's own (CCB-S6-070, `her-day.ts`). */
+  timeZone: string;
   /**
    * What she can see of the conversation she is in (CCB-S4-044, D-147).
    *
@@ -1376,6 +1380,7 @@ export const DEFAULT_INTERACTION: InteractionSettings = {
   goesOn: 'reply',
   followUpSeconds: 60,
   lateAfterMinutes: 10,
+  timeZone: '',
   memory: { ...DEFAULT_HISTORY_LIMITS },
   recital: { ...DEFAULT_RECITAL_SETTINGS },
   invocationRecord: { enabled: true, retentionDays: 90 },
@@ -1857,6 +1862,7 @@ export function normalizeInteraction(input: unknown): InteractionSettings {
     goesOn: o['goesOn'] === 'window' ? 'window' : o['goesOn'] === 'reply' ? 'reply' : d.goesOn,
     followUpSeconds: int(o['followUpSeconds'], 0, 3600, d.followUpSeconds),
     lateAfterMinutes: int(o['lateAfterMinutes'], 1, 1440, d.lateAfterMinutes),
+    timeZone: isTimeZone(o['timeZone']) ? o['timeZone'] : d.timeZone,
     // Bounded by the model rather than by the form, so a hand-crafted POST cannot produce
     // a history that crowds her own rules out of the context.
     memory: normalizeHistoryLimits(o['memory'] as Partial<Record<keyof HistoryLimits, unknown>>),
@@ -2061,6 +2067,9 @@ export class InteractionService {
 
   async save(next: unknown, actor: string): Promise<InteractionSettings> {
     const normalized = normalizeInteraction(next);
+    // What she said about where she runs is kept like her other texts (CCB-S6-070).
+    const facts = (s: InteractionSettings): string => [s.runFacts.bot, s.runFacts.model, s.runFacts.hardware].join('\n').trim();
+    await keepOldTexts(this.db, null, actor, [['about-herself', facts(this.current), facts(normalized)]]);
     await setSetting(this.db, INTERACTION_KEY, forStorage(normalized));
     await writeAudit(this.db, actor, 'interaction.update', 'interaction', normalized);
     this.current = normalized;

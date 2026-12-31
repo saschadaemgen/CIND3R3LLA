@@ -5,7 +5,7 @@
  * Every "does" has a "does not" beside it. What the real model makes of it is `verify:talk-live`. All
  * people and all sentences are made up.
  *
- *   npx tsx scripts/verify-somebody.ts [room|wishes|moods|own|trouble|react|who|words|outside|panel]
+ *   npx tsx scripts/verify-somebody.ts [room|wishes|moods|clock|own|trouble|react|who|words|outside|panel]
  */
 
 import { PGlite } from '@electric-sql/pglite';
@@ -16,6 +16,7 @@ import type { CapturedMessage } from '../src/capture/message.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
 import { listMoods, moodDesk, moodsThatHold, setMood } from '../src/db/moods.js';
 import type { Queryable } from '../src/db/pool.js';
+import { oldTexts } from '../src/db/text-history.js';
 import { lengthFor } from '../src/interaction/claude/length.js';
 import { replyRequest, staysTheSame } from '../src/interaction/claude/outgoing.js';
 import { InteractionEngine, type InteractionDeps } from '../src/interaction/engine.js';
@@ -27,7 +28,8 @@ import {
   BASE_CHARACTER_MAX_CHARS, DEFAULT_PERSONALITY, DEFAULT_VOICE_EXAMPLES, ORIGIN_MAX_CHARS, VOICE_EXAMPLES_MAX_CHARS, longReplyCharBudget, replyCharBudget, type BotPersonality,
 } from '../src/interaction/personality.js';
 import { setIntentResolver } from '../src/interaction/resolver.js';
-import { DEFAULT_INTERACTION, normalizeInteraction } from '../src/interaction/settings.js';
+import { herTimeZone, serverTimeZone } from '../src/interaction/her-day.js';
+import { DEFAULT_INTERACTION, InteractionService, normalizeInteraction } from '../src/interaction/settings.js';
 import { canBeTapped, daresToSwear, inTrouble, swears, withoutSwearing } from '../src/interaction/trouble.js';
 import { glance, wearsNameOf, type InTheRoom } from '../src/interaction/who-is-who.js';
 import { setLogLevel } from '../src/log.js';
@@ -81,6 +83,8 @@ async function main(): Promise<void> {
     noModel?: boolean;
     /** A large model of somebody else words her answers. */
     outside?: boolean;
+    /** Her zone, read anew each time as in production. */
+    zone?: () => string;
   } = {}) {
     const group = (nextRoom += 1);
     let clock = Date.parse(o.now ?? '2026-12-27T14:33:00Z');
@@ -90,7 +94,7 @@ async function main(): Promise<void> {
     let last: { text: string; itemId: number } | null = null;
     const engine = new InteractionEngine({
       capabilities: () => capabilityCatalog([]),
-      db, botProfileId: 1, now: () => clock, random: () => 0, timeZone: 'Europe/Berlin',
+      db, botProfileId: 1, now: () => clock, random: () => 0, timeZone: o.zone ?? 'Europe/Berlin',
       settings: () => normalizeInteraction({ ...DEFAULT_INTERACTION, goesOn: 'reply', replyLimitPerMember: 500, replyLimitPerChat: 500 }),
       replyModel: () => 'a-model', rules: () => rules, personality: () => ({ ...DEFAULT_PERSONALITY, ...o.personality }), prices: () => null, webSearch: () => null,
       ...(o.outside === true ? { outside: () => ({ names: () => Promise.resolve([]), told: () => Promise.resolve(0) }) } : {}),
@@ -263,6 +267,23 @@ async function main(): Promise<void> {
     check('CONTROL: what one member asked for reaches nobody else, also where the group has no mood', !/in a mood/.test((await two.say(BERT, 'Cinderella, soup?')).prompt));
     const other = room();
     check('CONTROL: another group has nothing to do with it', !/in a mood/.test((await other.say(ANNA, 'Cinderella, soup?')).prompt));
+  }
+
+  /* ── Her clock ──────────────────────────────────────────────────────────── */
+  if (wanted('clock')) {
+    console.log('\nHer clock');
+    // The process stands on UTC as the server does; what is asked is Berlin.
+    for (const [season, set, end] of [['winter', '2026-12-30T22:29:40Z', '2026-12-30T23:00:00.000Z'], ['summer', '2027-07-13T21:29:40Z', '2027-07-13T22:00:00.000Z']] as const) {
+      const r = room({ now: set, zone: () => herTimeZone(normalizeInteraction({ ...DEFAULT_INTERACTION, timeZone: 'Europe/Berlin' })) });
+      const at = await r.say(OWNER, 'Cinderella, be a diva');
+      check(`${season}: asked for at 23:30 in Berlin, it ends at 0:00 in Berlin`, (await r.desk()).now.find((m) => m.layer === 'asked')?.endsAt === end && at.request?.now?.timeZone === 'Europe/Berlin', (await r.desk()).now);
+      check(`${season}: at 23:59 it holds`, /mood: Diva/.test((await r.say(ANNA, 'Cinderella, soup?', { wait: 29 * 60_000 })).prompt));
+      check(`${season}: at 0:01 it is over`, !/mood: Diva/.test((await r.say(ANNA, 'Cinderella, and bread?', { wait: 2 * 60_000 })).prompt));
+    }
+    const utc = room({ now: '2026-12-30T22:29:40Z', zone: () => 'UTC' });
+    await utc.say(OWNER, 'Cinderella, be a diva');
+    check('CONTROL: on UTC it would have gone on until one o\'clock', (await utc.desk()).now.find((m) => m.layer === 'asked')?.endsAt === '2026-12-31T00:00:00.000Z');
+    check('a zone nobody knows is none, and then it is the server\'s', herTimeZone({ timeZone: 'Mars/Olympus' }) === serverTimeZone() && normalizeInteraction({ timeZone: 'Mars/Olympus' }).timeZone === '' && normalizeInteraction({ timeZone: 'Europe/Berlin' }).timeZone === 'Europe/Berlin');
   }
 
   /* ── Moods of her own ───────────────────────────────────────────────────── */
@@ -442,7 +463,8 @@ async function main(): Promise<void> {
       (req as unknown as { session: unknown }).session = { username: 'check', csrfToken: 't', selectedBotProfileId: 1 };
       done();
     });
-    registerMoods(app, { db } as never);
+    const interaction = InteractionService.withDefaults(db);
+    registerMoods(app, { db, interaction } as never);
     const page = async (at = '/character/moods?bot=1'): Promise<string> => (await app.inject({ url: at })).body;
     const post = async (at: string, body: Record<string, string>): Promise<string> => {
       const r = await app.inject({ method: 'POST', url: at, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams(body).toString() });
@@ -476,6 +498,17 @@ async function main(): Promise<void> {
     check('her own are switched off', !(await own()));
     await post('/character/moods/own', { bot: '1', ownMoods: 'on' });
     check('and on', await own());
+    await setMood(db, { botProfileId: 1, groupId: 78, memberId: null, layer: 'asked', moodId: mood('calm').id, wish: null, setBy: 'owner', setterMemberId: OWNER.who, at: new Date(), endsAt: new Date(Date.now() + 90 * 60 * 60_000) });
+    check('a zone nobody knows is refused', (await post('/character/moods/clock', { timeZone: 'Mars/Olympus' })).includes('not known') && interaction.get().timeZone === '');
+    const wake = interaction.get().wakeWord;
+    await interaction.save({ ...interaction.get(), runFacts: { bot: 'a server', model: 'here', hardware: 'one card' } }, 'check');
+    await interaction.save({ ...interaction.get(), runFacts: { bot: 'a server', model: 'elsewhere', hardware: '' } }, 'check');
+    const kept = await oldTexts(db, 1);
+    check('what she said about herself, and what a mood said, is kept and shown', kept.some((o) => o.subject === 'about-herself' && o.text.includes('one card')) && kept.some((o) => o.subject.startsWith('mood:')), kept.map((o) => o.subject));
+    await post('/character/moods/clock', { timeZone: 'Europe/Berlin' });
+    const ends = (await db.query<{ ends_at: Date }>('SELECT ends_at FROM cinderella_mood_now WHERE group_id = 78')).rows[0]?.ends_at;
+    check('the zone is saved, nothing beside it, and moods that hold end at the new midnight', interaction.get().timeZone === 'Europe/Berlin' && interaction.get().wakeWord === wake && new Date(ends ?? 0).getTime() === midnightAfter(Date.now(), 'Europe/Berlin'));
+    check('and the page says so', (await page()).includes('<option value="Europe/Berlin" selected'));
     check('every step is written down', (await db.query("SELECT 1 FROM audit_log WHERE action LIKE 'cinderella.mood.%'")).rows.length >= 6);
     await app.close();
   }

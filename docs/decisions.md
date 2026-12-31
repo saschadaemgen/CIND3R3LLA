@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 340 decisions</strong> — newest first. Highest allocated: <strong>D-341</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 341 decisions</strong> — newest first. Highest allocated: <strong>D-342</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-342 | Her texts say only what the program does, and her midnight is midnight | IMPLEMENTED |
 | D-341 | The group says who somebody is, and a name proves nothing | IMPLEMENTED |
 | D-340 | A reaction can be her whole answer | IMPLEMENTED |
 | D-339 | A mood colours her voice and nothing else | IMPLEMENTED |
@@ -368,6 +369,20 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-342 - Her texts say only what the program does, and her midnight is midnight
+
+**Status: IMPLEMENTED** (CCB-S6-070, follow-up to phase 1, no migration).
+
+- **A sentence that promises more is changed, in the text.** A law that says "this part of your story is not so" is a patch: two texts that contradict each other leave it to the model which one is true. This
+  holds for character, story, examples, moods and what she says about where she runs. `grounding.nobody-is-remembered-yet` stays on and repeats the story now.
+- **Her clock is a setting of the installation** (`timeZone` in the interaction settings, `her-day.ts`, Character, Moods). It decides when her day and every mood end, and is the time she is told. Empty is the
+  server's own, which is what a new installation has. The server stands on UTC, so "until midnight" was one o'clock in Germany and two in summer. The clock of the server is not touched: others live there.
+- **When the zone changes, moods that hold end at the new midnight.** What was over by the old clock is not brought back.
+- **Not moved with it:** the nightly removal of what nobody agreed to keep, and the day of the budget for Claude. Both are counted by the server's clock and neither is said to a member.
+- **What she said about where she runs** is kept like her other texts, and "Earlier texts" shows it and the moods as well.
+
 ---
 
 ### D-341 - The group says who somebody is, and a name proves nothing

@@ -121,6 +121,7 @@ import { replyCharBudget } from '../../interaction/personality.js';
 import { previewPersonality } from '../preview-personality.js';
 import { botIdentity } from '../../interaction/settings.js';
 import { previewMusicFacts } from '../music-facts.js';
+import { herTimeZone } from '../../interaction/her-day.js';
 import { MAX_HISTORY_LIMITS } from '../../interaction/history.js';
 import { resolveSelectedBot, type SelectedBot } from '../selected-bot.js';
 import { failureText } from '../failure.js';
@@ -1705,7 +1706,7 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
             identity: botIdentity(v.eff),
             history,
             historyWindowMinutes: sh.memory.windowMinutes,
-            now: { at: new Date(), timeZone: 'UTC' },
+            now: { at: new Date(), timeZone: herTimeZone(sh) },
             music,
             capabilities,
           },

@@ -88,6 +88,7 @@ import {
 import { resolveSelectedBot } from '../selected-bot.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
 import { previewIdentityFor, previewPersonality } from '../preview-personality.js';
+import { herTimeZone } from '../../interaction/her-day.js';
 import { addButton, addPage, addScreen, type Adder } from '../panel/add.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
@@ -721,6 +722,8 @@ interface PreviewBot {
    * previewed prompt used to carry.
    */
   capabilities: readonly Intent[];
+  /** The zone her day is counted in (CCB-S6-070). */
+  timeZone: string;
 }
 
 /**
@@ -742,10 +745,10 @@ function assembleFor(rules: PromptRuleSet, mode: AiReplyMode, bot: PreviewBot): 
       rules,
       personality: bot.personality,
       identity: bot.identity,
-      // The server's own zone, which is what the engine passes at reply time.
+      // Hers, which is what the engine passes at reply time.
       now: {
         at: new Date(),
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        timeZone: bot.timeZone,
       },
       // The DJ sheet rides like the clock (D-218), read for the bot the operator has
       // selected. Undefined when the plugin is off, which is also the truth.
@@ -996,6 +999,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
       personality: await previewPersonality(ctx.db, selection.selectedId),
       music: await previewMusicFacts(ctx, selection.selectedId),
       identity: await previewIdentityFor(ctx.db, ctx.interaction.get(), selection.selectedId),
+      timeZone: herTimeZone(ctx.interaction.get()),
       capabilities: ctx.plugins.capabilitiesFor(selection.selectedId ?? undefined),
     };
   };
@@ -1748,6 +1752,7 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
       personality: await previewPersonality(ctx.db, selected?.id),
       // The SELECTED bot's effective identity and catalog (CCB-S5-063).
       identity: await previewIdentityFor(ctx.db, ctx.interaction.get(), selected?.id),
+      timeZone: herTimeZone(ctx.interaction.get()),
       capabilities: ctx.plugins.capabilitiesFor(selected?.id),
       // The DJ sheet, when the music plugin is on for this bot (D-220): the reply path has
       // carried it since D-218, so a text without it was a text nobody receives.

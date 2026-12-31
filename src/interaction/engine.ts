@@ -201,6 +201,7 @@ import {
   maySetForAll, midnightAfter, moodAsked, moodFor, moodFromSorting, moodNews, moodVoice, moodWhy, ownMood, setterFor, toneOf,
   type MoodAsked, type OwnMood, type Tone,
 } from './mood.js';
+import { serverTimeZone } from './her-day.js';
 import { endMood, moodDesk, setMood, type MoodDesk } from '../db/moods.js';
 import { canBeTapped, daresToSwear, inTrouble, swears, withoutSwearing } from './trouble.js';
 import { behindAName, wearsNameOf, whoSpeaks, wornNameWords, type InTheRoom } from './who-is-who.js';
@@ -605,7 +606,7 @@ export interface InteractionDeps {
    * The zone the server runs in, for the date she is told (CCB-S4-036). Defaults to the
    * host's resolved zone; supplied by harnesses so a rendered prompt is deterministic.
    */
-  timeZone?: string;
+  timeZone?: string | (() => string);
   /**
    * Web search (CCB-S4-037, D-141).
    *
@@ -1138,8 +1139,12 @@ export class InteractionEngine {
    */
   private handledCategory: MemberCategory | null = null;
   private readonly now: () => number;
-  /** IANA zone the server runs in, told to her with the time (CCB-S4-036). */
-  private readonly timeZone: string;
+  /** The zone her day is counted in, told to her with the time (CCB-S4-036, a setting since CCB-S6-070). */
+  private get timeZone(): string {
+    const given = this.deps.timeZone;
+    return typeof given === 'function' ? given() : (given ?? this.serverZone);
+  }
+  private readonly serverZone: string;
   private readonly random: () => number;
   /** Her own messages, and what stands open in them (CCB-S6-050). */
   private readonly her = new HerMessages();
@@ -1150,8 +1155,7 @@ export class InteractionEngine {
     // server runs in does not change between messages. Overridable so a check can pin it:
     // a rendered prompt that depended on the machine's zone would assert differently on
     // the operator's laptop and in CI.
-    this.timeZone =
-      deps.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
+    this.serverZone = serverTimeZone();
     this.random = deps.random ?? Math.random;
   }
 

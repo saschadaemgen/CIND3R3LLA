@@ -293,21 +293,21 @@ function toldSection(active: BotOnboardingProfile, fromUrl: boolean): SafeHtml {
   });
 }
 
-const SUBJECT: Readonly<Record<string, string>> = { character: 'Character', origin: 'Origin', 'voice-examples': 'How she talks', dials: 'Dials' };
+const SUBJECT: Readonly<Record<string, string>> = { character: 'Character', origin: 'Origin', 'voice-examples': 'How she talks', dials: 'Dials', 'about-herself': 'About herself, all bots' };
+const subjectOf = (s: string): string => SUBJECT[s] ?? (s.startsWith('mood:') ? `Mood ${s.slice(5).replace(/-/g, ' ')}, all bots` : s);
 
 /** What stood there before, to read and to copy. Nothing is ever put back unasked. */
 function earlierSection(active: BotOnboardingProfile, old: readonly OldText[]): SafeHtml {
   return section({
     title: 'Earlier texts',
     id: 'earlier',
-    purpose: 'What a text said before it was changed, newest first. To have one back, copy it into its field above and save.',
-    scope: 'bot',
-    botName: active.displayName,
+    purpose: 'What a text said before it was changed, newest first. To have one back, copy it into its field and save.',
+    scope: 'This bot, and what is the same for all',
     body: html`<div class="cb">
       ${old.map(
         (o) => html`<details class="dial-ex" data-dz id="earlier-${String(o.id)}">
           <summary class="tb">
-            <span>${SUBJECT[o.subject] ?? o.subject}, until ${fmtDate(o.changedAt)}</span>
+            <span>${subjectOf(o.subject)}, until ${fmtDate(o.changedAt)}</span>
             <svg class="chv" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 8l4 4-4 4" /></svg>
           </summary>
           <div class="dzc"><div><pre class="code told-text">${o.text}</pre></div></div>

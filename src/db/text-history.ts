@@ -21,9 +21,10 @@ export async function keepOldTexts(db: Queryable, botProfileId: number | null, a
   }
 }
 
+/** Those of one bot, and those that are the same for all: the moods, and what is said about where she runs. */
 export async function oldTexts(db: Queryable, botProfileId: number, most = 20): Promise<OldText[]> {
   const { rows } = await db.query<{ id: string; subject: string; old_text: string; actor: string; changed_at: string | Date }>(
-    'SELECT id, subject, old_text, actor, changed_at FROM cinderella_text_history WHERE bot_profile_id = $1 ORDER BY changed_at DESC, id DESC LIMIT $2',
+    'SELECT id, subject, old_text, actor, changed_at FROM cinderella_text_history WHERE bot_profile_id = $1 OR bot_profile_id IS NULL ORDER BY changed_at DESC, id DESC LIMIT $2',
     [botProfileId, most],
   );
   return rows.map((r) => ({ id: Number(r.id), subject: r.subject, text: r.old_text, actor: r.actor, changedAt: new Date(r.changed_at).toISOString() }));

@@ -223,6 +223,13 @@ export const SETTING_SCOPES: readonly SettingPlacement[] = Object.freeze([
     reason: 'The fallback language for the community.',
   },
 
+  {
+    key: 'timeZone',
+    scope: 'shared',
+    section: 'language',
+    reason: 'The clock of the place the community lives by. Two bots in one group cannot have two midnights.',
+  },
+
   /* ── Memory ─────────────────────────────────────────────────────────────── */
   {
     key: 'memory',

@@ -86,6 +86,11 @@ export async function moodDesk(db: Queryable, botProfileId: number, groupId: num
   return { moods, now: rows.map((r) => nowOf(r, moods)), ownMoods: bot[0]?.own_moods !== false };
 }
 
+/** Her midnight moved, so every mood that ends at one ends at the new one. */
+export async function moveMidnight(db: Queryable, midnight: Date): Promise<void> {
+  await db.query('UPDATE cinderella_mood_now SET ends_at = $1 WHERE ends_at IS NOT NULL', [midnight.toISOString()]);
+}
+
 export interface SetMood {
   botProfileId: number;
   groupId: number;

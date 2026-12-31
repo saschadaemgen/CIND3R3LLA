@@ -169,6 +169,7 @@ import { listOverdueSanctions } from './moderation/store.js';
 import { startDestructionSweeper } from './archive/sweeper.js';
 import { retentionRunner, startRetentionSweeper } from './archive/retention.js';
 import { endMoodsThatAreOver } from './db/moods.js';
+import { herTimeZone } from './interaction/her-day.js';
 
 function runConfigCheck(cfg: Config, localAi: LocalAiConfig): void {
   log.info('Configuration loaded:', redactConfig(cfg));
@@ -712,6 +713,8 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     // persona and the guards are per bot; reading the shared record here is what made two
     // bots answer to one name.
     settings: () => interaction.get(botProfileId),
+    // Her clock, read live: when her day and every mood end (CCB-S6-070).
+    timeZone: () => herTimeZone(interaction.get(botProfileId)),
     personalize: personalizeAiReply,
     // Reading the Book out loud (CCB-S4-047). Returns false when a recital cannot start,
     // and the engine then gives the brief answer rather than going quiet.

@@ -1175,7 +1175,8 @@ sent to a model of somebody else is built in `interaction/claude/outgoing.ts` an
 into `forOutside`, or it leaves unlooked at; a new placeholder of a law stays behind the cache until it is in `SAME_FOR_EVERYBODY`. A new gate stands in `generateReply`, never in one writer. A model is
 asked for somebody only inside `whileAnswering`. A claim that nothing leaves this machine is written with the exception.**
 `verify:somebody` (CCB-S6-070, D-338 to D-341): what stands first and in the cache, what a small model is given, what is a wish for a mood and what is none, who may set one and for whom, midnight,
-somebody who is not well, a reaction in the place of words, stolen names, what leaves, the page; half a minute, `room|wishes|moods|own|trouble|react|who|words|outside|panel` runs a part. **Whatever asks for an answer in
+somebody who is not well, a reaction in the place of words, stolen names, what leaves, the page; half a minute, `room|wishes|moods|clock|own|trouble|react|who|words|outside|panel` runs a part. **A day of hers is counted with `herTimeZone` (`interaction/her-day.ts`) and never with the server's
+clock (D-342), and her texts say only what the program does: a sentence that promises more is changed in the text and not by a law.** **Whatever asks for an answer in
 her own words spreads `sceneFor`, or that answer knows neither who speaks nor that somebody is not well. A word of a member never stands among her laws: a wish for a style goes into the user message. A new
 fact about one message stays behind the cache by itself, one about the bot has to be put on the two lists in `outgoing.ts`.** `npm run measure:somebody` asks the real Claude, from the deployment and for money.
 `verify:model-gone` (CCB-S6-057, D-324): a server of its own that lists its models and starts none, through the real runtime, engine and

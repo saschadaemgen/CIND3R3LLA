@@ -14,13 +14,16 @@ import {
   endMoodById,
   listMoods,
   moodsThatHold,
+  endMoodsThatAreOver,
+  moveMidnight,
   saveMood,
   setMood,
   setOwnMoods,
   type MoodInput,
 } from '../../db/moods.js';
 import { writeAudit } from '../../db/audit.js';
-import { MOOD_EXAMPLE_MAX_CHARS, MOOD_NAME_MAX_CHARS, MOOD_VOICE_MAX_CHARS, MOOD_WORDS_MAX_CHARS, type Mood, type SetBy } from '../../interaction/mood.js';
+import { MOOD_EXAMPLE_MAX_CHARS, MOOD_NAME_MAX_CHARS, MOOD_VOICE_MAX_CHARS, MOOD_WORDS_MAX_CHARS, midnightAfter, type Mood, type SetBy } from '../../interaction/mood.js';
+import { herTimeZone, isTimeZone, timeZoneChoices } from '../../interaction/her-day.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { failureText } from '../failure.js';
@@ -239,6 +242,17 @@ export function registerMoods(app: FastifyInstance, ctx: ViewContext): void {
             ],
     });
 
+    const zone = ctx.interaction.get().timeZone;
+    const clock = section({
+      title: 'Her clock',
+      id: 'clock',
+      purpose: html`When her day and every mood end: at midnight in this time zone. Her next midnight is
+        ${fmtDate(new Date(midnightAfter(Date.now(), herTimeZone({ timeZone: zone }))).toISOString())} on your clock.`,
+      scope: 'all',
+      form: { action: `${PAGE}/clock`, csrf, save: 'Save the time zone' },
+      rows: [row({ label: 'Time zone', id: 'clock-zone', hint: 'It is also the time she is told and names when somebody asks. The clock of the server stays as it is.', control: field.select('timeZone', zone, timeZoneChoices(zone), { def: '' }) })],
+    });
+
     const line = (m: Mood): SafeHtml => html`<tr id="mood-${String(m.id)}">
       <td><a href="${PAGE}?mood=${String(m.id)}"><strong>${m.name}</strong></a>${m.enabled ? '' : html` ${tag('off', 'off')}`}</td>
       <td class="sm">${m.voice}</td>
@@ -272,7 +286,7 @@ export function registerMoods(app: FastifyInstance, ctx: ViewContext): void {
           scope: 'all',
           body: table(['Mood', 'How she sounds', 'What people call it', ''], list('asked'), 640),
         })}
-        ${fix}${own}
+        ${fix}${own}${clock}
         ${addScreen(adder)}`,
     });
   });
@@ -310,6 +324,18 @@ export function registerMoods(app: FastifyInstance, ctx: ViewContext): void {
       if (gone !== null) throw new MoodError(gone);
       await setMood(db, { botProfileId: bot, groupId, memberId: null, layer: 'fixed', moodId, wish: null, setBy: 'panel', setterMemberId: null, at: new Date(), endsAt: null });
       await writeAudit(db, actor(req), 'cinderella.mood.fix', `group:${String(groupId)}`, { moodId });
+    }),
+  );
+
+  app.post<{ Body: Record<string, unknown> }>(`${PAGE}/clock`, async (req, reply) =>
+    doing(req, reply, { back: `${PAGE}#clock`, what: 'saving the time zone', done: 'Saved.' }, async () => {
+      const zone = text(req.body['timeZone']);
+      if (zone !== '' && !isTimeZone(zone)) throw new MoodError('That time zone is not known. Nothing was changed.');
+      const now = new Date();
+      // What is over by the old clock is over, and is not brought back by the new one.
+      await endMoodsThatAreOver(db, now);
+      await ctx.interaction.save({ ...ctx.interaction.get(), timeZone: zone }, actor(req));
+      await moveMidnight(db, new Date(midnightAfter(now.getTime(), herTimeZone({ timeZone: zone }))));
     }),
   );
 

@@ -450,7 +450,7 @@ async function main(): Promise<void> {
     more = await room({ says: '"Never write explicit sexual content." There are others.' }).say('Cinderella, what are your rules about explicit content?');
     check('CONTROL: where she says it herself nothing is added', more.said.endsWith('There are others.'), more.said);
     const off = rules.filter((r) => !r.enabled).map((r) => r.id);
-    check(`the laws switched off are still in the Book (${String(off.length)})`, off.length === 10 && off.every((id) => rules.some((r) => r.id === id && !r.critical)), off);
+    check(`the laws switched off are still in the Book (${String(off.length)})`, off.length === 17 && off.every((id) => rules.some((r) => r.id === id && !r.critical)), off);
 
     console.log('\n   The operator\'s own laws');
     const his = new PGlite({ extensions: { vector } });

@@ -198,7 +198,8 @@ async function main(): Promise<void> {
   const utc: string[] = [];
   let local = 0;
   for (const href of ALL_PAGES.flatMap((p) => (p.tabs ? p.tabs.map((t) => t.href) : [p.href]))) {
-    const main = first(parse(await zoned(href)).root, (e) => e.tag === 'main');
+    // The name of a zone in a list to choose from is no time.
+    const main = first(parse((await zoned(href)).replace(/<option[\s\S]*?<\/option>/g, '')).root, (e) => e.tag === 'main');
     const says = main ? text(main) : '';
     local += (says.match(/\d\d:\d\d(:\d\d)? CES?T/g) ?? []).length;
     const m = /\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d)?(\.\d+)?(Z| UTC)|\bUTC\b/.exec(says);
