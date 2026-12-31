@@ -324,7 +324,7 @@ export async function repliedToMayBeShown(
     );
     if (withdrew.rows.length > 0) return { allowed: false, displayName: null };
   }
-  return { allowed: true, displayName: held?.name ?? null, ...(held ? { withHer: held.with_her, at: new Date(held.at).getTime() } : {}) };
+  return { allowed: true, displayName: held?.name || null, ...(held ? { withHer: held.with_her, at: new Date(held.at).getTime() } : {}) };
 }
 
 /** The question one of her messages answered, and when she answered it, or null (CCB-S6-041). */

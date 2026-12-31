@@ -68,6 +68,7 @@ import { getSetting, setSetting } from '../db/settings.js';
 import { log } from '../log.js';
 import { forgetMediaFailures } from '../media/failures.js';
 import { filesOwnedByMany } from '../media/owned-files.js';
+import { markEmptiedNames } from '../members/name-marks.js';
 import { status } from '../web/status.js';
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -395,6 +396,9 @@ export async function sweepUnconsented(
         AND NOT EXISTS (SELECT 1 FROM pending_destructions d WHERE d.message_id = m.id)`,
     [ids],
   );
+
+  // Whose words they were stays recognisable, and is no longer readable (CCB-S6-072).
+  await markEmptiedNames(db, ids);
 
   let filesRemoved = 0;
   for (const p of paths) if (await unlinkOne(p)) filesRemoved += 1;

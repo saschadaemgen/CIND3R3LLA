@@ -325,7 +325,7 @@ export async function consentOverview(db: Queryable): Promise<ConsentView[]> {
      SELECT c.member_id, c.opted_in_at, c.revoked_at, c.approved_at, c.picture_consented_at,
             c.reactions_consented_at, c.extras_declared,
             (SELECT m.sender_display_name FROM messages m WHERE m.sender_member_id = c.member_id
-              ORDER BY m.sent_at DESC LIMIT 1)                                               AS display_name,
+              AND m.sender_display_name <> '' ORDER BY m.sent_at DESC LIMIT 1)                                               AS display_name,
             (SELECT array_agg(DISTINCT m.group_id) FROM messages m
               WHERE m.sender_member_id = c.member_id)                                        AS group_ids,
             (SELECT count(*) FROM messages m WHERE m.sender_member_id = c.member_id)          AS message_count,

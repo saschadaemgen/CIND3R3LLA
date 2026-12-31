@@ -200,7 +200,7 @@ export async function moodsThatHold(db: Queryable, botProfileId: number, now: Da
   await endMoodsThatAreOver(db, now);
   const moods = await listMoods(db);
   const name = (column: string): string =>
-    `(SELECT m.sender_display_name FROM messages m WHERE m.sender_member_id = n.${column} AND NOT m.is_bot ORDER BY m.id DESC LIMIT 1)`;
+    `(SELECT m.sender_display_name FROM messages m WHERE m.sender_member_id = n.${column} AND NOT m.is_bot AND m.sender_display_name <> '' ORDER BY m.id DESC LIMIT 1)`;
   const { rows } = await db.query<NowRow & { member_name: string | null; setter_name: string | null }>(
     `SELECT ${NOW.split(', ').map((c) => `n.${c}`).join(', ')}, ${name('member_id')} AS member_name, ${name('setter_member_id')} AS setter_name
        FROM cinderella_mood_now n WHERE n.bot_profile_id = $1 ORDER BY n.group_id, n.layer, n.id`,

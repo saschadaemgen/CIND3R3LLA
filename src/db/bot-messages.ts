@@ -12,6 +12,7 @@
  */
 
 import type { Queryable } from './pool.js';
+import { wholeMarksOf } from '../members/name-marks.js';
 import { escapeRegex } from '../archive/redact.js';
 import type { ReplyCategory } from '../archive/settings.js';
 
@@ -188,9 +189,11 @@ export async function resolveMemberByDisplayName(
   const { rows } = await db.query<{ sender_member_id: string }>(
     `SELECT DISTINCT sender_member_id
        FROM messages
-      WHERE is_bot = FALSE AND lower(sender_display_name) = lower($1)
+      WHERE is_bot = FALSE
+        AND (lower(sender_display_name) = lower($1) OR sender_name_marks && $2::text[])
       LIMIT 2`,
-    [name],
+    // Somebody whose name is only known by its fingerprint still makes a name ambiguous.
+    [name, wholeMarksOf(name)],
   );
   return rows.length === 1 ? (rows[0]?.sender_member_id ?? null) : null;
 }
