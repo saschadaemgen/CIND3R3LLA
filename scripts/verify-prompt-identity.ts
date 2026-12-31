@@ -73,6 +73,8 @@ import {
   type PromptRuleContext,
   type PromptRuleSet,
 } from '../src/interaction/prompt-rules.js';
+import { meaningOfEmoji } from '../src/interaction/emoji.js';
+import { disputedQuestion } from '../src/interaction/disputed.js';
 import type { TruthAsked } from '../src/interaction/truth.js';
 import { seededPromptRules } from './seeded-rules.js';
 import { applyOverrides } from '../src/interaction/rule-scope.js';
@@ -157,6 +159,11 @@ interface Case {
   /** What of the truth is wanted, and a name nobody has written under (CCB-S6-052). */
   truth?: TruthAsked;
   unknownName?: boolean;
+  /** The whole message is this emoji. */
+  emoji?: string;
+  /** The message, where it decides something. */
+  asks?: string;
+  neverSpokenOf?: boolean;
 }
 
 /**
@@ -339,6 +346,10 @@ const CASES: Case[] = [
     historyWindowMinutes: 30,
   },
 ];
+CASES.push({ id: 'conversation.never-spoken-of', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, neverSpokenOf: true, historyWindowMinutes: 30 });
+CASES.push({ id: 'conversation.what-happened', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, asks: 'What was the Holodomor?' });
+CASES.push({ id: 'conversation.disputed', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, asks: 'Whose is Gibraltar?' });
+CASES.push({ id: 'conversation.an-emoji', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, emoji: '🤒' });
 const CAME_FROM = 'It came out of your own memory. Nobody gave it to you and nobody checked it.';
 
 /** The output bound this case's dial earns, which is also what the length rule interpolates. */
@@ -377,6 +388,9 @@ function render(testCase: Case, rules: PromptRuleSet): string {
     ...(testCase.lateBy ? { lateBy: testCase.lateBy } : {}),
     ...(testCase.truth ? { truth: testCase.truth, claimCameFrom: CAME_FROM } : {}),
     ...(testCase.unknownName ? { askedForUnknownName: true } : {}),
+    ...(testCase.emoji ? { memberMessage: testCase.emoji } : {}),
+    ...(testCase.asks ? { memberMessage: testCase.asks } : {}),
+    ...(testCase.neverSpokenOf ? { neverSpokenOf: true } : {}),
     ...(testCase.historyWindowMinutes !== undefined
       ? { historyWindowMinutes: testCase.historyWindowMinutes }
       : {}),
@@ -424,6 +438,10 @@ function selectionFor(
     goesByReply: testCase.goesByReply === true,
     arrivedLate: testCase.lateBy !== undefined,
     askedForUnknownName: testCase.unknownName === true,
+    messageIsAnEmoji: testCase.emoji !== undefined,
+    askedDisputed: disputedQuestion(testCase.asks ?? '')?.kind === 'whose',
+    askedWhatHappened: disputedQuestion(testCase.asks ?? '')?.kind === 'what-happened',
+    neverSpokenOf: testCase.neverSpokenOf === true,
     askedHerLife: testCase.truth === 'life',
     askedMadeUp: testCase.truth === 'made-up',
     askedWhatSheIs: testCase.truth === 'what-she-is',
@@ -439,6 +457,8 @@ function selectionFor(
     countedFacts: (testCase.counted ?? []).join(' '),
     lateBy: testCase.lateBy ?? '',
     claimCameFrom: testCase.truth ? CAME_FROM : '',
+    emojiMeaning: meaningOfEmoji(testCase.emoji ?? '') ?? '',
+    herOpening: 'what you said before in this talk',
     memoryMinutes: String(testCase.historyWindowMinutes ?? 0),
     historyCount: String(testCase.history?.length ?? 0),
     historyMinutes: String(testCase.historyWindowMinutes ?? 0),

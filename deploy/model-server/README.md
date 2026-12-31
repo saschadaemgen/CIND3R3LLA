@@ -27,6 +27,21 @@ listing its models and could start none of them, for eight hours.
 - **Each run of the watchdog checks that the file is there.** When it is missing it writes
   `FAILED CHECK ... what='program file missing'` and does not restart anything.
 
+## After another model was chosen in the panel
+
+The panel decides which model she uses (Engine, Routing). The watchdog has a model of its own in
+`watchdog.config.json`, the line `"model"`: it checks that this one is installed, and the installer
+and the update script ask it for a sentence. They do not follow the panel. So after a change there:
+
+1. Open `watchdog.config.json` in the watchdog's folder as administrator.
+2. Put the name from the panel into `"model"`, exactly as it stands there, for example `qwen3:14b`.
+3. Save. The next run of the watchdog, within a minute, reads it. Nothing has to be restarted.
+
+Left as it was, nothing breaks while the old model stays installed. Once it is removed, the watchdog
+writes `what='model missing'` for a model nobody uses any more.
+
+When a model does not fit on the card as a whole, the panel says so on Home under Needs you.
+
 ## Priority
 
 The server and its runners run **above normal** and the task runs at priority 3. At the

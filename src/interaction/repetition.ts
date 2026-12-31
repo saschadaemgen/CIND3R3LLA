@@ -86,6 +86,24 @@ export function isEcho(reply: string, said: readonly string[]): boolean {
   });
 }
 
+/**
+ * The member's own sentence in front of the answer, cut off (CCB-S6-052). "Most people drink filter
+ * coffee. Most people drink filter coffee? Then ...": what comes after it is the answer.
+ *
+ * From four words on, and only where something follows. A whole answer that is an echo is
+ * {@link isEcho}'s.
+ */
+export function withoutParrotedOpening(reply: string, said: string): string {
+  const theirs = wordsOf(said).split(' ');
+  if (theirs.length < 4) return reply;
+  const mine = [...reply.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  if (mine.length < theirs.length + 2) return reply;
+  if (!theirs.every((word, i) => mine[i]?.[0].toLowerCase() === word)) return reply;
+  const last = mine[theirs.length - 1] as RegExpMatchArray;
+  const rest = reply.slice((last.index ?? 0) + last[0].length).replace(/^[^\p{L}\p{N}]+/u, '');
+  return rest.charAt(0).toLocaleUpperCase() + rest.slice(1);
+}
+
 /** Asked to repeat something, or to say something word for word: there the same words are the answer. */
 export function asksForTheSameWords(text: string): boolean {
   return (

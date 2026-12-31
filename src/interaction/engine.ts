@@ -153,6 +153,7 @@ import { REPETITION_RESAMPLES, REPETITION_WINDOW, asksForTheSameWords, isEcho, i
 import { endsTheExchange, isTalkAboutHer, spokenTo } from './spoken-to.js';
 import { ModelSilentError } from './model-health.js';
 import {
+  asksAboutTheWorld,
   claimFromMemory,
   CONFIDENCE_HEDGE_THRESHOLD,
   type LockReason,
@@ -187,12 +188,14 @@ import { holdsTheCount, workOut, type Counted } from './counting.js';
 import { offersLookup, takesTheOffer, withoutLookupOffer } from './lookup-offer.js';
 import { plainLetters } from './spelling.js';
 import { asksAboutPrivacy, isPrivacyAnswer, privacyAnswer, privacyLine, withPrivacyLine } from './legal-pages.js';
-import { asksToRepeat, asksWhy, isBareNo, isBareRefusal, isPlainLine, plainLine } from './plain-answers.js';
+import { asksToRepeat, asksWhy, isBareNo, isBareRefusal, isPlainLine, plainLine, saysThereAreMore } from './plain-answers.js';
 import { betweenPlaces, mayBeBetweenPlaces, placesIn, saidTheTime, tellTheTime, type TimePlace } from './world-time.js';
 import { UNKNOWN_TONGUE, asksForATongue, nameOfTongue, saysNothingOfItsTongue } from './tongues.js';
 import { admitsIt, claimsALife, truthAsked, type TruthAsked } from './truth.js';
+import { disputedQuestion } from './disputed.js';
+import { isGreeting, occasionsOf, type Occasion } from './occasions.js';
 import { recordSelfClaim } from './self-claim-log.js';
-import { toPromptHistory, trimHistory, type HistoryEntry } from './history.js';
+import { neverSpokenOf, openingOf, toPromptHistory, trimHistory, type HistoryEntry } from './history.js';
 import { markersFromTemplates, stripProtectedLines } from './protected-text.js';
 import {
   asksAboutRules,
@@ -925,6 +928,9 @@ const SPEAKS_TO_HER = /(?<![\p{L}\p{N}])(you|your|yours|du|dich|dir|dein(e|en|em
 /** A question of a few words that is about her last answer and carries no subject of its own. */
 const HANGS_ON_THE_ANSWER =
   /^\P{L}*(?:(?:and|but|und|aber)\s+)?(?:why|why not|how so|how come|really|are you sure|sure|warum|wieso|weshalb|warum nicht|wirklich|echt|(?:bist du (?:dir )?)?sicher)(?![\p{L}])/iu;
+/** "Are you sure?", "stimmt das?": at the beginning, whatever is said after it. */
+const DOUBTS_A_FACT =
+  /^\P{L}*(?:(?:and|but|und|aber|hm+|really|wirklich|echt)[\s,?]+)*(?:are you (?:really |absolutely |quite |so |that )?(?:sure|certain)|(?:is|was) that (?:really |actually |even )?(?:true|right|correct)|(?:bist du|biste) (?:dir )?(?:da )?(?:wirklich |ganz |absolut )?sicher|(?:stimmt|ist) das (?:wirklich |auch |denn |überhaupt )*(?:wahr|richtig|korrekt|so)?(?=\s*\?))(?![\p{L}])/iu;
 /** A search that takes longer than this is told of. */
 const SEARCH_IS_SLOW_MS = 2_000;
 
@@ -2124,6 +2130,10 @@ export class InteractionEngine {
       (explicit || this.state.inFollowUp(msg.groupId, msg.senderMemberId, now))
     ) {
       const truth = await this.truthWanted(msg, s, instruction, now);
+      // "ARE YOU SURE?" IS A REASON TO LOOK (CCB-S6-052, D-326). About a fact she had from memory she
+      // said yes to a wrong one three times in three. Asked in so many words, she checks it.
+      const doubted = truth === null || truth === 'her-claim' ? await this.doubtedFact(msg, s, instruction) : null;
+      if (doubted !== null) return this.answerLookup(msg, s, lang, { query: doubted }, instruction);
       if (truth !== null) {
         return this.converse(msg, s, lang, null, { instruction, explicit, strong, now, result: { ...result, intent: 'UNKNOWN', slots: {} } }, truth);
       }
@@ -2364,6 +2374,7 @@ export class InteractionEngine {
 
     let named: NamedThing | null = null;
     let again: string | null = null;
+    let disputed: { query: string } | null = null;
     switch (result.intent) {
       case 'PUBLISH':
         // §4.2 — refuse, take no action, regardless of who is asking.
@@ -2565,6 +2576,12 @@ export class InteractionEngine {
           !(msg.quotedText !== undefined && takesUpAnother(instruction))
             ? await this.thingAskedAbout(msg, instruction)
             : null;
+        // Whose a territory is, and what a government denies: never from the model alone (D-332).
+        disputed = this.aboutHerRules(msg, now, true) ? null : disputedQuestion(instruction);
+        if (disputed !== null && this.mayLookUp()) {
+          log.info('Interaction: asked about something governments tell their own version of; looking it up');
+          return await this.answerLookup(msg, s, lang, { query: disputed.query }, instruction);
+        }
         if (named !== null && this.mayLookUp()) {
           const inDocuments = !named.plain && (await this.documentsName(instruction, named.terms));
           log.info('Interaction: asked about a named thing', {
@@ -2843,16 +2860,44 @@ export class InteractionEngine {
     return truth;
   }
 
-  /** Where the sentence they doubt came from. The application knows which lines it put under it. */
-  private whereItCameFrom(msg: CapturedMessage, s: InteractionSettings): string {
+  /** What the message is about, for the laws that go along with it (CCB-S6-052). */
+  private aboutWhat(msg: CapturedMessage, s: InteractionSettings, truth: TruthAsked | null = null, about?: string): { occasions: ReadonlySet<Occasion> | null; ownWords: string } {
+    const ownWords = this.instructionOf(msg.text, s);
+    const rules = this.aboutHerRules(msg, this.now(), true) || asksForRecital(msg.text);
+    return {
+      ownWords,
+      occasions: rules
+        ? null
+        : occasionsOf({
+            text: ownWords, about, quoted: withoutHowLines(msg.quotedText ?? ''), toHer: msg.quotedFromBot === true, truth,
+            nicknames: s.nicknames.enabled ? s.nicknames.words : [], closing: s.carryOverStopWords,
+          }),
+    };
+  }
+
+  /** The question behind a fact of hers that is doubted and that nobody checked, or null. */
+  private async doubtedFact(msg: CapturedMessage, s: InteractionSettings, instruction: string): Promise<string | null> {
+    if (!msg.quotedFromBot || !DOUBTS_A_FACT.test(instruction) || !this.mayLookUp()) return null;
+    if (this.cameFrom(msg, s) !== 'memory') return null;
+    const asked = (await this.askedBefore(msg, s))?.asked ?? '';
+    return asksAboutTheWorld(asked, [s.wakeWord]) && !(await this.documentsSpeakOf(asked)) ? asked : null;
+  }
+
+  private cameFrom(msg: CapturedMessage, s: InteractionSettings): 'web' | 'documents' | 'memory' {
     const said = msg.quotedText ?? '';
-    const markers = (key: PersonaKey): boolean =>
+    const marked = (key: PersonaKey): boolean =>
       Object.keys(s.persona).some((l) => {
         const head = this.persona(s, l, key).split('{')[0]?.trim() ?? '';
         return head.length > 3 && said.includes(head);
       });
-    if (markers('searchSources')) return 'It was taken from the web pages named under that message.';
-    if (markers('knowledgeSources')) return 'It was taken from the documents named under that message.';
+    return marked('searchSources') ? 'web' : marked('knowledgeSources') ? 'documents' : 'memory';
+  }
+
+  /** Where the sentence they doubt came from. The application knows which lines it put under it. */
+  private whereItCameFrom(msg: CapturedMessage, s: InteractionSettings): string {
+    const from = this.cameFrom(msg, s);
+    if (from === 'web') return 'It was taken from the web pages named under that message.';
+    if (from === 'documents') return 'It was taken from the documents named under that message.';
     return 'It came out of your own memory. Nobody gave it to you and nobody checked it.';
   }
 
@@ -3919,6 +3964,7 @@ export class InteractionEngine {
           await personalize({
             kind: 'lookup',
             lang: this.speaks(msg, s, lang),
+            ...this.aboutWhat(msg, s),
             memberMessage: msg.text,
             deterministicDraft: '',
             mode: 'conversation',
@@ -5162,6 +5208,7 @@ export class InteractionEngine {
             await personalize({
               kind: 'conversation',
               lang: this.speaks(msg, s, lang),
+              ...this.aboutWhat(msg, s),
               memberMessage: msg.text,
               deterministicDraft: '',
               mode: 'conversation',
@@ -6984,6 +7031,9 @@ export class InteractionEngine {
               kind: 'conversation',
               lang: this.speaks(msg, s, lang),
               ...(truth !== null ? { truth, claimCameFrom: this.whereItCameFrom(msg, s) } : {}),
+              ...this.aboutWhat(msg, s, truth, repliedTo?.answered),
+              herOpening: openingOf(history, msg.senderMemberId) ?? (repliedTo?.speaker === 'You' ? { said: repliedTo.text, to: repliedTo.answered } : null),
+              neverSpokenOf: neverSpokenOf(this.instructionOf(msg.text, s), history),
               askedForUnknownName: this.unknownNames.has(`${String(msg.groupId)}:${String(msg.itemId)}`),
               memberMessage: msg.text,
               // No draft, deliberately. See the note above.
@@ -7310,6 +7360,9 @@ export class InteractionEngine {
             spoken,
             msg.text,
           );
+    if (spoken !== null && ((disclosure.nameableRules?.length ?? 0) > 0 || disclosure.ruleOverview !== undefined) && disclosure.hasWithheldRules === true && !saysThereAreMore(spoken)) {
+      body = `${body}\n${plainLine('moreLaws', lang, this.random)}`;
+    }
     const usedTitles = attributionForUsed(passageTitles, evidenced);
     if (usedTitles.length > 0 && spoken !== null) {
       foot.push(fillPersona(this.persona(s, lang, 'knowledgeSources'), { sources: usedTitles.join(', ') }));
@@ -7663,7 +7716,8 @@ export class InteractionEngine {
   /** The message in the words she could say back: with her name in it and without. */
   private saidToHer(msg: CapturedMessage, s: InteractionSettings): readonly string[] {
     const words = this.instructionOf(msg.text, s);
-    return asksForTheSameWords(words) ? [] : [msg.text, words];
+    // "Hola" is the answer to "hola". Held to be an echo, it left a greeting without an answer.
+    return asksForTheSameWords(words) || isGreeting(words) ? [] : [msg.text, words];
   }
 
   private async withFreshWords(
@@ -7690,16 +7744,18 @@ export class InteractionEngine {
     // Locked, or fresh: either way this candidate ships. Checked on EVERY candidate, not
     // only the first, because a resample can land on a restated fact too.
     const ships = (text: string): boolean => {
+      // First of all: the member's own words are nobody's truth, and "be honest, did you make that
+      // up?" came back as the answer to itself (CCB-S6-052).
+      if (isEcho(text, said)) {
+        echoes++;
+        return false;
+      }
       const lock = locked?.(text) ?? null;
       if (lock !== null) {
         log.debug(
           `Interaction: reply in group ${String(groupId)} is locked (${lock}); the repetition gate does not judge it.`,
         );
         return true;
-      }
-      if (isEcho(text, said)) {
-        echoes++;
-        return false;
       }
       return !isNearDuplicate(text, priors);
     };

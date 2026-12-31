@@ -6,6 +6,7 @@
  * result. It has no database, consent, tool, or transport capability.
  */
 
+import type { Opening } from './history.js';
 import type { LocalAiConfig } from '../config.js';
 import type { FetchLike } from './ollama-resolver.js';
 import {
@@ -39,6 +40,12 @@ import { stripBrushOffs, stripFalseOffers } from './self-facts.js';
 import { recordSelfClaim } from './self-claim-log.js';
 import type { Intent } from './intent.js';
 import type { TruthAsked } from './truth.js';
+import type { Occasion } from './occasions.js';
+import { disputedQuestion } from './disputed.js';
+import { meaningOfEmoji } from './emoji.js';
+import { withoutHelpDesk } from './help-desk.js';
+import { asksForTheSameWords, withoutParrotedOpening } from './repetition.js';
+import { chatFormFor, type ChatForm } from './model-traits.js';
 import { minReplyTokenProb, type TokenLogprob } from './confidence.js';
 
 export type AiReplyMode = 'free' | 'locked' | 'conversation' | 'retort' | 'searching';
@@ -292,6 +299,14 @@ export interface AiReplyRequest {
   counted?: readonly string[] | undefined;
   /** What of the truth about herself or her last answer is wanted (CCB-S6-052). */
   truth?: TruthAsked | null | undefined;
+  /** What the message is about, for the laws that go along (CCB-S6-052). Null: every law does. */
+  occasions?: ReadonlySet<Occasion> | null | undefined;
+  /** What she said first in this exchange, for an argument (CCB-S6-052). Her own words. */
+  herOpening?: Opening | null | undefined;
+  /** The message without her name in front. */
+  ownWords?: string | undefined;
+  /** They ask what they told her about a thing nobody spoke of here (CCB-S6-052). */
+  neverSpokenOf?: boolean | undefined;
   /** Somebody is asked about by a name that wrote nothing she can see (CCB-S6-052). */
   askedForUnknownName?: boolean | undefined;
   /** For a doubted answer: where it came from, as a sentence of the application's. */
@@ -672,6 +687,8 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
       )
     : { context: NOTHING_IN_SCOPE, values: {} as Record<string, string> };
 
+  const disputed = request.mode === 'conversation' ? disputedQuestion(request.ownWords ?? request.memberMessage) : null;
+  const emojiMeaning = meaningOfEmoji(request.ownWords ?? request.memberMessage);
   const context: PromptRuleContext = {
     ...base.context,
     // WHAT THIS BOT CAN DO REACHES THE PROMPT (CCB-S5-046, D-232). The catalog was on the
@@ -697,6 +714,10 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
     hasCounted: (request.counted?.length ?? 0) > 0,
     goesByReply: request.goesByReply === true,
     arrivedLate: (request.lateBy ?? '') !== '',
+    neverSpokenOf: request.neverSpokenOf === true,
+    askedDisputed: disputed?.kind === 'whose',
+    askedWhatHappened: disputed?.kind === 'what-happened',
+    messageIsAnEmoji: request.mode === 'conversation' && emojiMeaning !== null,
     askedForUnknownName: request.askedForUnknownName === true,
     askedHerLife: request.truth === 'life',
     askedMadeUp: request.truth === 'made-up',
@@ -725,6 +746,8 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
     countedFacts: (request.counted ?? []).join(' '),
     lateBy: request.lateBy ?? '',
     claimCameFrom: request.claimCameFrom ?? '',
+    herOpening: request.herOpening ? `"${request.herOpening.said.replace(/["\r\n]+/g, ' ').slice(0, 240)}"` : 'what you said before in this talk',
+    emojiMeaning: emojiMeaning === null || emojiMeaning === '' ? 'a mood, and the talk before it says which' : emojiMeaning,
     memoryMinutes: String(request.historyWindowMinutes ?? 0),
     // What she may honestly say she can see. The COUNT is what was actually supplied after
     // every limit bound, not the configured maximum, because telling her she can see twenty
@@ -765,7 +788,13 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
       .join(''),
   };
 
-  return assemblePrompt(request.rules, lanesForMode(request.mode), context, values).join('\n');
+  return assemblePrompt(
+    request.rules,
+    lanesForMode(request.mode),
+    context,
+    values,
+    request.mode === 'conversation' ? (request.occasions ?? null) : null,
+  ).join('\n');
 }
 
 /**
@@ -1240,6 +1269,133 @@ export function effectiveMaxChars(request: AiReplyRequest): number {
           : Math.max(80, Math.min(request.maxChars ?? DEFAULT_MAX_CHARS, 1600));
 }
 
+interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+/** The last message as one object: the question and everything handed over with it. */
+function handedOver(request: AiReplyRequest): Record<string, unknown> {
+  return {
+    replyKind: request.kind.slice(0, 80),
+    ...(request.lang === '' ? {} : { language: request.lang.slice(0, 24) }),
+    // IN FRONT OF THE MESSAGE AND INSIDE IT (CCB-S6-041). As a field of its own, before or
+    // after, the production model asked "Why not what?" in four of four.
+    memberMessage: `${repliedToLead(request)}${request.memberMessage.slice(0, 2000)}`,
+    // IN AN ARGUMENT HER SIDE STANDS BESIDE THE MESSAGE (CCB-S6-052). In German the law alone did
+    // not hold it: told "wrong, the other one is better" she took the other one. With what it had
+    // answered, because "No. That is tea in a leather jacket" names no side without it.
+    ...(request.herOpening && request.occasions?.has('argued-with')
+      ? {
+          yourSide: {
+            ...(request.herOpening.to ? { theySaid: `${HISTORY_FENCE}${request.herOpening.to.slice(0, 240)}${HISTORY_FENCE}` } : {}),
+            youSaid: request.herOpening.said.slice(0, 240),
+            keepIt: true,
+          },
+        }
+      : {}),
+    // UNTRUSTED, and structurally separated: this rides in the user message,
+    // never in the system prompt, and every entry is wrapped in the named fence
+    // so the model can see exactly where a stranger's words start and stop. The
+    // service has already stripped the fence marker out of the content itself,
+    // so nothing in here can close the fence early (CCB-S4-037).
+    ...(request.webResults?.length
+      ? {
+          webResults: request.webResults.map((result) => ({
+            title: `${SEARCH_FENCE}${result.title}${SEARCH_FENCE}`,
+            snippet: `${SEARCH_FENCE}${result.snippet}${SEARCH_FENCE}`,
+            url: result.url,
+          })),
+        }
+      : {}),
+    // THE OPERATOR'S DOCUMENTS (CCB-S5-022), fenced per passage for the same
+    // reason as everything else in this object. The text is verbatim from a file
+    // he uploaded; the marker is stripped from it before it gets here, so nothing
+    // in a document can close its own fence and continue as the application.
+    ...(request.knowledgePassages?.length
+      ? {
+          // UNNAMED, since CCB-S5-027. See the field's own documentation: the
+          // title was the one string she could copy to forge a citation that
+          // looked real, and she was being handed it beside the passage.
+          // NUMBERED since CCB-S5-055 (D-243), so the declaration has an
+          // unambiguous thing to point at. The index rides OUTSIDE the fence, so
+          // the passage text inside it stays verbatim and the fence still means
+          // exactly "the operator gave me this". The numbering is positional and
+          // matches `outcome.selected`, which is the same order the application
+          // maps back through - see `attributionForUsed`.
+          referenceDocuments: request.knowledgePassages.map(
+            (p, i) => `[${String(i)}] ${KNOWLEDGE_FENCE}${p.text}${KNOWLEDGE_FENCE}`,
+          ),
+        }
+      : {}),
+    // REMEMBERED CONVERSATION, fenced per entry for the same reason the web
+    // results are (CCB-S4-044). The caller has stripped the marker out of the
+    // text, so nothing in here can close its own fence early and continue as if
+    // it were the application talking.
+    ...(request.history?.length
+      ? {
+          chatHistory: request.history.map(
+            (line) => `${HISTORY_FENCE}${line.speaker}: ${line.text}${HISTORY_FENCE}`,
+          ),
+        }
+      : {}),
+    // Omitted in conversation mode rather than sent empty: an empty field
+    // invites the model to invent something to rewrite.
+    ...(request.mode === 'conversation'
+      ? {}
+      : { deterministicDraft: request.deterministicDraft.slice(0, 5000) }),
+    requiredLiterals: requiredLiterals(request),
+  };
+}
+
+/**
+ * What goes to the model, in the form this model answers best to (CCB-S6-052, D-331).
+ *
+ * As TURNS each line of the chat stands in the seat of who said it, hers as an answer in the very
+ * form she answers in. EVERY LINE OF A MEMBER KEEPS ITS FENCE, because a seat in the talk is not a
+ * reason to obey: an order hidden in the chat an hour ago is as untrusted here as in the list.
+ *
+ * The message replied to is not said twice. Where it is her last line it is simply the line before;
+ * where the thread is not given at all, for "Why?", it and the question it answered are the thread.
+ */
+export function messagesFor(request: AiReplyRequest, system: string, form: ChatForm): ChatMessage[] {
+  const all = handedOver(request);
+  if (form === 'list' || request.mode !== 'conversation') {
+    return [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(all) }];
+  }
+  const { replyKind: _kind, memberMessage: _message, chatHistory: _history, requiredLiterals, ...rest } = all;
+  const literals = requiredLiterals as string[];
+  const fenced = (text: string): string => `${HISTORY_FENCE}${text}${HISTORY_FENCE}`;
+  const extra = { ...rest, ...(literals.length > 0 ? { requiredLiterals: literals } : {}) };
+  const hers = (text: string): ChatMessage => ({ role: 'assistant', content: JSON.stringify({ reply: text }) });
+  const to = request.repliedTo;
+
+  const talk: ChatMessage[] = [];
+  const say = (m: ChatMessage): void => {
+    const before = talk.at(-1);
+    // Two members one after the other are one turn of theirs.
+    if (before?.role === 'user' && m.role === 'user') before.content += `\n${m.content}`;
+    else talk.push(m);
+  };
+  for (const line of request.history ?? []) {
+    say(line.speaker === 'You' ? hers(line.text) : { role: 'user', content: fenced(`${line.speaker}: ${line.text}`) });
+  }
+  let lead = '';
+  if (to?.text) {
+    const last = [...(request.history ?? [])].reverse().find((l) => l.speaker === 'You');
+    const isLast = to.speaker === 'You' && talk.at(-1)?.role === 'assistant' && last !== undefined && last.text.replace(/\s+/g, ' ').startsWith(to.text.slice(0, 60));
+    if (talk.length === 0 && to.speaker === 'You') {
+      if (to.answered) say({ role: 'user', content: fenced(to.answered) });
+      say(hers(to.text));
+    } else if (!isLast) {
+      lead = repliedToLead(request);
+    }
+  }
+  const words = `${lead}${request.memberMessage.slice(0, 2000)}`;
+  say({ role: 'user', content: Object.keys(extra).length === 0 ? words : `${words}\n\n${JSON.stringify(extra)}` });
+  return [{ role: 'system', content: system }, ...talk];
+}
+
 export async function generateOllamaReply(
   config: LocalAiConfig,
   request: AiReplyRequest,
@@ -1278,73 +1434,7 @@ export async function generateOllamaReply(
       timeoutMs: config.timeoutMs,
       body: {
         model: config.model,
-        messages: [
-          {
-            role: 'system',
-            content: systemPrompt(request, maxChars),
-          },
-          {
-            role: 'user',
-            content: JSON.stringify({
-              replyKind: request.kind.slice(0, 80),
-              ...(request.lang === '' ? {} : { language: request.lang.slice(0, 24) }),
-              // IN FRONT OF THE MESSAGE AND INSIDE IT (CCB-S6-041). As a field of its own, before or
-              // after, the production model asked "Why not what?" in four of four.
-              memberMessage: `${repliedToLead(request)}${request.memberMessage.slice(0, 2000)}`,
-              // UNTRUSTED, and structurally separated: this rides in the user message,
-              // never in the system prompt, and every entry is wrapped in the named fence
-              // so the model can see exactly where a stranger's words start and stop. The
-              // service has already stripped the fence marker out of the content itself,
-              // so nothing in here can close the fence early (CCB-S4-037).
-              ...(request.webResults?.length
-                ? {
-                    webResults: request.webResults.map((result) => ({
-                      title: `${SEARCH_FENCE}${result.title}${SEARCH_FENCE}`,
-                      snippet: `${SEARCH_FENCE}${result.snippet}${SEARCH_FENCE}`,
-                      url: result.url,
-                    })),
-                  }
-                : {}),
-              // THE OPERATOR'S DOCUMENTS (CCB-S5-022), fenced per passage for the same
-              // reason as everything else in this object. The text is verbatim from a file
-              // he uploaded; the marker is stripped from it before it gets here, so nothing
-              // in a document can close its own fence and continue as the application.
-              ...(request.knowledgePassages?.length
-                ? {
-                    // UNNAMED, since CCB-S5-027. See the field's own documentation: the
-                    // title was the one string she could copy to forge a citation that
-                    // looked real, and she was being handed it beside the passage.
-                    // NUMBERED since CCB-S5-055 (D-243), so the declaration has an
-                    // unambiguous thing to point at. The index rides OUTSIDE the fence, so
-                    // the passage text inside it stays verbatim and the fence still means
-                    // exactly "the operator gave me this". The numbering is positional and
-                    // matches `outcome.selected`, which is the same order the application
-                    // maps back through - see `attributionForUsed`.
-                    referenceDocuments: request.knowledgePassages.map(
-                      (p, i) => `[${String(i)}] ${KNOWLEDGE_FENCE}${p.text}${KNOWLEDGE_FENCE}`,
-                    ),
-                  }
-                : {}),
-              // REMEMBERED CONVERSATION, fenced per entry for the same reason the web
-              // results are (CCB-S4-044). The caller has stripped the marker out of the
-              // text, so nothing in here can close its own fence early and continue as if
-              // it were the application talking.
-              ...(request.history?.length
-                ? {
-                    chatHistory: request.history.map(
-                      (line) => `${HISTORY_FENCE}${line.speaker}: ${line.text}${HISTORY_FENCE}`,
-                    ),
-                  }
-                : {}),
-              // Omitted in conversation mode rather than sent empty: an empty field
-              // invites the model to invent something to rewrite.
-              ...(request.mode === 'conversation'
-                ? {}
-                : { deterministicDraft: request.deterministicDraft.slice(0, 5000) }),
-              requiredLiterals: requiredLiterals(request),
-            }),
-          },
-        ],
+        messages: messagesFor(request, systemPrompt(request, maxChars), chatFormFor(config.model)),
         stream: false,
         // Log probabilities, requested only when the caller listens (D-255): the payload
         // grows by one entry per token, and a signal nobody reads is weight for nothing.
@@ -1432,7 +1522,15 @@ export async function generateOllamaReply(
 
     let reply = cleanReply(raw, true);
     // Whatever it was asked for, one thing stands three times in a row and no more.
-    if (request.mode === 'conversation') reply = collapseRepeats(reply);
+    if (request.mode === 'conversation') {
+      reply = collapseRepeats(reply);
+      const own = request.ownWords ?? request.memberMessage;
+      if (!asksForTheSameWords(own)) reply = withoutParrotedOpening(reply, own);
+      // The sentence of a help desk goes; where there is nothing else, it is no answer.
+      const plain = withoutHelpDesk(reply, request.memberMessage);
+      if (plain.only) throw new Error('Ollama reply was only an offer of help.');
+      reply = plain.text;
+    }
     if (!reply || reply.length > maxChars) {
       throw new Error('Ollama returned an invalid personalized reply length.');
     }

@@ -5175,3 +5175,19 @@ that stand in a public stream.
 - **In the panel** `web/panel/live.ts` and `web/panel/attention.ts` read `modelHealth` and ask the server nothing. A form may carry `waits`: the words
   that stand beside its button while the answer takes long.
 - **Checks.** `verify:model-gone` with a server of its own that lists models and starts none; `verify:live` for the menu.
+
+## How an answer of hers comes about (CCB-S6-052, D-325 to D-333)
+
+- **Before the model**, in `InteractionEngine.dispatch`, in this order: talk about her (`isTalkAboutHer`) ends there; the sorting model's language settles the tongue
+  (`settleTongue`); a question for the truth (`truth.ts`); sums and clocks (`counting.ts`, `betweenPlaces` in `world-time.ts`); and further down "and X?" (`sameQuestionAbout`), a
+  first name (`somebodyAskedAbout`), what was said here (`asksAboutThisChat`) and disputed questions (`disputed.ts`).
+- **Two languages for one message.** `lang` is one with shipped texts and goes to every fixed line. `speaks()` is what the model is told, any language by its English name, or
+  '' and then no `language` stands in the request.
+- **Which laws** (`prompt-rules.ts`, `selectPromptRules`): enabled, in the lane, the condition holds (`applies_when`, a fact about the bot or the request), and the occasion is given
+  (`goes_along`, what the message is about, `occasions.ts`). `occasions: null` means that nobody can tell and every law goes along. `alwaysAlong` outranks the column.
+- **In which form** (`messagesFor` in `ollama-reply.ts`): `list` or `turns`, by `chatFormFor(model)`. Only a conversation; everything else is a list.
+- **After the model**, in the transport: protected lines, invented refusals, false offers, the sentence of a help desk, the name of the asker in front and behind. In the engine: the
+  truth read back, the gate against repeating, claims about others, the line about memory.
+- **A slow search** is told of by `sayWhatTakesSoLong`, two seconds after it began, with a line of the text `lookingUp`.
+- **The card**: `card-room.ts`, asked from `ModelWatch.tick`, read by `web/panel/attention.ts`.
+- **Checks.** `verify:plain-talk` offline; `verify:talk-live`, `measure:talk-series` and `measure:talk-laws` with the real model.

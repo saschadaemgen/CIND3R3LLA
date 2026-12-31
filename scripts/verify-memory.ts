@@ -327,9 +327,10 @@ async function main(): Promise<void> {
     withHistory.includes('You can see the recent messages of this chat'),
   );
   check(
-    'and told the real count rather than the configured maximum',
-    withHistory.includes('at most 4 of them'),
-    (withHistory.match(/at most \d+ of them/) ?? [])[0] ?? '',
+    // CCB-S6-052: she said "I only see the last two messages" to members, who do not know what that is.
+    'and how far back in minutes, and never how many messages',
+    withHistory.includes('at most 30 minutes') && !/at most \d+ of them|\d+ messages/.test(withHistory),
+    (withHistory.match(/at most \d+[^.]*/) ?? [])[0] ?? '',
   );
   check(
     // REWORDED under CCB-S5-057 (D-247). The old sentence denied a capability she HAS -

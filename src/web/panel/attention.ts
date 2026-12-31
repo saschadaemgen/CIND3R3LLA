@@ -18,6 +18,7 @@ import { STATE_WORDS } from '../../capture/channel-state.js';
 import { channelsInTrouble } from '../../plugins/channel-bridge/membership.js';
 import { aiRuntimeSnapshot } from '../../interaction/ai-runtime.js';
 import { MODEL_FAILURE_WORDS, modelHealth, SMALL_MODEL } from '../../interaction/model-health.js';
+import { cardWords, outsideTheCard } from '../../interaction/card-room.js';
 import { fmtClock } from './clock.js';
 import { legalAddress, type LegalPages } from '../../interaction/legal-pages.js';
 import { unknownScopeCount } from '../../capture/scope-diagnostics.js';
@@ -99,6 +100,9 @@ function modelLines(now: number): AttentionLine[] {
       ...way,
     });
   }
+  // Slow and not gone, so it is said only while she answers.
+  const spilled = ai.enabled && !away ? outsideTheCard([ai.routing.replyModel, ai.routing.intentModel])[0] : undefined;
+  if (spilled) lines.push({ id: 'card', ...cardWords(spilled), href: '/engine/routing', action: 'Choose a model' });
   const small = ai.enabled ? modelHealth.outage(SMALL_MODEL) : null;
   if (small) {
     lines.push({

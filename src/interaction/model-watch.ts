@@ -12,11 +12,15 @@
  *   - THE OPERATOR is written to once when it has been away for ten minutes and once when it is
  *     back, by the way they chose for approvals. What was said is kept over a restart.
  *
+ *   - AFTER A CALL OF HERS the server is asked what it has loaded, once in a minute at most: a model
+ *     that does not fit on the card as a whole is shown under Needs you (`card-room.ts`).
+ *
  * One look is `tick()`. The clock is given, so a check runs an hour in a moment.
  */
 
 import { log } from '../log.js';
 import { status } from '../web/status.js';
+import { lookAtTheCard } from './card-room.js';
 import {
   askForOneWord,
   GaveWayError,
@@ -129,6 +133,11 @@ export class ModelWatch {
       this.wasAway = outage !== null;
       await this.write(chosen);
       if (chosen.enabled && this.health.quiet()) await this.ask(chosen);
+      // No question to a model: what the server has loaded, after a call of hers (CCB-S6-052).
+      if (chosen.enabled) {
+        const last = [chosen.routing.replyModel, chosen.routing.intentModel].map((m) => this.health.answeredAt(m) ?? 0);
+        await lookAtTheCard({ baseUrl: chosen.baseUrl, answeredAt: Math.max(...last) || null, now: this.health.now(), fetchImpl: this.deps.fetchImpl ?? fetch });
+      }
     } catch (error) {
       log.warn(`Model watch: ${error instanceof Error ? error.message : String(error)}`);
     } finally {

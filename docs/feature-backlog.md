@@ -2354,3 +2354,11 @@ has the same problem in the other direction (it suggests video channels).
 - **Why the small model hung on the first longer text after a start of the model server** is not proven. One background check and a second try stand in front of it.
 - **A model that answers slowly but in time** is no outage and is told to nobody. Telemetry shows how long replies take.
 - **Remarks about her are still answered while the model works**, and what she says instead of an echo is not chosen yet: CCB-S6-052.
+
+### After CCB-S6-052 (how the bots talk)
+
+- **Her last answer in another language** passes the gate against repeating. The small model cannot tell a translation from another sentence. Measured, not built.
+- **Most laws are not proven to do anything.** Fifteen of 145 were measured one by one. The others go along less often now.
+- **A model nobody measured** gets the chat as a list. When another one is chosen for good, run `verify:talk-live` with it in both forms and enter it in `model-traits.ts`.
+- **The words of the occasions, the truth and the disputed questions are German and English**, some more for the truth. In another language every law goes along.
+- **Not seen:** the answers in a real group over several days.

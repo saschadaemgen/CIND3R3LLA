@@ -151,7 +151,9 @@ const NAMES = { a: { id: 'member-a', name: 'Ottilie' }, b: { id: 'member-b', nam
 /** The laws of a deployment after the migrations of this tree, which may not have run there yet. */
 export function asMigrated(live: readonly PromptRule[], shipped: readonly PromptRule[], his: ReadonlySet<string>): PromptRule[] {
   const next = new Map(shipped.map((r) => [r.id, r]));
-  const kept = live.map((r) => (his.has(r.id) ? r : (next.get(r.id) ?? r)));
+  // Migration 109 moves his law on swearing to the front, on his word.
+  const front = (r: PromptRule): PromptRule => (r.id === 'identity.swearing' && r.ord === 1011 ? { ...r, ord: 105 } : r);
+  const kept = live.map((r) => front(his.has(r.id) ? r : (next.get(r.id) ?? r)));
   const known = new Set(live.map((r) => r.id));
   return [...kept, ...shipped.filter((r) => !known.has(r.id))];
 }
@@ -180,14 +182,17 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
     await interaction.refreshFor(bot);
     const people = await BotPersonalityService.load(pool);
     await people.refreshFor(bot);
-    const laws = await PromptRuleService.load(pool);
+    // The deployment may not have the column of migration 109 yet.
+    const { rows: has } = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'cinderella_prompt_rules' AND column_name = 'goes_along'");
+    const lawsDb = { query: (sql: string, values?: unknown[]) => pool.query(has.length > 0 ? sql : sql.replace(' goes_along,', " 'always' AS goes_along,"), values) } as unknown as Queryable;
+    const laws = await PromptRuleService.load(lawsDb);
     await laws.refreshFor(bot);
     const plugins = await PluginService.load(pool);
     await plugins.refreshFor(bot);
     world = { ...world, settings: interaction.get(bot), personality: people.get(bot) ?? world.personality, rules: laws.get(bot) };
     capabilities = plugins.capabilitiesFor(bot);
     // Her laws as they will be once this tree is deployed: what the operator changed stays his.
-    const { rows: his } = await pool.query<{ rule_id: string }>('SELECT DISTINCT rule_id FROM cinderella_prompt_rule_history');
+    const { rows: his } = await pool.query<{ rule_id: string }>('SELECT DISTINCT rule_id FROM cinderella_prompt_rule_history WHERE actor NOT LIKE \'CCB-%\'');
     world = { ...world, rules: asMigrated(world.rules, await seededPromptRules(), new Set(his.map((r) => r.rule_id))) };
     if (plugins.isEnabledFor(bot, 'knowledge-base')) {
       knowledge = new KnowledgeService({

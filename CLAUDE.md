@@ -813,6 +813,8 @@ in one database and broken in the one beside it is not a promise.
   "not told" is a rule of its own because a prompt that is silent about where she runs is the
   state production was in when she invented a machine. Plus `grounding.answer-or-say-so`, and
   `identity.model` reworded under a guard on its shipped text).
+  · 106 to 108 the truth about herself, the language of the message, somebody she has nothing on (D-325 to D-327) · 109 a law goes along when it fits (D-329: `goes_along`, ten laws
+  switched off, seven that say what to do) · 110 disputed questions and advice that hurts (D-332)
   · 103 a conversation goes by replies (CCB-S6-050, D-315: `goesOn`, `followUpSeconds` and `lateAfterMinutes` may
   be one bot's own; which message an approval question stands in; `reply_hints`; the words of a
   replied-to message taken out of `raw_json`; two rules)
@@ -823,7 +825,8 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **105**, which message a member's reply replies to (D-321), so the next is 106;
+  (the highest on disk is currently **110**, whose word and what hurts (D-332), so the next is 111;
+  105, which message a member's reply replies to (D-321);
   104, who was asked about their picture (D-320);
   103, a conversation goes by replies (D-315);
   102, a channel goes into a group by a switch (D-313);
@@ -1270,6 +1273,11 @@ asks many of one kind (taste, her life, greetings, languages, the clock, talk ab
 measure for every change to a prompt, a law, a filter or the model: run it before and after. **READ THE ANSWERS; the count is a pattern's opinion.** On a
 deployment they run from the git-ignored `tmp/` with the database read-only. They need Ollama and are not in the offline set. **No example in them is
 written by a member or close to what one wrote.**
+`verify:plain-talk` (CCB-S6-052, D-325 to D-333): what the program does for an answer and does not leave to the model, through the real engine without one: the truth about herself, the
+language, the way of a question, the filters, which laws go along, the chat as turns, disputed questions, the card; ten seconds, `truth|language|ways|filters|laws|world|card` runs a part.
+**A new law gets an occasion (`goes_along`), or `always` with a reason; one that protects somebody goes into `alwaysAlong` in `interaction/occasions.ts`. A model chosen for good is
+measured in both forms and entered in `interaction/model-traits.ts`. A question the program can recognise is recognised there and its fact handed over: one more law against an
+invented life brought one in eight.**
 `verify:group-size` (CCB-S6-032, D-297: who is counted, small groups, a role held by one, streams of
 several groups, a group she left, a core that cannot say, both switches. Seventeen guards were
 removed one at a time, each turning it or its companion `verify:group-size-browser` red, which

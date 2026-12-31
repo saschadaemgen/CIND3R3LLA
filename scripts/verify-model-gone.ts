@@ -413,7 +413,9 @@ async function watching(baseUrl: string, H: Health, W: Watch): Promise<void> {
   check('an answer ends it, and the operator is told once how long it was', after.away(chosen) === null && told.length === 2 && /answers again\. It was away for 4\d minutes\./.test(told[1] ?? ''), told);
   check('one check of the small model after it, and one question to the model', server.asked(SMALL_PATH) === 1 && server.asked(CHAT) === 1, server.calls.map((c) => c.path));
   await run(second, 60 * MIN);
-  check('then it is quiet again', server.calls.length === 2 && told.length === 2);
+  // The look at what the server has loaded (CCB-S6-052) asks no model: once after her call, and not again.
+  const looks = server.calls.filter((c) => c.path === '/api/ps').length;
+  check('then it is quiet again', server.calls.length - looks === 2 && looks === 1 && told.length === 2, server.calls.map((c) => c.path));
 
   fail(after);
   await run(second, 2 * MIN);

@@ -5,6 +5,7 @@
  * move had to be proven inert before anything was allowed to change it.
  */
 
+import { OCCASIONS, type Occasion } from '../interaction/occasions.js';
 import type { Queryable } from './pool.js';
 import { rollbackOverrideChange } from './prompt-rule-overrides.js';
 import {
@@ -22,6 +23,7 @@ interface Row {
   tier: string;
   lane: string;
   applies_when: string;
+  goes_along: string;
   ord: number;
   rule_text: string;
   enabled: boolean;
@@ -60,7 +62,7 @@ function oneOf<T extends string>(
  */
 export async function listPromptRules(db: Queryable): Promise<PromptRule[]> {
   const { rows } = await db.query<Row>(
-    `SELECT id, tier, lane, applies_when, ord, rule_text, enabled, critical, nameable, scope, source
+    `SELECT id, tier, lane, applies_when, goes_along, ord, rule_text, enabled, critical, nameable, scope, source
        FROM cinderella_prompt_rules
       ORDER BY ord, id`,
   );
@@ -75,6 +77,7 @@ export async function listPromptRules(db: Queryable): Promise<PromptRule[]> {
       'condition',
       row.id,
     ),
+    goesAlong: oneOf<Occasion>(OCCASIONS, row.goes_along, 'occasion', row.id),
     ord: Number(row.ord),
     text: row.rule_text,
     enabled: row.enabled,

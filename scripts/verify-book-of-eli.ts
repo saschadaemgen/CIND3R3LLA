@@ -111,6 +111,9 @@ const VALUES = {
   // CCB-S5-025. Every placeholder the registry can render needs a representative value here,
   // or the lane probe below throws rather than reporting what moved.
   lookupBrief: 'You are about to go and look this one up.',
+  herOpening: 'what you said before in this talk',
+  emojiMeaning: 'tired or bored',
+  memoryMinutes: '30',
 };
 
 async function main(): Promise<void> {

@@ -20,6 +20,8 @@
  * drive with an array and no database.
  */
 
+import { normTokens } from './text.js';
+
 /** One remembered line. Deliberately not a `messages` row: this is what the model may see. */
 export interface HistoryEntry {
   /** Stable member id. Used for grouping and for nothing the model reads. */
@@ -208,6 +210,63 @@ export function trimHistory(
   }
 
   return kept.reverse();
+}
+
+/** "What did I tell you about my brother?", "was habe ich dir über meinen Zug erzählt?": the subject, or null. */
+const TOLD_HER =
+  /\bwhat\s+(?:exactly\s+)?(?:did|have)\s+i\s+(?:just\s+|ever\s+)?(?:tell|told|say|said|mention(?:ed)?|write|written)\s+(?:to\s+)?(?:you\s+)?about\s+(.+?)(?:\s+(?:earlier|before|just now|yesterday|last week|again))*\s*[?.!]*$|\bwas\s+(?:habe?|hatte)\s+ich\s+(?:dir\s+)?(?:vorhin\s+|eben\s+|gestern\s+|nochmal\s+)?(?:(?:über|ueber|von|zu)\s+)(.+?)\s+(?:erzählt|erzaehlt|gesagt|geschrieben|erwähnt|erwaehnt)\s*[?.!]*$/iu;
+const NO_SUBJECT = new Set(['my', 'the', 'your', 'our', 'mein', 'meine', 'meinen', 'meinem', 'meiner', 'den', 'dem', 'der', 'die', 'das', 'that', 'this', 'it', 'and', 'und']);
+
+/**
+ * Is she asked what the member said about something they never spoke of here (CCB-S6-052)? She
+ * made it up ("you said he is always late"). Whether the word stands in the chat the program can
+ * see for itself. False where it cannot tell.
+ */
+export function neverSpokenOf(question: string, entries: readonly HistoryEntry[]): boolean {
+  const m = TOLD_HER.exec(question.trim());
+  const subject = m?.[1] ?? m?.[2];
+  if (subject === undefined) return false;
+  const words = normTokens(subject).filter((w) => w.length > 2 && !NO_SUBJECT.has(w));
+  if (words.length === 0 || words.length > 5) return false;
+  const said = entries.flatMap((e) => normTokens(e.text));
+  // "Bruder" and "Brüder", "train" and "trains": the beginning of the word is enough to have said it.
+  return words.every((w) => !said.some((s) => s.slice(0, 4) === w.slice(0, 4)));
+}
+
+/** What she said first in an exchange, and the member's words it answered. */
+export interface Opening {
+  said: string;
+  to?: string | undefined;
+}
+
+/**
+ * What she said first in the exchange that is going on with this member, or null (CCB-S6-052).
+ *
+ * In an argument over ten messages she took the other side at the end, because the last lines weigh
+ * more than the first. So her opening is handed to her again. The exchange goes back as far as
+ * nobody else has written and no longer pause lies in between.
+ */
+export function openingOf(entries: readonly HistoryEntry[], memberId: string, pauseMs = 10 * 60_000): Opening | null {
+  let first: string | null = null;
+  let to: string | undefined;
+  let hers = 0;
+  let after: number | null = null;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i] as HistoryEntry;
+    const at = Date.parse(e.sentAt);
+    if ((!e.fromBot && e.memberId !== memberId) || (after !== null && after - at > pauseMs)) break;
+    after = at;
+    if (e.fromBot) {
+      first = e.text;
+      hers++;
+      to = undefined;
+    } else {
+      // What it was an answer to: "No. That is tea in a leather jacket" says no side without it.
+      to ??= e.text;
+    }
+  }
+  // With one line of hers there is nothing further back than what they reply to.
+  return first !== null && hers > 1 ? { said: first, to } : null;
 }
 
 /** The assembled block, as it rides in the user message. Empty when there is nothing. */

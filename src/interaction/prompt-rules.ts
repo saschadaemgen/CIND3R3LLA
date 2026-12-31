@@ -24,6 +24,7 @@
  * "she words it with no rules".
  */
 
+import { alwaysAlong, type Occasion } from './occasions.js';
 import type { AiReplyMode } from './ollama-reply.js';
 
 export const PROMPT_RULE_TIERS = ['constitutional', 'standard', 'bot'] as const;
@@ -114,6 +115,10 @@ export const PROMPT_RULE_CONDITIONS = [
   'asked-what-she-is',
   'asked-her-claim',
   'asked-unknown-name',
+  'message-is-an-emoji',
+  'asked-disputed',
+  'asked-what-happened',
+  'never-spoken-of',
 ] as const;
 export type PromptRuleCondition = (typeof PROMPT_RULE_CONDITIONS)[number];
 
@@ -123,6 +128,8 @@ export interface PromptRule {
   tier: PromptRuleTier;
   lane: PromptRuleLane;
   appliesWhen: PromptRuleCondition;
+  /** What a message has to be about for this one to go along (CCB-S6-052). Always, where it is missing. */
+  goesAlong?: Occasion;
   /** Global position in the assembled prompt. See the migration for why global. */
   ord: number;
   text: string;
@@ -231,6 +238,10 @@ export interface PromptRuleContext {
   arrivedLate: boolean;
   /** What of the truth is wanted, read by the program (CCB-S6-052). */
   askedForUnknownName: boolean;
+  messageIsAnEmoji: boolean;
+  askedDisputed: boolean;
+  askedWhatHappened: boolean;
+  neverSpokenOf: boolean;
   askedHerLife: boolean;
   askedMadeUp: boolean;
   askedWhatSheIs: boolean;
@@ -268,6 +279,10 @@ export const NOTHING_IN_SCOPE: Readonly<PromptRuleContext> = Object.freeze({
   goesByReply: false,
   arrivedLate: false,
   askedForUnknownName: false,
+  messageIsAnEmoji: false,
+  askedDisputed: false,
+  askedWhatHappened: false,
+  neverSpokenOf: false,
   askedHerLife: false,
   askedMadeUp: false,
   askedWhatSheIs: false,
@@ -366,6 +381,14 @@ export function conditionHolds(
       return context.goesByReply;
     case 'arrived-late':
       return context.arrivedLate;
+    case 'never-spoken-of':
+      return context.neverSpokenOf;
+    case 'asked-disputed':
+      return context.askedDisputed;
+    case 'asked-what-happened':
+      return context.askedWhatHappened;
+    case 'message-is-an-emoji':
+      return context.messageIsAnEmoji;
     case 'asked-unknown-name':
       return context.askedForUnknownName;
     case 'asked-her-life':
@@ -420,12 +443,16 @@ export function selectPromptRules(
   rules: PromptRuleSet,
   lanes: readonly PromptRuleLane[],
   context: PromptRuleContext,
+  /** What the message is about. Null or missing: nobody can tell, and every law goes along. */
+  occasions: ReadonlySet<Occasion> | null = null,
 ): PromptRule[] {
   const wanted = new Set(lanes);
+  const fits = (rule: PromptRule): boolean =>
+    occasions === null || rule.goesAlong === undefined || occasions.has(rule.goesAlong) || alwaysAlong(rule.id);
   return rules
     .filter(
       (rule) =>
-        rule.enabled && wanted.has(rule.lane) && conditionHolds(rule.appliesWhen, context),
+        rule.enabled && wanted.has(rule.lane) && conditionHolds(rule.appliesWhen, context) && fits(rule),
     )
     .sort((a, b) => a.ord - b.ord || a.id.localeCompare(b.id));
 }
@@ -490,13 +517,14 @@ export function assemblePrompt(
   lanes: readonly PromptRuleLane[],
   context: PromptRuleContext,
   values: PromptRuleValues,
+  occasions: ReadonlySet<Occasion> | null = null,
 ): string[] {
   if (rules.length === 0) {
     throw new Error(
       'The prompt rule registry is empty. Nothing is sent to the model without its rules.',
     );
   }
-  return selectPromptRules(rules, lanes, context).map((rule) => renderPromptRule(rule, values));
+  return selectPromptRules(rules, lanes, context, occasions).map((rule) => renderPromptRule(rule, values));
 }
 
 /** The ceiling sentences, in order. Throws if the registry has lost one. */

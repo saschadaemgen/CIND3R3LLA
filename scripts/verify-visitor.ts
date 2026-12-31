@@ -478,11 +478,14 @@ async function main(): Promise<void> {
   check('A5 the model\'s offer to find pictures does not reach the member', !/find ones|help you find/i.test(r.replies.join(' ')), short(r.replies[0]));
   check('   the honest half of the same sentence does', /can't generate pictures/i.test(r.replies.join(' ')), short(r.replies[0]));
   check('   and the removal is counted, with the sentence', selfClaimCount() === 1 && recentSelfClaims()[0]?.what === 'false-offer', JSON.stringify(recentSelfClaims()[0] ?? {}));
+  // Given to her when the message is about her (CCB-S6-052), and not under a remark about castles.
+  modelSays = 'Of code and stubbornness.';
+  await say('Cinderella, what are you made of, in one word?', { gap: HOUR });
   check('A6 the prompt carries the operator\'s facts as the only account she may give', lastPrompt.includes('The bot itself runs here: a rented server') && lastPrompt.includes('the only account of it you may give'));
   check('   and the list of what is switched on, with what she cannot do', lastPrompt.includes('look things up on the web') && lastPrompt.includes('making, finding or sending pictures'));
   runFactsUnset();
   modelSays = 'A fair question.';
-  await say('Cinderella, tell me a secret', { gap: HOUR });
+  await say('Cinderella, what are you made of, in one word?', { gap: HOUR });
   check('   with nothing set, the prompt says the operator has not told her', lastPrompt.includes('Your operator has not told you where you run') && !lastPrompt.includes('The bot itself runs here'));
   runFactsSet();
   // The pure pieces, with their controls.
@@ -593,7 +596,11 @@ async function main(): Promise<void> {
   check('   the part that answers does', /depends on your hardware/i.test(best), short(best, 200));
   check('   and the removal is counted as a brush-off', recentSelfClaims().some((c) => c.what === 'brush-off'));
   check('   pure CONTROL: "I do not know" is an answer, not a brush-off', stripBrushOffs('I do not know which model is best.').removed.length === 0);
-  check('   the prompt tells her a general model question is not about her', lastPrompt.includes('A question about models in general'));
+  // CCB-S6-052: her own model is not in the prompt of a question that is not about her.
+  check('   she is not told her own model there, so she cannot answer with it', !lastPrompt.includes('The model you run on'));
+  modelSays = 'One that fits my card.';
+  await say('Cinderella, which model are you?', { gap: HOUR });
+  check('   CONTROL: asked about herself she is', lastPrompt.includes('The model you run on') && lastPrompt.includes('A question about models in general'));
 
   // ── B4. `What is the latest news and date` ───────────────────────────────
   await greet();

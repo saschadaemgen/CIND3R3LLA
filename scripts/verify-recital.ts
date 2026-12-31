@@ -80,7 +80,7 @@ function spyPort(opts: { failModel?: boolean; failSend?: boolean } = {}): {
         if (opts.failModel) throw new Error('ollama is not running');
         return Promise.resolve(`Her voice, before ${beat.title ?? 'the opening'}.`);
       },
-      renderRule: (rule: PromptRule) => rule.text.replace(/\{\{name\}\}/g, 'CIND3R3LLA'),
+      renderRule: (rule: PromptRule) => rule.text.replace(/\{\{name\}\}/g, 'CIND3R3LLA').replace(/\{\{label\}\}/g, 'a bot'),
       send: (text, imagePath) => {
         if (opts.failSend) throw new Error('the core is not ready');
         sent.push({ text, imagePath });
@@ -429,7 +429,7 @@ async function main(): Promise<void> {
     broken.sent[0]?.text.includes(chapterOne?.fallback ?? '\u0000') === true,
     broken.sent[0]?.text.slice(0, 80));
   check('and every rule the working beat had, word for word',
-    (chapterOne?.rules ?? []).every((r) => broken.sent[0]?.text.includes(r.text.replace(/\{\{name\}\}/g, 'CIND3R3LLA')) === true));
+    (chapterOne?.rules ?? []).every((r) => broken.sent[0]?.text.includes(r.text.replace(/\{\{name\}\}/g, 'CIND3R3LLA').replace(/\{\{label\}\}/g, 'a bot')) === true));
   check('and the chain continues', broken.scheduled[0]?.index === 2);
   check('MUTATION: the working port really did produce a different message',
     good.sent[0]?.text !== broken.sent[0]?.text);
@@ -456,13 +456,13 @@ async function main(): Promise<void> {
 
   const rendered = renderRecitalBeat(plan.beats[1]!, {
     transition: 'Sit down. This part is about me.',
-    rules: (plan.beats[1]?.rules ?? []).map((r) => r.text.replace(/\{\{name\}\}/g, 'CIND3R3LLA')),
+    rules: (plan.beats[1]?.rules ?? []).map((r) => r.text.replace(/\{\{name\}\}/g, 'CIND3R3LLA').replace(/\{\{label\}\}/g, 'a bot')),
     german: false,
   });
   check('the chapter title is there', rendered.includes(plan.beats[1]?.title ?? '\u0000'));
   check('her framing is there', rendered.includes('Sit down.'));
   check('every rule is set apart from her prose', (plan.beats[1]?.rules ?? []).every((r) =>
-    rendered.includes(`> ${r.text.replace(/\{\{name\}\}/g, 'CIND3R3LLA')}`)));
+    rendered.includes(`> ${r.text.replace(/\{\{name\}\}/g, 'CIND3R3LLA').replace(/\{\{label\}\}/g, 'a bot')}`)));
   check('and no placeholder survives into what a member reads', !/\{\{\w+\}\}/.test(rendered),
     /\{\{\w+\}\}/.exec(rendered)?.[0] ?? '');
 

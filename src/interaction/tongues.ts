@@ -100,6 +100,13 @@ const GREETINGS: Readonly<Record<string, string>> = {
 const typed = (text: string): string[] =>
   text.toLowerCase().normalize('NFC').replace(/[’ʼ]/g, "'").match(/[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*/gu) ?? [];
 
+const MORE_GREETINGS = new Set(['привіт', 'вітаю', 'добрий день', 'добрий вечір', 'доброго ранку', 'доброго дня', 'доброго вечора', 'привет', 'здравствуйте', 'добрый день', 'добрый вечер', 'доброе утро']);
+/** A greeting in another language than German or English, and nothing else. */
+export function isGreetingAlone(text: string): boolean {
+  const all = typed(text).join(' ');
+  return GREETINGS[all] !== undefined || MORE_GREETINGS.has(all);
+}
+
 /**
  * A language in Latin letters that is neither German nor English, or null. `others` is how many
  * words of German or English the text has: what is quoted in an English sentence does not turn it.

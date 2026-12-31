@@ -2232,3 +2232,13 @@ under the same rules as the others: nothing for a group of fewer than five, no i
 - **The message to the operator** goes to the person chosen under Approvals, in a direct chat, never into a group. It holds how long and the kind of
   failure, no address and no text of the server.
 - **`update-ollama.ps1`** runs an installer only when it is validly signed by Ollama. The scripts hold no name and no path of the machine.
+
+## Fewer laws in a prompt, and the chat as turns (CCB-S6-052, D-329, D-331)
+
+- **No protection hangs on an occasion.** The hard limit, the fences for the web, documents, the chat and the message replied to, the laws about members, disclosure, the truth about
+  herself and disputed questions are in every prompt whose condition holds. `alwaysAlong` in the code names them; a row edited to another occasion changes nothing about it.
+- **Every line of a member keeps its fence when the chat is given as turns**, and nothing a member wrote is ever in the instructions. A member who types a marker has it taken out as before.
+- **The name of the asker may stand inside a sentence of hers.** The reply then names the member to the archive (`mentions`), so the redaction for somebody who did not agree to be
+  named works as it does for the name in front. It is written as the member writes it, because the redaction looks for exactly that.
+- **A name asked about is no longer sent to the web** when it is one name alone, or a whole one in talk about this chat.
+- **`/api/ps`** is asked of the model server after a call of hers. It carries nothing and returns names and sizes of models.

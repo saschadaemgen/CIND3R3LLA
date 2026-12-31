@@ -58,6 +58,7 @@ import {
   type BookSection,
 } from '../../interaction/prompt-book.js';
 import type { PromptRule, PromptRuleSet } from '../../interaction/prompt-rules.js';
+import { OCCASION_WORDS, alwaysAlong } from '../../interaction/occasions.js';
 import {
   conversationVoice,
   type BotIdentity,
@@ -215,6 +216,10 @@ function placeLabel(lane: string): string {
 
 /** When a conditional law applies, in words. A value with no entry is shown as it is spelled. */
 const WHEN: Partial<Record<PromptRuleCondition, string>> = {
+  'never-spoken-of': 'Somebody asks what they told her about a thing nobody spoke of here',
+  'asked-disputed': 'The question is whose a territory is, where states claim the same one',
+  'asked-what-happened': 'The question is about something documented that a government denies or plays down',
+  'message-is-an-emoji': 'The message is an emoji and nothing else',
   'asked-unknown-name': 'Somebody is asked about who wrote nothing she can see',
   'asked-her-life': 'She is asked about a school, a family or a childhood',
   'asked-made-up': 'Somebody wants the truth about what she told of herself',
@@ -257,6 +262,11 @@ const WHEN: Partial<Record<PromptRuleCondition, string>> = {
 
 function whenLabel(condition: string): string {
   return WHEN[condition as PromptRuleCondition] ?? condition.replace(/-/g, ' ');
+}
+
+/** What a message has to be about for the law to be given to her, in simple words (CCB-S6-052). */
+function goesAlongLabel(rule: PromptRule): string {
+  return OCCASION_WORDS[alwaysAlong(rule.id) ? 'always' : (rule.goesAlong ?? 'always')];
 }
 
 const TIERS: Record<PromptRuleTier, string> = {
@@ -381,7 +391,7 @@ function lawRow(
       <span class="law-text">${rule.text}</span>
       ${view ? deviationLine(scope, view.botNames) : null}
       <span class="rh sm">
-        Position ${String(rule.ord)}.${byKind ? ` Applies to: ${placeLabel(rule.lane).toLowerCase()}.` : ''}
+        ${goesAlongLabel(rule)}. Position ${String(rule.ord)}.${byKind ? ` Applies to: ${placeLabel(rule.lane).toLowerCase()}.` : ''}
         ${entry.conditional ? `Only when: ${whenLabel(rule.appliesWhen).toLowerCase()}.` : ''}
       </span>
     </div>
@@ -764,7 +774,7 @@ function previewSection(
     id: 'preview',
     purpose: html`The whole text of a reply of the kind "${KINDS[mode].label}", with your change applied and nothing
       saved. That is the kind this law reaches; the same change shows in every other kind that is given this law.
-      It is built by the same code that builds a real reply.`,
+      It is built by the same code that builds a real reply, here with every law that can go along.`,
     // WHOSE TEXT, SAID OUT LOUD (D-229). The laws are the deployment's; the voice around
     // them is one bot's, so a preview has to pick one, and an unlabelled one misleads.
     scope: bot.name === null ? 'No bot' : `Previewed for this bot: ${bot.name}`,
@@ -1451,7 +1461,8 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
           ${factList([
             ['Kind', TIERS[rule.tier] ?? rule.tier],
             ['Applies to', html`${placeLabel(rule.lane)}. <span class="mut">${PLACES[rule.lane]?.what ?? ''}</span>`],
-            ['Applies when', whenLabel(rule.appliesWhen)],
+            ['Goes along', goesAlongLabel(rule)],
+            ['Needs', whenLabel(rule.appliesWhen)],
             ['Position', String(rule.ord)],
             [
               'Page number',
@@ -1800,6 +1811,11 @@ export function registerBookOfEli(app: FastifyInstance, ctx: ViewContext): void 
             her origin, the clock and the sentences of the dials are filled in. A law whose blanks cannot be filled
             here is left out, because no law is ever sent half empty. The lines about a music library stand only
             when music is on for this bot, with numbers counted live.
+          </p>
+          <p>
+            A conversation is shown here with every law it can carry. A real message carries only the laws that fit
+            it, which is often less than half: what is said about music goes along when somebody speaks of music. The
+            Book says for each law when it goes along. The laws that protect somebody go along always.
           </p>
         </div>
         ${BOOK_MODES.map((mode) => {

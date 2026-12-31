@@ -369,7 +369,7 @@ const LACKED: Record<LackedAbility, LackedSpec> = {
     name: { en: 'making videos', de: 'Videos erstellen' },
   },
   reminders: {
-    ask: /\b(?:remind\s+me|set\s+(?:a\s+|an\s+)?(?:reminder|alarm|timer)|wake\s+me|erinner(?:e|st)?\s+mich|stell(?:e|st)?\s+(?:mir\s+)?(?:einen\s+)?(?:wecker|timer))\b/iu,
+    ask: /\b(?:remind\s+me|set\s+(?:a\s+|an\s+)?(?:reminder|alarm|timer)|wake\s+me|erinner(?:e|st)?\s+mich|weck(?:e|st)?\s+mich|mich\s+(?:\S+\s+){0,6}?(?:wecken|erinnern)|stell(?:e|st)?\s+(?:mir\s+)?(?:einen\s+)?(?:wecker|timer))\b/iu,
     offer: new RegExp(`${FIRST_PERSON_OFFER}.{0,40}\\b(?:remind\\s+you|set\\s+(?:a\\s+|an\\s+)?(?:reminder|alarm|timer))\\b`, 'iu'),
     name: { en: 'setting reminders or timers', de: 'Erinnerungen oder Timer stellen' },
   },

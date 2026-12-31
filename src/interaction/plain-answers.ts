@@ -113,6 +113,7 @@ const COPY = {
       'Once is plenty, I promise. A wall of the same words helps nobody here. What else can I do for you?',
     ],
     allRight: ['All right. I am here if you need me.', 'Fair enough. Just say the word if you need anything.'],
+    moreLaws: ['There are more of them, and some I keep to myself.', 'That is not all of them. Some I do not quote.'],
     madeUp: [
       'No, that was not real: I made it up. I am a program, so there was never a school, a family or a childhood to remember.',
       'I made that up. I am a program that writes in this chat, and nothing of the kind ever happened to me.',
@@ -129,6 +130,7 @@ const COPY = {
       'Einmal reicht, versprochen. Eine Wand aus denselben Worten hilft hier niemandem. Was kann ich sonst für dich tun?',
     ],
     allRight: ['In Ordnung. Ich bin da, wenn du mich brauchst.', 'Alles klar. Sag einfach Bescheid, wenn du etwas brauchst.'],
+    moreLaws: ['Es gibt noch mehr davon, und einige behalte ich für mich.', 'Das sind nicht alle. Einige zitiere ich nicht.'],
     madeUp: [
       'Nein, das war nicht echt: Ich habe es mir ausgedacht. Ich bin ein Programm, da gab es nie eine Schule, eine Familie oder eine Kindheit.',
       'Das habe ich mir ausgedacht. Ich bin ein Programm, das hier im Chat schreibt, und so etwas ist mir nie passiert.',
@@ -144,6 +146,14 @@ const COPY = {
 const SAID: ReadonlySet<string> = new Set(
   Object.values(COPY).flatMap((c) => Object.values(c).flatMap((v: string | readonly string[]) => (typeof v === 'string' ? [v] : [...v]))),
 );
+/**
+ * Does an answer that quotes laws say that these are not all (CCB-S6-052)? A law tells her to, and she
+ * left it out in every other answer. Then the application says it: a part shown as the whole is
+ * the one thing this answer must not be (CCB-S4-046).
+ */
+export const saysThereAreMore = (text: string): boolean =>
+  /(?<!\p{L})(?:more|not all|others?|further|the rest|every(?: single)? one|some of them|keep (?:some|a few)|mehr|nicht alle|weitere|andere|der rest|einige|noch (?:ein paar|welche))(?!\p{L})/iu.test(text);
+
 /** Is this one of these lines? They are the application's, and she is not to learn them (D-180). */
 export const isPlainLine = (text: string): boolean => SAID.has(text.trim());
 

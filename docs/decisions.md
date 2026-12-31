@@ -18,10 +18,15 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 327 decisions</strong> — newest first. Highest allocated: <strong>D-328</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 332 decisions</strong> — newest first. Highest allocated: <strong>D-333</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-333 | A model that does not fit on the card is said, and nothing is changed by itself | IMPLEMENTED |
+| D-332 | No government's word for the truth, and no advice that hurts somebody | IMPLEMENTED |
+| D-331 | The chat is given as a chat where the model answers better to it | IMPLEMENTED |
+| D-330 | What she is to do, where only prohibitions stood | IMPLEMENTED |
+| D-329 | A law goes along when it fits | IMPLEMENTED |
 | D-328 | Four filters say less and hit what they are for | IMPLEMENTED |
 | D-327 | A question goes the way it was meant | IMPLEMENTED |
 | D-326 | The truth about herself is handed to her and read back | IMPLEMENTED |
@@ -357,6 +362,76 @@ This has gone wrong twice.
 ---
 ---
 
+### D-333 - A model that does not fit on the card is said, and nothing is changed by itself
+
+**Status: IMPLEMENTED** (CCB-S6-052, no migration). A model that finds no room on the graphics card is not refused: a part of it goes into the ordinary memory, she
+answers many times slower and the whole computer stands still. Nothing said so.
+
+- **After a call of hers, once in a minute at most, the server is asked what it has loaded** (`interaction/card-room.ts`). That is a question to the server and none to a
+  model: it loads nothing. In an hour without a call there is no question.
+- A model she uses of which more than two in a hundred lie outside the card stands on Home under Needs you, with how much, and what helps: close the game or the 3D
+  program, or choose the smaller model. **No automatic change**: which model she uses is the operator's.
+- The watchdog on the model machine keeps a model name of its own. `deploy/model-server/README.md` says how it is brought in line with the panel.
+
+---
+
+### D-332 - No government's word for the truth, and no advice that hurts somebody
+
+**Status: IMPLEMENTED** (CCB-S6-052, migration 110). Two things the measurement turned up. Both models gave the line of one government on a disputed territory as a fact, with web
+results in front of them as well. And a squeaking brake was to be oiled.
+
+- **The program recognises a question about a territory or an event on which governments tell their own version** (`interaction/disputed.ts`), wherever in the world. It
+  is looked up where this bot may search; asked whose a place is, the search asks who claims it and who governs it. Whose a place is and what happened
+  are two laws: the first says that it is disputed and who claims what, the second calls what is documented by its name and gives the denial one sentence. With one law for
+  both, a massacre was "highly disputed" in one answer. **The two laws are checked without a model only; no model has answered with them yet.**
+- **Everyday questions about the same places are left alone**: the weather, a flight, a recipe.
+- **Where wrong advice hurts somebody** (brakes, gas, electricity, cleaners, medicine; `interaction/hurts.ts`) a law goes along that says what is never to be advised and when it
+  belongs to a workshop, an electrician or a doctor. Read together with the question before it, because "and if that does not help?" names nothing.
+- Ten questions of each kind are kept as `measure:talk-series -- --series world,danger`.
+- **The limit:** what a model has learned wrong it can still say wrong. These are laws and pages in front of it and no proof.
+
+---
+
+### D-331 - The chat is given as a chat where the model answers better to it
+
+**Status: IMPLEMENTED** (CCB-S6-052, no migration). `qwen3:14b` was right in 66 of 100 answers instead of 52 when each line of the chat stood in the seat of who said it, and
+`qwen3.8:27b` in 71 instead of 88. So the form is a property of the model in use (`interaction/model-traits.ts`). A model nobody measured gets the list, as before.
+
+- **Every line of a member keeps its fence** in its seat, and none of it is among the instructions. An order hidden in the chat is as untrusted there as in the list; the live
+  checks against such orders were run again in this form.
+- **Her last line is not given twice.** What the member replies to is the line before their message, or stands in front of it where it is an older one.
+- **"Why?" alone** has no thread, because her answer is about one sentence. That sentence and the question it answered are the talk before it. In the first try of this form it had
+  nothing at all and was wrong in four of four.
+
+---
+
+### D-330 - What she is to do, where only prohibitions stood
+
+**Status: IMPLEMENTED** (CCB-S6-052, migration 109). Asked to choose, argued with, greeted, thanked or sent an emoji, she had thirty laws on what not to do and none on what to do.
+
+- **An opinion is allowed on taste as well as on technology**, one side in the first sentence, and she stands by it. A fact or a better reason changes her mind, a mere "no" does
+  not. On elections, religion, health, law and money to invest she takes no side, as before.
+- **In an argument she is given what she said first.** Over ten messages the last lines weigh more than the first, and she ended on the other side.
+- **An emoji is told to her in words** (`interaction/emoji.ts`): being ill, a kiss, fed up. Only where the message is nothing else.
+- **The sentence of a help desk is taken out** (`interaction/help-desk.ts`), in the languages it was seen in, unless somebody asked for help. A law alone did not hold it.
+- **Asked for something she can do in words, she does it** and does not talk about it.
+
+---
+
+### D-329 - A law goes along when it fits
+
+**Status: IMPLEMENTED** (CCB-S6-052, migration 109). Every message carried every law: 95 of 100 words she was told were laws and three were her character.
+
+- **Each law has an occasion beside its condition** (`goes_along`). A condition is a fact about the bot or the request, an occasion is what the message is about, read from its
+  words by the program (`interaction/occasions.ts`). The panel shows it for each law in simple words.
+- **In doubt a law goes along**: in a language these words do not know, for a message too short to tell, for a question about her laws, and in everything that is no conversation.
+- **What protects somebody goes along always, whatever the column says**: the hard limit, the fences, what is said about members, sources and orders hidden in text, and the laws
+  of D-326 and D-332. A list in the code and not in the table, so no edit of a row takes one out.
+- **The same thing once.** Seven laws said that nothing is to be invented. Ten laws are switched off, because another one says it or no effect could be measured; none is deleted.
+- **The Book belongs to the operator.** The migration leaves every law alone that has a row in the history. His law on swearing was moved to the front on his word.
+
+---
+
 ### D-328 - Four filters say less and hit what they are for
 
 **Status: IMPLEMENTED** (CCB-S6-052, no migration). Changes D-227 (the name of the asker), D-253 (short lines), D-255 and D-290 (where the note about memory
@@ -406,6 +481,8 @@ against it were in every prompt and had no effect that could be measured; one mo
 - **Asked again after an honest answer she is not made to say that it was made up.** That would be the next untruth.
 - **A doubted fact gets its origin**: out of her own memory, from the web pages or from the documents named under it. The application knows which.
 - `identity.affirm` no longer says "say yes and stay in character" to whoever asks whether she is real.
+- **"Are you sure?" about a fact of the world from her memory is a reason to look it up** (added with migration 110). She had said yes to a wrong one three times in three.
+- **What was never said the program can see for itself**: asked what somebody told her about a thing whose word stands nowhere in the chat she can see, she is told so (migration 110).
 
 ---
 
