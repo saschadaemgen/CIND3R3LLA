@@ -11,6 +11,8 @@ import { setMusicSendPort } from '../../src/bot/music-port.js';
 import { setRuntimeAdminHandle } from '../../src/bot/runtime/admin-actions.js';
 import { setGroupSizeSource } from '../../src/capture/group-size.js';
 import { refreshCaptureRooms, setRoomRefresher } from '../../src/capture/room-service.js';
+import { setTermsAnnouncer, TermsAnnouncer } from '../../src/consent/terms-announce.js';
+import { NO_LEGAL_PAGES } from '../../src/interaction/legal-pages.js';
 import { noteJoinedChannels } from '../../src/plugins/channel-bridge/membership.js';
 import type { PluginService } from '../../src/plugins/service.js';
 import type { Queryable } from '../../src/db/pool.js';
@@ -180,6 +182,10 @@ export async function playCore(db: Queryable, plugins: PluginService, botIds: { 
   });
   setBridgeSendPort({ sendText: send, sendFile: (id: number, _f: string, caption: string) => send(id, caption), updateText: () => wait(100), deleteBroadcast: () => wait(100) } as never);
   setMusicSendPort({ sendText: send, sendVideo: (id: number, _f: string, caption: string) => send(id, caption), sendVoice: (id: number) => send(id, '') } as never);
+  setTermsAnnouncer(new TermsAnnouncer({
+    db, transaction: (fn) => fn(db), legalPages: () => NO_LEGAL_PAGES, claudeAnswers: () => false,
+    port: { ready: () => true, find: () => Promise.resolve('no'), send: async () => { await wait(300); return []; } },
+  }));
   await rooms();
   return { rooms };
 }

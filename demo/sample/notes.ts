@@ -15,6 +15,7 @@ export const NOTES: [when: string, words: string][] = [
   ['^POST /ai/onboarding .*action=(?:create-address|accept-contact|reject-contact|join-group|apply-face|save-words)', 'Sample: nobody was contacted. In the real panel this happens in SimpleX at once.'],
   ['^POST /capture/leave', 'Sample group: nobody was told. In the real panel she leaves it.'],
   ['^POST /approvals/\\d+/(?:approve|refuse)', 'Decided. In the real panel she tells the member in SimpleX.'],
+  ['^POST /terms/publish .*confirmed=yes', 'Published in the sample. In the real panel she tells the groups in SimpleX, and each member decides alone.'],
   ['^POST /login', 'In the demo everybody is let in. The real panel asks for your passkey.'],
   ['^POST /logout', 'Signed out. In the demo any name and any password let you in again.'],
 ];

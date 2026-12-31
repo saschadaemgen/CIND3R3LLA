@@ -39,10 +39,11 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
         ask with /publish or in words, she asks back once, and one yes covers their words, their name,
         their picture and their reactions. "No" beside a picture means that they said no to it, or agreed before all of that was one
         question. A member who agreed and is not approved yet waits under
-        <a href="/publishing/approvals">Approvals</a>.`,
+        <a href="/publishing/approvals">Approvals</a>. "Paused" means that the terms have changed since they agreed: what is public
+        stays, and nothing new goes public until they write /republish. <a href="/publishing/terms">New terms</a>.`,
       body: html`${byGroup.length > 0
           ? table(
-              ['Member', 'Group', 'Words', 'Picture', 'Reactions', 'Agreed', 'Taken back', 'Messages', 'Public'],
+              ['Member', 'Group', 'Words', 'Terms', 'Picture', 'Reactions', 'Agreed', 'Taken back', 'Messages', 'Public'],
               byGroup.map(
                 (c) =>
                   html`<tr>
@@ -59,6 +60,10 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
                           ? tag('Yes', 'on')
                           : tag('Not approved', 'warn')}
                     </td>
+                    <td style="white-space:nowrap" data-terms="${String(c.termsVersion)}">
+                      Version ${String(c.termsVersion)}
+                      ${!c.revokedAt && c.approvedAt && c.pausedFrom ? tag('Paused', 'warn') : ''}
+                    </td>
                     <td>${extra(!c.revokedAt, c.pictureAt)}</td>
                     <td>${extra(!c.revokedAt, c.reactionsAt)}</td>
                     <td style="white-space:nowrap">${fmtDate(c.optedInAt)}</td>
@@ -67,7 +72,7 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
                     <td>${c.publishedCount}</td>
                   </tr>`,
               ),
-              900,
+              980,
             )
           : html`<div class="cb mut">No member has agreed yet.</div>`}
         <div class="cb mut sm">

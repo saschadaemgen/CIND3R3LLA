@@ -302,9 +302,9 @@ export async function seed(folder: string): Promise<Seeded> {
   await resolveBridgePost(db, old.id, 'aged-out', true, routes[0] as number);
 
   /* ── waiting for the operator ── */
-  await createRequest(db, { kind: 'standing', state: 'pending', memberId: W.memberId('farid'), groupId: W.GROUPS.cafe, displayName: 'Farid', withPicture: true, withReactions: true, source: 'natural', lang: 'en', requestedAt: ago(0, 6) });
-  await createRequest(db, { kind: 'single', state: 'pending', memberId: W.memberId('kaya'), groupId: W.GROUPS.garden, displayName: 'Kaya', messageId: ids[29] as number, source: 'natural', lang: 'en', requestedAt: ago(0, 2) });
-  const done = await createRequest(db, { kind: 'standing', state: 'pending', memberId: W.memberId('luca'), groupId: W.GROUPS.cafe, displayName: 'Luca', withPicture: false, withReactions: true, source: 'natural', lang: 'en', requestedAt: ago(9) });
+  await createRequest(db, { kind: 'standing', state: 'pending', memberId: W.memberId('farid'), groupId: W.GROUPS.cafe, displayName: 'Farid', withPicture: true, withReactions: true, source: 'natural', lang: 'en', termsVersion: 1, requestedAt: ago(0, 6) });
+  await createRequest(db, { kind: 'single', state: 'pending', memberId: W.memberId('kaya'), groupId: W.GROUPS.garden, displayName: 'Kaya', messageId: ids[29] as number, source: 'natural', lang: 'en', termsVersion: 1, requestedAt: ago(0, 2) });
+  const done = await createRequest(db, { kind: 'standing', state: 'pending', memberId: W.memberId('luca'), groupId: W.GROUPS.cafe, displayName: 'Luca', withPicture: false, withReactions: true, source: 'natural', lang: 'en', termsVersion: 1, requestedAt: ago(9) });
   await markDecided(db, done.id, 'approved', ACTOR, null);
   await createReport(db, { messageId: ids[8] as number, reason: 'other', note: 'Sample report: this looks like advertising to me.', reporterHash: 'sample-reporter', reporterSource: 'sample-source' });
   await placeHold(db, ids[8] as number, 'report', new Date(now + 26 * DAY));

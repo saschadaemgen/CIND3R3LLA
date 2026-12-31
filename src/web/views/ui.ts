@@ -403,6 +403,8 @@ export interface FormSpec {
   multipart?: boolean;
   /** The form is an action and not a set of settings: it keeps its own button. */
   action_only?: boolean;
+  /** One of the rows holds the button, because it asks first or says why it cannot be used. */
+  own_button?: boolean;
 }
 
 export interface SectionOptions {
@@ -477,7 +479,7 @@ export function section(o: SectionOptions): SafeHtml {
     return html`<section class="sec" id="${id}" data-section="${o.title}">${inner}</section>`;
   }
   const f = o.form;
-  const settings = !f.multipart && !f.action_only;
+  const settings = !f.multipart && !f.action_only && !f.own_button;
   return html`<section class="sec" id="${id}" data-section="${o.title}">
     <form
       method="post"
@@ -493,9 +495,11 @@ export function section(o: SectionOptions): SafeHtml {
           : html`<input type="hidden" name="${name}" value="${String(value)}" />`,
       )}
       ${inner}
-      <div class="sa${settings ? ' sa-nojs' : ''}">
+      ${f.own_button
+        ? ''
+        : html`<div class="sa${settings ? ' sa-nojs' : ''}">
         <button type="submit" class="bt b1">${symbolFor(f.save ?? 'Save')}${f.save ?? 'Save'}</button>
-      </div>
+      </div>`}
     </form>
   </section>`;
 }

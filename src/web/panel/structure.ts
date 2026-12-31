@@ -186,6 +186,7 @@ export const GROUPS: PanelGroup[] = [
         'Three keys: the group is recorded, the member asked, you approved.',
       ),
       p('publishing', 'consent', 'Consent', 'Who agreed to be published, the legal pages, and the words that count as yes and no.'),
+      p('publishing', 'terms', 'New terms', 'Which terms a member agrees to, who is on them, and how new ones come into force.'),
       p(
         'publishing',
         'approvals',

@@ -28,6 +28,7 @@ import { decide } from '../../consent/approval.js';
 import { NOTIFY_SETTING, type NotifyTarget } from '../../consent/approval-notices.js';
 import { listOperatorCandidates } from '../../bot/runtime/admin-actions.js';
 import { status } from '../status.js';
+import { currentTerms } from '../../db/terms.js';
 
 const HELD_SHOWN = 30;
 
@@ -36,6 +37,7 @@ const FLASH: Record<string, [string, 'ok' | 'warn']> = {
   refused: ['Refused. Nothing of it is public, and she tells the member.', 'ok'],
   gone: ['That request is no longer waiting: the member may have taken it back.', 'warn'],
   postgone: ['That post is no longer held, so there is nothing to approve. Refuse it instead.', 'warn'],
+  oldterms: ['Not approved: the terms have changed since they asked. They have to ask again, with /publish. If you refuse this one you can tell them so.', 'warn'],
   withdrawn: ['Approval taken back. The posts are hidden.', 'ok'],
   group: ['Saved.', 'ok'],
   notify: ['Saved. She will write to you when somebody asks.', 'ok'],
@@ -179,7 +181,10 @@ function requestBlock(
   posts: AdminMessage[],
   csrf: string,
   has: Standing | null,
+  /** The version of the terms in force. */
+  terms: number,
 ): SafeHtml {
+  const over = r.termsVersion < terms;
   const agreed =
     r.kind === 'standing'
       ? ['words and media', 'name', ...(r.withPicture ? ['profile picture'] : []), ...(r.withReactions ? ['reactions'] : [])]
@@ -190,7 +195,13 @@ function requestBlock(
       ${tag(r.kind === 'standing' ? 'everything from now on' : 'one post', 'on')}
       <span class="mut">${group}, asked ${fmtDate(r.requestedAt)}</span>
     </div>
-    <p class="pb-line"><span class="mut">Agreed to:</span> ${agreed.join(', ')}.</p>
+    <p class="pb-line"><span class="mut">Agreed to:</span> ${agreed.join(', ')}. Terms: version ${String(r.termsVersion)}.</p>
+    ${over
+      ? html`<p class="pb-line" data-old-terms>
+          The terms have changed since they asked: version ${String(terms)} is in force. This request cannot be approved any more.
+          They have to ask again, with /publish. If you refuse it, tell them so in the reason.
+        </p>`
+      : null}
     ${has
       ? html`<p class="pb-line" data-already>
           <span class="mut">Why again:</span> ${whyAgain(r, has, posts[0]?.sentAt ?? null)}
@@ -211,7 +222,7 @@ function requestBlock(
     <div class="pb-decide">
       <form method="post" action="/approvals/${r.id}/approve">
         <input type="hidden" name="_csrf" value="${csrf}" />
-        <button type="submit" class="bt b1">${symbolFor('Approve')}Approve</button>
+        <button type="submit" class="bt b1" ${over ? html`disabled` : ''}>${symbolFor('Approve')}Approve</button>
       </form>
       <form method="post" action="/approvals/${r.id}/refuse" class="pb-refuse">
         <input type="hidden" name="_csrf" value="${csrf}" />
@@ -237,6 +248,7 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
     const groupOf = (id: number, bot?: number | null): string => groups.of(id, bot);
 
     const pending = await listRequests(ctx.db, { state: 'pending' });
+    const terms = (await currentTerms(ctx.db)).version;
     // Read, never decided on: what each waiting member has agreed to and been approved for
     // already, so that a second request can say what is new about it.
     const { rows: standing } = await ctx.db.query<{
@@ -262,7 +274,7 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
           r.kind === 'standing'
             ? await heldSince(ctx, r)
             : await getAdminMessage(ctx.db, r.messageId ?? 0).then((m) => (m ? [m] : []));
-        return requestBlock(r, groupOf(r.groupId, r.botProfileId), posts, csrf, standingOf.get(r.memberId) ?? null);
+        return requestBlock(r, groupOf(r.groupId, r.botProfileId), posts, csrf, standingOf.get(r.memberId) ?? null, terms);
       }),
     );
 
@@ -525,7 +537,7 @@ export function registerApprovals(app: FastifyInstance, ctx: ViewContext): void 
       });
       return back(reply, outcome);
     }
-    return back(reply, outcome === 'post-gone' ? 'postgone' : 'gone');
+    return back(reply, outcome === 'post-gone' ? 'postgone' : outcome === 'old-terms' ? 'oldterms' : 'gone');
   }
 
   app.post<{ Params: { id: string } }>('/approvals/:id/approve', (req, reply) =>

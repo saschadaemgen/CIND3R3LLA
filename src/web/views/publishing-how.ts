@@ -3,7 +3,7 @@
  * what each stands at right now.
  *
  * THIS PAGE DECIDES NOTHING. Publication is decided in the database, by the view
- * `message_publish_state` (migration 096 holds its current text), for every reader at once.
+ * `message_publish_state` (migration 117 holds its current text), for every reader at once.
  * What stands here is that view said in plain words, with COUNTS read beside it. Every query
  * below counts; none of them is consulted by anything that publishes.
  *
@@ -13,6 +13,8 @@
  *   - a member's message: consent given, not withdrawn, APPROVED, and sent at or after the
  *     moment they asked; or one single post whose own request is approved;
  *   - never the consent talk itself (`member_category` consent / confirmation / pending);
+ *   - never while the author is on older terms than those in force (`consent_now.paused_from`), and
+ *     never what they wrote or changed in such a time (`consent_pauses`, migration 117);
  *   - never inside a gap a hide-and-restore left behind (`consent_gaps`);
  *   - never deleted, never taken down (`moderation_state = 'rejected'`), never under a
  *     screening or escalated hold;
@@ -30,6 +32,7 @@ import {
 import { getRetentionSettings } from '../../archive/retention.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { countPendingRequests } from '../../db/publication.js';
+import { currentTerms, termsCounts } from '../../db/terms.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
 import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
@@ -73,6 +76,7 @@ export function registerPublishingHow(app: FastifyInstance, ctx: ViewContext): v
       listBotOnboardingProfiles(db),
     ]);
 
+    const [terms, onTerms] = await Promise.all([currentTerms(db), termsCounts(db)]);
     const publishing = Number(consent.rows[0]?.publishing ?? 0);
     const unapproved = Number(consent.rows[0]?.unapproved ?? 0);
     const withdrew = Number(consent.rows[0]?.withdrew ?? 0);
@@ -106,7 +110,7 @@ export function registerPublishingHow(app: FastifyInstance, ctx: ViewContext): v
       statusTile(
         'Members publishing',
         String(publishing),
-        withdrew > 0 ? `${plural(withdrew, 'member', 'members')} withdrew` : 'Nobody withdrew',
+        onTerms.paused > 0 ? `${String(onTerms.paused)} of them paused by new terms` : withdrew > 0 ? `${plural(withdrew, 'member', 'members')} withdrew` : 'Nobody withdrew',
       ),
       statusTile(
         'Waiting for you',
@@ -175,6 +179,12 @@ export function registerPublishingHow(app: FastifyInstance, ctx: ViewContext): v
           id: 'key-member-count',
           hint: `${plural(publishing, 'member has', 'members have')} asked, been approved and not withdrawn. ${plural(withdrew, 'member', 'members')} withdrew.${unapproved > 0 ? ` ${plural(unapproved, 'member', 'members')} asked and ${unapproved === 1 ? 'has' : 'have'} no approval of yours (you took it back), so nothing of theirs is public.` : ''}`,
           control: link('/publishing/consent', 'Consent'),
+        }),
+        row({
+          label: 'The terms they agreed to',
+          id: 'key-member-terms',
+          hint: `Version ${String(terms.version)} is in force. ${plural(onTerms.current, 'published member is', 'published members are')} on it, ${plural(onTerms.paused, 'is', 'are')} paused.${onTerms.paused > 0 ? ' Nothing new of theirs goes public until they write /republish themselves.' : ''}`,
+          control: link('/publishing/terms', 'New terms'),
         }),
         row({
           label: 'Single posts',
@@ -246,6 +256,12 @@ export function registerPublishingHow(app: FastifyInstance, ctx: ViewContext): v
           id: 'never-gap',
           wideText: true,
           hint: 'A member can hide their posts and show them again later. Showing them again brings back what was public before, and not what they said in between.',
+        }),
+        row({
+          label: 'What a member wrote while new terms waited for their word',
+          id: 'never-paused',
+          wideText: true,
+          hint: 'When you publish new terms, whoever agreed to older ones is paused until they write /republish. What they wrote or changed in between stays private, also afterwards.',
         }),
         row({
           label: 'A message that was deleted, or that you took off the website',

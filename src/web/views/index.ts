@@ -33,6 +33,7 @@ import { registerBackup } from './backup.js';
 import { registerSelectBot } from './select-bot.js';
 import { registerBots } from './bots.js';
 import { registerPublishingHow } from './publishing-how.js';
+import { registerTerms } from './terms.js';
 import { registerFaces } from '../panel/faces.js';
 
 export function registerAdminViews(app: FastifyInstance, ctx: ViewContext): void {
@@ -68,4 +69,5 @@ export function registerAdminViews(app: FastifyInstance, ctx: ViewContext): void
   registerBackup(app, ctx);
   registerBots(app, ctx);
   registerPublishingHow(app, ctx);
+  registerTerms(app, ctx);
 }

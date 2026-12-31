@@ -35,6 +35,7 @@ export const PAGES: Record<string, string[]> = {
   '/abilities/channel-bridge/diagnostics': ['The Channel Bridge is on for CIND3R3LLA', 'Last run 20'],
   '/publishing': ['Harbour Café'],
   '/publishing/consent': ['Bruno'],
+  '/publishing/terms': ['Version in force', 'Harbour Café'],
   '/publishing/approvals': ['Farid', 'Kaya'],
   '/publishing/archive': ['Two degrees and a very pink sky'],
   '/publishing/archive/rooms': ['Garden Club', 'Help Desk'],

@@ -108,6 +108,7 @@ const WORDS: Record<string, string> = {
   'publication.notify': 'Who is told about requests was changed',
   'publication.release-withdrawn': 'A single post was taken back',
   'report.dismiss': 'A report was dismissed',
+  'terms.published': 'New terms were published',
   'report.resolve': 'A report was resolved',
   'report.takedown': 'A reported message was taken off the website',
   'retention.core': 'How long the chat core keeps messages was changed',
