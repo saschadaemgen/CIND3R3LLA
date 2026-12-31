@@ -32,6 +32,16 @@ export interface HistoryEntry {
   fromBot: boolean;
   sentAt: string;
   text: string;
+  /** Said to her, or said by her in answer to somebody. Only that may leave this machine (CCB-S6-066). */
+  withHer?: boolean;
+}
+
+/** One remembered line on its way to a model. The last two are read by the program and shown to nobody. */
+export interface PromptHistoryLine {
+  speaker: string;
+  text: string;
+  withHer?: boolean;
+  at?: number;
 }
 
 /** What an operator controls, and what the transport enforces. */
@@ -149,13 +159,15 @@ export function renderHistoryEntry(entry: HistoryEntry): string {
 export function toPromptHistory(
   entries: readonly HistoryEntry[],
   fence: string,
-): { speaker: string; text: string }[] {
+): PromptHistoryLine[] {
   const clean = (value: string): string =>
     value.split(fence).join(' ').replace(/[\r\n]+/g, ' ').trim();
 
   return entries.map((entry) => ({
     speaker: clean(speakerOf(entry)),
     text: clean(entry.text),
+    withHer: entry.withHer === true,
+    at: Date.parse(entry.sentAt),
   }));
 }
 
@@ -237,6 +249,8 @@ export function neverSpokenOf(question: string, entries: readonly HistoryEntry[]
 export interface Opening {
   said: string;
   to?: string | undefined;
+  /** When she said it. */
+  at?: number | undefined;
 }
 
 /**
@@ -248,6 +262,7 @@ export interface Opening {
  */
 export function openingOf(entries: readonly HistoryEntry[], memberId: string, pauseMs = 10 * 60_000): Opening | null {
   let first: string | null = null;
+  let firstAt: number | undefined;
   let to: string | undefined;
   let hers = 0;
   let after: number | null = null;
@@ -258,6 +273,7 @@ export function openingOf(entries: readonly HistoryEntry[], memberId: string, pa
     after = at;
     if (e.fromBot) {
       first = e.text;
+      firstAt = at;
       hers++;
       to = undefined;
     } else {
@@ -266,7 +282,7 @@ export function openingOf(entries: readonly HistoryEntry[], memberId: string, pa
     }
   }
   // With one line of hers there is nothing further back than what they reply to.
-  return first !== null && hers > 1 ? { said: first, to } : null;
+  return first !== null && hers > 1 ? { said: first, to, at: firstAt } : null;
 }
 
 /** The assembled block, as it rides in the user message. Empty when there is nothing. */

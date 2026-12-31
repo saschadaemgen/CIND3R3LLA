@@ -782,11 +782,13 @@ async function main(): Promise<void> {
     modeForms(chosenPage.body).join(),
   );
   const closedRouting = await get('/engine/routing');
+  // The two choices of the local model. The local model stands once more above them, among who can think for her (CCB-S6-066).
+  const localOnly = closedRouting.body.slice(closedRouting.body.indexOf('id="which-model"'));
   check(
     '  Routing: both choices cannot be changed, and each says why and what to do first',
-    (closedRouting.body.match(/<select[^>]*\sdisabled/g) ?? []).length === 2 &&
-      (closedRouting.body.match(/data-blocked/g) ?? []).length === 2 &&
-      closedRouting.body.includes('LOCAL_AI_ENABLED=true'),
+    (localOnly.match(/<select[^>]*\sdisabled/g) ?? []).length === 2 &&
+      (localOnly.match(/data-blocked/g) ?? []).length === 2 &&
+      localOnly.includes('LOCAL_AI_ENABLED=true'),
   );
 
   await app.close();

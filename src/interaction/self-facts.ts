@@ -43,6 +43,16 @@ export interface RunFacts {
 
 export const NO_RUN_FACTS: RunFacts = { bot: '', model: '', hardware: '' };
 
+/**
+ * The same facts while a model of somebody else words her answers (CCB-S6-066). What the operator
+ * wrote about the model and the hardware is about his own, and would be untrue now.
+ */
+export function withOutsideModel(facts: RunFacts, lang: string): RunFacts {
+  return lang.toLowerCase().startsWith('de')
+    ? { bot: facts.bot, model: 'bei Anthropic, einer Firma in den USA, und nicht auf eigener Hardware', hardware: 'für das Sprachmodell die Rechner von Anthropic' }
+    : { bot: facts.bot, model: 'at Anthropic, a company in the United States, and not on hardware of our own', hardware: "for the language model, Anthropic's computers" };
+}
+
 export function hasAnyRunFact(facts: RunFacts): boolean {
   return facts.bot.trim() !== '' || facts.model.trim() !== '' || facts.hardware.trim() !== '';
 }

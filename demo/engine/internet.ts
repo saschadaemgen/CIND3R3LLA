@@ -43,6 +43,11 @@ export async function sampleFetch(input: unknown, init?: { method?: string; body
       return json({ choices: [{ message: { role: 'assistant', content: JSON.stringify({ intent: 'UNKNOWN', confidence: 0.4 }) } }] });
     }
   }
+  // Claude, as somebody sees it who entered a key: a made-up one is enough, and nobody is asked (CCB-S6-066).
+  if (/anthropic\.com$/.test(url.hostname)) {
+    await wait(700);
+    return json({ content: [{ type: 'text', text: 'This is a sample answer. The connection works.' }], stop_reason: 'end_turn', usage: { input_tokens: 24, output_tokens: 60 } });
+  }
   if (/coingecko\.com$/.test(url.hostname)) {
     await wait(260);
     if (url.pathname.endsWith('/search')) {

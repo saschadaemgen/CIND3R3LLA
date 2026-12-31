@@ -17,7 +17,7 @@ import { conflictsOf } from '../../capture/rooms.js';
 import { STATE_WORDS } from '../../capture/channel-state.js';
 import { channelsInTrouble } from '../../plugins/channel-bridge/membership.js';
 import { aiRuntimeSnapshot } from '../../interaction/ai-runtime.js';
-import { MODEL_FAILURE_WORDS, modelHealth, SMALL_MODEL } from '../../interaction/model-health.js';
+import { failureWords, MODEL_FAILURE_WORDS, modelHealth, SMALL_MODEL } from '../../interaction/model-health.js';
 import { cardWords, outsideTheCard } from '../../interaction/card-room.js';
 import { fmtClock } from './clock.js';
 import { legalAddress, type LegalPages } from '../../interaction/legal-pages.js';
@@ -91,24 +91,42 @@ function modelLines(now: number): AttentionLine[] {
   const way = { href: '/engine/telemetry#answering', action: 'Open Telemetry' };
   const since = (at: number): string => fmtClock(new Date(at), new Date(now));
   const ai = aiRuntimeSnapshot();
-  const away = modelHealth.away(ai);
+  const away = modelHealth.away(ai.inUse);
   if (away) {
     lines.push({
       id: 'model',
       title: `Her model has not answered since ${since(away.since)}`,
-      text: `${MODEL_FAILURE_WORDS[away.reason]} She cannot talk, and tells whoever asks her something to try again later.`,
+      text: `${failureWords(away.part, away.reason)} She cannot talk, and tells whoever asks her something to try again later.`,
       ...way,
     });
   }
   // Slow and not gone, so it is said only while she answers.
   const spilled = ai.enabled && !away ? outsideTheCard([ai.routing.replyModel, ai.routing.intentModel])[0] : undefined;
   if (spilled) lines.push({ id: 'card', ...cardWords(spilled), href: '/engine/routing', action: 'Choose a model' });
-  const small = ai.enabled ? modelHealth.outage(SMALL_MODEL) : null;
+  const c = ai.claude;
+  if (c?.on && c.usedUp) {
+    lines.push({
+      id: 'claude-budget',
+      title: c.usedUp === 'day' ? "Today's budget for Claude is used up" : "This month's budget for Claude is used up",
+      text: `The fixed rules answer until ${c.usedUp === 'day' ? 'midnight' : 'the next month'}. Whoever wants to talk is told to try again later.`,
+      href: '/engine/routing#claude-budget',
+      action: 'Look at the budget',
+    });
+  } else if (c?.on && c.nearly) {
+    lines.push({
+      id: 'claude-budget',
+      title: `Most of ${c.nearly === 'day' ? "today's" : "this month's"} budget for Claude is used`,
+      text: `More than 80 per cent.${c.nearly === 'month' && c.writes !== c.replyModel ? ' The cheaper model writes her answers for the rest of the month.' : ''} At 100 per cent the fixed rules answer.`,
+      href: '/engine/routing#claude-budget',
+      action: 'Look at the budget',
+    });
+  }
+  const small = ai.inUse.enabled ? modelHealth.outage(SMALL_MODEL) : null;
   if (small) {
     lines.push({
       id: 'small-model',
       title: `The small model that checks search results has not answered since ${since(small.since)}`,
-      text: `${MODEL_FAILURE_WORDS[small.reason]} What she finds on the web cannot be checked, so she does not use it, and she cannot look into your documents.`,
+      text: `${MODEL_FAILURE_WORDS[small.reason]} What she finds on the web cannot be checked, so she does not use it. Your documents are searched by words alone, which finds less.`,
       ...way,
     });
   }

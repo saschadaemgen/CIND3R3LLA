@@ -8,6 +8,7 @@
 
 import { createHash } from 'node:crypto';
 import { log } from '../log.js';
+import { ModelSilentError } from '../interaction/model-health.js';
 import { status } from '../web/status.js';
 import type { Queryable } from '../db/pool.js';
 import {
@@ -19,6 +20,7 @@ import {
   replaceChunks,
   setDocumentState,
   searchChunks,
+  searchChunksByWords,
 } from '../db/knowledge.js';
 import { chunkDocument, ingestSignature } from './chunk.js';
 import type { Embedder } from './embed.js';
@@ -110,7 +112,8 @@ export function singleConnectionTransaction(db: Queryable) {
 export interface KnowledgeAnswer {
   outcome: RetrievalOutcome;
   /** The chunks to fence into the prompt, longest-lived form first. */
-  passages: { title: string; text: string }[];
+  /** `mayLeave`: may be given to a model run by somebody else (CCB-S6-066). */
+  passages: { title: string; text: string; mayLeave: boolean }[];
   /** Document titles the application will print. Never model-written (D-137). */
   sources: string[];
 }
@@ -253,21 +256,29 @@ export class KnowledgeService {
     // a model round trip on every message it hears.
     if (corpus.chunks === 0) return empty;
 
-    const vector = await this.deps.embedder.embedQuery(text.slice(0, 2000));
-    const candidates = await searchChunks(
-      this.deps.db,
-      botProfileId,
-      text.slice(0, 500),
-      vector,
-      settings.candidatesPerSearch,
-    );
-    const outcome = retrieve(candidates, settings, !explicitlyAsked && isFragmentQuery(text));
+    let vector: number[] | null = null;
+    try {
+      vector = await this.deps.embedder.embedQuery(text.slice(0, 2000));
+    } catch (error) {
+      if (!(error instanceof ModelSilentError)) throw error;
+      // Counted and shown under Needs you, by the health of the small model (CCB-S6-057).
+      log.warn('Knowledge: the small model does not answer; searching the documents by words alone.');
+    }
+    let outcome: RetrievalOutcome;
+    if (vector !== null) {
+      const candidates = await searchChunks(this.deps.db, botProfileId, text.slice(0, 500), vector, settings.candidatesPerSearch);
+      outcome = retrieve(candidates, settings, !explicitlyAsked && isFragmentQuery(text));
+    } else {
+      // Without a vector there is no closeness to hold against the bar: the words are the bar.
+      const found = await searchChunksByWords(this.deps.db, botProfileId, text.slice(0, 500), settings.candidatesPerSearch);
+      outcome = retrieve(found, { ...settings, minScore: -1 }, true);
+    }
     return {
       outcome,
       // The CONTEXT LINE IS NOT SENT. It exists to make the chunk findable, not to be read
       // as part of the document: prepending "From X, under Y (part 3 of 9)." to the text
       // she is shown would be the application putting words in the document's mouth.
-      passages: outcome.selected.map((c) => ({ title: c.documentTitle, text: c.body })),
+      passages: outcome.selected.map((c) => ({ title: c.documentTitle, text: c.body, mayLeave: c.localOnly === false })),
       // What was HANDED OVER, which is no longer the attribution: it is the candidate list
       // the model's declaration selects from, and index n here is index n in the
       // `referenceDocuments` array it is shown. `attributionForUsed` is what a member sees.

@@ -54,6 +54,7 @@ const SHARED = [
   /writeSetting/,
   /updateSettings/,
   /setAiRuntimeEnabled/,
+  /setThinker/,
   /botScope:\s*'shared'/,
   /interaction\.save\(/,
   /archive\.save\(/,

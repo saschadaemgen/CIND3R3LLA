@@ -20,6 +20,7 @@ import { readBackupStatus } from '../../backup/status.js';
 import { captureRoomState } from '../../capture/room-service.js';
 import { aiRuntimeSnapshot, type AiRuntimeSnapshot } from '../../interaction/ai-runtime.js';
 import { modelHealth, type ModelHealth } from '../../interaction/model-health.js';
+import { claudeName } from '../../interaction/claude/catalog.js';
 import { modelQueue } from '../../interaction/model-queue.js';
 import { pulse } from '../../live/pulse.js';
 import { html, type SafeHtml } from '../html.js';
@@ -104,15 +105,15 @@ export async function readLive(s: LiveSources): Promise<Live> {
     });
   }
 
-  const away = (s.health ?? modelHealth).away(ai)?.since ?? null;
+  const away = (s.health ?? modelHealth).away(ai.inUse)?.since ?? null;
   const since = (at: number): string => `since ${fmtClock(new Date(at), new Date(now))}`;
   const last = modelQueue.lastAnswer();
   const working = modelQueue.inFlight() > 0;
-  if (ai.enabled) {
+  if (ai.inUse.enabled) {
     lines.push({
       id: 'model',
       href: '/engine/telemetry',
-      name: ai.routing.replyModel,
+      name: ai.claude?.on ? claudeName(ai.claude.writes) : ai.routing.replyModel,
       value: away !== null ? `not answering ${since(away)}` : working ? 'working' : last === null ? 'no answer yet' : `last answer ${seconds(last.ms)}`,
       trouble: away !== null,
       ...(working && away === null ? { busy: true } : {}),

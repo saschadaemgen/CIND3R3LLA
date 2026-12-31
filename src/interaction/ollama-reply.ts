@@ -6,7 +6,7 @@
  * result. It has no database, consent, tool, or transport capability.
  */
 
-import type { Opening } from './history.js';
+import type { Opening, PromptHistoryLine } from './history.js';
 import type { LocalAiConfig } from '../config.js';
 import type { FetchLike } from './ollama-resolver.js';
 import {
@@ -20,7 +20,7 @@ import {
 } from './personality.js';
 import {
   NOTHING_IN_SCOPE,
-  assemblePrompt,
+  assembleLaws,
   lanesForMode,
   renderPromptRule,
   type PromptRule,
@@ -214,7 +214,7 @@ export interface AiReplyRequest {
    * documents she was handed is a fact this code knows; the ones she used is a claim only
    * she could make, and this whole briefing is about not letting her make claims.
    */
-  knowledgePassages?: readonly { text: string }[];
+  knowledgePassages?: readonly { text: string; mayLeave?: boolean }[];
   webResults?: readonly { title: string; snippet: string; url: string }[];
   /**
    * Which of `webResults` the answer actually drew on, as the model declares them
@@ -284,14 +284,14 @@ export interface AiReplyRequest {
    * this transport does not re-decide how much of it to send, it only fences what it is
    * given.
    */
-  history?: readonly { speaker: string; text: string }[];
+  history?: readonly PromptHistoryLine[];
   /**
    * The message this one replies to, and who wrote it (CCB-S6-041, D-305).
    *
    * UNTRUSTED like the history, and fenced the same way in the user message, whoever wrote it:
    * her own words may quote a member's. The caller has taken the marker out of both fields.
    */
-  repliedTo?: { speaker: string; text: string; answered?: string | undefined } | undefined;
+  repliedTo?: { speaker: string; text: string; answered?: string | undefined; withHer?: boolean | undefined; at?: number | undefined } | undefined;
   /**
    * What the program worked out for this question, as sentences of the APPLICATION's own
    * (CCB-S6-041). Nothing of the member's text is in here but the figures of a sum.
@@ -597,7 +597,7 @@ export function replyTokenCap(maxChars: number): number {
   return Math.max(320, Math.ceil(maxChars / 2) + envelope);
 }
 
-function responseSchema(
+export function responseSchema(
   maxChars: number,
   withSources: boolean,
   withDocuments: boolean,
@@ -672,6 +672,11 @@ function responseSchema(
  * asserting on its own model of this function rather than on this function.
  */
 export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): string {
+  return lawsFor(request, outputMaxChars).map((law) => law.text).join('\n');
+}
+
+/** The same, law by law: a model with a prompt cache is given the ones that never change first (CCB-S6-066). */
+export function lawsFor(request: AiReplyRequest, outputMaxChars: number): { rule: PromptRule; text: string }[] {
   const dialled =
     request.mode === 'conversation' ||
     request.mode === 'retort' ||
@@ -788,13 +793,13 @@ export function systemPrompt(request: AiReplyRequest, outputMaxChars: number): s
       .join(''),
   };
 
-  return assemblePrompt(
+  return assembleLaws(
     request.rules,
     lanesForMode(request.mode),
     context,
     values,
     request.mode === 'conversation' ? (request.occasions ?? null) : null,
-  ).join('\n');
+  );
 }
 
 /**
@@ -835,11 +840,8 @@ function repliedToLead(request: AiReplyRequest): string {
   return `(${said} The member replies to that:) `;
 }
 
-function parseCompletion(value: unknown): {
-  reply: string;
-  usedResults: number[];
-  usedDocuments: number[];
-} {
+/** The text of the answer in the native envelope of the model server. */
+function contentOf(value: unknown): string {
   const envelope = asRecord(value, 'completion envelope');
   // The NATIVE envelope since D-252: `{ message: { content } }` rather than the OpenAI
   // `choices` array. One endpoint, one shape; the /v1 form is gone from this function
@@ -849,7 +851,14 @@ function parseCompletion(value: unknown): {
   if (typeof content !== 'string' || content.trim() === '') {
     throw new Error('Ollama returned an empty reply completion.');
   }
+  return content;
+}
 
+function parseCompletion(content: string): {
+  reply: string;
+  usedResults: number[];
+  usedDocuments: number[];
+} {
   let decoded: unknown;
   try {
     decoded = JSON.parse(content);
@@ -1396,23 +1405,117 @@ export function messagesFor(request: AiReplyRequest, system: string, form: ChatF
   return [{ role: 'system', content: system }, ...talk];
 }
 
+/** What a model gave for one question: the object of {@link responseSchema} as text, and how sure it was. */
+export interface Written {
+  content: string;
+  /** Between 0 and 1. Null where it cannot be told, and then nothing is concluded from it. */
+  confidence: number | null;
+}
+
+/**
+ * Whoever writes her answers (CCB-S6-066, D-334). It is asked for an answer and judges nothing: every
+ * gate below looks at what it gave, whoever it was.
+ */
+export interface ReplyWriter {
+  /** Nothing it cannot be given may be left in here. What is judged below is what was sent. */
+  prepare?: (request: AiReplyRequest) => AiReplyRequest;
+  write: (request: AiReplyRequest, maxChars: number) => Promise<Written>;
+}
+
 export async function generateOllamaReply(
   config: LocalAiConfig,
   request: AiReplyRequest,
   fetchImpl: FetchLike = fetch,
 ): Promise<string> {
+  return generateReply(ollamaWriter(config, fetchImpl), request);
+}
+
+/** The model on the operator's own machine. */
+function ollamaWriter(config: LocalAiConfig, fetchImpl: FetchLike): ReplyWriter {
+  return {
+    write: async (request, maxChars) => {
+      const hasWebResults = (request.webResults?.length ?? 0) > 0;
+      const hasDocuments = (request.knowledgePassages?.length ?? 0) > 0;
+      // ── THE NATIVE ENDPOINT, SINCE CCB-S5-060 (D-252) ────────────────────────
+      //
+      // The reply path used /v1/chat/completions from the day it was built. It moved because
+      // the repetition window rides in Ollama's `options`, which the OpenAI-compatible layer
+      // does not carry - and the move was PROVEN before it was made: the strict schema,
+      // `think: false`, log probabilities and the sampler options were driven together against
+      // the deployment and all held on one request. The RESOLVER stays on /v1: it needs none
+      // of this, and moving a working transport for symmetry is how regressions happen.
+      const endpoint = new URL('/api/chat', `${config.baseUrl}/`);
+      // Whether the model answered is noted there, before any guard below judges what it wrote.
+      const payload = await askModel({
+        part: config.model,
+        name: 'Ollama reply',
+        fetchImpl,
+        endpoint,
+        timeoutMs: config.timeoutMs,
+        body: {
+          model: config.model,
+          messages: messagesFor(request, systemPrompt(request, maxChars), chatFormFor(config.model)),
+          stream: false,
+          // Log probabilities, requested only when the caller listens (D-255): the payload
+          // grows by one entry per token, and a signal nobody reads is weight for nothing.
+          ...(request.onConfidence ? { logprobs: true } : {}),
+          // Reasoning stays OFF, as it always has; only the FIELD changed with the endpoint.
+          // `reasoning_effort: 'none'` was the OpenAI-compatible spelling and `think: false`
+          // is the native one; the console states this value and `verify:reasoning` pins the
+          // source against it, so the two cannot drift apart.
+          think: false,
+          // The strict schema, in the native endpoint's own field. Measured honoured on the
+          // deployment before the move: the same schema, `think: false` and the sampler
+          // options were driven together and came back as valid structured output.
+          format: responseSchema(maxChars, hasWebResults, hasDocuments),
+          options: {
+            temperature: 0.7,
+            num_predict: replyTokenCap(maxChars),
+            // ── THE REPETITION WINDOW, MEASURED TWICE BEFORE IT SHIPPED (D-245, D-252) ──
+            //
+            // She repeated 187 bytes verbatim, three times, to three different member
+            // messages: her own replies ride back into the prompt as conversation memory,
+            // and the member quoted a phrase from inside one. A prompt rule asked her not
+            // to, five times over, and did not hold - which is this briefing's whole point.
+            //
+            // presence_penalty was tried first and measured USELESS (D-245): it acts within
+            // one completion and this repetition is across requests. repeat_penalty is not
+            // the same thing - it spans the last `repeat_last_n` tokens of CONTEXT, which
+            // includes the prompt and therefore her own remembered reply. Its DEFAULT window
+            // is 64 tokens, nowhere near far enough to reach a reply quoted in a 4,000-token
+            // prompt, which is why it always looked useless too. Measured on the deployment:
+            //
+            //     baseline (1.0 / 64)        5 of 5 repeats
+            //     1.1 / 512                  1 of 5
+            //     1.1 / 2048                 0 of 5      <- shipped
+            //     1.1 / 4096                 0 of 5
+            //
+            // And the COST was measured before shipping, per the operator's instruction,
+            // in this exact request shape (native endpoint, strict schema, think off):
+            // ordinary English and German replies show no language mixing, no empties, no
+            // schema failures at n=5 per cell, and free-mode required literals survive
+            // 5 of 5. `npm run measure:sampler-cost` is the harness; D-252 has the numbers.
+            //
+            // HER-VOICE MODES ONLY. In `free` and `locked` the model rephrases a draft the
+            // application composed, the draft sits inside the penalty window, and pushing
+            // the decoder away from it fights the lane's whole job for zero benefit - the
+            // observed repetition never involved those lanes. Qwen3's card recommends these
+            // penalties off, so they are applied exactly where they earn their cost and
+            // nowhere else.
+            ...samplerFor(request.mode),
+          },
+        },
+      });
+      return { content: contentOf(payload), confidence: request.onConfidence ? confidenceOf(payload) : null };
+    },
+  };
+}
+
+export async function generateReply(writer: ReplyWriter, given: AiReplyRequest): Promise<string> {
+  const request = writer.prepare ? writer.prepare(given) : given;
   const maxChars = effectiveMaxChars(request);
   const hasWebResults = (request.webResults?.length ?? 0) > 0;
   const hasDocuments = (request.knowledgePassages?.length ?? 0) > 0;
-  // ── THE NATIVE ENDPOINT, SINCE CCB-S5-060 (D-252) ────────────────────────
-  //
-  // The reply path used /v1/chat/completions from the day it was built. It moved because
-  // the repetition window rides in Ollama's `options`, which the OpenAI-compatible layer
-  // does not carry - and the move was PROVEN before it was made: the strict schema,
-  // `think: false`, log probabilities and the sampler options were driven together against
-  // the deployment and all held on one request. The RESOLVER stays on /v1: it needs none
-  // of this, and moving a working transport for symmetry is how regressions happen.
-  const endpoint = new URL('/api/chat', `${config.baseUrl}/`);
   // Opened before the request and closed in `finally`, so a throw, a timeout and an abort
   // all record a completed call. A meter that only counted successes would report a
   // healthy queue on a deployment where every second reply was failing (CCB-S3-023).
@@ -1425,69 +1528,9 @@ export async function generateOllamaReply(
   let callChars: number | undefined;
 
   try {
-    // Whether the model answered is noted there, before any guard below judges what it wrote.
-    const payload = await askModel({
-      part: config.model,
-      name: 'Ollama reply',
-      fetchImpl,
-      endpoint,
-      timeoutMs: config.timeoutMs,
-      body: {
-        model: config.model,
-        messages: messagesFor(request, systemPrompt(request, maxChars), chatFormFor(config.model)),
-        stream: false,
-        // Log probabilities, requested only when the caller listens (D-255): the payload
-        // grows by one entry per token, and a signal nobody reads is weight for nothing.
-        ...(request.onConfidence ? { logprobs: true } : {}),
-        // Reasoning stays OFF, as it always has; only the FIELD changed with the endpoint.
-        // `reasoning_effort: 'none'` was the OpenAI-compatible spelling and `think: false`
-        // is the native one; the console states this value and `verify:reasoning` pins the
-        // source against it, so the two cannot drift apart.
-        think: false,
-        // The strict schema, in the native endpoint's own field. Measured honoured on the
-        // deployment before the move: the same schema, `think: false` and the sampler
-        // options were driven together and came back as valid structured output.
-        format: responseSchema(maxChars, hasWebResults, hasDocuments),
-        options: {
-          temperature: 0.7,
-          num_predict: replyTokenCap(maxChars),
-          // ── THE REPETITION WINDOW, MEASURED TWICE BEFORE IT SHIPPED (D-245, D-252) ──
-          //
-          // She repeated 187 bytes verbatim, three times, to three different member
-          // messages: her own replies ride back into the prompt as conversation memory,
-          // and the member quoted a phrase from inside one. A prompt rule asked her not
-          // to, five times over, and did not hold - which is this briefing's whole point.
-          //
-          // presence_penalty was tried first and measured USELESS (D-245): it acts within
-          // one completion and this repetition is across requests. repeat_penalty is not
-          // the same thing - it spans the last `repeat_last_n` tokens of CONTEXT, which
-          // includes the prompt and therefore her own remembered reply. Its DEFAULT window
-          // is 64 tokens, nowhere near far enough to reach a reply quoted in a 4,000-token
-          // prompt, which is why it always looked useless too. Measured on the deployment:
-          //
-          //     baseline (1.0 / 64)        5 of 5 repeats
-          //     1.1 / 512                  1 of 5
-          //     1.1 / 2048                 0 of 5      <- shipped
-          //     1.1 / 4096                 0 of 5
-          //
-          // And the COST was measured before shipping, per the operator's instruction,
-          // in this exact request shape (native endpoint, strict schema, think off):
-          // ordinary English and German replies show no language mixing, no empties, no
-          // schema failures at n=5 per cell, and free-mode required literals survive
-          // 5 of 5. `npm run measure:sampler-cost` is the harness; D-252 has the numbers.
-          //
-          // HER-VOICE MODES ONLY. In `free` and `locked` the model rephrases a draft the
-          // application composed, the draft sits inside the penalty window, and pushing
-          // the decoder away from it fights the lane's whole job for zero benefit - the
-          // observed repetition never involved those lanes. Qwen3's card recommends these
-          // penalties off, so they are applied exactly where they earn their cost and
-          // nowhere else.
-          ...samplerFor(request.mode),
-        },
-      },
-    });
-
-    const completion = parseCompletion(payload);
+    // Whether the model answered is noted by the writer, before any guard below judges what it wrote.
+    const written = await writer.write(request, maxChars);
+    const completion = parseCompletion(written.content);
     // FIRST, before cleaning and before every other guard (CCB-S5-027). See
     // `guardProtectedText`: the lines the application writes are taken back out of hers
     // here, so nothing further down can measure, reject or ship one.
@@ -1556,10 +1599,7 @@ export async function generateOllamaReply(
     if (hasDocuments) request.onDocumentsUsed?.(completion.usedDocuments);
     // The confidence signal (D-255), after every guard for the same reason as the
     // declarations above: a hedge must describe a reply the member actually receives.
-    if (request.onConfidence) {
-      const minProb = confidenceOf(payload);
-      if (minProb !== null) request.onConfidence(minProb);
-    }
+    if (written.confidence !== null) request.onConfidence?.(written.confidence);
 
     callOk = true;
     callChars = reply.length;

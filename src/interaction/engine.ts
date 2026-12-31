@@ -133,6 +133,7 @@ import {
   takesUpAnother,
   followUpShape,
   hasAnyRunFact,
+  withOutsideModel,
   joinList,
   lackedAbilityName,
   lackedAbilityNames,
@@ -195,6 +196,8 @@ import { admitsIt, claimsALife, truthAsked, type TruthAsked } from './truth.js';
 import { disputedQuestion } from './disputed.js';
 import { isGreeting, occasionsOf, type Occasion } from './occasions.js';
 import { recordSelfClaim } from './self-claim-log.js';
+import { claudeNotice, dataNote, isClaudeLine, stillHere } from './claude/words.js';
+import { whileAnswering, type OutsideModel, type SaidToHer } from './claude/said-to-her.js';
 import { neverSpokenOf, openingOf, toPromptHistory, trimHistory, type HistoryEntry } from './history.js';
 import { markersFromTemplates, stripProtectedLines } from './protected-text.js';
 import {
@@ -569,6 +572,11 @@ export interface InteractionDeps {
    */
   replyModel?: () => string | null;
   /**
+   * A model of somebody else words her answers (CCB-S6-066). Null while none does. What it needs of a
+   * message is asked for here and not known here.
+   */
+  outside?: () => OutsideModel | null;
+  /**
    * The moderation ladders (CCB-S4-032, D-136), read live so a threshold the operator
    * just tuned applies to the next message.
    *
@@ -667,7 +675,8 @@ export interface KnowledgeLookup {
     question: string,
   ): Promise<{
     /** Verbatim passages, already budgeted and above the relevance floor. */
-    passages: { title: string; text: string }[];
+    /** `mayLeave`: may be given to a model run by somebody else. Missing means no (CCB-S6-066). */
+    passages: { title: string; text: string; mayLeave?: boolean }[];
     /** Document titles the APPLICATION prints. Never model-written (D-137). */
     sources: string[];
   }>;
@@ -1219,7 +1228,7 @@ export class InteractionEngine {
           this.handledCategory = MEMBER_CATEGORY_FOR_INTENT[forced] ?? null;
           return true;
         }
-        return this.dispatch(msg, s, word, true, true, now, forced);
+        return this.forHer(msg, s, true, () => this.dispatch(msg, s, word, true, true, now, forced));
       }
       if (word === 'hide' || word === 'delete') {
         this.handledCategory = 'confirmation';
@@ -1266,7 +1275,7 @@ export class InteractionEngine {
       // however they call her (CCB-S6-060).
       if (this.repliesAboutConsent(msg) && (await this.takeReply(msg, s, msg.text, this.sentAt(msg), now))) return true;
       this.handledCategory = 'nickname';
-      return this.handleNickname(msg, s, now);
+      return this.forHer(msg, s, true, () => this.handleNickname(msg, s, now));
     }
 
     const inWindow = this.state.inFollowUp(msg.groupId, msg.senderMemberId, now);
@@ -1332,7 +1341,32 @@ export class InteractionEngine {
     // way she was addressed.
     if (inWindow && s.addressing.strongSignalWindow) strong = true;
 
-    return this.dispatch(msg, s, instruction, explicit, strong, now);
+    return this.forHer(msg, s, explicit, () => this.dispatch(msg, s, instruction, explicit, strong, now));
+  }
+
+  /**
+   * Handles a message that was said to her, and says so to whatever is asked for words on the way
+   * (CCB-S6-066). One that only MAY be for her, in the window after an answer, is handled as before
+   * and never leaves this machine.
+   */
+  private forHer(msg: CapturedMessage, s: InteractionSettings, saidToHer: boolean, work: () => Promise<boolean>): Promise<boolean> {
+    const outside = this.deps.outside?.() ?? null;
+    if (outside === null) return work();
+    if (!saidToHer) return whileAnswering(null, work);
+    const lang = this.replyLanguage(msg, s, msg.text, this.now());
+    let told: Promise<number | null> | null = null;
+    const about: SaidToHer = {
+      who: `${String(this.deps.botProfileId ?? 0)}:${String(msg.groupId)}:${msg.senderMemberId}`,
+      ids: [msg.senderMemberId],
+      names: async () => [msg.senderDisplayName, ...(await outside.names(msg.groupId))],
+      told: () =>
+        (told ??= outside.told(msg.groupId, () => {
+          // Not without the page: what it is about has to be readable for whoever is told.
+          const text = claudeNotice(s.legalPages, lang);
+          return text === null ? Promise.resolve(false) : this.replyWithText(msg, s, lang, text, 'help', { bypassLimit: true, uncounted: true, openWindow: false });
+        })),
+    };
+    return whileAnswering(about, work);
   }
 
   /**
@@ -2255,7 +2289,7 @@ export class InteractionEngine {
     ) {
       this.handledCategory = 'help';
       if (s.replyLanguageMode !== 'fixed' && s.persona[privacyIn]) lang = privacyIn;
-      await this.replyWithText(msg, s, lang, privacyAnswer(s.legalPages, lang, s.wakeWord), 'help');
+      await this.replyWithText(msg, s, lang, `${privacyAnswer(s.legalPages, lang, s.wakeWord)}${this.deps.outside?.() ? `\n${dataNote(lang)}` : ''}`, 'help');
       return true;
     }
 
@@ -2925,10 +2959,11 @@ export class InteractionEngine {
     // `null` for the run facts means the operator set nothing, which is itself a fact she
     // is told: say he has not told you.
     const features = this.featuresCache?.features ?? null;
+    const runFacts = this.deps.outside?.() ? withOutsideModel(s.runFacts, 'en') : s.runFacts;
     return {
       ...botIdentity(s),
       ...(model ? { model } : {}),
-      runFacts: hasAnyRunFact(s.runFacts) ? runFactsForPrompt(s.runFacts) : null,
+      runFacts: hasAnyRunFact(runFacts) ? runFactsForPrompt(runFacts) : null,
       ...(features !== null
         ? {
             abilities: joinList(abilityPhrases(features, 'en'), 'en'),
@@ -3134,7 +3169,7 @@ export class InteractionEngine {
         // questions that had nothing to do with it. What was asked stays in.
         // The lines for a slow search are the application's too (D-180).
         .filter((row) => !(row.fromBot && Object.keys(s.persona).some((l) => this.holdingLines(s, l).includes(row.text.trim()))))
-        .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text) || isPrivacyAnswer(row.text))));
+        .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text) || isPrivacyAnswer(row.text) || isClaudeLine(row.text))));
       return trimHistory(rows, limits, now);
     } catch (error) {
       log.warn(
@@ -5046,12 +5081,13 @@ export class InteractionEngine {
   private async repliedTo(
     msg: CapturedMessage,
     s: InteractionSettings,
-  ): Promise<{ speaker: string; text: string; answered?: string } | undefined> {
+  ): Promise<{ speaker: string; text: string; answered?: string; withHer?: boolean; at?: number } | undefined> {
     const said = withoutHowLines(msg.quotedText ?? '');
     if (said === '') return undefined;
     const itemId = msg.quoted?.itemId;
     if (itemId !== undefined && this.deletedItems.has(`${String(msg.groupId)}:${String(itemId)}`)) return undefined;
     let name: string | null = null;
+    let from: { withHer?: boolean; at?: number } = {};
     try {
       const may = await repliedToMayBeShown(this.deps.db, {
         groupId: msg.groupId,
@@ -5061,6 +5097,7 @@ export class InteractionEngine {
       });
       if (!may.allowed) return undefined;
       name = may.displayName;
+      from = { withHer: may.withHer === true, ...(may.at === undefined ? {} : { at: may.at }) };
     } catch (error) {
       log.warn(
         `Interaction: could not check the message a reply points at (${error instanceof Error ? error.message : String(error)}); answering without it.`,
@@ -5077,7 +5114,7 @@ export class InteractionEngine {
     const speaker = msg.quotedFromBot ? 'You' : clean(name ?? '') || 'A member of this group';
     // Hers was itself an answer: "Why not?" is about the question she did not answer.
     const before = clean((await this.askedBefore(msg, s))?.asked ?? '').slice(0, REPLIED_TO_CHARS / 2);
-    return { speaker, text, ...(before === '' ? {} : { answered: before }) };
+    return { speaker, text, ...(before === '' ? {} : { answered: before }), ...from };
   }
 
   /** She just told this member a time, until when (CCB-S6-041). */
@@ -5476,7 +5513,7 @@ export class InteractionEngine {
       (shape === 'fragment' && onSubject);
     if (asksWhereSheRuns(instruction) || follows) {
       this.handledCategory = 'help';
-      const { lines, anySet } = runFactLines(s.runFacts, this.deps.replyModel?.() ?? null, lang);
+      const { lines, anySet } = runFactLines(this.runFactsNow(s, lang), this.deps.replyModel?.() ?? null, lang);
       if (anySet) await this.reply(msg, s, lang, 'runFacts', { facts: lines.join('\n') });
       else await this.reply(msg, s, lang, 'runFactsUnset', {});
       this.selfTopic.set(topicKey, now + SELF_TOPIC_MS);
@@ -5532,9 +5569,14 @@ export class InteractionEngine {
     const said = msg.quotedText ?? '';
     if (!msg.quotedFromBot || said === '') return false;
     return Object.keys(s.persona).some((lang) => {
-      const { lines, anySet } = runFactLines(s.runFacts, this.deps.replyModel?.() ?? null, lang);
+      const { lines, anySet } = runFactLines(this.runFactsNow(s, lang), this.deps.replyModel?.() ?? null, lang);
       return anySet ? lines.some((line) => said.includes(line.slice(0, 40))) : said.includes(this.persona(s, lang, 'runFactsUnset').slice(0, 40));
     });
+  }
+
+  /** Where she runs, as it is at this moment. */
+  private runFactsNow(s: InteractionSettings, lang: string): InteractionSettings['runFacts'] {
+    return this.deps.outside?.() ? withOutsideModel(s.runFacts, lang) : s.runFacts;
   }
 
   /** Whether the price service can say how well it knows a word (CCB-S6-024). */
@@ -6929,7 +6971,8 @@ export class InteractionEngine {
     // TEXT ONLY (CCB-S5-027, D-180). The document names stay in `knowledgeSources`, which
     // the application prints; they are deliberately not carried into anything the model is
     // shown. See `AiReplyRequest.knowledgePassages` for what that buys and what it costs.
-    let knowledgePassages: { text: string }[] = [];
+    let knowledgePassages: { text: string; mayLeave: boolean }[] = [];
+    let staysHere = false;
     // The document title behind each passage, in the ORDER the passages were handed over,
     // so the model's declaration can be mapped back through the same list it was shown
     // (CCB-S5-055, D-243). Index n here is index n in `referenceDocuments`.
@@ -6957,9 +7000,13 @@ export class InteractionEngine {
       // embedding call at all, which is the CCB-S5-037 saving.
       try {
         const found = await knowledge.query(this.deps.botProfileId, msg.text);
-        knowledgePassages = found.passages.map((p) => ({ text: p.text }));
-        knowledgeSources = found.sources;
-        passageTitles = found.passages.map((p) => p.title);
+        // While a model of somebody else words her answers, a document that stays here is not used at
+        // all: what an answer is made of can be read in the answer (CCB-S6-066, D-335).
+        const usable = this.deps.outside?.() ? found.passages.filter((p) => p.mayLeave) : found.passages;
+        staysHere = usable.length === 0 && found.passages.length > 0;
+        knowledgePassages = usable.map((p) => ({ text: p.text, mayLeave: p.mayLeave === true }));
+        knowledgeSources = usable.length === found.passages.length ? found.sources : [...new Set(usable.map((p) => p.title))];
+        passageTitles = usable.map((p) => p.title);
       } catch (error) {
         log.warn(
           `Interaction: the knowledge base could not be read (${
@@ -6982,6 +7029,11 @@ export class InteractionEngine {
       //
       // It also cannot contradict the attribution: the same emptiness that suppresses the
       // line here suppresses `knowledgeSources` under the answer.
+      if (staysHere && asked === null) {
+        await this.replyWithText(msg, s, lang, stillHere(lang), 'conversation');
+        this.noteConversation(msg, { at: this.now(), outcome: 'spoken', latencyMs: this.now() - startedAt });
+        return 'answered';
+      }
       if (knowledgePassages.length > 0 && this.lookupAnnouncementDue('knowledge')) {
         announcedLookup = await this.announceLookup(msg, s, lang, 'knowledge');
       }
@@ -7032,7 +7084,7 @@ export class InteractionEngine {
               lang: this.speaks(msg, s, lang),
               ...(truth !== null ? { truth, claimCameFrom: this.whereItCameFrom(msg, s) } : {}),
               ...this.aboutWhat(msg, s, truth, repliedTo?.answered),
-              herOpening: openingOf(history, msg.senderMemberId) ?? (repliedTo?.speaker === 'You' ? { said: repliedTo.text, to: repliedTo.answered } : null),
+              herOpening: openingOf(history, msg.senderMemberId) ?? (repliedTo?.speaker === 'You' ? { said: repliedTo.text, to: repliedTo.answered, at: repliedTo.at } : null),
               neverSpokenOf: neverSpokenOf(this.instructionOf(msg.text, s), history),
               askedForUnknownName: this.unknownNames.has(`${String(msg.groupId)}:${String(msg.itemId)}`),
               memberMessage: msg.text,

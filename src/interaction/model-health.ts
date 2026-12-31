@@ -23,7 +23,7 @@
 import { log } from '../log.js';
 
 /** Why there was no answer, in the few kinds an operator can act on. */
-export type ModelFailure = 'unreachable' | 'cannot-start' | 'not-installed' | 'timeout' | 'other';
+export type ModelFailure = 'unreachable' | 'cannot-start' | 'not-installed' | 'timeout' | 'key' | 'credit' | 'busy' | 'other';
 
 /** The same, in words for a page and for a message. */
 export const MODEL_FAILURE_WORDS: Record<ModelFailure, string> = {
@@ -31,8 +31,27 @@ export const MODEL_FAILURE_WORDS: Record<ModelFailure, string> = {
   'cannot-start': 'The model server answers, but it cannot start the model.',
   'not-installed': 'The model is not installed on the model server.',
   timeout: 'The model took too long to answer.',
+  key: 'The model server does not accept the key.',
+  credit: 'The credit at the provider is used up.',
+  busy: 'The provider refuses more requests at the moment.',
   other: 'The model server refused the request.',
 };
+
+/** The same for a model run by Anthropic (CCB-S6-066). */
+const AT_ANTHROPIC: Record<ModelFailure, string> = {
+  unreachable: 'Anthropic cannot be reached.',
+  'cannot-start': 'Anthropic answers with an error of its own.',
+  'not-installed': 'This model is not open to your account at Anthropic.',
+  timeout: 'Claude took too long to answer.',
+  key: 'Anthropic does not accept the key. It is wrong, switched off or has run out.',
+  credit: 'The credit at Anthropic is used up, or a limit you set there is reached.',
+  busy: 'Too many requests: Anthropic takes no more at the moment.',
+  other: 'Anthropic refused the request.',
+};
+
+/** Why this one gave no answer. `part` is the name of the model. */
+export const failureWords = (part: string, reason: ModelFailure): string =>
+  (part.startsWith('claude-') ? AT_ANTHROPIC : MODEL_FAILURE_WORDS)[reason];
 
 /** No answer from a model. `message` is for the log and may name an address. */
 export class ModelSilentError extends Error {

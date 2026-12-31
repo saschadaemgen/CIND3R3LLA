@@ -157,6 +157,8 @@ interface Came { gone?: boolean; nothing?: boolean; sent?: string[]; bad?: strin
 const LAST = /delete|remove|clear|leave|logout|sign out|forget|sweep|reset|withdraw|others|"no"|refuse|reject|undo|lift/i;
 /** What is right to be refused with made-up words, and why. */
 const MAY_REFUSE: [RegExp, string][] = [
+  [/ai\/claude\/key .*does not look like a key/, 'a key has a form of its own'],
+  [/ai\/thinker .*Still missing/, 'Claude needs a key, a test and a budget first'],
   // Said by a save as well since the answer to one says what became of it (CCB-S6-059).
   [/A rhythm needs a room to play into/, 'a rhythm alone, without the room'],
   [/The page policy has to be one line/, 'a second line put into the page policy'],

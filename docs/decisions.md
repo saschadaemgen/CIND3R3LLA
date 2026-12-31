@@ -18,10 +18,14 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 332 decisions</strong> — newest first. Highest allocated: <strong>D-333</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 336 decisions</strong> — newest first. Highest allocated: <strong>D-337</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-337 | Members are told before the first answer, and a secure installation has no way outside | IMPLEMENTED |
+| D-336 | A budget of our own, held before the call and corrected after it | IMPLEMENTED |
+| D-335 | Only what is said to her leaves, without a name, and one function builds it | IMPLEMENTED |
+| D-334 | Claude can think for her: outside models are possible, off without a key | IMPLEMENTED |
 | D-333 | A model that does not fit on the card is said, and nothing is changed by itself | IMPLEMENTED |
 | D-332 | No government's word for the truth, and no advice that hurts somebody | IMPLEMENTED |
 | D-331 | The chat is given as a chat where the model answers better to it | IMPLEMENTED |
@@ -360,6 +364,61 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-337 - Members are told before the first answer, and a secure installation has no way outside
+
+**Status: IMPLEMENTED** (CCB-S6-066, migration 111).
+
+- **Before the first answer in a group one message says it** (`claude/words.ts`): from now on Claude, a model of Anthropic, words her answers; what is said to her goes there without the name; everything
+  else in the group does not; the privacy page; whoever does not want that does not speak to her. It cannot be sent: nothing of that group is sent. Switched off and on again, it is said again.
+- **What was said before that moment is not sent**, not as history and not as a message replied to.
+- **The truth on request**: which model, where it runs and what happens to somebody's data name Anthropic while it is so. No line under an answer.
+- **The switch asks once** whether the privacy page names Anthropic, and refuses without its address, a test that went well and a budget.
+- **`SECURE_INSTALLATION=true`** in the environment: no field, no switch, no request, whatever stands in the database. Without it and without a key an installation is as closed as before.
+
+---
+
+### D-336 - A budget of our own, held before the call and corrected after it
+
+**Status: IMPLEMENTED** (CCB-S6-066, migration 111). The limit of a provider may act late, and one person can ask all day.
+
+- **The highest possible cost is written down before a call**, without a tokenizer: half the bytes of our own instructions, all bytes of everything else, and the whole room for the answer. All calls
+  pass this place one after the other, so twenty at once cannot each see the same room. A process that dies has counted too much and never too little.
+- **A limit for a day and one for a month are required** before Claude can be switched on (suggested 10 and 180 US dollars), and at most 30 answers an hour for one member. At 80 per cent
+  a line under Needs you, at 100 per cent the fixed rules, and whoever wants to talk is told to try again later.
+- **From 80 per cent of the month on Opus 5.6 writes in the place of Fable 5.2**, by itself.
+- What is kept is a sum for each day, model and kind of call. No text, no member, no group.
+
+---
+
+### D-335 - Only what is said to her leaves, without a name, and one function builds it
+
+**Status: IMPLEMENTED** (CCB-S6-066). The list of what goes and what never goes is in `docs/security.md`.
+
+- **Whose message is answered is carried beside the calls** (`said-to-her.ts`), opened by the engine for a message with her name in it or a reply to her, and for nothing else. No such message: no request.
+  The other way round, a list of calls that must not go, would let through the one somebody adds later.
+- **Names are taken out of the finished text**, last of all, and put back into the answer. "member A" and not a made-up name, because a made-up one could be somebody's.
+- **A document stays here until somebody lets it go**, every old one and every new one: they were given to her when nothing left. If only such documents know the answer she says that she cannot look it up here.
+- **Her laws and the operator's own texts are exempt**, because they are the same for everybody and the prompt cache lives in them.
+- **A text the application wrote is not reworded outside.** It can say what somebody agreed to, and it stands well as it is.
+
+---
+
+### D-334 - Claude can think for her: outside models are possible, off without a key
+
+**Status: IMPLEMENTED** (CCB-S6-066, migration 111). The operator's graphics card died on 2026-12-31 and with it the only model she had. He decided to connect her to Claude, with his own account.
+This changes what D-113 and D-111 clause 12 said about public models: the check on the local address stays as it is, and beside it there is one way out, off by default.
+
+- **A seam and no second engine**: who writes and who sorts are two small interfaces, and every gate that judges an answer stands above them.
+- **The Messages API with plain `fetch`**, no package, one fixed address, no redirect, a deadline, a limit on the size. Not the OpenAI-style layer.
+- **Fable 5.2 writes** (the operator's choice) and Haiku 5.5 sorts, only where the fixed rules are not sure. All four models can be chosen, each with its price for 1000 answers.
+- **How long it thinks is a rule anybody can read** (`claude/effort.ts`): quick for small talk, the chosen length for a question with something to work out.
+- **Claude, then the fixed rules.** The local model is not asked in between, and Claude never stands in for a local model that fails.
+- **Without probabilities of the words**, which Claude does not give, it says itself whether it would bet on a fact ("sure"), and the note about an unchecked memory hangs on that.
+- **A declined answer is not passed on to a third model.** The API can do that by itself; it would be a model nobody chose, outside of the budget and of what members were told.
+- **Not proven:** how her answers are with it. The 40 conversations wait for a key (order of work, step 3). Whether the chat as turns or as a list is better for it is open too; it gets the list until then.
+
 ---
 
 ### D-333 - A model that does not fit on the card is said, and nothing is changed by itself

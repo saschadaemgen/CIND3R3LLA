@@ -20,8 +20,11 @@ import {
   type OllamaResolveSuccess,
   type OllamaResolverObserver,
 } from './ollama-resolver.js';
-import { generateOllamaReply, type AiReplyRequest } from './ollama-reply.js';
-import { askForOneWord, ModelSilentError, type ModelFailure } from './model-health.js';
+import { createModelResolver } from './ollama-resolver.js';
+import { generateOllamaReply, generateReply, type AiReplyRequest } from './ollama-reply.js';
+import { askForOneWord, ModelSilentError, type ChosenModels, type ModelFailure } from './model-health.js';
+import { claudeName } from './claude/catalog.js';
+import { NotAskedError, type ClaudeSnapshot, type ClaudeThinker } from './claude/service.js';
 import { activeResolverName, resetIntentResolver, setIntentResolver } from './resolver.js';
 
 const RUNTIME_KEY = 'local-ai-runtime';
@@ -144,7 +147,15 @@ export interface AiModelRoutingSnapshot {
   replyModel: string;
 }
 
+/** Who thinks for her (CCB-S6-066): her fixed rules, the model of the operator's own, or Claude. */
+export type Thinker = 'rules' | 'local' | 'claude';
+
 export interface AiRuntimeSnapshot {
+  thinker: Thinker;
+  /** The models that are asked right now, whoever runs them. For what watches whether they answer. */
+  inUse: ChosenModels;
+  /** Null where this process was started without it (the checks of the local model). */
+  claude: ClaudeSnapshot | null;
   available: boolean;
   requestedEnabled: boolean;
   enabled: boolean;
@@ -163,6 +174,7 @@ export interface AiRuntimeSnapshot {
 export interface AiRuntimeDeps {
   fetchImpl?: FetchLike;
   now?: () => Date;
+  claude?: ClaudeThinker;
 }
 
 interface MutableIntentMetrics {
@@ -293,6 +305,9 @@ const SILENT_CATEGORY: Record<ModelFailure, string> = {
   'cannot-start': 'http-error',
   'not-installed': 'unavailable',
   timeout: 'timeout',
+  key: 'key-refused',
+  credit: 'no-credit',
+  busy: 'too-many-requests',
   other: 'http-error',
 };
 
@@ -300,6 +315,7 @@ const SILENT_CATEGORY: Record<ModelFailure, string> = {
 const ONE_WORD_MS = 120_000;
 
 function safeErrorCategory(error: unknown): string {
+  if (error instanceof NotAskedError) return error.why === 'day' || error.why === 'month' ? 'budget-used' : error.why === 'hour' ? 'member-limit' : 'not-sent';
   if (error instanceof ModelSilentError) return SILENT_CATEGORY[error.reason];
   const message = errorMessage(error).toLowerCase();
 
@@ -350,6 +366,7 @@ export class AiRuntimeService implements OllamaResolverObserver {
   private routingState: StoredRoutingSettings;
   private readonly fetchImpl: FetchLike;
   private readonly now: () => Date;
+  private readonly claude: ClaudeThinker | null;
   private intentMetricsState: MutableIntentMetrics = emptyIntentMetrics();
   private replyMetricsState: MutableReplyMetrics = emptyReplyMetrics();
   private activityState: AiActivityEvent[] = [];
@@ -381,6 +398,19 @@ export class AiRuntimeService implements OllamaResolverObserver {
     this.routingState = routing;
     this.fetchImpl = deps.fetchImpl ?? fetch;
     this.now = deps.now ?? (() => new Date());
+    this.claude = deps.claude ?? null;
+  }
+
+  thinker(): Thinker {
+    return this.claude?.active() === true ? 'claude' : this.isEnabled() ? 'local' : 'rules';
+  }
+
+  /** The model that writes, by the name its health is kept under. */
+  private writes(): string {
+    return this.claude?.active() === true ? this.claude.chosen().replyModel : this.routingState.replyModel;
+  }
+  private sorts(): string {
+    return this.claude?.active() === true ? this.claude.chosen().intentModel : this.routingState.intentModel;
   }
 
   static async load(
@@ -423,7 +453,7 @@ export class AiRuntimeService implements OllamaResolverObserver {
       at,
       role: 'intent',
       outcome: 'success',
-      model: this.routingState.intentModel,
+      model: this.sorts(),
       operation: 'classify',
       latencyMs: event.latencyMs,
       detail: guarded ? 'deterministic guard override' : 'classification accepted',
@@ -446,7 +476,7 @@ export class AiRuntimeService implements OllamaResolverObserver {
       at,
       role: 'intent',
       outcome: 'fallback',
-      model: this.routingState.intentModel,
+      model: this.sorts(),
       operation: 'classify',
       latencyMs: event.latencyMs,
       detail: event.silent ? SILENT_CATEGORY[event.silent] : safeErrorCategory(event.error),
@@ -454,19 +484,26 @@ export class AiRuntimeService implements OllamaResolverObserver {
   }
 
   async personalize(request: AiReplyRequest): Promise<string | null> {
-    if (!this.isEnabled()) {
+    const by = this.thinker();
+    if (by === 'rules') {
       request.onModelOff?.();
       return null;
     }
+    // A text the application has written is not reworded outside: it can say what somebody agreed to,
+    // and it stands well as it is. Neither is a word paid for that only says "one moment".
+    if (by === 'claude' && request.mode !== 'conversation' && request.mode !== 'retort') return null;
 
     const started = performance.now();
     const metrics = this.replyMetricsState;
     const operation = request.kind.slice(0, 80);
-    const model = this.routingState.replyModel;
+    const model = this.writes();
     metrics.requests++;
 
     try {
-      const reply = await generateOllamaReply(this.configForModel(model), request, this.fetchImpl);
+      const reply =
+        by === 'claude' && this.claude
+          ? await generateReply(await this.claude.writer(request), request)
+          : await generateOllamaReply(this.configForModel(model), request, this.fetchImpl);
       const latencyMs = Math.round((performance.now() - started) * 10) / 10;
       const at = this.now().toISOString();
 
@@ -497,14 +534,14 @@ export class AiRuntimeService implements OllamaResolverObserver {
       // The member's message, the deterministic draft and the model's output are all
       // deliberately absent: this says THAT the model worded a reply and how long it
       // took, never what anybody said.
-      log.info('Local AI worded a reply', { kind: operation, mode: request.mode, model, latencyMs });
+      log.info(by === 'claude' ? 'Claude worded a reply' : 'Local AI worded a reply', { kind: operation, mode: request.mode, model, latencyMs });
 
       return reply;
     } catch (error) {
       const latencyMs = Math.round((performance.now() - started) * 10) / 10;
       const at = this.now().toISOString();
       const category = safeErrorCategory(error);
-      if (error instanceof ModelSilentError) request.onModelSilent?.();
+      if (error instanceof ModelSilentError || (error instanceof NotAskedError && error.later)) request.onModelSilent?.();
 
       metrics.failures++;
       metrics.fallbacks++;
@@ -526,7 +563,7 @@ export class AiRuntimeService implements OllamaResolverObserver {
       });
 
       log.warn(
-        `Local AI reply wording failed; using the deterministic fallback (${errorMessage(error)}).`,
+        `${by === 'claude' ? 'Claude' : 'Local AI'} reply wording failed; using the deterministic fallback (${errorMessage(error)}).`,
       );
       return null;
     }
@@ -540,7 +577,11 @@ export class AiRuntimeService implements OllamaResolverObserver {
     const failures = intent.failures + reply.failures;
     const fallbacks = intent.fallbacks + reply.fallbacks;
 
+    const by = this.thinker();
     return {
+      thinker: by,
+      inUse: { enabled: by !== 'rules', routing: { intentModel: this.sorts(), replyModel: this.writes() } },
+      claude: this.claude?.snapshot() ?? null,
       available: this.config.enabled,
       requestedEnabled: this.requestedEnabled,
       enabled: this.isEnabled(),
@@ -570,11 +611,11 @@ export class AiRuntimeService implements OllamaResolverObserver {
         },
         intent: {
           ...intent,
-          model: this.routingState.intentModel,
+          model: this.sorts(),
         },
         reply: {
           ...reply,
-          model: this.routingState.replyModel,
+          model: this.writes(),
         },
         recent: this.activityState.map((event) => ({ ...event })),
       },
@@ -876,6 +917,28 @@ export class AiRuntimeService implements OllamaResolverObserver {
     return this.snapshot();
   }
 
+  /**
+   * Somebody else thinks for her from the next message on. The one before keeps on until the new one is
+   * ready, so a choice that is refused changes nothing.
+   */
+  async setThinker(to: Thinker, actor: string, o: { privacyNamed: boolean; hasPrivacyPage: boolean } = { privacyNamed: false, hasPrivacyPage: false }): Promise<AiRuntimeSnapshot> {
+    if (to === 'claude') {
+      if (!this.claude) throw new Error('Claude is not part of this process.');
+      await this.claude.switchOn(o, actor);
+    } else {
+      // Claude is switched off for the fixed rules: where the local model was not chosen, that is all.
+      if (to === 'local' || this.requestedEnabled || this.claude?.active() !== true) await this.setEnabled(to === 'local', actor);
+      await this.claude?.switchOff(actor);
+    }
+    this.applyResolver();
+    return this.snapshot();
+  }
+
+  /** After the key, the models or the budget were changed. */
+  claudeChanged(): void {
+    this.applyResolver();
+  }
+
   async resetTelemetry(actor: string): Promise<AiRuntimeSnapshot> {
     await writeAudit(this.db, actor, 'local-ai.telemetry.reset', 'local-ai', {
       previousIntentRequests: this.intentMetricsState.requests,
@@ -952,6 +1015,11 @@ export class AiRuntimeService implements OllamaResolverObserver {
   }
 
   private applyResolver(): void {
+    if (this.claude?.active() === true) {
+      setIntentResolver(createModelResolver(this.claude.sorter(), { observer: this }));
+      log.info('Claude thinks for her: it is asked where the fixed rules are not sure.');
+      return;
+    }
     if (this.isEnabled()) {
       setIntentResolver(
         createOllamaIntentResolver(this.configForModel(this.routingState.intentModel), {
@@ -1000,6 +1068,9 @@ function unavailableSnapshot(): AiRuntimeSnapshot {
   };
 
   return {
+    thinker: 'rules',
+    inUse: { enabled: false, routing: { intentModel: '', replyModel: '' } },
+    claude: null,
     available: false,
     requestedEnabled: false,
     enabled: false,
@@ -1098,7 +1169,21 @@ export async function setAiRuntimeEnabled(
  * rather than naming one she may not be running.
  */
 export function currentReplyModel(): string | null {
-  return activeRuntime?.snapshot().routing.replyModel ?? null;
+  const now = activeRuntime?.snapshot();
+  if (!now) return null;
+  return now.thinker === 'claude' && now.claude ? `${claudeName(now.claude.writes)}, a model of Anthropic` : now.routing.replyModel;
+}
+
+/** Whether her answers are worded by a model somebody else runs (CCB-S6-066). */
+export const thinksOutside = (): boolean => activeRuntime?.thinker() === 'claude';
+
+export async function setThinker(to: Thinker, actor: string, o?: { privacyNamed: boolean; hasPrivacyPage: boolean }): Promise<AiRuntimeSnapshot> {
+  if (!activeRuntime) throw new Error('The runtime of the models is not initialized.');
+  return activeRuntime.setThinker(to, actor, o);
+}
+
+export function claudeChanged(): void {
+  activeRuntime?.claudeChanged();
 }
 export async function personalizeAiReply(request: AiReplyRequest): Promise<string | null> {
   if (!activeRuntime) {

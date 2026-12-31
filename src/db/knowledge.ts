@@ -28,6 +28,8 @@ export interface KbDocument {
   weight: number;
   /** The ingest settings the stored chunks were cut under. NULL predates the column. */
   ingestSignature: string | null;
+  /** Never given to a model run by somebody else (CCB-S6-066). */
+  localOnly: boolean;
 }
 
 /**
@@ -58,6 +60,7 @@ interface DocRow {
   created_at: Date | string;
   weight: number;
   ingest_signature: string | null;
+  local_only: boolean;
 }
 
 const toDoc = (r: DocRow): KbDocument => ({
@@ -73,12 +76,13 @@ const toDoc = (r: DocRow): KbDocument => ({
   ingestedAt: iso(r.ingested_at),
   createdAt: iso(r.created_at) ?? '',
   weight: Number(r.weight),
+  localOnly: r.local_only,
   ingestSignature: r.ingest_signature,
 });
 
 const DOC_COLUMNS = `id, title, source_name, content_type, byte_size, checksum, state,
                      chunk_count, ingest_error, ingested_at, created_at, weight,
-                     ingest_signature`;
+                     ingest_signature, local_only`;
 
 /** Every document, newest first. The console's list. */
 export async function listDocuments(db: Queryable): Promise<KbDocument[]> {
@@ -292,6 +296,68 @@ interface CandidateRow {
   vector_score: number | null;
   vector_rank: number | null;
   document_weight: number | null;
+  local_only: boolean;
+}
+
+function toCandidate(r: CandidateRow): Candidate {
+  return {
+    chunkId: Number(r.chunk_id),
+    documentId: Number(r.document_id),
+    documentTitle: r.title,
+    ord: Number(r.ord),
+    body: r.body,
+    contextPrefix: r.context_prefix,
+    keywordScore: Number(r.keyword_score ?? 0),
+    vectorScore: Number(r.vector_score ?? -1),
+    keywordRank: r.keyword_rank === null ? null : Number(r.keyword_rank),
+    vectorRank: r.vector_rank === null ? null : Number(r.vector_rank),
+    // The operator's per-document thumb (CCB-S5-023). Neutral at 1; it multiplies the
+    // FUSED score, so it reorders and can never lift a chunk over the relevance floor.
+    documentWeight: Number(r.document_weight ?? 1),
+    localOnly: r.local_only,
+  };
+}
+
+/** Whether passages of this document may be given to a model run by somebody else (CCB-S6-066). */
+export async function setDocumentLocalOnly(db: Queryable, id: number, localOnly: boolean): Promise<boolean> {
+  const { rowCount } = await db.query('UPDATE cinderella_kb_documents SET local_only = $2, updated_at = now() WHERE id = $1', [id, localOnly]);
+  return (rowCount ?? 0) > 0;
+}
+
+export async function setAllDocumentsLocalOnly(db: Queryable, localOnly: boolean): Promise<number> {
+  const { rowCount } = await db.query('UPDATE cinderella_kb_documents SET local_only = $1, updated_at = now() WHERE local_only <> $1', [localOnly]);
+  return rowCount ?? 0;
+}
+
+/**
+ * The search without the small model: by words alone (CCB-S6-066).
+ *
+ * It stands in while that model does not answer. A passage counts when it holds most of what the
+ * question names, and at least two words of it: one word in common is a coincidence.
+ */
+export async function searchChunksByWords(db: Queryable, botProfileId: number, query: string, limit: number): Promise<Candidate[]> {
+  const { rows } = await db.query<CandidateRow>(
+    `WITH q AS (SELECT ARRAY(SELECT w FROM unnest(tsvector_to_array(to_tsvector('english', $2))) w
+                          -- The little words of a German question are no words of it either.
+                          WHERE to_tsvector('german', w) <> '') AS words),
+     hit AS (
+       SELECT c.id, c.document_id, c.ord, c.body, c.context_prefix, d.title, d.weight, d.local_only,
+              cardinality(q.words) AS asked,
+              (SELECT count(*) FROM unnest(q.words) w WHERE w = ANY (tsvector_to_array(c.tsv))) AS held,
+              ts_rank(c.tsv, to_tsquery('english', array_to_string(ARRAY(SELECT quote_literal(w) FROM unnest(q.words) w), ' | '))) AS score
+         FROM q, cinderella_kb_chunks c
+         JOIN cinderella_kb_documents d ON d.id = c.document_id AND d.state = 'ready'
+         JOIN cinderella_kb_document_bots g ON g.document_id = d.id AND g.bot_profile_id = $1 AND g.enabled
+        WHERE cardinality(q.words) >= 2
+     )
+     SELECT id AS chunk_id, document_id, title, ord, body, context_prefix, score AS keyword_score,
+            row_number() OVER (ORDER BY held DESC, score DESC, id) AS keyword_rank,
+            NULL::float AS vector_score, NULL::bigint AS vector_rank, weight AS document_weight, local_only
+       FROM hit WHERE held >= 2 AND held >= 0.6 * asked
+      ORDER BY held DESC, score DESC, id LIMIT $3`,
+    [botProfileId, query, limit],
+  );
+  return rows.map(toCandidate);
 }
 
 /**
@@ -324,7 +390,7 @@ export async function searchChunks(
   const { rows } = await db.query<CandidateRow>(
     `WITH scoped AS (
        SELECT c.id, c.document_id, c.ord, c.body, c.context_prefix, c.embedding, c.tsv,
-              d.title, d.weight
+              d.title, d.weight, d.local_only
          FROM cinderella_kb_chunks c
          JOIN cinderella_kb_documents d
            ON d.id = c.document_id AND d.state = 'ready'
@@ -362,7 +428,8 @@ export async function searchChunks(
             -- Computed for EVERY candidate, not only the ones the vector search returned.
             1 - (s.embedding <=> $3::vector)       AS vector_score,
             vec.rank                               AS vector_rank,
-            s.weight                               AS document_weight
+            s.weight                               AS document_weight,
+            s.local_only                           AS local_only
        FROM scoped s
        LEFT JOIN kw  ON kw.id  = s.id
        LEFT JOIN vec ON vec.id = s.id
@@ -370,21 +437,7 @@ export async function searchChunks(
     [botProfileId, query, vec, candidatesPerSearch],
   );
 
-  return rows.map((r) => ({
-    chunkId: Number(r.chunk_id),
-    documentId: Number(r.document_id),
-    documentTitle: r.title,
-    ord: Number(r.ord),
-    body: r.body,
-    contextPrefix: r.context_prefix,
-    keywordScore: Number(r.keyword_score ?? 0),
-    vectorScore: Number(r.vector_score ?? -1),
-    keywordRank: r.keyword_rank === null ? null : Number(r.keyword_rank),
-    vectorRank: r.vector_rank === null ? null : Number(r.vector_rank),
-    // The operator's per-document thumb (CCB-S5-023). Neutral at 1; it multiplies the
-    // FUSED score, so it reorders and can never lift a chunk over the relevance floor.
-    documentWeight: Number(r.document_weight ?? 1),
-  }));
+  return rows.map(toCandidate);
 }
 
 /** How many documents this bot has been given, and how many chunks they hold. */

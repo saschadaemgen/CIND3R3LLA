@@ -16,6 +16,8 @@
 import {
   loadAdminConfig,
   loadConfig,
+  embeddingConfig,
+  isSecureInstallation,
   loadLocalAiConfig,
   redactConfig,
   redactLocalAiConfig,
@@ -92,6 +94,9 @@ import { enqueueJob } from './queue/store.js';
 import { registerCapture } from './capture/handler.js';
 import { ApprovalChat } from './consent/approval-chat.js';
 import { NOTIFY_SETTING, runNotices, writeToOperator, type NoticeChannel } from './consent/approval-notices.js';
+import { isClaudeModel } from './interaction/claude/catalog.js';
+import { outsideModelFor } from './interaction/claude/groups.js';
+import { ClaudeThinker, setClaude } from './interaction/claude/service.js';
 import { OUTAGE_SETTING, readTold, startModelWatch } from './interaction/model-watch.js';
 import { makeApprovalTransport } from './bot/approval-port.js';
 import { parseDirectText } from './bot/parse.js';
@@ -120,6 +125,7 @@ import {
   aiRuntimeSnapshot,
   AiRuntimeService,
   currentReplyModel,
+  thinksOutside,
   personalizeAiReply,
 } from './interaction/ai-runtime.js';
 import { activeResolverName } from './interaction/resolver.js';
@@ -685,6 +691,12 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     },
   });
 
+  const outsideModel = outsideModelFor(getPool(), botProfileId, {
+    members: async (groupId) =>
+      (await deps.host.runtime.listMembers(bot.simplexUserId, groupId)).flatMap((m) =>
+        [m.memberProfile.displayName, m.localDisplayName, m.memberProfile.fullName].filter((n) => n !== ''),
+      ),
+  });
   const engine = new InteractionEngine({
     db: getPool(),
     // Whose engine this is (CCB-S5-001). Everything per bot below reads it, and the
@@ -711,6 +723,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     // The model that is actually running (CCB-S4-042). A given fact like the clock, so
     // she stops naming the one her history was written against.
     replyModel: currentReplyModel,
+    outside: () => (thinksOutside() ? outsideModel : null),
     // THIS bot's two ladders (CCB-S4-032). Verbal escalation is live; enforcement
     // computes and records only. The engine has no capability to act on a computed
     // sanction: `send` is its one outbound, which is the no-act guarantee in structural
@@ -1063,7 +1076,7 @@ async function startCaptureWorker(
       // the ingest job's two-minute ceiling would be a bot that stopped talking. Measured
       // cost is ~120 ms warm and ~800 ms cold for a batch this size.
       // Since CCB-S6-057 the service names the limit of each try itself.
-      embed: new Embedder({ config: loadLocalAiConfig() }),
+      embed: new Embedder({ config: embeddingConfig() }),
     });
     // ── WHAT SHE WAS GIVEN TO READ (CCB-S5-022, D-176) ────────────────────
     //
@@ -1077,7 +1090,7 @@ async function startCaptureWorker(
     const knowledge = new KnowledgeService({
       db: getPool(),
       // A question has a member waiting behind it; a document that is read in does not.
-      embedder: new Embedder({ config: loadLocalAiConfig(), questionTimeoutMs: 9_000 }),
+      embedder: new Embedder({ config: embeddingConfig(), questionTimeoutMs: 9_000 }),
       settings: () => plugins.getKnowledge(),
       // A REAL transaction on a dedicated client. `db` above is the pool, where BEGIN and
       // COMMIT issued as separate queries land on different connections and protect nothing.
@@ -1501,10 +1514,11 @@ function startApprovalNotices(interaction: InteractionService): void {
 }
 
 /** Asks a model again that did not answer, and tells the operator (CCB-S6-057). */
-async function watchTheModel(localAi: LocalAiConfig, plugins: PluginService): Promise<void> {
-  const embedder = new Embedder({ config: localAi });
+async function watchTheModel(localAi: LocalAiConfig, plugins: PluginService, claude: ClaudeThinker): Promise<void> {
+  const embedder = new Embedder({ config: embeddingConfig() });
   await startModelWatch({
-    chosen: () => aiRuntimeSnapshot(),
+    chosen: () => ({ ...aiRuntimeSnapshot().inUse, baseUrl: localAi.baseUrl }),
+    outside: (model) => (isClaudeModel(model) && claude.active() ? () => claude.oneWord(model) : null),
     small: {
       used: () =>
         [...noticeChannels.keys()].some(
@@ -1717,7 +1731,10 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
   startStillRenewal(getPool(), cfg.mediaRoot);
   const interaction = await InteractionService.load(getPool());
   const plugins = await PluginService.load(getPool());
-  await AiRuntimeService.load(getPool(), localAi);
+  // Claude, where the operator connected her to it (CCB-S6-066). In a secure installation there is no way to it.
+  const claude = await ClaudeThinker.load(getPool(), { secure: isSecureInstallation() });
+  setClaude(claude);
+  await AiRuntimeService.load(getPool(), localAi, { claude });
   // The personality dials (CCB-S4-029). Loaded before the console starts, because the
   // console's Personality page invalidates this cache on every save and a save that
   // arrived before the first load would invalidate nothing.
@@ -1823,7 +1840,7 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
     log.error(`Retention sweeper failed to start: ${message}`);
   }
   try {
-    await watchTheModel(localAi, plugins);
+    await watchTheModel(localAi, plugins, claude);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     status.error(`The watch over her language model failed to start: ${message}`);

@@ -73,6 +73,15 @@ import {
   singleConnectionTransaction,
 } from '../../src/knowledge/service.js';
 import { Embedder, EMBEDDING_DIMENSIONS } from '../../src/knowledge/embed.js';
+import { AiRuntimeService } from '../../src/interaction/ai-runtime.js';
+import { ClaudeThinker, setClaude } from '../../src/interaction/claude/service.js';
+
+/** Nobody is asked. */
+const madeUpClaude = (): Promise<Response> =>
+  Promise.resolve(
+    new Response(JSON.stringify({ content: [{ type: 'text', text: 'The connection works.' }], stop_reason: 'end_turn', usage: { input_tokens: 20, output_tokens: 40 } }), { status: 200 }),
+  );
+
 import { setGrant, upsertDocument } from '../../src/db/knowledge.js';
 import { SecurityService } from '../../src/security/settings.js';
 import { startQueue } from '../../src/queue/index.js';
@@ -714,6 +723,12 @@ export async function buildPreviewApp(PORT: number, quiet = false): Promise<Prev
     transaction: singleConnectionTransaction(db),
   });
   setKnowledgeService(knowledge);
+  // Claude as in a new installation: no key, and nothing it could reach. What it would be asked is
+  // answered here, so that the button for the test can be pressed (CCB-S6-066).
+  process.env['SESSION_SECRET'] ??= 'a-secret-for-the-preview-and-for-nothing-else-0123';
+  const claude = await ClaudeThinker.load(db, { secure: false, fetchImpl: madeUpClaude });
+  setClaude(claude);
+  await AiRuntimeService.load(db, { enabled: false, baseUrl: 'http://127.0.0.1:11434', model: 'qwen3:14b', timeoutMs: 1000 }, { claude, fetchImpl: () => Promise.reject(new Error('no model server in the preview')) });
   const KB_DOCS: [string, string][] = [
     [
       'The Active User Scheduler',

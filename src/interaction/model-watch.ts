@@ -24,6 +24,7 @@ import { lookAtTheCard } from './card-room.js';
 import {
   askForOneWord,
   GaveWayError,
+  failureWords,
   MODEL_FAILURE_WORDS,
   modelHealth,
   SMALL_MODEL,
@@ -53,6 +54,8 @@ export interface ToldOutage {
 
 export interface ModelWatchDeps {
   chosen: () => ChosenModels & { baseUrl: string };
+  /** Asks a model run by somebody else for one word. Null for one of our own server. */
+  outside?: (model: string) => (() => Promise<void>) | null;
   small: {
     /** Does anything she does need it? Otherwise it may not even be installed. */
     used: () => boolean;
@@ -87,9 +90,9 @@ export function lasted(ms: number): string {
   return [hours > 0 ? say(hours, 'hour') : '', rest > 0 || hours === 0 ? say(rest, 'minute') : ''].filter(Boolean).join(' ');
 }
 
-export function awayWords(ms: number, reason: ModelFailure): string {
+export function awayWords(ms: number, reason: ModelFailure, part = ''): string {
   return (
-    `Her language model has not answered for ${lasted(ms)}. ${MODEL_FAILURE_WORDS[reason]} ` +
+    `Her language model has not answered for ${lasted(ms)}. ${failureWords(part, reason)} ` +
     'Whoever asks her something is told to try again later. The panel says more under Engine, Telemetry.'
   );
 }
@@ -134,7 +137,7 @@ export class ModelWatch {
       await this.write(chosen);
       if (chosen.enabled && this.health.quiet()) await this.ask(chosen);
       // No question to a model: what the server has loaded, after a call of hers (CCB-S6-052).
-      if (chosen.enabled) {
+      if (chosen.enabled && !this.deps.outside?.(chosen.routing.replyModel)) {
         const last = [chosen.routing.replyModel, chosen.routing.intentModel].map((m) => this.health.answeredAt(m) ?? 0);
         await lookAtTheCard({ baseUrl: chosen.baseUrl, answeredAt: Math.max(...last) || null, now: this.health.now(), fetchImpl: this.deps.fetchImpl ?? fetch });
       }
@@ -149,7 +152,8 @@ export class ModelWatch {
   private async ask(chosen: ChosenModels & { baseUrl: string }): Promise<void> {
     for (const model of new Set([chosen.routing.replyModel, chosen.routing.intentModel])) {
       if (!this.due(model)) continue;
-      await this.once(model, () =>
+      const elsewhere = this.deps.outside?.(model) ?? null;
+      await this.once(model, elsewhere ?? (() =>
         askForOneWord({
           baseUrl: chosen.baseUrl,
           model,
@@ -157,7 +161,7 @@ export class ModelWatch {
           fetchImpl: this.deps.fetchImpl ?? fetch,
           how: 'own',
           health: this.health,
-        }),
+        })),
       );
       return;
     }
@@ -209,7 +213,7 @@ export class ModelWatch {
     const outage = this.health.away(chosen);
     if (!this.told) {
       if (!outage || now - outage.since < TELL_AFTER_MS || now < this.tellAt) return;
-      if (!(await this.tell(awayWords(now - outage.since, outage.reason), now))) return;
+      if (!(await this.tell(awayWords(now - outage.since, outage.reason, outage.part), now))) return;
       await this.keep({ model: outage.part, since: outage.since, reason: outage.reason });
       return;
     }

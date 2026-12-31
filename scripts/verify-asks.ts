@@ -133,7 +133,7 @@ async function main(): Promise<void> {
   const inSource = new Set(files('src/web/views').flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/yes:[^\n]*?'(Yes, [^']+)'(?:[^\n]*?'(Yes, [^']+)')?/g)].flatMap((m) => [m[1], m[2]].filter((x): x is string => x !== undefined))));
   const unseen = [...inSource].filter((y) => !unique.some((a) => a.yes === y));
   // These need what a preview has not: a model in use, a running core, a mute, an app that is set up.
-  const elsewhere = ['Yes, switch to fixed rules', 'Yes, delete them', 'Yes, lift it', 'Yes, apply it', 'Yes, set it up again', 'Yes, switch it off', 'Yes, remove it'];
+  const elsewhere = ['Yes, switch to fixed rules', 'Yes, fixed rules', 'Yes, delete them', 'Yes, lift it', 'Yes, apply it', 'Yes, set it up again', 'Yes, switch it off', 'Yes, remove it'];
   check('every place written in the source is on a page here, or named as one that needs more', unseen.every((y) => elsewhere.includes(y)), unseen.join('; '));
   console.log(`      only in the source: ${unseen.join('; ') || 'none'}`);
 

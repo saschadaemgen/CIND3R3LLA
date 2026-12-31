@@ -26,7 +26,7 @@ import {
   refreshAiModelCatalog,
   resetAiOperationsTelemetry,
   setAiModelRouting,
-  setAiRuntimeEnabled,
+  setThinker,
   testAiRuntimeConnection,
   type AiActivityEvent,
   type AiModelInfo,
@@ -55,7 +55,11 @@ import {
 import { isPrivateAiHost } from '../../config.js';
 import { replyTokenCap } from '../../interaction/ollama-reply.js';
 import { replyCharBudget } from '../../interaction/personality.js';
-import { MODEL_FAILURE_WORDS, modelHealth, SMALL_MODEL } from '../../interaction/model-health.js';
+import { failureWords, modelHealth, SMALL_MODEL } from '../../interaction/model-health.js';
+import { listDocuments } from '../../db/knowledge.js';
+import { legalAddress } from '../../interaction/legal-pages.js';
+import { theClaude } from '../../interaction/claude/service.js';
+import { CLAUDE_DONE, claudeSections, registerClaude } from './claude.js';
 import { EMBEDDING_MODEL } from '../../knowledge/embed.js';
 import { modelQueue, type BotModelStats, type ModelQueueSnapshot } from '../../interaction/model-queue.js';
 import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
@@ -239,12 +243,16 @@ interface AiPageQuery {
   routed?: string;
   reset?: string;
   error?: string;
+  /** What was done about Claude, one of {@link CLAUDE_DONE}. */
+  claude?: string;
 }
 
 /** The line a page shows after one of its forms was posted the plain way. */
 function engineFlash(query: AiPageQuery | undefined): SafeHtml {
   if (!query) return html``;
   if (query.error) return notice('warn', 'Not done', query.error);
+  const done = query.claude === undefined ? undefined : CLAUDE_DONE[query.claude];
+  if (done) return notice('ok', done[0], done[1]);
   if (query.routed) {
     return notice('ok', 'Saved', 'The next message is sorted and answered by the models you chose.');
   }
@@ -457,8 +465,9 @@ function modelsSections(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml[] {
 function modeSection(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml {
   const blocked = serverBlocked(snapshot);
   const chosen = snapshot.requestedEnabled ? 'Language model' : 'Fixed rules';
-  const inUse = snapshot.enabled ? 'Language model' : 'Fixed rules';
-  const differs = snapshot.requestedEnabled !== snapshot.enabled;
+  const claude = snapshot.thinker === 'claude';
+  const inUse = claude ? 'Claude' : snapshot.enabled ? 'Language model' : 'Fixed rules';
+  const differs = !claude && snapshot.requestedEnabled !== snapshot.enabled;
 
   return section({
     title: 'Language model or fixed rules',
@@ -488,7 +497,7 @@ function modeSection(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml {
         label: 'Language model',
         id: 'mode-local',
         hint: 'A model on your own server sorts each message and words her replies. Switching it on first checks that the model server answers and that both chosen models are installed. If the check fails, nothing changes and the fixed rules keep answering.',
-        control: snapshot.enabled
+        control: snapshot.enabled && !claude
           ? html`<span data-mode-current="local">${tag('In use', 'on')}</span>`
           : actionForm({
               action: '/ai/runtime',
@@ -508,7 +517,7 @@ function modeSection(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml {
         // the choice: nothing to switch, so it is a statement. The fixed rules answer although
         // the choice is the model (the service was started without it): pressing this makes
         // the fixed rules the choice, so that a later start with the model does not bring it back.
-        control: snapshot.enabled
+        control: snapshot.enabled || claude
           ? actionForm({
               action: '/ai/runtime',
               csrf,
@@ -702,7 +711,7 @@ function routingSections(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml[] 
   const def = routing.defaultModel ? { def: routing.defaultModel } : {};
 
   const choose = section({
-    title: 'Which model does what',
+    title: 'Which local model does what',
     id: 'which-model',
     purpose:
       'Both choices are saved together and hold from the next message. A model that is not installed on the model server is refused, and the choice before it stays. The change is recorded with your name.',
@@ -727,7 +736,7 @@ function routingSections(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml[] 
     ],
   });
 
-  const sorter = snapshot.enabled ? 'The language model' : 'Fixed rules';
+  const sorter = snapshot.thinker === 'claude' ? 'Fixed rules, and Claude where they are not sure' : snapshot.enabled ? 'The language model' : 'Fixed rules';
   const now = section({
     title: 'In use now',
     id: 'in-use',
@@ -840,6 +849,7 @@ function providersSections(snapshot: AiRuntimeSnapshot): SafeHtml[] {
     ],
   });
 
+  const c = snapshot.claude;
   const outside = section({
     title: 'Outside providers',
     id: 'outside',
@@ -847,10 +857,15 @@ function providersSections(snapshot: AiRuntimeSnapshot): SafeHtml[] {
     scope: 'all',
     rows: [
       row({
-        label: 'None, and none can be added',
+        label: c === null || c.secure ? 'None, and none can be added' : 'Claude, by Anthropic',
         id: 'no-outside-provider',
-        hint: 'There is no setting for an outside model and no key for one is stored. When the model server fails, the fixed rules answer; nothing is ever passed on to a model somewhere else.',
-        wideText: true,
+        hint:
+          c === null || c.secure
+            ? 'Secure installation: local model only. It is fixed in the environment of the service (SECURE_INSTALLATION), and nobody can change it here.'
+            : `The only one there is, and nothing goes to it unless you enter a key and switch it on. ${
+                c.on ? 'It is on: what is said to her goes there without names.' : c.hasKey ? 'A key is stored, and it is off: nothing is sent.' : 'No key is stored, so nothing can be sent.'
+              } When the local model fails, the fixed rules answer; it is never passed on to Claude by itself.`,
+        ...(c === null || c.secure ? { wideText: true } : { control: textLink('/engine/routing#who-thinks', 'Routing') }),
       }),
     ],
   });
@@ -987,6 +1002,12 @@ const FAILURE_REASONS: Record<string, string> = {
   unavailable: 'the model is not installed or could not be reached',
   unreachable: 'the model server could not be reached',
   'runtime-error': 'another error',
+  'key-refused': 'the key was not accepted',
+  'no-credit': 'the credit at the provider is used up',
+  'too-many-requests': 'the provider took no more requests',
+  'budget-used': 'your own budget is used up',
+  'member-limit': 'this member had the most answers for one hour',
+  'not-sent': 'it was not a message that may be sent',
 };
 
 function reasonText(category: string | null): SafeHtml | string {
@@ -1073,7 +1094,7 @@ function answeringRow(label: string, id: string, hint: string, part: string): Sa
   }
   return fact(label, hint, html`${tag('Does not answer', 'warn')} <span class="mut">since ${when(outage.since)}</span>`, {
     id,
-    warn: html`${MODEL_FAILURE_WORDS[outage.reason]} ${String(outage.failures)}
+    warn: html`${failureWords(part, outage.reason)} ${String(outage.failures)}
       ${outage.failures === 1 ? 'call' : 'calls'} came to nothing, the last one ${when(outage.at)}.
       ${outage.status === null ? '' : `The server answered with error ${String(outage.status)}. `}${outage.said === null
         ? ''
@@ -1082,7 +1103,7 @@ function answeringRow(label: string, id: string, hint: string, part: string): Sa
 }
 
 function answeringSection(snapshot: AiRuntimeSnapshot): SafeHtml {
-  const { intentModel, replyModel } = snapshot.routing;
+  const { intentModel, replyModel } = snapshot.inUse.routing;
   const why = 'Known from the calls themselves, and from nothing else: that the server runs or lists its models does not mean that a model answers.';
   return section({
     title: 'Whether her models answer',
@@ -1108,16 +1129,16 @@ function answeringSection(snapshot: AiRuntimeSnapshot): SafeHtml {
 }
 
 function speedStatement(snapshot: AiRuntimeSnapshot, q: ModelQueueSnapshot): SafeHtml {
-  const away = modelHealth.away(snapshot);
+  const away = modelHealth.away(snapshot.inUse);
   if (away !== null) {
     return notice(
       'warn',
       `Her model has not answered since ${displayTime(new Date(away.since).toISOString())}`,
-      html`${MODEL_FAILURE_WORDS[away.reason]} She tells whoever asks her something to try again later. What is
+      html`${failureWords(away.part, away.reason)} She tells whoever asks her something to try again later. What is
         known about it stands <a href="#answering">below</a>.`,
     );
   }
-  if (!snapshot.enabled) {
+  if (!snapshot.inUse.enabled) {
     return notice(
       'plain',
       'The language model is not in use',
@@ -1547,7 +1568,7 @@ function testingSections(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml[] 
             html`<span data-one-word="${a.model}">${tag(a.ok ? 'Answered' : 'No answer', a.ok ? 'on' : 'warn')}</span> <span class="mut">after ${took(a.latencyMs)}</span>`,
             {
               id: `check-${a.roles.join('-')}`,
-              ...(a.reason === null ? {} : { warn: MODEL_FAILURE_WORDS[a.reason] }),
+              ...(a.reason === null ? {} : { warn: failureWords(a.model, a.reason) }),
             },
           ),
         ),
@@ -1569,6 +1590,7 @@ function testingSections(snapshot: AiRuntimeSnapshot, csrf: string): SafeHtml[] 
 
 function privacySections(snapshot: AiRuntimeSnapshot): SafeHtml[] {
   const place = serverPlace(snapshot.baseUrl);
+  const c = snapshot.claude;
 
   const where = section({
     title: 'Where the model runs',
@@ -1585,8 +1607,14 @@ function privacySections(snapshot: AiRuntimeSnapshot): SafeHtml[] {
       ),
       fact(
         'A model run by somebody else',
-        'There is no setting for one and no key for one is stored. When the model server fails, the fixed rules answer. Nothing is passed on to a model somewhere else, not even as a last resort.',
-        'None, and none can be added',
+        c === null || c.secure
+          ? 'This is a secure installation: there is no way to one, no field for a key, and nobody can change that in the panel. When the model server fails, the fixed rules answer.'
+          : c.on
+            ? html`Claude, by Anthropic, words her answers. What is said to her goes there: the message, what was spoken with
+                her in that chat since the group was told, and passages of documents you let go. Never names of members,
+                never a message that was not said to her. The whole list is on <a href="/engine/routing#claude-card">Routing</a>.`
+            : 'Nothing goes to one unless you enter a key for Claude and switch it on. When the model server fails, the fixed rules answer. Nothing is passed on to a model somewhere else by itself, not even as a last resort.',
+        c === null || c.secure ? 'None, and none can be added' : c.on ? tag('Claude, by Anthropic', 'warn') : 'None',
         { id: 'no-cloud' },
       ),
     ],
@@ -1640,7 +1668,7 @@ function privacySections(snapshot: AiRuntimeSnapshot): SafeHtml[] {
       ),
       fact(
         'Where those figures are kept',
-        'In the memory of the running service. They are gone after a restart and are never written to the database.',
+        'In the memory of the running service. They are gone after a restart and are never written to the database. Only what Claude cost is kept: a sum for each day, model and kind of call.',
         'In memory only',
         { id: 'in-memory' },
       ),
@@ -1664,7 +1692,10 @@ function privacySections(snapshot: AiRuntimeSnapshot): SafeHtml[] {
         <li><strong>It arrives over SimpleX,</strong> in the group, for the bot that is in that group.</li>
         <li><strong>Fixed rules set the limits:</strong> what this bot may be asked for, and what counts as a
           request to publish.</li>
-        <li><strong>The model on your own server reads it,</strong> over a private address only.</li>
+        ${c?.on
+          ? html`<li><strong>Claude reads it,</strong> without names, where the fixed rules are not sure and for the wording of the
+              answer.</li>`
+          : html`<li><strong>The model on your own server reads it,</strong> over a private address only.</li>`}
         <li><strong>What the model returns is checked</strong> before the application accepts it.</li>
         <li><strong>The application acts.</strong> Only it can read data, ask for a confirmation or send the
           answer.</li>
@@ -1718,6 +1749,12 @@ const AUDIT_ACTIONS: [action: string, plain: string, hint: string][] = [
     'Counts cleared',
     'With how many calls had been counted, so that clearing them hides nothing.',
   ],
+  ['claude.on', 'Claude switched on', 'With the two models that were chosen, after the question about your privacy page.'],
+  ['claude.off', 'Claude switched off', 'Fixed rules or the local model took over.'],
+  ['claude.key', 'Key for Claude entered, replaced or removed', 'Never the key, not even a part of it.'],
+  ['claude.models', 'Other Claude models chosen', 'With the choice for thinking.'],
+  ['claude.budget', 'Budget for Claude changed', 'With the new limits.'],
+  ['claude.test', 'Connection to Claude tested', 'And whether it went well.'],
 ];
 
 function changeWhat(change: EngineChange): string {
@@ -1727,6 +1764,9 @@ function changeWhat(change: EngineChange): string {
   }
   if (change.action === 'local-ai.routing.update') return 'Other models chosen';
   if (change.action === 'local-ai.telemetry.reset') return 'Counts cleared';
+  if (change.action === 'claude.key') return `Key for Claude ${typeof d['change'] === 'string' ? d['change'] : 'changed'}`;
+  const claude = AUDIT_ACTIONS.find(([action]) => action === change.action);
+  if (claude) return claude[1];
   return change.action;
 }
 
@@ -1841,15 +1881,26 @@ export function registerAi(app: FastifyInstance, ctx: ViewContext): void {
   app.get<{ Querystring: AiPageQuery }>('/engine/routing', async (req, reply) => {
     const snapshot = aiRuntimeSnapshot();
     const csrf = csrfOf(req);
+    const claude = theClaude();
+    const [spent, documents] = await Promise.all([claude === null || snapshot.claude?.secure !== false ? [] : claude.spending(), listDocuments(ctx.db)]);
+    const about = claudeSections(
+      {
+        snapshot,
+        csrf,
+        hasPrivacyPage: legalAddress(ctx.interaction.get().legalPages, 'privacy', 'en') !== '',
+        rows: spent,
+        stay: { here: documents.filter((d) => d.localOnly).length, all: documents.length },
+      },
+      serverBlocked(snapshot),
+    );
     reply.type('text/html');
     return enginePage({
       id: 'engine:routing',
       title: 'Routing',
       csrf,
       query: req.query,
-      purpose:
-        'Which model sorts a message into command, lookup or conversation, and which one writes the reply.',
-      body: routingSections(snapshot, csrf),
+      purpose: 'Who thinks for her: fixed rules, a model of your own, or Claude. And which model sorts a message and which one writes the reply.',
+      body: [about.who, ...about.rest, ...routingSections(snapshot, csrf)],
     });
   });
 
@@ -1896,7 +1947,7 @@ export function registerAi(app: FastifyInstance, ctx: ViewContext): void {
         'Why she answers slowly, or not at all: how long a reply takes, how long replies wait for each other, and what failed, per bot.',
       body: [
         speedStatement(snapshot, queue),
-        ...(snapshot.enabled ? [answeringSection(snapshot)] : []),
+        ...(snapshot.inUse.enabled ? [answeringSection(snapshot)] : []),
         speedSection(snapshot, queue),
         perBotSection(queue, botNames),
         countsSection(snapshot),
@@ -1973,12 +2024,14 @@ export function registerAi(app: FastifyInstance, ctx: ViewContext): void {
     }
 
     try {
-      await setAiRuntimeEnabled(mode === 'local', actor);
+      await setThinker(mode, actor);
       return reply.redirect('/engine/runtime?saved=1');
     } catch (error) {
       return reply.redirect('/engine/runtime?error=' + encodeURIComponent(refusalText(error)));
     }
   });
+
+  registerClaude(app, { legalPages: () => ctx.interaction.get().legalPages, refusal: refusalText });
 
   app.post<{ Body: Record<string, unknown> }>('/ai/routing', async (req, reply) => {
     const intentModel = typeof req.body['intentModel'] === 'string' ? req.body['intentModel'] : '';

@@ -288,6 +288,8 @@ export interface GroupHistoryRow {
   fromBot: boolean;
   sentAt: string;
   text: string;
+  /** Said to her, or said by her in answer to somebody (CCB-S6-066). */
+  withHer: boolean;
 }
 
 /**
@@ -301,11 +303,13 @@ export interface GroupHistoryRow {
 export async function repliedToMayBeShown(
   db: Queryable,
   quoted: { groupId: number; itemId?: number | undefined; memberId?: string | undefined; askedBy: string },
-): Promise<{ allowed: boolean; displayName: string | null }> {
-  const { rows } = await db.query<{ gone: boolean; who: string; name: string }>(
+): Promise<{ allowed: boolean; displayName: string | null; withHer?: boolean; at?: number }> {
+  const { rows } = await db.query<{ gone: boolean; who: string; name: string; with_her: boolean; at: string | Date }>(
     `SELECT (m.deleted OR m.group_deleted OR m.moderation_state = 'rejected'
              OR EXISTS (SELECT 1 FROM pending_destructions pd WHERE pd.message_id = m.id)) AS gone,
-            m.sender_member_id AS who, m.sender_display_name AS name
+            m.sender_member_id AS who, m.sender_display_name AS name, m.sent_at AS at,
+            CASE WHEN m.is_bot THEN m.reply_to_id IS NOT NULL
+                 ELSE EXISTS (SELECT 1 FROM messages a WHERE a.reply_to_id = m.id AND a.is_bot) END AS with_her
        FROM messages m
       WHERE m.group_id = $1 AND m.group_msg_id = $2::BIGINT`,
     [quoted.groupId, quoted.itemId ?? null],
@@ -320,7 +324,7 @@ export async function repliedToMayBeShown(
     );
     if (withdrew.rows.length > 0) return { allowed: false, displayName: null };
   }
-  return { allowed: true, displayName: held?.name ?? null };
+  return { allowed: true, displayName: held?.name ?? null, ...(held ? { withHer: held.with_her, at: new Date(held.at).getTime() } : {}) };
 }
 
 /** The question one of her messages answered, and when she answered it, or null (CCB-S6-041). */
@@ -356,9 +360,13 @@ export async function listGroupHistory(
     is_bot: boolean;
     sent_at: string;
     body: string | null;
+    with_her: boolean;
   }>(
     `SELECT * FROM (
        SELECT m.id, m.sender_member_id, m.sender_display_name, m.is_bot, m.sent_at,
+              -- Said to her: she answered it. Said by her to somebody: it is such an answer.
+              CASE WHEN m.is_bot THEN m.reply_to_id IS NOT NULL
+                   ELSE EXISTS (SELECT 1 FROM messages a WHERE a.reply_to_id = m.id AND a.is_bot) END AS with_her,
               CASE WHEN m.is_bot THEN m.search_body ELSE m.text_body END AS body
          FROM messages m
         WHERE m.group_id = $1
@@ -397,5 +405,6 @@ export async function listGroupHistory(
       fromBot: row.is_bot,
       sentAt: new Date(row.sent_at).toISOString(),
       text: (row.body ?? '').trim(),
+      withHer: row.with_her,
     }));
 }

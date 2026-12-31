@@ -13,7 +13,10 @@
  * desk, a missing fact. Whether an answer is any good it does not know. An answer that comes
  * after what production waits for counts as none.
  *
- * Needs Ollama; not in the offline set.
+ * Claude is asked from the deployment only, with `--model claude-fable-5-2 --most 6 [--form turns|list]`: at most so many US
+ * dollars, held by the same budget as in production. Say before what it will cost.
+ *
+ * Needs a model; not in the offline set.
  */
 
 import { appendFileSync, writeFileSync } from 'node:fs';
@@ -45,6 +48,8 @@ async function main(): Promise<void> {
     model,
     shape,
     room: Number(option('room') ?? '0'),
+    mostDollars: Number(option('most') ?? '0'),
+    ...(option('form') === 'turns' || option('form') === 'list' ? { form: option('form') as 'turns' | 'list' } : {}),
     ...(cache !== undefined ? { searchCache: cache } : {}),
     keepPrompts: process.argv.includes('--prompts'),
   });
@@ -71,6 +76,8 @@ async function main(): Promise<void> {
   const count = [...total.values()].reduce((a, b) => a + b, 0);
   times.sort((a, b) => a - b);
   console.log(`\n${model}: ${VERDICTS.map((v) => `${v} ${String(total.get(v) ?? 0)}`).join(', ')} of ${String(count)}; half within ${String(times[Math.floor(count / 2)] ?? 0)} ms, the slowest ${String(times.at(-1) ?? 0)} ms`);
+  const spent = await talk.spent();
+  if (spent.answers > 0) console.log(`${model}: ${spent.dollars.toFixed(3)} US dollars for ${String(spent.answers)} paid answers, ${((spent.dollars / spent.answers) * 1000).toFixed(1)} for 1000`);
   await talk.close();
 }
 

@@ -7,7 +7,7 @@
 <p align="center">
   <b>A self-hosted AI assistant for SimpleX groups.</b><br>
   She is a character in your group who talks, searches the web, plays music and knows your documents,<br>
-  and the AI behind her runs on your own hardware.
+  and the AI behind her runs on your own hardware, unless you decide to connect her to Claude.
 </p>
 
 <p align="center">
@@ -40,7 +40,7 @@ It costs nothing and is licensed under AGPL-3.0.
 ## Principles
 
 **The model runs on your hardware.**
-Conversation is not sent to an external model provider, and the software refuses to start with a public model endpoint.
+Conversation is not sent to an external model provider unless an operator enters a key for one and switches it on: today that is Claude, by Anthropic, and only for what is said to her, without names of members. Without a key nothing is ever sent, the local model's address may never be a public one, and a secure installation (`SECURE_INSTALLATION=true`) has no way to an outside model at all.
 Web search and price lookups, when in use, send their query to the provider you choose.
 
 **Nothing a member posts is published without that member's consent.**

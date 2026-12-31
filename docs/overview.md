@@ -46,7 +46,7 @@ CIND3R3LLA joins your SimpleX group as a member with a name, a face and a person
 - read out her own rulebook when asked what she is allowed to do
 - run several distinct characters at once from one process, each with its own personality and its own rulebook deviations
 
-Everything she says is either written by the application or written by a model **on your hardware**. Conversation content is not sent to an external model provider, and the configuration loader refuses at startup to point inference at any host that is not loopback or private.
+Everything she says is either written by the application or written by a model **on your hardware**. Conversation content is not sent to an external model provider, and the configuration loader refuses at startup to point inference at any host that is not loopback or private. **The one exception is made by an operator and by nobody else** (CCB-S6-066): with a key of their own account they can let Claude, by Anthropic, word her answers. Then what is said to her goes there, without names of members; everything else in the group does not. It is off without a key, each group is told before the first answer, and a secure installation (`SECURE_INSTALLATION=true`) has no way to it at all.
 
 She is one identity with capabilities, not a bag of features: the archive is the first capability, plugins are how more arrive.
 
@@ -300,7 +300,7 @@ The full picture is [`docs/architecture.md`](architecture.md), maintained from t
 This is also the evidence for the argument at the top, because almost every control below is about **what a model is structurally unable to do** rather than what it has been asked not to.
 
 - Inference endpoints are validated at startup and must be loopback or private. Scheme, host and port survive; credentials, paths and queries are rejected outright.
-- No cloud fallback exists to disable. Every request targets the validated private endpoint.
+- No cloud fallback exists to disable. A failing local model is never replaced by an outside one: the fixed rules answer. Every request of the local model targets the validated private endpoint. Claude is asked only where an operator chose it (above).
 - Untrusted text - web results, remembered conversation, member instructions - is fenced into the user message and can trigger no capability, proven by driving planted instructions through the whole engine.
 - Model output is cleaned before a member can read it: code fences stripped, control characters removed, required literals asserted to survive rewriting, blocked literals such as a sender's display name kept out.
 - Consent writes are keyed to the confirming sender, never to anything a model produced.

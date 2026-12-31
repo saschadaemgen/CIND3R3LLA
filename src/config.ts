@@ -231,26 +231,26 @@ export function isPrivateAiHost(hostname: string): boolean {
   return /^(?:fc|fd)/.test(firstGroup) || /^fe[89ab]/.test(firstGroup);
 }
 
-function normalizeLocalAiBaseUrl(raw: string): string {
+function normalizeLocalAiBaseUrl(raw: string, name = 'LOCAL_AI_BASE_URL'): string {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new ConfigError(`LOCAL_AI_BASE_URL must be a valid URL (got "${raw}").`);
+    throw new ConfigError(`${name} must be a valid URL (got "${raw}").`);
   }
 
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new ConfigError('LOCAL_AI_BASE_URL must use http or https.');
+    throw new ConfigError(`${name} must use http or https.`);
   }
   if (url.username || url.password) {
-    throw new ConfigError('LOCAL_AI_BASE_URL must not contain credentials.');
+    throw new ConfigError(`${name} must not contain credentials.`);
   }
   if (url.pathname !== '/' || url.search || url.hash) {
-    throw new ConfigError('LOCAL_AI_BASE_URL must contain only scheme, host, and optional port.');
+    throw new ConfigError(`${name} must contain only scheme, host, and optional port.`);
   }
   if (!isPrivateAiHost(url.hostname)) {
     throw new ConfigError(
-      'LOCAL_AI_BASE_URL must use localhost or a private IP address. Public AI endpoints are disabled.',
+      `${name} must use localhost or a private IP address. Public AI endpoints are disabled.`,
     );
   }
 
@@ -474,6 +474,24 @@ export function loadLocalAiConfig(): LocalAiConfig {
 
   return cachedLocalAi;
 }
+
+/**
+ * Where the small model that compares texts runs (CCB-S6-066). Its own address, because it can run on
+ * the server's processor while the large one is on another machine, or while there is no large one.
+ * Private or loopback, by the same rule and the same refusal.
+ */
+export function embeddingConfig(): Pick<LocalAiConfig, 'baseUrl' | 'timeoutMs'> {
+  const local = loadLocalAiConfig();
+  const own = optional('EMBEDDING_BASE_URL', '');
+  return { baseUrl: own === '' ? local.baseUrl : normalizeLocalAiBaseUrl(own, 'EMBEDDING_BASE_URL'), timeoutMs: local.timeoutMs };
+}
+
+/**
+ * A secure installation: no model run by somebody else, ever (CCB-S6-066, D-337). Read from the
+ * environment and from nowhere else, so nobody can change it in the panel. A value that is neither yes
+ * nor no stops the start: a typing mistake must not open what was meant to be closed.
+ */
+export const isSecureInstallation = (): boolean => optionalBoolean('SECURE_INSTALLATION', false);
 
 /** A log-safe view of the local-AI configuration. */
 export function redactLocalAiConfig(config: LocalAiConfig): Record<string, string> {

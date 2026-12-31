@@ -1055,7 +1055,9 @@ fallback. `LOCAL_AI_TIMEOUT_MS` defaults to 15000 for that reason.
 
 **`cloud_allowed` is a recorded flag with no consumer** (D-111 clause 12). It is computed,
 constrained so `local_only` forces it false, and persisted, and nothing reads it to act on. There is
-no cloud path in the subsystem to disable: every `fetch` targets the validated private `baseUrl`.
+no cloud path in the subsystem to disable: every `fetch` targets the validated private `baseUrl`. **Since CCB-S6-066 there is
+one, beside it and off by default**: Claude, reached by `interaction/claude/connector.ts` alone (see the end of
+this document). The flag still has no consumer.
 Safe today, and named here so it is treated as an unwired flag rather than as an enforcement point
 that already works.
 
@@ -5191,3 +5193,24 @@ that stand in a public stream.
 - **A slow search** is told of by `sayWhatTakesSoLong`, two seconds after it began, with a line of the text `lookingUp`.
 - **The card**: `card-room.ts`, asked from `ModelWatch.tick`, read by `web/panel/attention.ts`.
 - **Checks.** `verify:plain-talk` offline; `verify:talk-live`, `measure:talk-series` and `measure:talk-laws` with the real model.
+
+## Who thinks for her: fixed rules, a local model, or Claude (CCB-S6-066, D-334 to D-337)
+
+- **The seam.** The engine asks for an answer (`personalize`) and for the kind of a message (`resolveIntent`) and does not know who does it. Below them stand `ReplyWriter`
+  (`ollama-reply.ts`) and `Sorter` (`ollama-resolver.ts`): one gives a text, the other names a kind, and **every gate is in the caller**, so each of them looks at the answer
+  whoever wrote it. The local model is one implementation, unchanged to the byte (`verify:prompt-identity`), Claude the other. Which one it is decides `AiRuntimeService.thinker()`.
+- **`src/interaction/claude/`**: `catalog.ts` (models, prices, what is known of them, with date and source), `outgoing.ts` (**the only place that builds what is sent**), `connector.ts`
+  (**the only place that knows the address**), `names.ts` (names out and in), `said-to-her.ts` (whose message is being answered), `groups.ts` (who was told, whose names are known),
+  `budget.ts`, `effort.ts` (quick or longer, a rule), `words.ts` (what members read), `service.ts` (key, choice, switch).
+- **For whom it is asked** is carried in an `AsyncLocalStorage` that the engine opens in `forHer` around a message with her name in it or a reply to her. A call outside of it is
+  refused, so a job, a page or a part written later cannot send anything by forgetting something.
+- **The prompt** is in two parts. Laws that depend on the bot alone, her character, and four contracts of `outgoing.ts` come first, byte for byte the same for every message, and are
+  marked for the cache. What the message decides (its laws, the clock, facts) comes behind, then the talk. `staysTheSame` is an allow-list of conditions and placeholders.
+- **What goes to Claude at all**: free conversation, an answer from web results or documents, the retort to a wrong name, and the kind of a message where the rules are below 0.9. A text
+  the application wrote is not reworded, and no announcement of a search is paid for.
+- **Money**: `cinderella_outside_spending`, one row a day for each model and kind. Hold, call, settle; the three run in one line for all calls.
+- **Failures** are kinds of `ModelFailure` with words of their own (`failureWords`), known by the same `modelHealth`, asked again by the same `ModelWatch`, and told to a member by the
+  same line of CCB-S6-057. A refusal, a cut or an empty answer is no failure of the model: the fixed line for an answer that could not be used goes out.
+- **Documents without the small model** are searched by words alone (`searchChunksByWords`): at least two words and most of the question. `EMBEDDING_BASE_URL` gives the small
+  model an address of its own.
+- **Check**: `verify:claude`, with a made-up Anthropic in the place of `fetch`; about twenty seconds, `names|leaves|gates|money|gone|switch|papers|panel` runs a part.

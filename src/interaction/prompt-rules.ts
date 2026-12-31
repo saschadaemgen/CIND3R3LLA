@@ -519,12 +519,23 @@ export function assemblePrompt(
   values: PromptRuleValues,
   occasions: ReadonlySet<Occasion> | null = null,
 ): string[] {
+  return assembleLaws(rules, lanes, context, values, occasions).map((law) => law.text);
+}
+
+/** The same with the law each text belongs to. */
+export function assembleLaws(
+  rules: PromptRuleSet,
+  lanes: readonly PromptRuleLane[],
+  context: PromptRuleContext,
+  values: PromptRuleValues,
+  occasions: ReadonlySet<Occasion> | null = null,
+): { rule: PromptRule; text: string }[] {
   if (rules.length === 0) {
     throw new Error(
       'The prompt rule registry is empty. Nothing is sent to the model without its rules.',
     );
   }
-  return selectPromptRules(rules, lanes, context, occasions).map((rule) => renderPromptRule(rule, values));
+  return selectPromptRules(rules, lanes, context, occasions).map((rule) => ({ rule, text: renderPromptRule(rule, values) }));
 }
 
 /** The ceiling sentences, in order. Throws if the registry has lost one. */

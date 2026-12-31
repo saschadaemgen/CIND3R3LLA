@@ -813,6 +813,7 @@ in one database and broken in the one beside it is not a promise.
   "not told" is a rule of its own because a prompt that is silent about where she runs is the
   state production was in when she invented a machine. Plus `grounding.answer-or-say-so`, and
   `identity.model` reworded under a guard on its shipped text).
+  · 111 Claude answers for her: what it cost, which group was told, documents that stay here (D-334 to D-337)
   · 106 to 108 the truth about herself, the language of the message, somebody she has nothing on (D-325 to D-327) · 109 a law goes along when it fits (D-329: `goes_along`, ten laws
   switched off, seven that say what to do) · 110 disputed questions and advice that hurts (D-332)
   · 103 a conversation goes by replies (CCB-S6-050, D-315: `goesOn`, `followUpSeconds` and `lateAfterMinutes` may
@@ -825,7 +826,8 @@ in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **110**, whose word and what hurts (D-332), so the next is 111;
+  (the highest on disk is currently **111**, Claude answers for her (D-334), so the next is 112;
+  110, whose word and what hurts (D-332);
   105, which message a member's reply replies to (D-321);
   104, who was asked about their picture (D-320);
   103, a conversation goes by replies (D-315);
@@ -1163,6 +1165,11 @@ table. **A step of the panel is one request: never `location.reload()` after it,
 a script puts into a page carries `data-apart`; a script that binds to parts listens to `panel:new` and `panel:taken` and binds
 once. What counts what is public is asked once for a page and not once for each row.** The database's compiler is off for our connections
 (`db/pool.ts`): a time measured in `psql` without `SET jit=off` is not ours,
+`verify:claude` (CCB-S6-066, D-334 to D-337), with a made-up Anthropic in the place of `fetch`: a marker in every forbidden place, looked for in the bytes that leave; names out and in; the gates; twenty
+questions at once against the budget; every way of not answering; the switch; documents that stay here; the panel. Half a minute, `names|leaves|gates|money|gone|switch|papers|panel` runs a part. **What is
+sent to a model of somebody else is built in `interaction/claude/outgoing.ts` and nowhere else, and only `connector.ts` knows the address. A new field of `AiReplyRequest` that can hold a member's words goes
+into `forOutside`, or it leaves unlooked at; a new placeholder of a law stays behind the cache until it is in `SAME_FOR_EVERYBODY`. A new gate stands in `generateReply`, never in one writer. A model is
+asked for somebody only inside `whileAnswering`. A claim that nothing leaves this machine is written with the exception.**
 `verify:model-gone` (CCB-S6-057, D-324): a server of its own that lists its models and starts none, through the real runtime, engine and
 panel: who gets the line, once in ten minutes, what the menu, Home, Telemetry, Testing and Ignored messages say, not one extra call in a healthy
 hour, the operator told, a relevance check that hangs, and no echo; `member|panel|watch|search|echo|words` runs a part. **Every call to a model goes through

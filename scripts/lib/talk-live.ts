@@ -14,15 +14,18 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { T } from '@simplex-chat/types';
-import { loadLocalAiConfig } from '../../src/config.js';
+import { embeddingConfig, loadLocalAiConfig } from '../../src/config.js';
 import type { CapturedMessage } from '../../src/capture/message.js';
 import { loadMigrationFiles } from '../../src/db/migrate.js';
 import { getPool, withTransaction, type Queryable } from '../../src/db/pool.js';
 import { InteractionEngine, type InteractionDeps } from '../../src/interaction/engine.js';
 import { capabilityCatalog, type Intent } from '../../src/interaction/intent.js';
 import { ModelSilentError } from '../../src/interaction/model-health.js';
-import { createOllamaIntentResolver } from '../../src/interaction/ollama-resolver.js';
-import { generateOllamaReply, type AiReplyRequest } from '../../src/interaction/ollama-reply.js';
+import { createModelResolver, createOllamaIntentResolver } from '../../src/interaction/ollama-resolver.js';
+import { generateOllamaReply, generateReply, type AiReplyRequest } from '../../src/interaction/ollama-reply.js';
+import { claudeName, isClaudeModel } from '../../src/interaction/claude/catalog.js';
+import { ClaudeThinker } from '../../src/interaction/claude/service.js';
+import { getSetting, setSetting } from '../../src/db/settings.js';
 import { DEFAULT_PERSONALITY, type BotPersonality } from '../../src/interaction/personality.js';
 import type { PromptRule } from '../../src/interaction/prompt-rules.js';
 import { PromptRuleService } from '../../src/interaction/prompt-rule-service.js';
@@ -89,6 +92,9 @@ export interface Call {
   loadMs?: number;
   promptMs?: number;
   writeMs?: number;
+  /** For Claude: tokens read from its cache, and why it stopped. */
+  cached?: number;
+  stop?: unknown;
   messages?: { role: string; content: string }[];
 }
 
@@ -136,6 +142,10 @@ export interface TalkOptions {
   room?: number;
   /** Another shape of what she is told, for a comparison. */
   shape?: Shape;
+  /** For Claude: at most so many US dollars for this run. Its own budget holds it, as in production. */
+  mostDollars?: number;
+  /** For Claude: the talk as turns or as a list. */
+  form?: 'list' | 'turns';
   /** Keep what the model was sent. It is long. */
   keepPrompts?: boolean;
 }
@@ -143,6 +153,8 @@ export interface TalkOptions {
 export interface Talk {
   world: World;
   run(conversation: Conversation, run: number): Promise<Answer[]>;
+  /** What it cost so far, in US dollars, and how many answers were paid for. */
+  spent(): Promise<{ dollars: number; answers: number }>;
   close(): Promise<void>;
 }
 
@@ -197,7 +209,7 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
     if (plugins.isEnabledFor(bot, 'knowledge-base')) {
       knowledge = new KnowledgeService({
         db: pool,
-        embedder: new Embedder({ config: ai, questionTimeoutMs: 9_000 }),
+        embedder: new Embedder({ config: embeddingConfig(), questionTimeoutMs: 9_000 }),
         settings: () => plugins.getKnowledge(),
         transaction: withTransaction,
       });
@@ -220,7 +232,7 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
             return found;
           },
         } as never,
-        embed: new Embedder({ config: ai }),
+        embed: new Embedder({ config: embeddingConfig() }),
       });
     }
     if (capabilities.includes('MUSIC')) {
@@ -282,7 +294,16 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
       const said = JSON.parse(body) as Record<string, unknown>;
       const asked = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { messages?: { role: string; content: string }[] };
       const ms = (key: string): number => Math.round(Number(said[key] ?? 0) / 1e6);
-      if (url.includes('/api/chat')) {
+      if (url.includes('anthropic.com')) {
+        const text = ((said['content'] ?? []) as { type?: string; text?: string }[]).map((b) => b.text ?? '').join('');
+        const used = (said['usage'] ?? {}) as Record<string, number>;
+        Object.assign(call, {
+          part: JSON.stringify(asked).includes('baseAlternates') ? 'sort' : 'reply', raw: text,
+          promptTokens: (used['input_tokens'] ?? 0) + (used['cache_read_input_tokens'] ?? 0) + (used['cache_creation_input_tokens'] ?? 0), tokens: used['output_tokens'] ?? 0,
+          cached: used['cache_read_input_tokens'] ?? 0, stop: said['stop_reason'],
+        });
+        if (options.keepPrompts && asked.messages) call.messages = asked.messages;
+      } else if (url.includes('/api/chat')) {
         const message = said['message'] as { content?: string; thinking?: string } | undefined;
         Object.assign(call, {
           part: 'reply', raw: message?.content ?? '', thinking: message?.thinking?.length ?? 0,
@@ -313,7 +334,19 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
   console.log = catchLog;
   console.error = catchLog;
 
-  const real = createOllamaIntentResolver(ai, { fetchImpl: watched as never });
+  // Claude, with the key the operator entered in the panel. It is read from there and written nowhere but
+  // into the database in memory of this run, encrypted as it is. What it may cost is a budget there.
+  let claude: ClaudeThinker | null = null;
+  if (isClaudeModel(options.model)) {
+    if (!live) throw new Error('Claude is asked from the deployment only: the key stands in its database.');
+    const stored = (await getSetting(getPool(), 'claude-thinker')) as Record<string, unknown> | undefined;
+    const most = options.mostDollars ?? 0;
+    if (typeof stored?.['key'] !== 'string' || stored['key'] === '') throw new Error('No key is stored in the panel.');
+    if (!(most > 0)) throw new Error('--most <US dollars>');
+    await setSetting(db, 'claude-thinker', { ...stored, on: true, replyModel: options.model, perDay: most, perMonth: most, perHour: 30 });
+    claude = await ClaudeThinker.load(db, { secure: false, fetchImpl: watched, form: options.form });
+  }
+  const real = claude ? createModelResolver(claude.sorter()) : createOllamaIntentResolver(ai, { fetchImpl: watched as never });
   let intents: string[] = [];
   let scripted: string | undefined;
   setIntentResolver({
@@ -346,7 +379,8 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
       const engine = new InteractionEngine({
         capabilities: () => (scripted !== undefined ? capabilityCatalog([]) : capabilities),
         db, botProfileId: bot, settings: () => world.settings, now: () => clock, timeZone: 'Europe/Berlin',
-        personality: () => world.personality, rules: () => lawsFor(shape, world.rules, current), replyModel: () => ai.model,
+        personality: () => world.personality, rules: () => lawsFor(shape, world.rules, current), replyModel: () => (isClaudeModel(ai.model) ? `${claudeName(ai.model)}, a model of Anthropic` : ai.model),
+        outside: () => (claude === null ? null : { names: () => Promise.resolve(Object.values(NAMES).map((n) => n.name)), told: () => Promise.resolve(0) }),
         webSearch: () => (scripted !== undefined ? null : search),
         knowledge: () => (scripted !== undefined ? null : knowledge),
         prices: () => (capabilities.includes('PRICE')
@@ -367,6 +401,7 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
           if (scripted !== undefined) return request.mode === 'conversation' ? scripted : null;
           kinds.push(`${request.mode}/${request.kind}`);
           try {
+            if (claude !== null) return request.mode === 'conversation' || request.mode === 'retort' ? await generateReply(await claude.writer(request), request) : null;
             return await generateOllamaReply(ai, request, watched as never);
           } catch (error) {
             if (error instanceof ModelSilentError) request.onModelSilent?.();
@@ -425,6 +460,10 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
         });
       }
       return answers;
+    },
+    async spent(): Promise<{ dollars: number; answers: number }> {
+      const { rows } = await db.query<{ micro: string; answers: string }>("SELECT coalesce(sum(micro_usd), 0) AS micro, coalesce(sum(calls) FILTER (WHERE purpose = 'reply'), 0) AS answers FROM cinderella_outside_spending");
+      return { dollars: Number(rows[0]?.micro ?? 0) / 1_000_000, answers: Number(rows[0]?.answers ?? 0) };
     },
     async close(): Promise<void> {
       await pg.close();

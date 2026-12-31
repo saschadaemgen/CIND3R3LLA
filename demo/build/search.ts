@@ -38,6 +38,8 @@ const HOSTS = new Set([
   'cind3r3lla.com', 'github.com', 'it-and-more.systems',
   // Services the panel can be set to ask or to link to. The names are in its code.
   'simplex.chat', 'smp.simplex.im', 'brave.com', 'api.search.brave.com', 'serper.dev', 'google.serper.dev', 'www.youtube.com', 'www.youtube-nocookie.com', 'i.ytimg.com', 'twitter.com',
+  // Claude: the one address in the code, which nothing in the demo can reach, and the pages the panel's card links to.
+  'api.anthropic.com', 'www.anthropic.com', 'platform.claude.com', 'privacy.claude.com',
   'www.facebook.com', 'www.reddit.com', 'api.whatsapp.com', 't.me', 'www.linkedin.com', 'pro-api.coinmarketcap.com', 'api.coingecko.com', 'api.dexscreener.com',
   // Names of formats, and of who wrote a part.
   'www.w3.org', 'schema.org', 'www.sitemaps.org', 'purl.org', 'ns.adobe.com', 'musicbrainz.org', 'tailwindcss.com',

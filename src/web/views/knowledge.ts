@@ -55,6 +55,8 @@ import {
 } from '../../queue/jobs/knowledge-ingest.js';
 import {
   deleteDocument,
+  setAllDocumentsLocalOnly,
+  setDocumentLocalOnly,
   listDocuments,
   listGrants,
   setDocumentState,
@@ -69,6 +71,7 @@ import {
   contentTypeFor,
   ACCEPTED_TYPES,
 } from '../../knowledge/service.js';
+import { writeAudit } from '../../db/audit.js';
 import { Embedder } from '../../knowledge/embed.js';
 import { ingestSignature, INGEST_SETTING_KEYS } from '../../knowledge/chunk.js';
 import { shouldRetrieve } from '../../knowledge/retrieval.js';
@@ -84,7 +87,7 @@ import { applyPluginOverrides } from '../../plugins/scope.js';
 import { isPluginEnabled } from '../../plugins/registry.js';
 import { switchOnStep, switchReturnTo } from './plugins.js';
 import { listPluginOverridesForBot } from '../../db/plugin-overrides.js';
-import { loadLocalAiConfig } from '../../config.js';
+import { embeddingConfig } from '../../config.js';
 import { EMBEDDING_MODEL, EMBEDDING_LICENCE } from '../../knowledge/embed.js';
 import { failureText } from '../failure.js';
 
@@ -214,7 +217,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
   const service = (): KnowledgeService =>
     new KnowledgeService({
       db,
-      embedder: new Embedder({ config: loadLocalAiConfig() }),
+      embedder: new Embedder({ config: embeddingConfig() }),
       settings: () => plugins.getKnowledge(),
       // READ-ONLY BY CONSTRUCTION. The console never ingests: uploads go on the queue, and
       // the queue handler uses the process-wide service that holds the real transaction
@@ -391,13 +394,40 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
               purpose:
                 'Reading a document in again cuts it afresh under the settings below. Removing it deletes it and every passage of it, for every bot.',
               scope: 'all',
-              rows: documents.map((d) =>
+              rows: [
+                row({
+                  label: 'Which may go to Claude',
+                  id: 'stay-all',
+                  hint: `${String(documents.filter((d) => d.localOnly).length)} of ${String(documents.length)} stay here. Only matters while Claude answers for her: a document that stays here is not used then, and she says that she cannot look it up.`,
+                  free: true,
+                  control: html`${documents.every((d) => !d.localOnly) ? '' : actionForm({
+                    action: '/ai/knowledge/stay-all',
+                    csrf,
+                    label: 'Let all go to Claude',
+                    fields: { stay: 'no' },
+                    small: true,
+                    confirm: { ask: 'Let passages of every stored document go to Claude? What a bot may answer from does not change.', yes: 'Yes, all of them', done: 'Saved' },
+                  })}${documents.every((d) => d.localOnly) ? '' : actionForm({
+                    action: '/ai/knowledge/stay-all',
+                    csrf,
+                    label: 'Keep all here',
+                    fields: { stay: 'yes' },
+                    small: true,
+                  })}`,
+                }),
+                ...documents.map((d) =>
                 row({
                   label: d.title,
                   id: `stored-${String(d.id)}`,
-                  hint: `${stateWords(d)}.${isStale(d) ? ' Cut under earlier settings.' : ''}`,
+                  hint: `${stateWords(d)}.${isStale(d) ? ' Cut under earlier settings.' : ''} ${d.localOnly ? 'It stays here: never given to Claude.' : 'Its passages may go to Claude.'}`,
                   free: true,
                   control: html`${actionForm({
+                    action: `/ai/knowledge/${String(d.id)}/stay`,
+                    csrf,
+                    label: d.localOnly ? 'Let it go to Claude' : 'Keep it here',
+                    fields: { stay: d.localOnly ? 'no' : 'yes' },
+                    small: true,
+                  })}${actionForm({
                     action: `/ai/knowledge/${String(d.id)}/reingest`,
                     csrf,
                     label: 'Read in again',
@@ -416,7 +446,7 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
                     },
                   })}`,
                 }),
-              ),
+              )],
               advanced: documents.map((d) =>
                 row({
                   label: `Preference for ${d.title}`,
@@ -980,6 +1010,23 @@ export function registerKnowledge(app: FastifyInstance, ctx: ViewContext): void 
       return reply.redirect(back('?saved=1'));
     },
   );
+
+  // Whether passages may be given to a model run by somebody else (CCB-S6-066).
+  app.post<{ Params: { id: string }; Body: Record<string, unknown> }>('/ai/knowledge/:id/stay', async (req, reply) => {
+    const id = Number.parseInt(req.params.id, 10);
+    const stay = (req.body ?? {})['stay'];
+    if (!Number.isSafeInteger(id) || (stay !== 'yes' && stay !== 'no')) return reply.redirect(fail('No document was named.'));
+    await setDocumentLocalOnly(db, id, stay === 'yes');
+    await writeAudit(db, req.session?.username ?? 'unknown', 'knowledge.stay', String(id), { staysHere: stay === 'yes' });
+    return reply.redirect(back('?saved=1'));
+  });
+  app.post<{ Body: Record<string, unknown> }>('/ai/knowledge/stay-all', async (req, reply) => {
+    const stay = (req.body ?? {})['stay'];
+    if (stay !== 'yes' && stay !== 'no') return reply.redirect(fail('That is not one of the two choices.'));
+    const changed = await setAllDocumentsLocalOnly(db, stay === 'yes');
+    await writeAudit(db, req.session?.username ?? 'unknown', 'knowledge.stay', 'all', { staysHere: stay === 'yes', changed });
+    return reply.redirect(back('?saved=1'));
+  });
 
   const enqueueIngest = async (documentId: number): Promise<void> => {
     // Back to `pending` first, so the list says what is happening. Without this a re-ingest

@@ -62,6 +62,8 @@ export interface Candidate {
   vectorRank: number | null;
   /** The operator's per-document weight, multiplying the fused score. 1 is neutral. */
   documentWeight: number;
+  /** Its document stays on this machine (CCB-S6-066). Missing means that nobody looked, and counts as yes. */
+  localOnly?: boolean;
 }
 
 export interface RetrievalSettings {

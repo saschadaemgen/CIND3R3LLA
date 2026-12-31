@@ -60,6 +60,8 @@ export interface OllamaResolverDeps {
 }
 
 const CONSENT_CONFIDENCE = 0.9;
+/** From here on the fixed rules need no second opinion. */
+const RULES_ARE_SURE = 0.9;
 
 /**
  * The catalog, exported so `verify:ai` can assert on it directly (CCB-S4-041).
@@ -374,7 +376,8 @@ function parseSlots(value: unknown): IntentSlots {
   return slots;
 }
 
-function parseCompletion(value: unknown, catalog: readonly Intent[]): IntentResult {
+/** The text of the answer in the envelope of the model server. */
+function contentOf(value: unknown): string {
   const envelope = asRecord(value, 'completion envelope');
   const choices = envelope['choices'];
 
@@ -389,7 +392,10 @@ function parseCompletion(value: unknown, catalog: readonly Intent[]): IntentResu
   if (typeof content !== 'string' || content.trim() === '') {
     throw new Error('Ollama returned an empty completion.');
   }
+  return content;
+}
 
+function parseCompletion(content: string, catalog: readonly Intent[]): IntentResult {
   let decoded: unknown;
   try {
     decoded = JSON.parse(content);
@@ -464,20 +470,37 @@ function mergeMatching(model: IntentResult, rules: IntentResult): IntentResult {
   return merged;
 }
 
-async function classify(
-  text: string,
-  config: LocalAiConfig,
-  fetchImpl: FetchLike,
-  catalog: readonly Intent[],
-): Promise<IntentResult> {
+/** What a sorter is asked: the instructions, the message, and the shape of the answer. */
+export interface SortQuestion {
+  system: string;
+  text: string;
+  schema: Record<string, unknown>;
+}
+
+/** Whoever sorts (CCB-S6-066, D-334). It names a kind; what is made of it is decided below. */
+export interface Sorter {
+  name: string;
+  /** The answer as text, an object of the schema. */
+  sort: (question: SortQuestion) => Promise<string>;
+  /** Where the fixed rules are sure, this one is not asked. */
+  rulesFirst?: boolean;
+}
+
+async function classify(text: string, sorter: Sorter, catalog: readonly Intent[]): Promise<IntentResult> {
   // What this bot can be asked for, and therefore what the model is even shown. A bot
   // without a capability is not told it exists, which is the point of CCB-S5-021: the
   // absence is in the vocabulary rather than in a refusal it could be talked out of.
   const active = [...catalog];
-  const endpoint = new URL('/v1/chat/completions', `${config.baseUrl}/`);
   pulse.modelCalled();
+  return parseCompletion(await sorter.sort({ system: systemPrompt(active), text, schema: responseSchema(active) }), catalog);
+}
 
-  const payload = await askModel({
+/** The model on the operator's own machine. */
+function ollamaSorter(config: LocalAiConfig, fetchImpl: FetchLike): Sorter {
+  const endpoint = new URL('/v1/chat/completions', `${config.baseUrl}/`);
+  return {
+    name: `ollama:${config.model}`,
+    sort: async ({ system, text, schema }) => contentOf(await askModel({
       part: config.model,
       name: 'Ollama',
       fetchImpl,
@@ -488,7 +511,7 @@ async function classify(
         messages: [
           {
             role: 'system',
-            content: systemPrompt(active),
+            content: system,
           },
           {
             role: 'user',
@@ -504,28 +527,38 @@ async function classify(
           json_schema: {
             name: 'cinderella_intent',
             strict: true,
-            schema: responseSchema(active),
+            schema,
           },
         },
       },
-    });
-  return parseCompletion(payload, catalog);
+    })),
+  };
 }
 
 export function createOllamaIntentResolver(
   config: LocalAiConfig,
   deps: OllamaResolverDeps = {},
 ): IntentResolver {
-  const fetchImpl = deps.fetchImpl ?? fetch;
+  return createModelResolver(ollamaSorter(config, deps.fetchImpl ?? fetch), deps);
+}
 
+export function createModelResolver(sorter: Sorter, deps: Pick<OllamaResolverDeps, 'observer'> = {}): IntentResolver {
   return {
-    name: `ollama:${config.model}`,
+    name: sorter.name,
     async resolve(text: string, ctx: IntentContext): Promise<IntentResult> {
       const started = performance.now();
 
       try {
         const rules = await ruleResolver.resolve(text, ctx);
-        const model = await classify(text, config, fetchImpl, ctx.intents);
+        // A wish about publishing is read by the rules and by nobody else; anything else when they are sure.
+        if (
+          sorter.rulesFirst === true &&
+          rules.intent !== 'UNKNOWN' &&
+          rules.confidence >= (isConsentIntent(rules.intent) ? ctx.threshold : Math.max(ctx.threshold, RULES_ARE_SURE))
+        ) {
+          return rules;
+        }
+        const model = await classify(text, sorter, ctx.intents);
         let result: IntentResult;
         const heard = model.heard === undefined ? {} : { heard: model.heard };
 

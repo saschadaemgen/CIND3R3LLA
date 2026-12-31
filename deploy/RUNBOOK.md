@@ -223,6 +223,25 @@ env $(grep -v '^#' /etc/cinderella/cinderella.env | xargs) node dist/db/migrate.
 systemctl restart cinderella   # sessions survive this now
 ```
 
+### Claude, and the small model on the server (CCB-S6-066, D-334 to D-337)
+
+Migration 111 is additive. Nothing changes for members until an operator enters a key in the panel (Engine, Routing), tests it, saves a budget and switches Claude on.
+
+- `SECURE_INSTALLATION=true` in the environment file closes the way to every outside model for good; the panel then has no field for a key.
+- `EMBEDDING_BASE_URL` is the address of the small model that compares texts, when it is not on the machine of the large one.
+
+**The small model on the server.** `deploy/cinderella-embed.service` runs Ollama with `nomic-embed-text` on the processor, on `127.0.0.1:11435`, with at most 1.5 GB of memory and two cores, as the
+first to give way. It reaches nothing outside this machine. Measured on 2026-12-31: 355 MB with the model loaded, 30 to 90 ms for a question, 1.8 s for ten search results, and the same vectors
+as the ones stored before. `deploy.sh` does not install it.
+
+1. Fetch `ollama-linux-amd64.tar.zst` of a release from `github.com/ollama/ollama`, compare its SHA-256 with the one on the release page, and unpack it into `/opt/cinderella-embed`
+   without the parts for graphics cards (`--exclude='*cuda*' --exclude='*vulkan*' --exclude='*mlx*'`; 90 MB are left). Version 0.40.26 is installed.
+2. Copy the unit to `/etc/systemd/system/`. For the one download of the model it needs the internet: a drop-in under `/run/systemd/system/cinderella-embed.service.d/` with
+   `[Service]`, `IPAddressDeny=` and `IPAddressAllow=` opens it. Start, `curl http://127.0.0.1:11435/api/pull -d '{"model":"nomic-embed-text"}'`, remove the drop-in, `daemon-reload`, restart.
+3. `EMBEDDING_BASE_URL=http://127.0.0.1:11435` in the environment file, restart `cinderella`.
+
+Back to before: remove that line and restart; `systemctl disable --now cinderella-embed`, then remove the unit, `/opt/cinderella-embed` and `/var/lib/private/cinderella-embed`.
+
 ### Migration 063 brings the music library (CCB-S5-044)
 
 No operator step: core built-ins only, no extension, no superuser, and `deploy.sh` covers it.

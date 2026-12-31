@@ -2242,3 +2242,27 @@ under the same rules as the others: nothing for a group of fewer than five, no i
   named works as it does for the name in front. It is written as the member writes it, because the redaction looks for exactly that.
 - **A name asked about is no longer sent to the web** when it is one name alone, or a whole one in talk about this chat.
 - **`/api/ps`** is asked of the model server after a call of hers. It carries nothing and returns names and sizes of models.
+
+## What leaves this machine when Claude answers for her (CCB-S6-066, D-334 to D-337)
+
+**The default is that nothing does.** Without a key in the panel no request to a model outside is ever made, and the check on `LOCAL_AI_BASE_URL` is what it was. This section holds for an
+installation in which an operator entered a key, tested it, set a budget, confirmed that their privacy page names Anthropic, and switched it on.
+
+- **Goes:** her laws and her character; the message that was said to her; what was spoken with her in that chat since the group was told; passages of documents the operator let go; results of
+  a web search. To `https://api.anthropic.com/v1/messages`, and to no other address: it stands in one file and no setting changes it. No redirect is followed.
+- **Never:** names of members, their ids and pictures, a message that was not said to her (also not when it is replied to), notes on members, anything about consent, an invitation, another
+  group, a document that stays here. `verify:claude` plants a marker in each of these places and looks for it in the bytes that leave.
+- **Names** are taken out of the finished text and not field by field, so a field added later goes through it. They are the display names of everybody who ever wrote or was named, and of
+  everybody in the group. Found as people write them: other letters of the same look, accents, capitals, one part of a longer name, the genitive. **Limits:** a nickname nobody carries as a
+  display name is not known; a misspelt name is not found; what somebody writes about themselves in a message said to her goes as they wrote it.
+- **Her laws and the operator's own texts about her are sent as they are.** They are the same for everybody. An operator who writes a member's name into her character sends it.
+- **Consent, publishing, deletion and moderation** are decided by the program. A wish to publish is read by the fixed rules alone; one that only Claude sees counts as not understood.
+- **The key** is encrypted like the other secrets (`plugins/secrets.ts`), leaves the process only in the header of a request, and appears in no page, log, record or error. The page
+  knows its last four characters.
+- **The answer** is untrusted like every answer of a model: the same gates, at most a megabyte, one deadline, no thinking read or kept. A member it names whom nobody spoke of makes it unusable.
+- **An order hidden in a chat, a document or a search result** meets the same fences as before, and there is nothing it could reach: Claude has no tool and can carry nothing out.
+- **How long it is kept there** (read on 2026-12-31): up to 30 days. For Fable 5.2 and Opus 5.6 the 30 days are a condition of use. Text flagged as a breach of their rules up to 2 years,
+  the result of that check up to 7. Not used for training unless the owner of the account allows it. Processed wherever Anthropic has computers, stored in the United States.
+- **`SECURE_INSTALLATION=true`** is read from the environment only. Then a key left in the database is not even read, every step of the panel is refused, and no request is made. A value
+  that is neither yes nor no stops the start. It is about models: web search and crypto prices ask outside services too and have switches of their own.
+- **A copy of the database** holds the encrypted key; without `SESSION_SECRET` it is worth nothing.

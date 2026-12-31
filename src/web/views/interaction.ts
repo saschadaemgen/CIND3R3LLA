@@ -71,7 +71,7 @@ import {
 import { recentSelfClaims, selfClaimCount } from '../../interaction/self-claim-log.js';
 import { MIN_BLOCKED_NAME_CHARS } from '../../interaction/ollama-reply.js';
 import { markersFromTemplates } from '../../interaction/protected-text.js';
-import { setAiRuntimeEnabled, testAiRuntimeConnection } from '../../interaction/ai-runtime.js';
+import { setThinker, testAiRuntimeConnection } from '../../interaction/ai-runtime.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
 import { provideSlot } from '../panel/slots.js';
@@ -2839,11 +2839,11 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
           return reply.redirect(back({ ok: 'The model answered.', tested: '1' }));
         }
         if (action === 'enable') {
-          await setAiRuntimeEnabled(true, actor);
+          await setThinker('local', actor);
           return reply.redirect(back({ saved: '1' }));
         }
         if (action === 'disable') {
-          await setAiRuntimeEnabled(false, actor);
+          await setThinker('rules', actor);
           return reply.redirect(back({ saved: '1' }));
         }
         throw new Error('Unknown action for the language model.');

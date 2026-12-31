@@ -2362,3 +2362,12 @@ has the same problem in the other direction (it suggests video channels).
 - **A model nobody measured** gets the chat as a list. When another one is chosen for good, run `verify:talk-live` with it in both forms and enter it in `model-traits.ts`.
 - **The words of the occasions, the truth and the disputed questions are German and English**, some more for the truth. In another language every law goes along.
 - **Not seen:** the answers in a real group over several days.
+
+### After CCB-S6-066 (Claude answers for her)
+
+- **The 40 conversations with Haiku, Sonnet, Opus and Fable** (step 3 of the order), then the entry for Claude in `model-traits.ts`: turns or list, by reading.
+- **Limits that exist because of the old small model** and were not changed unasked: 20 messages, 30 minutes and 4000 characters of history; how many passages of a document and how many characters;
+  the length of an answer by the dial; 2000 characters of a message. The report names them with a proposal.
+- **Laws written to keep a small model on the rails** are listed in the report. None was changed.
+- **Other providers, a catalogue for all, one provider beside another**: CCB-S6-063 to 065.
+- **A member who says no and is answered by a local model** (CCB-S6-063): there is no local model at the moment.
