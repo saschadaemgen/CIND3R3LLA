@@ -6,6 +6,8 @@
  *   words    what a name is in a sentence, and which of two is meant
  *   opinion  a question what she thinks is no request, and every request is refused as before
  *   talk     the plain sentence, her shelf, the public one, the mean case, the question which one
+ *   own      a member proposes their own name, the operator confirms it, one word takes it back
+ *   prices   no name of a member goes to a price service, and a real coin of that name has its price
  *   told     who carries a name is told before it holds, and nobody else sees it
  *   page     the list is filled in the panel and nowhere else
  *
@@ -16,6 +18,8 @@ import './lib/made-up-secret.js';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import type { CapturedMessage } from '../src/capture/message.js';
+import { findMapping } from '../src/db/asset-mappings.js';
+import { confirmProposal, declineProposal, proposeOwnName, takeBackOwnName, tookItBack, waitingProposals } from '../src/db/name-proposals.js';
 import { addPublicName, holds, listPublicNames, operatorTold, PublicNameError, removePublicName, savePublicName } from '../src/db/public-names.js';
 import { loadMigrationFiles } from '../src/db/migrate.js';
 import type { Queryable } from '../src/db/pool.js';
@@ -29,13 +33,17 @@ import { capabilityCatalog } from '../src/interaction/intent.js';
 import { modelHealth } from '../src/interaction/model-health.js';
 import { DEFAULT_PERSONALITY } from '../src/interaction/personality.js';
 import {
-  MAYBE_A_MEMBER, MEMBER_NAME, NOT_FROM_HERE, WHEREABOUTS, addressTells, asksForTheList, asksWhereabouts, asksWho, canBePublic, looksForTheSame, memberIn, replaceName, shelfLine, whoIsMeant, withMeaning, withoutWhereabouts, type PublicName,
+  MAYBE_A_MEMBER, MEMBER_NAME, NOT_FROM_HERE, WHEREABOUTS, addressTells, asksForTheList, asksWhereabouts, asksWho, canBePublic, looksForTheSame, memberIn, orAnAddress, replaceName, shelfLine, whoIsMeant, withMeaning, withoutWhereabouts, type PublicName,
 } from '../src/interaction/public-names.js';
+import { ownNameCommand, ownNameTexts, wishAboutOwnName } from '../src/interaction/own-name.js';
 import { ruleResolver } from '../src/interaction/rules.js';
 import { DEFAULT_INTERACTION, normalizeInteraction } from '../src/interaction/settings.js';
 import { setLogLevel } from '../src/log.js';
 import { markEmptiedNames } from '../src/members/name-marks.js';
 import { PublicNameKeeper, publicNameNotice, publicNamesChanged, publicNamesNow, setPublicNameKeeper, type Room } from '../src/members/public-names.js';
+import { CoinMarketCapProvider } from '../src/plugins/crypto-prices/providers/adapters.js';
+import { CryptoPriceService } from '../src/plugins/crypto-prices/service.js';
+import { normalizeCryptoPrices } from '../src/plugins/crypto-prices/settings.js';
 import type { Library } from '../src/plugins/music/request.js';
 import { seededPromptRules } from './seeded-rules.js';
 
@@ -158,8 +166,11 @@ const MEMBERS = [
   { memberId: 'm-mel', name: 'Melodrin', role: 'member' }, { memberId: 'm-fen', name: 'Fenwick', role: 'member' }, { memberId: 'm-ott', name: 'Ottilie', role: 'member' }, { memberId: 'm-own', name: 'Albrecht', role: 'owner' },
 ];
 
-async function talk(): Promise<void> {
-  console.log('\nOne talk after the other');
+const searched: string[] = [];
+let found: { title: string; snippet: string; url: string }[] = [];
+
+/** A database, a connected model and as many rooms as somebody wants. */
+async function world() {
   const db = await database();
   const rules = await seededPromptRules();
   resetAiRuntimeForTests();
@@ -172,10 +183,8 @@ async function talk(): Promise<void> {
   await claude.test('v');
   await setThinker('claude', 'v', { privacyNamed: true, hasPrivacyPage: true });
 
-  const searched: string[] = [];
-  let found: { title: string; snippet: string; url: string }[] = [];
   let groups = 50;
-  const room = (o: { web?: boolean; model?: boolean } = {}) => {
+  const room = (o: { web?: boolean; model?: boolean; prices?: CryptoPriceService } = {}) => {
     const group = (groups += 1);
     let item = group * 1000;
     let mineLast = 0;
@@ -188,13 +197,14 @@ async function talk(): Promise<void> {
         [group, v.item, v.id, v.name, new Date(clock.at).toISOString(), v.text, v.bot === true, v.bot === true ? 'conversation' : null, v.to ?? null],
       );
     const engine = new InteractionEngine({
-      capabilities: () => capabilityCatalog(o.web === false ? ['MUSIC'] : ['LOOKUP', 'MUSIC']),
+      capabilities: () => capabilityCatalog([...(o.web === false ? [] : ['LOOKUP' as const]), 'MUSIC', ...(o.prices ? ['PRICE' as const] : [])]),
       db, botProfileId: 1, botName: 'CIND3R3LLA', now: () => clock.at, random: () => 0, timeZone: 'Europe/Berlin',
       settings: () => normalizeInteraction({ ...DEFAULT_INTERACTION, goesOn: 'reply', legalPages: { notice: '', noticeDe: '', privacy: 'https://made-up.example/privacy', privacyDe: '', disclaimer: '', disclaimerDe: '' }, replyLimitPerMember: 500, replyLimitPerChat: 500 }),
       rules: () => rules, personality: () => ({ ...DEFAULT_PERSONALITY, baseCharacter: 'Dry, quick, kind underneath.' }), replyModel: currentReplyModel,
       ...(o.model === false ? {} : { personalize: personalizeAiReply }),
       outside: () => (o.model !== false && thinksOutside() ? outside : null),
       room: () => Promise.resolve(MEMBERS),
+      prices: () => o.prices ?? null, priceSettings: () => ({ rateLimitPerMember: 1000, rateLimitPerChat: 1000, disclaimer: '' }),
       music: () => ({ library: () => Promise.resolve(SHELF), facts: () => Promise.resolve({ tracks: 4, genres: [], playlists: 1 }), view: () => Promise.resolve({ playlists: [] }), titleSong: () => Promise.resolve(null), tracksOf: () => Promise.resolve(null), tracksOfGenre: () => Promise.resolve(null) }),
       webSearch: () => (o.web === false ? null : { available: () => true, search: (q: string) => { searched.push(q); return Promise.resolve(found.length > 0 ? { kind: 'ok', results: found, provider: 'made-up' } : { kind: 'failed', failure: 'no-results', detail: '' }); } }),
       send: async (m: CapturedMessage, text: string) => {
@@ -204,7 +214,7 @@ async function talk(): Promise<void> {
         return { itemId: item, sharedId: null };
       },
     } as unknown as InteractionDeps);
-    const say = async (who: string, text: string, more: { reply?: boolean; to?: { itemId: number; memberId: string; text: string } } = {}): Promise<string> => {
+    const say = async (who: string, text: string, more: { reply?: boolean; to?: { itemId: number; memberId: string; text: string }; forwarded?: boolean } = {}): Promise<string> => {
       const m = MEMBERS.find((x) => x.name === who) ?? { memberId: `m-${who}`, name: who, role: 'member' };
       const before = sent.length;
       const last = sent.at(-1);
@@ -215,13 +225,13 @@ async function talk(): Promise<void> {
       await store({ item: mine, id: m.memberId, name: m.name, text });
       await engine.handle({
         groupId: group, groupName: 'g', itemId: mine, sharedMsgId: undefined, senderMemberId: m.memberId, senderDisplayName: m.name, senderRole: m.role, sentAt: new Date(clock.at).toISOString(),
-        type: 'text', text, forwarded: false, raw: {}, quotedFromBot: more.reply === true && last !== undefined,
+        type: 'text', text, forwarded: more.forwarded === true, raw: {}, quotedFromBot: more.reply === true && last !== undefined,
         ...(more.reply === true && last !== undefined ? { quotedText: last.text, quoted: { itemId: last.itemId } } : {}),
         ...(more.to ? { quotedText: more.to.text, quoted: { itemId: more.to.itemId, memberId: more.to.memberId } } : {}),
       } as unknown as CapturedMessage);
       return sent.slice(before).map((x) => x.text).filter((t) => !t.startsWith('A note to everybody here')).join('\n---\n');
     };
-    return { say, sent, mine: () => mineLast, overheard: async (who: string, text: string): Promise<number> => { item++; await store({ item, id: MEMBERS.find((x) => x.name === who)?.memberId ?? who, name: who, text }); return item; } };
+    return { say, sent, group, engine, mine: () => mineLast, overheard: async (who: string, text: string): Promise<number> => { item++; await store({ item, id: MEMBERS.find((x) => x.name === who)?.memberId ?? who, name: who, text }); return item; } };
   };
   const reset = (): void => { calls.length = 0; searched.length = 0; found = []; reply = 'Synths and bad weather, mostly.'; };
   /** Nothing that left names this member, in any way of writing it. */
@@ -230,6 +240,12 @@ async function talk(): Promise<void> {
   // Everybody has written once, so that their names are known.
   const first = room();
   for (const m of MEMBERS) await first.overheard(m.name, 'hello there');
+  return { db, room, reset, left };
+}
+
+async function talk(): Promise<void> {
+  console.log('\nOne talk after the other');
+  const { db, room, reset, left } = await world();
 
   /* ── nothing on the list ── */
   let r = room();
@@ -413,6 +429,201 @@ async function talk(): Promise<void> {
   setClaude(null);
 }
 
+/* ── own ─────────────────────────────────────────────────────────────────── */
+
+async function own(): Promise<void> {
+  console.log('\nA member and their own name');
+  every('a wish about one\'s own name', ['release my name as the musician', 'put my name on the list of public names as the musician', 'gib meinen Namen frei als der Musiker', 'setz meinen Namen auf die Liste der öffentlichen Namen, als der Musiker'], (t) => wishAboutOwnName(t)?.kind === 'release' && /musi[ck]/i.test((wishAboutOwnName(t) as { meaning: string }).meaning));
+  every('CONTROL: nobody else\'s, and no talk about it', ['release Fenwicks name as the musician', 'put Fenwick on the list of public names', 'what happens if I release my name?', 'should I release my name as the musician?', 'he said release my name', 'publish me', 'my name is Melodrin'], (t) => wishAboutOwnName(t) === null);
+  every('the word to take it back', ['/privatename', ' /PrivateName '], (t) => ownNameCommand(t)?.kind === 'take-back');
+  every('CONTROL: only alone in the message', ['/privatename please', 'say /privatename', '/privatenames'], (t) => ownNameCommand(t) === null);
+  every('no long dash in what she says', [ownNameTexts('en'), ownNameTexts('de')].flatMap((c) => [c.how('W'), c.onlyOwn, c.cannot, c.ask('x', 'W'), c.proposed('W'), c.stopped, c.cancelled, c.listed, c.nothing]), (t) => !/[\u2013\u2014\u2015]/u.test(t));
+
+  const { db, room, reset, left } = await world();
+  const at = (): Date => new Date(clock.at);
+  const told: { memberId: string; text: string }[] = [];
+  let members = MEMBERS.map((m, i) => ({ memberId: m.memberId, groupMemberId: i + 1, name: m.name }));
+  let group = 0;
+  const keeper = new PublicNameKeeper(db, { rooms: () => Promise.resolve([{ botProfileId: 1, groupId: group, groupName: 'Lamp Room', members }]), tell: ({ member, text }) => { told.push({ memberId: member.memberId, text }); return Promise.resolve(true); }, lang: () => 'en' }, () => clock.at);
+  const on = async (): Promise<boolean> => { publicNamesChanged(); return (await publicNamesNow(db, clock.at)).length > 0; };
+  const refusedWith = async (work: () => Promise<unknown>): Promise<string> => work().then(() => '', (e: unknown) => (e instanceof PublicNameError ? e.message : `ANOTHER ERROR ${String(e)}`));
+  const audit = async (): Promise<string> => (await db.query<{ a: string; w: string }>("SELECT action AS a, actor AS w FROM audit_log WHERE action LIKE 'cinderella.public-name.%' ORDER BY id")).rows.map((x) => `${x.w}:${x.a.split('.').at(-1) as string}`).join();
+
+  let r = room();
+  group = r.group;
+  reset();
+  let out = await r.say('Melodrin', '/publicname');
+  check('without what they are known for she asks for it', out.includes('/publicname the musician') && (await waitingProposals(db)).length === 0, out);
+  out = await r.say('Ottilie', '/publicname Fenwick the musician');
+  check('somebody else in it: nothing is taken', out === ownNameTexts('en').onlyOwn && (await waitingProposals(db)).length === 0, out);
+  out = await r.say('Melodrin', '/publicname a person');
+  check('a meaning that could be anybody is none', out.includes('/publicname the musician'), out);
+  out = await r.say('Melodrin', '/publicname the musician', { forwarded: true });
+  check('forwarded it is nobody\'s word', out === '' && (await waitingProposals(db)).length === 0, out);
+  out = await r.say('Melodrin', '/publicname the musician');
+  check('she asks first, with who decides, what goes where, who reads it and the way back', ['"the musician"', 'Whoever runs me decides', 'web search', 'Everybody here can read', '/privatename', '*yes*'].every((w) => out.includes(w)) && (await waitingProposals(db)).length === 0, out);
+  const question = { itemId: r.sent.at(-1)?.itemId ?? 0, memberId: 'bot', text: r.sent.at(-1)?.text ?? '' };
+  out = await r.say('Ottilie', 'yes', { reply: true });
+  check('the yes of somebody else counts for nothing', (await waitingProposals(db)).length === 0, out);
+  check('nothing of it went to a model, and nothing was searched', calls.length === 0 && searched.length === 0);
+  void question;
+  r = room();
+  group = r.group;
+  await r.say('Melodrin', 'Cinderella, release my name as the musician');
+  out = await r.say('Melodrin', 'no', { reply: true });
+  check('a no ends it', (await waitingProposals(db)).length === 0, out);
+  await r.say('Melodrin', 'Cinderella, release my name as the musician');
+  out = await r.say('Melodrin', 'yes', { reply: true });
+  const p = (await waitingProposals(db))[0];
+  check('a yes proposes the name of whoever sent it', p?.name === 'Melodrin' && p.memberId === 'm-mel' && p.meaning === 'the musician' && out.startsWith('Proposed.'), [p, out]);
+  await keeper.run(true);
+  check('NOTHING IS OPEN before the operator confirmed it', !(await on()) && (await listPublicNames(db)).length === 0 && told.length === 0);
+  reset();
+  out = await r.say('Ottilie', 'Cinderella, look up Melodrin');
+  check('  and she still says it is a member', plain(out) && searched.length === 0 && !left('melodrin'), out);
+
+  const id = p?.id ?? 0;
+  check('no meaning, no entry', (await refusedWith(() => confirmProposal(db, id, { meaning: ' ', about: '' }, 'Melodrin', 'v'))).includes('Say who or what'));
+  check('gone from the group, or called something else by now: refused', (await refusedWith(() => confirmProposal(db, id, { meaning: 'the musician', about: '' }, null, 'v'))).includes('not in the group') && (await refusedWith(() => confirmProposal(db, id, { meaning: 'the musician', about: '' }, 'Corvane', 'v'))).includes('another name') && (await listPublicNames(db)).length === 0);
+  members = [...members, { memberId: 'm-two', groupMemberId: 9, name: 'DJ Melodrin' }];
+  const entry = await confirmProposal(db, id, { meaning: 'the synth musician', about: '' }, 'Melodrin', 'v');
+  await keeper.run(true);
+  const e = (await listPublicNames(db))[0];
+  check('confirmed with the operator\'s own meaning', e?.id === entry && e.meaning === 'the synth musician', e);
+  check('who proposed it counts as told at once, and gets no notice', e?.carriers.find((c) => c.memberId === 'm-mel')?.toldHow === 'member' && !told.some((x) => x.memberId === 'm-mel'), [e?.carriers, told]);
+  check('the other one of that name is told privately, and has their day', told.length === 1 && told[0]?.memberId === 'm-two' && told[0].text.includes('Chat with admins') && !(await on()), told);
+  clock.at += 23 * 3_600_000;
+  check('  the whole day', !(await on()));
+  clock.at += 2 * 3_600_000;
+  check('then it holds', await on());
+
+  r = room();
+  reset();
+  found = [{ title: 'Melodrin', snippet: 'Melodrin makes slow synth music.', url: 'https://made-up.example/m' }];
+  reply = 'Slow synths.';
+  out = await r.say('Ottilie', 'Cinderella, who is Melodrin?');
+  check('she looks it up, with the meaning', out.startsWith('Slow synths.') && searched[0] === 'who is Melodrin synth musician?', [out, searched]);
+  out = await r.say('Ottilie', 'Cinderella, take my name off the list of public names');
+  check('somebody else cannot take it back', out === ownNameTexts('en').nothing && (await on()), out);
+  out = await r.say('Melodrin', '/privatename please');
+  check('the word counts only alone', await on(), out);
+  out = await r.say('Melodrin', '/privatename');
+  check('ONE WORD, and it does not hold any more', out === ownNameTexts('en').stopped && (await publicNamesNow(db, clock.at)).length === 0, out);
+  reset();
+  reply = 'I am here.';
+  out = await r.say('Ottilie', 'and what is the best album?', { reply: true });
+  check('  at once: what was opened in the talk before is closed again', !left('melodrin'), calls.at(-1)?.raw.slice(-700));
+  out = await r.say('Ottilie', 'Cinderella, look up Melodrin');
+  check('  and the plain sentence is back', plain(out) && searched.every((q) => !/melodrin/i.test(q)), [out, searched]);
+  check('the operator cannot say for them that it holds, nor change it', (await refusedWith(() => operatorTold(db, entry, 'v'))).includes('took this name back') && (await refusedWith(() => savePublicName(db, entry, { meaning: 'the band', about: '' }, 'v'))).includes('took this name back'));
+  check('the name is kept in no proposal', (await db.query<{ n: string }>("SELECT count(*) AS n FROM cinderella_public_name_proposals WHERE state <> 'confirmed' AND name <> ''")).rows.every((x) => Number(x.n) === 0));
+  check('and it is not put on the list again over their head', (await tookItBack(db, ['m-mel'])) === 1 && (await tookItBack(db, ['m-two'])) === 0);
+  out = await r.say('Melodrin', '/privatename');
+  check('a second time there is nothing to take back', out === ownNameTexts('en').nothing, out);
+  check('every step is in the audit log, with who did it', (await audit()) === 'member:proposed,v:confirmed,member:taken-back', await audit());
+
+  // Again, and taken back before anybody decided.
+  await r.say('Melodrin', '/publicname the musician');
+  await r.say('Melodrin', 'yes', { reply: true });
+  const second = (await waitingProposals(db))[0];
+  out = await r.say('Melodrin', 'Cinderella, take my name back');
+  check('taken back before it was decided', out === ownNameTexts('en').cancelled && (await waitingProposals(db)).length === 0, out);
+  check('  then confirming it does nothing', (await refusedWith(() => confirmProposal(db, second?.id ?? 0, { meaning: 'the musician', about: '' }, 'Melodrin', 'v'))).includes('not open any more') && !(await on()));
+  await r.say('Melodrin', '/publicname the musician');
+  await r.say('Melodrin', 'yes', { reply: true });
+  told.length = 0;
+  await confirmProposal(db, (await waitingProposals(db))[0]?.id ?? 0, { meaning: 'the synth musician', about: '' }, 'Melodrin', 'v');
+  await keeper.run(true);
+  check('proposed and confirmed again it is the same entry, and the others are told again', (await listPublicNames(db)).length === 1 && told.map((x) => x.memberId).join() === 'm-two' && !(await on()), told);
+  await operatorTold(db, entry, 'v');
+  check('CONTROL: an entry of theirs that the operator told everybody about holds', await on());
+  await r.say('DJ Melodrin', '/publicname the plumber');
+  await r.say('DJ Melodrin', 'yes', { reply: true });
+  out = await r.say('DJ Melodrin', '/privatename');
+  check('who only proposed takes back the proposal and not the entry of somebody else, and is told so', out === ownNameTexts('en').listed && (await on()), out);
+  await r.say('Fenwick', '/publicname the juggler');
+  await r.say('Fenwick', 'yes', { reply: true });
+  await declineProposal(db, (await waitingProposals(db))[0]?.id ?? 0, 'v');
+  check('declined: nothing is kept of the name', (await waitingProposals(db)).length === 0 && (await listPublicNames(db)).length === 1);
+  check('a wish to be published is asked about as before', (await r.say('Fenwick', 'Cinderella, publish me')).includes('*yes*'));
+  out = await r.say('Ottilie', 'Cinderella, release Fenwicks name as the musician');
+  check('and for somebody else there is no such wish', (await waitingProposals(db)).length === 0, out);
+  const src = (await import('node:fs')).readFileSync('src/interaction/engine.ts', 'utf8');
+  check('what handles a message can neither confirm nor add', !/confirmProposal|declineProposal|addPublicName|operatorTold|savePublicName/.test(src));
+  const held = (text: string): boolean => r.engine.mayBeConsent({ type: 'text', text, groupId: r.group, senderMemberId: 'm-mel', quotedFromBot: false, sentAt: at().toISOString() } as unknown as CapturedMessage);
+  check('such a message is held like one about consent, and never public by itself', held('/publicname the musician') && held('/privatename') && held('Cinderella, release my name as the musician') && !held('Cinderella, good morning'));
+  resetAiRuntimeForTests();
+  setClaude(null);
+}
+
+/* ── prices ──────────────────────────────────────────────────────────────── */
+
+async function prices(): Promise<void> {
+  console.log('\nA price question and the name of a member');
+  const { db, room, reset, left } = await world();
+  const COINS = [
+    { id: '901', slug: 'ottilie-network', symbol: 'OTTILIE', name: 'Ottilie Network', cap: 900_000_000, price: 2 }, { id: '902', slug: 'kaspa', symbol: 'KAS', name: 'Kaspa', cap: 700_000_000, price: 0.03 },
+    { id: '903', slug: 'tiny-fenwick', symbol: 'FENWICK', name: 'Fenwick Inu', cap: 4000, price: 0.0001 },
+  ];
+  const asked: string[] = [];
+  let listWorks = true;
+  const J = (x: unknown): Promise<Response> => Promise.resolve(new Response(JSON.stringify(x), { status: 200 }));
+  const network = ((input: string | URL) => {
+    const u = new URL(String(input));
+    asked.push(decodeURIComponent(u.href));
+    const ids = (u.searchParams.get('id') ?? u.searchParams.get('ids') ?? '').split(',');
+    const usd = (c: (typeof COINS)[number]) => ({ USD: { price: c.price, market_cap: c.cap, last_updated: at().toISOString() } });
+    if (u.pathname.endsWith('/listings/latest')) return listWorks ? J({ data: COINS.filter((c) => c.cap > 1_000_000).map((c, i) => ({ id: c.id, symbol: c.symbol, name: c.name, cmc_rank: i + 1, quote: usd(c) })) }) : Promise.resolve(new Response('', { status: 500 }));
+    if (u.pathname.endsWith('/cryptocurrency/map')) return J({ data: COINS.filter((c) => c.symbol === (u.searchParams.get('symbol') ?? '').toUpperCase()).map((c) => ({ id: c.id, symbol: c.symbol, name: c.name })) });
+    if (u.pathname.endsWith('/quotes/latest')) return J({ data: Object.fromEntries(COINS.filter((c) => ids.includes(c.id)).map((c) => [c.id, { quote: usd(c) }])) });
+    return Promise.resolve(new Response('', { status: 500 }));
+  }) as typeof fetch;
+  const at = (): Date => new Date(clock.at);
+  const settings = normalizeCryptoPrices({});
+  const opts = { enabled: () => true, apiKey: () => 'made-up', timeoutMs: () => 2000, fetchImpl: network };
+  const service = (): CryptoPriceService => new CryptoPriceService({ db, settings: () => settings, now: () => clock.at, providers: [new CoinMarketCapProvider(opts)] });
+  const fresh = (): ReturnType<typeof room> => { reset(); asked.length = 0; return room({ prices: service() }); };
+  const named = (name: string): boolean => asked.some((u) => new RegExp(name, 'i').test(u)) || left(name);
+
+  let r = fresh();
+  for (const q of ['Cinderella, what is the price of Fenwick?', 'Cinderella, how much is $FENWICK', 'Cinderella, price of the FENWICK token please', 'Cinderella, 5 fenwick in usd', 'Cinderella, was kostet Fenwick?', 'Cinderella, convert 1 btc to fenwick']) {
+    const said = await r.say('Ottilie', q);
+    check(`no name of a member goes out: ${q.slice(12)}`, !named('fenwick') && (q.includes('5 fenwick') || said.split('\n').every((l) => plain(l) || l === orAnAddress('en') || l === orAnAddress('de'))), [said, asked]);
+  }
+  check('  she says what to do where a coin is meant', r.sent.some((x) => x.text.includes(orAnAddress('en'))) && !r.sent.some((x) => x.text.includes(canBePublic('en'))));
+  check('  and the list was asked for as a whole, once', asked.filter((u) => u.includes('/listings/latest')).length === 1 && asked.every((u) => !/symbol=(?!&)/.test(u)), asked);
+  r = fresh();
+  let out = await r.say('Fenwick', 'Cinderella, what is the price of OTTILIE?');
+  check('A REAL COIN WITH THE NAME OF A MEMBER HAS ITS PRICE', /\b2(?:\.0+)? ?/.test(out) && out.includes('OTTILIE'), [out, asked]);
+  check('  and what went out is its number and not the word', !named('ottilie'), asked);
+  check('  once found it is pinned like every other', (await findMapping(db, 'OTTILIE'))?.providerIds['coinmarketcap'] === '901');
+  asked.length = 0;
+  out = await r.say('Fenwick', 'Cinderella, what is the price of 3 OTTILIE?');
+  check('  and asked again nothing is looked for', out.includes('6') && !asked.some((u) => u.includes('listings') || u.includes('map')), [out, asked]);
+  r = fresh();
+  out = await r.say('Fenwick', 'Cinderella, what is the price of KAS?');
+  check('CONTROL: a word that is nobody\'s name is asked for as before', asked.some((u) => u.includes('symbol=KAS')) && out.includes('KAS'), [out, asked]);
+  r = fresh();
+  await db.query("INSERT INTO asset_mappings (symbol, display_name, provider_ids, source, resolved_by) VALUES ('MELODRIN', 'Melodrin Coin', '{\"coinmarketcap\":\"902\"}', 'manual', 'v')");
+  out = await r.say('Ottilie', 'Cinderella, what is the price of Melodrin?');
+  check('a coin the operator entered works, and nobody is asked what it is', out.includes('0.03') && !named('melodrin'), [out, asked]);
+  await db.query("DELETE FROM asset_mappings WHERE source <> 'seed'");
+  listWorks = false;
+  r = fresh();
+  out = await r.say('Ottilie', 'Cinderella, what is the price of Fenwick?');
+  check('where the list cannot be read the word stays here all the same', !named('fenwick') && out !== '', [out, asked]);
+  listWorks = true;
+  await db.query("INSERT INTO messages (group_id, group_msg_id, sender_member_id, sender_display_name, sent_at, type, text_body, raw_json) VALUES (51, 999999, 'm-arch', 'Architect', now(), 'text', 'hello', '{}')");
+  clock.at += 120_000;
+  r = fresh();
+  found = [{ title: 'Fees', snippet: 'An architect costs about ten per cent.', url: 'https://made-up.example/fees' }];
+  reply = 'About ten per cent.';
+  out = await r.say('Ottilie', 'Cinderella, what does an architect cost?');
+  check('a word of the language is looked up on the web, and no price service sees it', searched.length === 1 && !asked.some((u) => /architect/i.test(u)), [out, searched, asked]);
+  resetAiRuntimeForTests();
+  setClaude(null);
+}
+
 /* ── told ────────────────────────────────────────────────────────────────── */
 
 async function told(): Promise<void> {
@@ -480,7 +691,7 @@ async function pagePart(): Promise<void> {
     const to = typeof r.headers.location === 'string' ? r.headers.location : '';
     return { status: r.statusCode, to, page: to === '' ? r.body : await see(to) };
   };
-  const members = [{ memberId: 'a', groupMemberId: 1, name: 'Melodrin' }];
+  const members: { memberId: string; groupMemberId: number; name: string }[] = [{ memberId: 'a', groupMemberId: 1, name: 'Melodrin' }];
   const told: string[] = [];
   const keeper = new PublicNameKeeper(db, { rooms: () => Promise.resolve([{ botProfileId: 1, groupId: 5, groupName: 'Lamp Room', members }]), tell: ({ member }) => { told.push(member.memberId); return Promise.resolve(true); }, lang: () => 'en' });
   setPublicNameKeeper(keeper);
@@ -501,6 +712,27 @@ async function pagePart(): Promise<void> {
   await post(`${at}/${String(e?.id)}/told`, { confirmed: 'yes' });
   r = await post(`${at}/${String(e?.id)}/save`, { meaning: 'the musician', about: 'Writes for lighthouses.' });
   check('the line about it is saved', (await listPublicNames(db)).find((x) => x.id === e?.id)?.about === 'Writes for lighthouses.');
+  await proposeOwnName(db, { botProfileId: 1, groupId: 5, groupName: 'Lamp Room', memberId: 'b', displayName: 'Tidewick' }, 'the sailor');
+  const proposal = (await waitingProposals(db)).find((x) => x.name === 'Tidewick');
+  page = await see(at);
+  check('a proposal stands at the top, and on Home', page.includes('Proposed by members') && page.includes('They say: the sailor') && (await see('/home')).includes('their own name as a public one'), page.slice(0, 500));
+  const look = `${at}?proposal=${String(proposal?.id)}`;
+  members.push({ memberId: 'b', groupMemberId: 2, name: 'Tidewick' }, { memberId: 'c', groupMemberId: 3, name: 'tidewick' });
+  check('its page says who else has the name, before anything is pressed', (await see(look)).includes('One member besides them has this name and is told privately first'), (await see(look)).slice(0, 900));
+  r = await post(`${at}/proposal/${String(proposal?.id)}/confirm`, { meaning: '', about: '' });
+  check('without a meaning it is not confirmed', r.page.includes('Say who or what that is') && (await listPublicNames(db)).every((x) => x.name !== 'Tidewick'), r.page.slice(0, 400));
+  told.length = 0;
+  await post(`${at}/proposal/${String(proposal?.id)}/confirm`, { meaning: 'the sailor', about: '' });
+  await keeper.run(true);
+  const sailor = (await listPublicNames(db)).find((x) => x.name === 'Tidewick');
+  check('confirmed: the one who proposed knows, the other is told and has their day', sailor?.carriers.find((c) => c.memberId === 'b')?.toldHow === 'member' && sailor.carriers.find((c) => c.memberId === 'c')?.toldHow === 'her' && !holds(sailor, Date.now()), sailor);
+  await takeBackOwnName(db, 'b');
+  page = await see(`${at}?entry=${String(sailor?.id)}`);
+  check('taken back, its page only offers to take it off', page.includes('took it back') && !page.includes('They know') && !page.includes('Save it'), page.slice(0, 700));
+  await post(`${at}/${String(sailor?.id)}/remove`, { confirmed: 'yes' });
+  r = await post(`${at}/add`, { name: 'Tidewick', meaning: 'the sailor', about: '', tell: 'on' });
+  check('and the operator cannot put it on again over their head', r.page.includes('took it back') && (await listPublicNames(db)).every((x) => x.name !== 'Tidewick'), r.page.slice(0, 400));
+  members.length = 1;
   r = await post(`${at}/add`, { name: 'Tidewick', meaning: '', about: '' });
   check('without a meaning it is refused in words', r.page.includes('Say who or what that is'), r.page.slice(0, 400));
   r = await post(`${at}/add`, { name: 'Tidewick', meaning: 'the band', about: '' }, 'wrong');
@@ -513,7 +745,7 @@ async function pagePart(): Promise<void> {
 async function main(): Promise<void> {
   const part = process.argv[2];
   process.env['DATABASE_URL'] ??= 'postgres://unused';
-  const parts: Record<string, () => void | Promise<void>> = { words, opinion, talk, told, page: pagePart };
+  const parts: Record<string, () => void | Promise<void>> = { words, opinion, talk, own, prices, told, page: pagePart };
   for (const [name, run] of Object.entries(parts)) if (part === undefined || part === name) await run();
   console.log(failures === 0 ? '\nAll checks passed.' : `\n${String(failures)} check(s) FAILED.`);
   process.exit(failures === 0 ? 0 : 1);

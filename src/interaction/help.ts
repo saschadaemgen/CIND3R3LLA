@@ -181,6 +181,9 @@ const COPY: Record<
       'destroys them for good. Until you answer, they stay hidden.\n' +
       '*When the terms change.* What is public stays, and nothing new of yours goes public until you ' +
       'write /republish. With that one word you agree to the new terms, and there is no second question.\n' +
+      '*Your name.* If the name you use here is also known in public, you can propose it: "{wake}, release my name as the ' +
+      'musician", or /publicname with what you are known for. The operator confirms it first. "{wake}, take my name back", or ' +
+      '/privatename, ends it at once.\n' +
       'The quick ways are /publish and /unpublish.',
     pricesTopic:
       '💱 *Prices*\n' +
@@ -221,6 +224,9 @@ const COPY: Record<
       '*Wenn sich die Bedingungen ändern.* Was öffentlich ist, bleibt, und nichts Neues von dir wird ' +
       'öffentlich, bis du /republish schreibst. Mit diesem einen Wort stimmst du den neuen Bedingungen zu, ' +
       'eine zweite Frage gibt es nicht.\n' +
+      '*Dein Name.* Kennt man den Namen, den du hier trägst, auch öffentlich, kannst du ihn vorschlagen: "{wake}, gib meinen Namen ' +
+      'frei als der Musiker", oder /publicname und dahinter, wofür man dich kennt. Der Betreiber bestätigt es zuerst. "{wake}, nimm ' +
+      'meinen Namen zurück", oder /privatename, beendet es sofort.\n' +
       'Die Abkürzungen sind /publish und /unpublish.',
     pricesTopic:
       '💱 *Kurse*\n' +

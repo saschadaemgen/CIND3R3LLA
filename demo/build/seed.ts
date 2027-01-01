@@ -44,6 +44,7 @@ import { MUSIC_ID } from '../../src/plugins/music/plugin.js';
 import { levelMeter, shapeLevels } from '../../src/plugins/music/levels.js';
 import { assignPlaylist, createPlaylist, insertTrack, recordPlay, setAssignmentCadence, setPlaylistTracks } from '../../src/plugins/music/store.js';
 import { PluginService } from '../../src/plugins/service.js';
+import { proposeOwnName } from '../../src/db/name-proposals.js';
 import { addPublicName } from '../../src/db/public-names.js';
 import { WEB_SEARCH_ID } from '../../src/plugins/web-search/plugin.js';
 import '../../src/plugins/crypto-prices/plugin.js';
@@ -343,6 +344,7 @@ export async function seed(folder: string): Promise<Seeded> {
   /* ── a public name ── */
   const publicName = await addPublicName(db, { name: 'Selma Quist', meaning: 'the musician', about: 'Plays the harbour festival every August.' }, ACTOR);
   await db.query('UPDATE cinderella_public_names SET created_at = $2, checked_at = now() WHERE id = $1', [publicName, ago(6)]);
+  await proposeOwnName(db, { botProfileId: first, groupId: W.GROUPS.cafe, groupName: W.GROUP_NAMES[4] as string, memberId: W.memberId('ines'), displayName: W.MEMBERS.ines }, 'the painter');
 
   /* ── knowledge ── */
   const knowledge = new KnowledgeService({

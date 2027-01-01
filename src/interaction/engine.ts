@@ -214,10 +214,13 @@ import { recordSelfClaim } from './self-claim-log.js';
 import { claudeNotice, dataNote, isClaudeLine, stillHere } from './claude/words.js';
 import { whileAnswering, type OutsideModel, type SaidToHer } from './claude/said-to-her.js';
 import { allNameMarks, namesIn } from '../members/name-marks.js';
-import { publicNamesNow } from '../members/public-names.js';
+import { publicNamesChanged, publicNamesNow } from '../members/public-names.js';
+import { hasReleased, proposeOwnName, takeBackOwnName } from '../db/name-proposals.js';
+import { PublicNameError, readPublicName } from '../db/public-names.js';
+import { ownNameCommand, ownNameTexts, wishAboutOwnName, type OwnNameWish } from './own-name.js';
 import {
   MAYBE_A_MEMBER, MEMBER_NAME, NOT_FROM_HERE, WHEREABOUTS, addressTells, askWhich, asksForTheList, asksIfTheSame, asksToLook, asksWhereabouts, asksWho, canBePublic, carries, isNameLine, isOnlyTheName, linesOf,
-  looksForTheSame, memberIn, namesTheMeaning, onHerShelf, onlyThatOne, placesOf, replaceName, shelfFact, shelfLine, speaksOfHere, speaksOfThem, whoIsMeant, withMeaning, withoutWhereabouts, type PublicName,
+  looksForTheSame, mayBeAMember, memberIn, orAnAddress, namesTheMeaning, onHerShelf, onlyThatOne, placesOf, replaceName, shelfFact, shelfLine, speaksOfHere, speaksOfThem, whoIsMeant, withMeaning, withoutWhereabouts, type PublicName,
 } from './public-names.js';
 import { wholeMarksOf } from '../members/name-marks.js';
 import { neverSpokenOf, openingOf, toPromptHistory, trimHistory, type HistoryEntry } from './history.js';
@@ -1321,6 +1324,13 @@ export class InteractionEngine {
         }
         return this.forHer(msg, s, true, () => this.dispatch(msg, s, word, true, true, now, forced));
       }
+      // One's own name on the list of public names (CCB-S6-074, D-362). One somebody forwarded is nobody's word.
+      const own = ownNameCommand(msg.text);
+      if (own !== null) {
+        this.handledCategory = 'consent';
+        if (msg.forwarded || !this.answersGroupCommands(msg.groupId)) return true;
+        return this.ownName(msg, s, slashLang, own);
+      }
       if (word === 'hide' || word === 'delete') {
         this.handledCategory = 'confirmation';
         if (!this.answersGroupCommands(msg.groupId)) return true;
@@ -1503,13 +1513,14 @@ export class InteractionEngine {
     if (msg.type !== 'text' || msg.file) return false;
     if (this.her.openConsent(msg.groupId, msg.senderMemberId, this.sentAt(msg)) !== undefined) return true;
     if (mentionsConsent(msg.text)) return true;
+    if (ownNameCommand(msg.text) !== null || wishAboutOwnName(this.instructionOf(msg.text, this.deps.settings())) !== null) return true;
     if (saysAboutTerms(this.instructionOf(msg.text, this.deps.settings())) !== null) return true;
     // An answer to a question that is over is still part of that exchange, also after a restart.
     if (!msg.quotedFromBot) return false;
     const about = this.her.repliedTo(msg)?.question?.asked;
     return about === undefined
       ? asksForAReply(msg.quotedText ?? '')
-      : isConsentKind(about.kind) || about.kind === 'approval' || about.kind === 'hint';
+      : isConsentKind(about.kind) || about.kind === 'approval' || about.kind === 'ownName' || about.kind === 'hint';
   }
 
   isExplicitAddress(msg: CapturedMessage): boolean {
@@ -1580,6 +1591,8 @@ export class InteractionEngine {
         return this.coinAnswer(text, s) !== null;
       case 'offer':
         return takesTheOffer(text, (t) => this.matchesList(t, s.affirmations));
+      case 'ownName':
+        return this.matchesList(text, s.declines) || (this.matchesList(text, s.affirmations) && isPlainMatter(text));
       case 'meaning':
         return this.matchesList(text, s.affirmations) || this.matchesList(text, s.declines) || this.namesThatOne(text, asked.entry);
       case 'music': {
@@ -1732,7 +1745,7 @@ export class InteractionEngine {
 
   /** May an answer that is no reply take this? Decided before it is read. */
   private mayTake(asked: Asked, m: HerMessage, msg: CapturedMessage, how: AnswerWay, now: number): boolean {
-    if (how === 'loose' && now - m.at > WITHOUT_REPLY_MS) return false;
+    if (how === 'loose' && (now - m.at > WITHOUT_REPLY_MS || asked.kind === 'ownName')) return false;
     if (asked.kind === 'offer') return this.stillOnOffer(m, msg.senderMemberId, now);
     if (asked.kind !== 'music') return m.memberId === msg.senderMemberId;
     return this.musicListMeant(msg, now)?.message === m;
@@ -1907,6 +1920,13 @@ export class InteractionEngine {
           return this.sayItIsOver(msg, s, lang, false);
         }
         return this.lookUpFor(msg, s, lang, asked);
+      case 'ownName': {
+        question.ended = 'answered';
+        this.handledCategory = 'consent';
+        if (!this.matchesList(text, s.declines)) return this.proposeName(msg, s, lang, asked.meaning);
+        await this.reply(msg, s, lang, 'cancelled', {});
+        return true;
+      }
       case 'meaning':
         question.ended = 'answered';
         if (this.deletedItems.has(`${String(msg.groupId)}:${String(asked.askedItemId)}`)) return this.sayItIsOver(msg, s, lang, false);
@@ -2190,6 +2210,8 @@ export class InteractionEngine {
     // a model. Over a word about publishing it has nothing to say, except that "the list of public names"
     // is no wish to publish anybody. Nothing said in a chat changes that list, and about one's own name
     // ("take my name off") the question of consent comes first.
+    const wish = forced === undefined && explicit && !msg.forwarded ? wishAboutOwnName(instruction) : null;
+    if (wish !== null && (wish.kind === 'release' || wish.clear || (await hasReleased(this.deps.db, msg.senderMemberId)))) return this.ownName(msg, s, lang, wish);
     if (forced === undefined && explicit && !msg.forwarded && asksForTheList(instruction) && !/(?<!\p{L})(?:my|mein\p{L}*)(?!\p{L})/iu.test(instruction)) {
       await this.replyWithText(msg, s, lang, this.notTheLast(msg.groupId, 'not-from-here', linesOf(NOT_FROM_HERE, lang)), 'conversation');
       return true;
@@ -3808,6 +3830,7 @@ export class InteractionEngine {
       // earlier, she can no longer see her own citation. That answer was never hers to give
       // - the application owns it - and the alternative is teaching her to forge it.
       const markers = this.protectedMarkers();
+      const holds = new Set((await publicNamesNow(this.deps.db, this.now())).map((e) => e.id));
       const rows = raw
         .map((row) => ({
           ...row,
@@ -3819,7 +3842,7 @@ export class InteractionEngine {
         .filter((row) => !this.tiesTwoTogether.has(`${String(msg.groupId)}:${String(row.itemId)}`))
         .map((row) => {
           const means = this.meantIn.get(`${String(msg.groupId)}:${String(row.itemId)}`);
-          return means === undefined ? row : { ...row, means };
+          return means === undefined || !holds.has(means.id) ? row : { ...row, means };
         })
         // A bare refusal of hers teaches her to refuse the next thing too (CCB-S6-041, D-307):
         // "Nope. Not happening." stood in the thread twice, and came back three times to
@@ -5634,6 +5657,10 @@ export class InteractionEngine {
       return true;
     }
 
+    // NO NAME OF A MEMBER GOES TO A PRICE SERVICE (CCB-S6-074, D-363). Where the names cannot be read
+    // every word is taken for one: coins known here and the largest ones still have their price.
+    const names = await this.membersNamedIn(msg, `${words} ${base} ${slots.quote ?? ''}`);
+    const isMember = (word: string): boolean => contractIn(word) === null && (names === null || mayBeAMember(word, words, names));
     // Alternates let the service prefer an already-pinned asset word (§3).
     const outcome = await prices.price(
       base,
@@ -5641,7 +5668,7 @@ export class InteractionEngine {
       slots.amount ?? 1,
       '*',
       slots.baseAlternates,
-      { declared, ...(contract !== null ? { contract } : {}), ...(meant !== null ? { meant } : {}) },
+      { declared, isMember, ...(contract !== null ? { contract } : {}), ...(meant !== null ? { meant } : {}) },
     );
 
     // A carried-over question was INFERRED, not asked. It may answer, and it may
@@ -5657,6 +5684,14 @@ export class InteractionEngine {
     }
 
     switch (outcome.kind) {
+      case 'withheld':
+        // "What does an architect cost?" is about the trade, also where somebody is called Architect. The
+        // search has a bar of its own.
+        if (words !== '' && names !== null && memberIn(words, names) === null && declared.length === 0 && this.mayLookUp()) {
+          return this.answerLookup(msg, s, lang, { query: words }, words);
+        }
+        return this.sayItIsAMember(msg, s, lang, outcome.symbol, words, orAnAddress(lang));
+
       case 'unknown-asset':
         // No coin goes by that word, so there is nothing to ask about: a member who wants to
         // know what an iPhone costs means the phone (CCB-S6-026). Looked up where this bot
@@ -5905,7 +5940,8 @@ export class InteractionEngine {
   private async queryThatMayGo(msg: CapturedMessage, query: string): Promise<string | null> {
     const names = await this.membersNamedIn(msg, query);
     if (names === null) return '';
-    const entry = this.meant.get(this.keyOf(msg));
+    const settled = this.meant.get(this.keyOf(msg));
+    const entry = settled !== undefined && (await this.stillPublic(settled)) ? settled : undefined;
     const others = entry === undefined ? query : replaceName(query, entry.name, ' ');
     if (memberIn(others, names) !== null) {
       log.info('Interaction: a search would have named a member; nothing was looked up.');
@@ -5920,7 +5956,7 @@ export class InteractionEngine {
   /** What her own library says about a public name, and the line the operator wrote. */
   private async publicNameForScene(msg: CapturedMessage): Promise<Pick<Scene, 'publicName' | 'onOnlyWhereabouts'>> {
     const entry = this.meant.get(this.keyOf(msg));
-    if (entry === undefined) return {};
+    if (entry === undefined || !(await this.stillPublic(entry))) return {};
     const shelf = await this.shelfOf(entry.name);
     return {
       publicName: { name: entry.name, meaning: entry.meaning, about: [entry.about, shelf === null ? '' : shelfFact(shelf)].filter((x) => x !== '').join(' ') },
@@ -5946,7 +5982,7 @@ export class InteractionEngine {
   }
 
   /** Somebody here has that name. In one sentence, and the first time with what could be done about it. */
-  private async sayItIsAMember(msg: CapturedMessage, s: InteractionSettings, lang: string, name: string, asked: string): Promise<boolean> {
+  private async sayItIsAMember(msg: CapturedMessage, s: InteractionSettings, lang: string, name: string, asked: string, hint: string = canBePublic(lang)): Promise<boolean> {
     this.keepApart(msg);
     this.meant.delete(this.keyOf(msg));
     this.meantIn.delete(this.keyOf(msg));
@@ -5956,7 +5992,7 @@ export class InteractionEngine {
     const line = this.notTheLast(msg.groupId, 'member-name', linesOf(here ? MEMBER_NAME : MAYBE_A_MEMBER, lang));
     // Not where it is on the list already, or is asked about as the person here.
     const listed = name !== '' && (await publicNamesNow(this.deps.db, this.now())).some((e) => fold(e.name) === fold(name));
-    await this.replyWithText(msg, s, lang, told > 1 || listed ? line : `${line}\n${canBePublic(lang)}`, 'conversation');
+    await this.replyWithText(msg, s, lang, told > 1 || listed ? line : `${line}\n${hint}`, 'conversation');
     return true;
   }
 
@@ -6073,6 +6109,74 @@ export class InteractionEngine {
     return false;
   }
 
+  /* ── One's own name on that list (CCB-S6-074 point 4, D-362) ─────────── */
+
+  /**
+   * A member proposes the name THEY carry, or takes it back. No name is read from the message: whoever
+   * sent it is the only one it can be about, and the operator decides.
+   */
+  private async ownName(msg: CapturedMessage, s: InteractionSettings, lang: string, wish: OwnNameWish): Promise<boolean> {
+    const say = ownNameTexts(lang);
+    this.handledCategory = 'consent';
+    this.keepApart(msg);
+    if (wish.kind === 'take-back') {
+      const came = await takeBackOwnName(this.deps.db, msg.senderMemberId);
+      publicNamesChanged();
+      log.info(`Interaction: a member took their own name back (${came}).`);
+      // Nothing of theirs was open. That of the operator may be, and then it is not said that nothing was.
+      const listed = came === 'cancelled' && (await publicNamesNow(this.deps.db, this.now())).some((e) => carries(msg.senderDisplayName, e.name));
+      await this.sayOwn(msg, s, listed ? say.listed : say[came]);
+      return true;
+    }
+    if (wish.meaning === '') {
+      await this.sayOwn(msg, s, say.how(s.wakeWord));
+      return true;
+    }
+    // "/publicname Fenwick the musician": somebody else in it, or nothing that could be a meaning.
+    const names = await this.membersNamedIn(msg, wish.meaning);
+    const others = names === null ? null : names.filter((n) => fold(n).trim() !== fold(msg.senderDisplayName).trim());
+    if (others === null || memberIn(wish.meaning, others) !== null || placesOf(wish.meaning, msg.senderDisplayName).length > 0) {
+      await this.sayOwn(msg, s, say.onlyOwn);
+      return true;
+    }
+    try {
+      readPublicName({ name: msg.senderDisplayName, meaning: 'the musician', about: '' });
+    } catch {
+      await this.sayOwn(msg, s, say.cannot);
+      return true;
+    }
+    try {
+      readPublicName({ name: msg.senderDisplayName, meaning: wish.meaning, about: '' });
+    } catch {
+      await this.sayOwn(msg, s, say.how(s.wakeWord));
+      return true;
+    }
+    await this.replyWithText(msg, s, lang, say.ask(wish.meaning, s.wakeWord), 'consent', {
+      asks: { kind: 'ownName', meaning: wish.meaning }, how: 'yes-no', privacy: true, bypassLimit: true,
+    });
+    return true;
+  }
+
+  private async proposeName(msg: CapturedMessage, s: InteractionSettings, lang: string, meaning: string): Promise<boolean> {
+    const say = ownNameTexts(lang);
+    this.keepApart(msg);
+    try {
+      await proposeOwnName(this.deps.db, { botProfileId: this.deps.botProfileId ?? 0, groupId: msg.groupId, groupName: msg.groupName, memberId: msg.senderMemberId, displayName: msg.senderDisplayName }, meaning);
+    } catch (error) {
+      if (!(error instanceof PublicNameError)) throw error;
+      await this.sayOwn(msg, s, say.cannot);
+      return true;
+    }
+    log.info('Interaction: a member proposed their own name as a public one; the operator decides.');
+    await this.sayOwn(msg, s, say.proposed(s.wakeWord));
+    return true;
+  }
+
+  /** Is this entry still one that holds? Somebody may have taken their name back a moment ago. */
+  private async stillPublic(entry: PublicName): Promise<boolean> {
+    return (await publicNamesNow(this.deps.db, this.now())).some((e) => e.id === entry.id);
+  }
+
   /** What this member last asked about by name, in full: "and X?" after "and Y?" (CCB-S6-052). */
   private readonly lastThing = new Map<string, { asked: string; until: number }>();
 
@@ -6175,7 +6279,7 @@ export class InteractionEngine {
     const before = clean((await this.askedBefore(msg, s))?.asked ?? '').slice(0, REPLIED_TO_CHARS / 2);
     // Opened where it was settled for that very message, and never in the words of somebody else who is replied to.
     const means = msg.quotedFromBot && itemId !== undefined ? this.meantIn.get(`${String(msg.groupId)}:${String(itemId)}`) : undefined;
-    return { speaker, text, ...(before === '' ? {} : { answered: before }), ...from, ...(means === undefined ? {} : { means: { name: means.name, meaning: means.meaning } }) };
+    return { speaker, text, ...(before === '' ? {} : { answered: before }), ...from, ...(means === undefined || !(await this.stillPublic(means)) ? {} : { means: { name: means.name, meaning: means.meaning } }) };
   }
 
   /** She just told this member a time, until when (CCB-S6-041). */
@@ -6921,7 +7025,7 @@ export class InteractionEngine {
       return this.republish(msg, s, this.replyLanguage(msg, s, msg.text, this.now()), false);
     }
     const kind = this.her.repliedTo(msg)?.question?.asked.kind;
-    if (kind === undefined || !isConsentKind(kind)) return false;
+    if (kind === undefined || (!isConsentKind(kind) && kind !== 'ownName')) return false;
     this.handledCategory = null;
     return this.takeReply(msg, this.deps.settings(), msg.text, this.sentAt(msg), this.now());
   }

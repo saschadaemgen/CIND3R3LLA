@@ -25,7 +25,8 @@ export interface Carrier {
   groupName: string;
   memberId: string;
   toldAt: string | null;
-  toldHow: 'her' | 'operator' | null;
+  /** 'member': they proposed the name themselves. */
+  toldHow: 'her' | 'operator' | 'member' | null;
   failedAt: string | null;
 }
 
@@ -33,6 +34,8 @@ export interface ListedName extends PublicName {
   createdAt: string;
   createdBy: string;
   checkedAt: string | null;
+  /** The member who released it took it back. Then it does not hold, whatever else is true. */
+  takenBackAt: string | null;
   carriers: Carrier[];
 }
 
@@ -40,8 +43,8 @@ export interface ListedName extends PublicName {
 export const nameKey = (name: string): string => fold(name).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /** When this entry holds, in milliseconds, or null while that cannot be said. */
-export function holdsFrom(entry: Pick<ListedName, 'checkedAt' | 'createdAt' | 'carriers'>): number | null {
-  if (entry.checkedAt === null) return null;
+export function holdsFrom(entry: Pick<ListedName, 'checkedAt' | 'createdAt' | 'carriers' | 'takenBackAt'>): number | null {
+  if (entry.takenBackAt !== null || entry.checkedAt === null) return null;
   let from = Date.parse(entry.createdAt);
   for (const c of entry.carriers) {
     if (c.toldAt === null) return null;
@@ -49,7 +52,7 @@ export function holdsFrom(entry: Pick<ListedName, 'checkedAt' | 'createdAt' | 'c
   }
   return from;
 }
-export const holds = (entry: Pick<ListedName, 'checkedAt' | 'createdAt' | 'carriers'>, now: number): boolean => {
+export const holds = (entry: Pick<ListedName, 'checkedAt' | 'createdAt' | 'carriers' | 'takenBackAt'>, now: number): boolean => {
   const from = holdsFrom(entry);
   return from !== null && from <= now;
 };
@@ -57,14 +60,14 @@ export const holds = (entry: Pick<ListedName, 'checkedAt' | 'createdAt' | 'carri
 const iso = (v: string | Date | null): string | null => (v === null ? null : new Date(v).toISOString());
 
 export async function listPublicNames(db: Queryable): Promise<ListedName[]> {
-  const { rows } = await db.query<{ id: number; name: string; meaning: string; about: string; created_at: string | Date; created_by: string; checked_at: string | Date | null }>(
-    'SELECT id, name, meaning, about, created_at, created_by, checked_at FROM cinderella_public_names ORDER BY lower(name), id',
+  const { rows } = await db.query<{ id: number; name: string; meaning: string; about: string; created_at: string | Date; created_by: string; checked_at: string | Date | null; taken_back_at: string | Date | null }>(
+    'SELECT id, name, meaning, about, created_at, created_by, checked_at, taken_back_at FROM cinderella_public_names ORDER BY lower(name), id',
   );
-  const { rows: who } = await db.query<{ entry_id: number; bot_profile_id: string; group_id: string; group_name: string; member_id: string; told_at: string | Date | null; told_how: 'her' | 'operator' | null; failed_at: string | Date | null }>(
+  const { rows: who } = await db.query<{ entry_id: number; bot_profile_id: string; group_id: string; group_name: string; member_id: string; told_at: string | Date | null; told_how: 'her' | 'operator' | 'member' | null; failed_at: string | Date | null }>(
     'SELECT entry_id, bot_profile_id, group_id, group_name, member_id, told_at, told_how, failed_at FROM cinderella_public_name_carriers ORDER BY found_at, member_id',
   );
   return rows.map((r) => ({
-    id: Number(r.id), name: r.name, meaning: r.meaning, about: r.about, createdAt: iso(r.created_at) ?? '', createdBy: r.created_by, checkedAt: iso(r.checked_at),
+    id: Number(r.id), name: r.name, meaning: r.meaning, about: r.about, createdAt: iso(r.created_at) ?? '', createdBy: r.created_by, checkedAt: iso(r.checked_at), takenBackAt: iso(r.taken_back_at),
     carriers: who.filter((c) => Number(c.entry_id) === Number(r.id)).map((c) => ({
       entryId: Number(c.entry_id), botProfileId: Number(c.bot_profile_id), groupId: Number(c.group_id), groupName: c.group_name, memberId: c.member_id,
       toldAt: iso(c.told_at), toldHow: c.told_how, failedAt: iso(c.failed_at),
@@ -115,9 +118,10 @@ export async function addPublicName(db: Queryable, given: PublicNameInput, actor
 
 /** What it means and the line about it. Another name is another entry. */
 export async function savePublicName(db: Queryable, id: number, given: Omit<PublicNameInput, 'name'>, actor: string): Promise<void> {
-  const { rows } = await db.query<{ name: string; meaning: string }>('SELECT name, meaning FROM cinderella_public_names WHERE id = $1', [id]);
+  const { rows } = await db.query<{ name: string; meaning: string; taken_back_at: unknown }>('SELECT name, meaning, taken_back_at FROM cinderella_public_names WHERE id = $1', [id]);
   const had = rows[0];
   if (!had) throw new PublicNameError('That name is not on the list any more. Nothing was saved.');
+  if (had.taken_back_at !== null) throw new PublicNameError('The member took this name back. It can only be taken off the list, or proposed by them again.');
   const o = readPublicName({ ...given, name: had.name });
   await db.query('UPDATE cinderella_public_names SET meaning = $2, about = $3 WHERE id = $1', [id, o.meaning, o.about]);
   // They were told of another meaning. They are told again, and it waits again.
@@ -133,9 +137,10 @@ export async function removePublicName(db: Queryable, id: number, actor: string)
 
 /** The operator told everybody here who carries it. Nothing waits for an answer then. */
 export async function operatorTold(db: Queryable, id: number, actor: string): Promise<void> {
-  const { rows } = await db.query<{ name: string }>('SELECT name FROM cinderella_public_names WHERE id = $1', [id]);
+  const { rows } = await db.query<{ name: string; taken_back_at: unknown }>('SELECT name, taken_back_at FROM cinderella_public_names WHERE id = $1', [id]);
   if (!rows[0]) throw new PublicNameError('That name is not on the list any more.');
-  const { rowCount } = await db.query("UPDATE cinderella_public_name_carriers SET told_at = now(), told_how = 'operator' WHERE entry_id = $1 AND told_how IS DISTINCT FROM 'operator'", [id]);
+  if (rows[0].taken_back_at !== null) throw new PublicNameError('The member took this name back. Nobody can say for them that it holds.');
+  const { rowCount } = await db.query("UPDATE cinderella_public_name_carriers SET told_at = now(), told_how = 'operator' WHERE entry_id = $1 AND told_how IS DISTINCT FROM 'operator' AND told_how IS DISTINCT FROM 'member'", [id]);
   await writeAudit(db, actor, 'cinderella.public-name.told', rows[0].name, { members: rowCount ?? 0 });
 }
 

@@ -7,8 +7,10 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
-  PublicNameError, TIME_TO_OBJECT_MS, addPublicName, holds, holdsFrom, listPublicNames, operatorTold, readPublicName, removePublicName, savePublicName, type ListedName,
+  PublicNameError, nameKey, TIME_TO_OBJECT_MS, addPublicName, holds, holdsFrom, listPublicNames, operatorTold, readPublicName, removePublicName, savePublicName, type ListedName,
 } from '../../db/public-names.js';
+import { confirmProposal, declineProposal, proposalById, tookItBack, waitingProposals, type Proposal } from '../../db/name-proposals.js';
+import { decisionText } from '../../interaction/own-name.js';
 import { carriersIn, publicNameKeeper, publicNamesChanged } from '../../members/public-names.js';
 import { carries } from '../../interaction/public-names.js';
 import { failureText } from '../failure.js';
@@ -34,6 +36,7 @@ const asSentence = (words: string): string => `${words.charAt(0).toUpperCase()}$
 function stateOf(e: ListedName, now: number): { tag: SafeHtml; line: string; waits: boolean } {
   const people = new Set(e.carriers.map((c) => c.memberId)).size;
   const open = e.carriers.filter((c) => c.toldAt === null);
+  if (e.takenBackAt !== null) return { tag: tag('taken back', 'off'), line: `The member who released it took it back on ${fmtDate(e.takenBackAt)}. It is not in use.`, waits: false };
   if (holds(e, now)) return { tag: tag('in use', 'on'), line: people === 0 ? 'No member carries this name.' : `${members(people)} here ${people === 1 ? 'carries' : 'carry'} it and ${people === 1 ? 'knows' : 'know'} about it.`, waits: false };
   if (e.checkedAt === null) return { tag: tag('waiting', 'warn'), line: 'Nobody has looked yet whether a member carries it. That happens within a few minutes, while she is connected.', waits: false };
   if (open.length > 0) {
@@ -53,7 +56,7 @@ function stateOf(e: ListedName, now: number): { tag: SafeHtml; line: string; wai
 export function registerPublicNames(app: FastifyInstance, ctx: ViewContext): void {
   const { db } = ctx;
   const actor = (req: FastifyRequest): string => req.session?.username ?? 'unknown';
-  type Query = { add?: string; entry?: string; ok?: string; error?: string; saved?: string };
+  type Query = { add?: string; entry?: string; proposal?: string; ok?: string; error?: string; saved?: string };
 
   const doing = async (reply: FastifyReply, o: { back: string; what: string; done: string; refusedTo?: string }, work: () => Promise<string | void>): Promise<unknown> => {
     const to = (at: string, name: string, words: string): string => {
@@ -71,14 +74,23 @@ export function registerPublicNames(app: FastifyInstance, ctx: ViewContext): voi
   };
 
   /** Who carries this name right now: from the running bot, and without one from who wrote. */
-  const whoCarries = async (name: string): Promise<{ people: number; rooms: string[] }> => {
+  const whoCarries = async (name: string): Promise<{ people: number; rooms: string[]; ids: string[] }> => {
     const keeper = publicNameKeeper();
     if (keeper !== null) {
       const found = carriersIn(name, await keeper.rooms());
-      return { people: new Set(found.map((c) => c.memberId)).size, rooms: [...new Set(found.map((c) => c.groupName))] };
+      return { people: new Set(found.map((c) => c.memberId)).size, rooms: [...new Set(found.map((c) => c.groupName))], ids: [...new Set(found.map((c) => c.memberId))] };
     }
     const { rows } = await db.query<{ id: string; name: string }>("SELECT DISTINCT sender_member_id AS id, sender_display_name AS name FROM messages WHERE NOT is_bot AND sender_display_name <> ''");
-    return { people: new Set(rows.filter((r) => carries(r.name, name)).map((r) => r.id)).size, rooms: [] };
+    const ids = [...new Set(rows.filter((r) => carries(r.name, name)).map((r) => r.id))];
+    return { people: ids.length, rooms: [], ids };
+  };
+
+  /** What a member is called right now, or null when they are not in the group. */
+  const calledNow = async (p: Proposal): Promise<string | null> => {
+    const keeper = publicNameKeeper();
+    if (keeper === null) throw new PublicNameError('She is not connected, so nobody can say whether that member is still here. Try again in a moment.');
+    const room = (await keeper.rooms()).find((r) => r.botProfileId === p.botProfileId && r.groupId === p.groupId);
+    return room?.members.find((m) => m.memberId === p.memberId)?.name ?? null;
   };
 
   const adderFor = (csrf: string): Adder => ({
@@ -100,6 +112,34 @@ export function registerPublicNames(app: FastifyInstance, ctx: ViewContext): voi
     const names = await listPublicNames(db);
     const now = Date.now();
 
+    const waiting = await waitingProposals(db);
+    const asked = waiting.find((p) => p.id === idIn(req.query.proposal));
+    if (asked !== undefined) {
+      const who = await whoCarries(asked.name).catch(() => null);
+      const others = who === null ? 0 : who.ids.filter((id) => id !== asked.memberId).length;
+      const already = names.find((e) => nameKey(e.name) === nameKey(asked.name) && e.takenBackAt === null);
+      const at = `${PAGE}/proposal/${String(asked.id)}`;
+      return page({
+        title: asked.name, active: ID, csrfToken: csrf,
+        body: html`${pageHead(ID, { title: asked.name, purpose: `Proposed by the member of that name in ${asked.groupName || 'a group'} on ${fmtDate(asked.proposedAt)}.`, back: { href: PAGE, label: 'back to the list' } })}${flash(req.query)}
+          ${section({
+            title: 'Confirm it', id: 'confirm', scope: 'all',
+            purpose: 'Nothing is open before you have confirmed it. Look whether they are who they say: anybody can take the name of somebody famous.',
+            form: { action: `${at}/confirm`, csrf, save: 'Confirm and put it on the list' },
+            rows: [
+              row({ label: 'Who or what that is', id: 'p-meaning', hint: 'The member wrote this. What stands here when you confirm is what counts.', control: field.text('meaning', asked.meaning, { maxlength: 60, required: true }) }),
+              row({ label: 'About them', id: 'p-about', hint: 'One line she may use, if you like. What you write here she may say to anybody.', control: field.area('about', already?.about ?? '', { rows: 2, maxlength: 300 }) }),
+              row({ label: 'Who knows', id: 'p-others', wideText: true, hint: `The member who proposed it knows. ${who === null ? 'Whether others carry this name cannot be seen right now; whoever does is told privately first.' : others === 0 ? 'Nobody else here has this name, so it is in use within a few minutes.' : `${members(others)} besides them ${others === 1 ? 'has' : 'have'} this name and ${others === 1 ? 'is' : 'are'} told privately first. It is in use ${HOURS} hours later.`}` }),
+              already !== undefined && row({ label: 'Already on the list', id: 'p-already', warn: `As "${already.meaning}". What you confirm here takes its place.` }),
+            ],
+          })}
+          ${section({
+            title: 'Say no', id: 'decline', scope: 'all', purpose: 'Everything stays as it is. The member is told so privately, without a reason.',
+            rows: [row({ label: 'This proposal', id: 'p-no', hint: 'They can propose it again.', control: actionForm({ action: `${at}/decline`, csrf, label: 'Decline', tone: 'danger', confirm: { ask: `Decline "${asked.name}"? Nothing changes for the member, and they are told privately.`, yes: 'Yes, decline it', done: 'Declined' } }) })],
+          })}`,
+      });
+    }
+
     const chosen = names.find((e) => e.id === idIn(req.query.entry));
     if (chosen !== undefined) {
       const state = stateOf(chosen, now);
@@ -107,7 +147,7 @@ export function registerPublicNames(app: FastifyInstance, ctx: ViewContext): voi
       return page({
         title: chosen.name, active: ID, csrfToken: csrf,
         body: html`${pageHead(ID, { title: chosen.name, purpose: `${asSentence(chosen.meaning)} On the list since ${fmtDate(chosen.createdAt)}, put there by ${chosen.createdBy}.`, back: { href: PAGE, label: 'back to the list' } })}${flash(req.query)}
-          ${section({
+          ${chosen.takenBackAt !== null ? '' : section({
             title: 'What it means', id: 'meaning', scope: 'all', purpose: 'The name itself cannot be changed. Another name is another entry.',
             form: { action: `${at}/save`, csrf, save: 'Save it' },
             rows: [
@@ -116,7 +156,7 @@ export function registerPublicNames(app: FastifyInstance, ctx: ViewContext): voi
             ],
           })}
           ${section({
-            title: 'Members with this name', id: 'members', scope: 'all',
+            title: chosen.takenBackAt !== null ? 'Taken back' : 'Members with this name', id: 'members', scope: 'all',
             purpose: 'They stay protected: who they are, what they write, mentions of them and replies to them go nowhere.',
             rows: [
               row({ label: 'Now', id: 'e-state', hint: state.line, control: state.tag }),
@@ -137,6 +177,11 @@ export function registerPublicNames(app: FastifyInstance, ctx: ViewContext): voi
     return page({
       title: 'Public names', active: ID, csrfToken: csrf,
       body: html`${pageHead(ID, { add: addButton(adder) })}${flash(req.query)}
+        ${waiting.length === 0 ? '' : section({
+          title: 'Proposed by members', id: 'proposed', scope: 'all',
+          purpose: 'Their own name, and never that of somebody else. Nothing is open before you confirm it.',
+          rows: waiting.map((p) => row({ label: p.name, id: `q-${String(p.id)}`, hint: `They say: ${p.meaning}. In ${p.groupName || 'a group'}, ${fmtDate(p.proposedAt)}.`, free: true, control: html`${tag('waiting for you', 'warn')} ${linkButton(`${PAGE}?proposal=${String(p.id)}`, 'Look at it')}` })),
+        })}
         ${section({
           title: 'The list', id: 'list', scope: 'all',
           purpose: 'Where one of these is plainly meant, she talks about it and looks it up, always together with what it means. Where it could be the member, she asks.',
@@ -155,7 +200,7 @@ export function registerPublicNames(app: FastifyInstance, ctx: ViewContext): voi
             row({ label: 'For', wideText: true, hint: 'The names of artists, authors, companies and other public figures. Somebody in a group has the same name, and without an entry she can say nothing about the public one, because names of members are not sent anywhere.' }),
             row({ label: 'Not for', wideText: true, hint: 'It is never the name of a private person in a group. About the member she still says nothing: not what they do, not where they live, and not whether they are the one who is meant.' }),
             row({ label: 'Its price', wideText: true, hint: 'The list always comes after the fact. Somebody meets the refusal first, and then you add the name.' }),
-            row({ label: 'Whatever is on it', wideText: true, hint: 'She never says or looks up where somebody lives, works or is, their real name, their family, phone or address. That holds for the famous as well. Nobody can add a name from a chat. With fixed rules only, and in a secure installation, nothing is looked up.' }),
+            row({ label: 'Whatever is on it', wideText: true, hint: 'She never says or looks up where somebody lives, works or is, their real name, their family, phone or address. That holds for the famous as well. Nobody can add a name from a chat: a member can propose their own, and take it back with one word. With fixed rules only, and in a secure installation, nothing is looked up.' }),
           ],
         })}`,
     });
@@ -165,7 +210,10 @@ export function registerPublicNames(app: FastifyInstance, ctx: ViewContext): voi
     const b = req.body;
     return doing(reply, { back: PAGE, what: 'adding the name', done: 'On the list.', refusedTo: `${PAGE}?add=1` }, async () => {
       const given = readPublicName({ name: text(b['name']), meaning: text(b['meaning']), about: text(b['about']) });
-      const { people, rooms } = await whoCarries(given.name);
+      const { people, rooms, ids } = await whoCarries(given.name);
+      if ((await tookItBack(db, ids)) > 0) {
+        throw new PublicNameError('A member who carries this name had released it and took it back. It can come back only when they propose it again.');
+      }
       if (people > 0 && b['tell'] === undefined) {
         throw new PublicNameError(
           `${people === 1 ? 'One member carries' : `${String(people)} members carry`} this name${rooms.length > 0 ? ` (${rooms.join(', ')})` : ''}. ` +
@@ -179,6 +227,25 @@ export function registerPublicNames(app: FastifyInstance, ctx: ViewContext): voi
       return `${PAGE}#p-${String(id)}`;
     });
   });
+  app.post<{ Params: { id: string }; Body: Record<string, unknown> }>(`${PAGE}/proposal/:id/confirm`, async (req, reply) => {
+    const id = idIn(req.params.id);
+    return doing(reply, { back: PAGE, what: 'confirming the name', done: 'Confirmed.', refusedTo: `${PAGE}?proposal=${String(id)}` }, async () => {
+      const p = await proposalById(db, id);
+      if (p === null || p.state !== 'waiting') throw new PublicNameError('That proposal is not open any more. The member may have taken it back.');
+      const entry = await confirmProposal(db, id, { meaning: text(req.body['meaning']), about: text(req.body['about']) }, await calledNow(p), actor(req));
+      publicNamesChanged();
+      const on = (await listPublicNames(db)).find((e) => e.id === entry);
+      void publicNameKeeper()?.run(true).catch(() => undefined);
+      void publicNameKeeper()?.say(p, (lang) => decisionText({ confirmed: true, name: p.name, meaning: on?.meaning ?? p.meaning }, lang));
+      return `${PAGE}#p-${String(entry)}`;
+    });
+  });
+  app.post<{ Params: { id: string }; Body: Record<string, unknown> }>(`${PAGE}/proposal/:id/decline`, async (req, reply) =>
+    doing(reply, { back: PAGE, what: 'declining it', done: 'Declined.' }, async () => {
+      if (!wasAsked(req.body)) throw new PublicNameError('Nothing was declined: the question before it was not answered.');
+      const p = await declineProposal(db, idIn(req.params.id), actor(req));
+      void publicNameKeeper()?.say(p, (lang) => decisionText({ confirmed: false, name: '', meaning: '' }, lang));
+    }));
   app.post<{ Params: { id: string }; Body: Record<string, unknown> }>(`${PAGE}/:id/save`, async (req, reply) =>
     doing(reply, { back: `${PAGE}?entry=${String(idIn(req.params.id))}`, what: 'saving it', done: 'Saved.' }, async () => {
       await savePublicName(db, idIn(req.params.id), { meaning: text(req.body['meaning']), about: text(req.body['about']) }, actor(req));

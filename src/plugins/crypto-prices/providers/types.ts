@@ -114,6 +114,12 @@ export interface PriceProvider {
   resolveContract?(contract: string): Promise<AssetCandidate[]>;
 
   /**
+   * The largest assets this provider knows, with their size (CCB-S6-074, D-363). Nothing of anybody's
+   * message is in the request: it is how a word that is a member's name can still be a coin.
+   */
+  listLargest?(): Promise<AssetCandidate[]>;
+
+  /**
    * Prices an asset this provider already knows by id. `chain` and `contract`
    * are passed through because for on-chain sources the id alone is ambiguous
    * across forked chains.

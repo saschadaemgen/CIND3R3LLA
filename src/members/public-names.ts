@@ -12,6 +12,7 @@
  */
 
 import { forgetOtherGroups, holds, listPublicNames, noteChecked, noteTold, setCarriers, type Carrier, type ListedName } from '../db/public-names.js';
+import { forgetWhoLeft, memberKnows } from '../db/name-proposals.js';
 import type { Queryable } from '../db/pool.js';
 import { carries, type PublicName } from '../interaction/public-names.js';
 import { log } from '../log.js';
@@ -42,7 +43,9 @@ const AGAIN_MS = 5 * 60_000;
 const FAILED_AGAIN_MS = 6 * 60 * 60_000;
 
 let kept: { db: Queryable; names: readonly ListedName[] } | null = null;
+let changes = 0;
 export function publicNamesChanged(): void {
+  changes++;
   kept = null;
 }
 
@@ -50,8 +53,11 @@ export function publicNamesChanged(): void {
 async function theList(db: Queryable): Promise<readonly ListedName[]> {
   if (kept?.db === db) return kept.names;
   try {
-    kept = { db, names: await listPublicNames(db) };
-    return kept.names;
+    // A list that was being read while somebody took their name back is not kept.
+    const at = changes;
+    const names = await listPublicNames(db);
+    if (at === changes) kept = { db, names };
+    return names;
   } catch (error) {
     log.warn(`Public names could not be read, so no name is taken for one (${error instanceof Error ? error.message : String(error)}).`);
     return [];
@@ -103,20 +109,39 @@ export class PublicNameKeeper {
     return this.running;
   }
 
+  /** A message of hers to one member, best effort. */
+  async say(to: { botProfileId: number; groupId: number; memberId: string }, text: (lang: string) => string): Promise<boolean> {
+    try {
+      const member = (await this.port.rooms()).find((r) => r.botProfileId === to.botProfileId && r.groupId === to.groupId)?.members.find((m) => m.memberId === to.memberId);
+      return member !== undefined && (await this.port.tell({ botProfileId: to.botProfileId, groupId: to.groupId, member, text: text(this.port.lang(to.botProfileId)) }));
+    } catch {
+      return false;
+    }
+  }
+
+  private async anythingToDo(entries: number): Promise<boolean> {
+    return entries > 0 || (await this.db.query('SELECT 1 FROM cinderella_public_name_proposals LIMIT 1')).rows.length > 0;
+  }
+
   private async look(): Promise<void> {
     const entries = await listPublicNames(this.db);
-    if (entries.length === 0) return;
+    if (!(await this.anythingToDo(entries.length))) return;
     const rooms = await this.port.rooms();
     // A core that hosts nobody says nothing about who carries a name.
     if (rooms.length === 0) return;
+    for (const r of rooms) await forgetWhoLeft(this.db, { botProfileId: r.botProfileId, groupId: r.groupId, members: r.members.map((m) => m.memberId) });
     for (const entry of entries) {
       const found = carriersIn(entry.name, rooms);
       await setCarriers(this.db, entry.id, found, rooms);
       await forgetOtherGroups(this.db, entry.id, rooms);
+      // Before the first look ends, so that nobody is told what they asked for themselves.
+      await memberKnows(this.db, entry, new Date(this.now()));
       await noteChecked(this.db, entry.id, new Date(this.now()));
     }
     const toldNow = new Set<string>();
     for (const entry of await listPublicNames(this.db)) {
+      // One that was taken back is told to nobody.
+      if (entry.takenBackAt !== null) continue;
       for (const c of entry.carriers) {
         if (c.toldAt !== null || (c.failedAt !== null && this.now() - Date.parse(c.failedAt) < FAILED_AGAIN_MS)) continue;
         const member = rooms.find((r) => r.botProfileId === c.botProfileId && r.groupId === c.groupId)?.members.find((m) => m.memberId === c.memberId);

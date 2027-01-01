@@ -88,6 +88,8 @@ export type PriceOutcome =
   /** Exactly one match, and not plainly real: she asks whether it is meant (CCB-S6-026). */
   | { kind: 'only-small'; symbol: string; option: AssetCandidate; provider: string }
   | { kind: 'unknown-asset'; symbol: string }
+  /** The word is the name of a member and of no coin known here or among the largest. Nobody was asked. */
+  | { kind: 'withheld'; symbol: string }
   /**
    * Nothing could answer. `reason` exists so the member is told the right thing
    * (§3): being throttled is temporary and worth saying so, while a rejected
@@ -175,6 +177,14 @@ export function plainlyReal(c: AssetCandidate, floorUsd: number): boolean {
   return c.sizeError === undefined && c.marketCap !== undefined && c.marketCap >= floorUsd;
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+/** The assets of a list that go by this word, by their ticker or by their name. */
+function inList(list: readonly AssetCandidate[], word: string): AssetCandidate[] {
+  const want = word.trim().replace(/^\$/, '').toLowerCase();
+  const byTicker = list.filter((c) => c.symbol.toLowerCase() === want);
+  return (byTicker.length > 0 ? byTicker : list.filter((c) => c.name.toLowerCase() === want)).map((c) => ({ ...c }));
+}
+
 /** What the member's own question already settled (CCB-S6-026). */
 export interface AskedAs {
   /** Words the member called a coin, upper case. */
@@ -186,6 +196,12 @@ export interface AskedAs {
    * priced first and pinned only when there was a price.
    */
   meant?: MeantAsset;
+  /**
+   * Is this word the name of a member (CCB-S6-074, D-363)? Then it is sent to no provider. It is a coin
+   * where this instance knows it already, or where it stands in the list of the largest ones, which is
+   * fetched as a whole.
+   */
+  isMember?: (word: string) => boolean;
 }
 
 /** An asset a word was agreed to mean, before anything is written about it. */
@@ -274,11 +290,14 @@ export class CryptoPriceService {
     scope = '*',
     /** The member said this word is a coin, so a single match needs no question. */
     declared = false,
+    /** It is a member's name: looked for in the lists here, and sent to nobody. */
+    withheld = false,
   ): Promise<
     | { kind: 'mapping'; mapping: AssetMapping; autoResolved?: boolean }
     | { kind: 'ambiguous'; options: AssetCandidate[]; provider: string }
     | { kind: 'only-small'; option: AssetCandidate; provider: string }
     | { kind: 'unknown' }
+    | { kind: 'withheld' }
     | { kind: 'unavailable' }
   > {
     const pinned = await findMapping(this.deps.db, symbol, scope);
@@ -293,12 +312,14 @@ export class CryptoPriceService {
     let sawProvider = false;
     for (const provider of chain) {
       if (!provider.capabilities.canResolve) continue;
-      if (!this.allowCall(provider.name)) {
+      const list = withheld ? this.largestOf(provider) : undefined;
+      if (withheld && list === undefined) continue;
+      if (!withheld && !this.allowCall(provider.name)) {
         this.note('resolve', provider.name, symbol, 'skipped-rate-limit', 0);
         continue;
       }
       try {
-        const listed = await provider.resolveSymbol(symbol);
+        const listed = list === undefined ? await provider.resolveSymbol(symbol) : inList(await list, symbol);
         sawProvider = true;
         this.noteHealth(provider.name, true, 'resolved');
         // ONLY WHAT CAN BE PRICED IS A COIN HERE (CCB-S6-026 addendum 1). She asked whether
@@ -383,7 +404,24 @@ export class CryptoPriceService {
     }
     // "Every provider answered and none knows it" is a DIFFERENT thing from
     // "nothing answered", and the member is told a different thing (§3).
-    return sawProvider ? { kind: 'unknown' } : { kind: 'unavailable' };
+    return !sawProvider ? { kind: 'unavailable' } : withheld ? { kind: 'withheld' } : { kind: 'unknown' };
+  }
+
+  private readonly largest = new Map<string, { at: number; list: Promise<AssetCandidate[]> }>();
+  /**
+   * A provider's largest assets, read once a day and only when somebody asks for a word that is a name
+   * here. The request says nothing about the word.
+   */
+  private largestOf(provider: PriceProvider): Promise<AssetCandidate[]> | undefined {
+    if (provider.listLargest === undefined) return undefined;
+    const had = this.largest.get(provider.name);
+    if (had !== undefined && this.now() - had.at < DAY_MS) return had.list;
+    if (!this.allowCall(provider.name)) return Promise.reject(new ProviderError(provider.name, 'HTTP 429'));
+    const list = provider.listLargest();
+    this.largest.set(provider.name, { at: this.now(), list });
+    // One that failed is asked for again with the next question.
+    list.catch(() => this.largest.delete(provider.name));
+    return list;
   }
 
   /**
@@ -857,7 +895,7 @@ export class CryptoPriceService {
       ) {
         return { kind: 'mapping', mapping: this.agreed(meant) };
       }
-      return this.resolve(word, scope, isDeclared(word));
+      return this.resolve(word, scope, isDeclared(word), asked.isMember?.(word) === true);
     };
     // An address she offered under its own name needs no second search.
     const baseRes = asked.contract && !asked.meant
@@ -887,6 +925,7 @@ export class CryptoPriceService {
         provider: baseRes.provider,
       };
     }
+    if (baseRes?.kind === 'withheld') return { kind: 'withheld', symbol: baseText };
     if (baseRes?.kind === 'unknown') return { kind: 'unknown-asset', symbol: baseText };
     if (baseRes?.kind === 'unavailable') {
       return this.unavailableSince(askedAt, [asked.contract ?? baseText, quoteText ?? '']);
@@ -953,6 +992,7 @@ export class CryptoPriceService {
         provider: otherRes.provider,
       };
     }
+    if (otherRes.kind === 'withheld') return { kind: 'withheld', symbol: quoteName };
     if (otherRes.kind === 'unknown') return { kind: 'unknown-asset', symbol: quoteName };
     if (otherRes.kind === 'unavailable') return this.unavailableSince(askedAt, [baseText, quoteText ?? '']);
     const other = otherRes.mapping;

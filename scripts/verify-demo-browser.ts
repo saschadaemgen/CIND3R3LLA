@@ -202,7 +202,7 @@ async function keeps(b: Browser, asked: { url: string }[]): Promise<void> {
   await press(await find(/approvals\/:id\/approve/));
   await press(await find(/approvals\/:id\/(?:approve|refuse)/));
   await go('/home');
-  check('what is decided on one page shows on another', before === '3' && (await waiting()) === '2', `waiting ${before}, then ${await waiting()}`);
+  check('what is decided on one page shows on another', before === '4' && (await waiting()) === '3', `waiting ${before}, then ${await waiting()}`);
 
   await go('/character/personality');
   await b.run(b.page, `(() => { const w = ${W}; const t = w.document.querySelector('textarea'); t.value = 'A host called ${TYPED}.'; t.dispatchEvent(new w.Event('input', { bubbles: true })); w.document.querySelector('[data-save-go]').click(); })()`);
@@ -343,6 +343,11 @@ async function main(): Promise<void> {
     counts.pages++;
     // One of each kind of page that is only reached from here: one law, one track, one stream.
     for (const h of await b.run<string[]>(b.page, 'T.hrefs()')) {
+      // A page of its own that hangs on the same address: a proposal and an entry of the public names.
+      if (/^\/abilities\/public-names\?(?:proposal|entry)=\d+$/.test(h)) {
+        if (!seen.has(h) && !pages.includes(h) && group(h) === group(url)) pages.unshift(h);
+        continue;
+      }
       const p = h.split('?')[0]?.replace(...ID).replace(...LAW).replace(...STREAM) ?? '';
       if (h.includes('?') || h in PAGES || seen.has(p) || group(h) !== group(url) || /^\/(?:en|assets|files|embed)/.test(h)) continue;
       if (!pages.some((x) => x.replace(...ID).replace(...LAW).replace(...STREAM) === p)) pages.unshift(h);

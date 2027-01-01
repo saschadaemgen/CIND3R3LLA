@@ -129,6 +129,14 @@ export function memberIn(text: string, members: readonly string[]): string | nul
   return null;
 }
 
+/**
+ * May this word, taken out of a price question, be the name of somebody here? The whole name always. A
+ * part of a longer one only where the question reads it as a name: "what does a hook cost" does not.
+ */
+export function mayBeAMember(word: string, question: string, members: readonly string[]): boolean {
+  return members.some((m) => placesOf(word, m).length > 0 || (/\s/u.test(m.trim()) && placesOf(m, word).length > 0 && memberIn(question === '' ? word : question, [m]) !== null));
+}
+
 /* ── What is asked about a name ────────────────────────────────────────────── */
 
 /** Stands for the name in the text while the shape of the question is read. */
@@ -376,6 +384,13 @@ const CAN_BE_PUBLIC = {
 } as const;
 export const canBePublic = (lang: string): string => CAN_BE_PUBLIC[german(lang) ? 'de' : 'en'];
 
+const OR_AN_ADDRESS = {
+  en: 'If you mean a coin of that name, give me the address of its contract.',
+  de: 'Falls du eine Münze dieses Namens meinst, gib mir die Adresse ihres Vertrags.',
+} as const;
+/** Under a price question with the name of a member in it (D-363). */
+export const orAnAddress = (lang: string): string => OR_AN_ADDRESS[german(lang) ? 'de' : 'en'];
+
 export const WHEREABOUTS = {
   en: [
     'Where somebody lives, works or is, their real name and their family: I do not say that and I do not look it up, about nobody, famous or not.',
@@ -392,7 +407,7 @@ export const NOT_FROM_HERE = {
   de: ['Diese Liste füllt nur, wer mich betreibt, und zwar im eigenen Panel, nie von diesem Chat aus.'],
 } as const;
 
-const SAID: ReadonlySet<string> = new Set([MEMBER_NAME, MAYBE_A_MEMBER, WHEREABOUTS, NOT_FROM_HERE, CAN_BE_PUBLIC].flatMap((c) => [c.en, c.de].flatMap((x: string | readonly string[]) => (typeof x === 'string' ? [x] : [...x]))));
+const SAID: ReadonlySet<string> = new Set([MEMBER_NAME, MAYBE_A_MEMBER, WHEREABOUTS, NOT_FROM_HERE, CAN_BE_PUBLIC, OR_AN_ADDRESS].flatMap((c) => [c.en, c.de].flatMap((x: string | readonly string[]) => (typeof x === 'string' ? [x] : [...x]))));
 /** Is this one of these lines, alone or two of them together? She is not to learn them (D-180). */
 export const isNameLine = (text: string): boolean => text.split('\n').map((l) => l.trim()).filter((l) => l !== '').every((l) => SAID.has(l)) && text.trim() !== '';
 

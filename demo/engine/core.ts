@@ -13,11 +13,12 @@ import { setGroupSizeSource } from '../../src/capture/group-size.js';
 import { refreshCaptureRooms, setRoomRefresher } from '../../src/capture/room-service.js';
 import { setTermsAnnouncer, TermsAnnouncer } from '../../src/consent/terms-announce.js';
 import { NO_LEGAL_PAGES } from '../../src/interaction/legal-pages.js';
+import { PublicNameKeeper, setPublicNameKeeper } from '../../src/members/public-names.js';
 import { noteJoinedChannels } from '../../src/plugins/channel-bridge/membership.js';
 import type { PluginService } from '../../src/plugins/service.js';
 import type { Queryable } from '../../src/db/pool.js';
 import { status } from '../../src/web/status.js';
-import { BOTS, CHANNELS, FOUND_CHANNELS, GROUP_NAMES, MEMBERS } from '../sample/world.js';
+import { BOTS, CHANNELS, FOUND_CHANNELS, GROUP_NAMES, GROUPS, MEMBERS, memberId, type Who } from '../sample/world.js';
 import { randomInt } from './shims/crypto.js';
 
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
@@ -38,6 +39,13 @@ export async function playCore(db: Queryable, plugins: PluginService, botIds: { 
     ...CHANNELS.map((c): Group => ({ user: 1, id: c.id, name: c.name, status: c.status, role: 'observer', channel: true, link: c.link, members: 1 })),
   ];
   let next = 1200;
+
+  // Who is in the café, for a member who proposes their own name. What she would write to them goes nowhere.
+  setPublicNameKeeper(new PublicNameKeeper(db, {
+    rooms: () => Promise.resolve([{ botProfileId: botIds.first, groupId: GROUPS.cafe, groupName: GROUP_NAMES[GROUPS.cafe] as string, members: Object.entries(MEMBERS).map(([who, name], i) => ({ memberId: memberId(who as Who), groupMemberId: i + 1, name })) }]),
+    tell: async () => { await wait(300); return true; },
+    lang: () => 'en',
+  }));
   let found = 0;
   const seen = new Map<string, string>();
   const ttl = new Map<number, number>();

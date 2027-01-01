@@ -24,6 +24,7 @@ import { legalAddress, type LegalPages } from '../../interaction/legal-pages.js'
 import { unknownScopeCount } from '../../capture/scope-diagnostics.js';
 import { recentMediaFailures } from '../../media/failures.js';
 import { limitsSettings, listContacts, seriousNotices } from '../../db/limits.js';
+import { waitingProposals } from '../../db/name-proposals.js';
 import { listPublicNames } from '../../db/public-names.js';
 import { isDue } from '../../interaction/limits/contacts.js';
 import { status } from '../status.js';
@@ -248,8 +249,19 @@ export async function readAttention(
       action: 'Seen',
     });
   }
+  // A member proposed their own name (CCB-S6-074, D-362).
+  const proposed = await waitingProposals(db);
+  if (proposed.length > 0) {
+    lines.push({
+      id: 'name-proposals',
+      title: `${plural(proposed.length, 'member proposes', 'members propose')} their own name as a public one`,
+      text: 'Nothing is open before you have confirmed it.',
+      href: proposed.length === 1 ? `/abilities/public-names?proposal=${String(proposed[0]?.id)}` : '/abilities/public-names#proposed',
+      action: 'Look at it',
+    });
+  }
   // Whoever carries a public name has to know before it is used (CCB-S6-074).
-  const untold = (await listPublicNames(db)).filter((e) => e.carriers.some((c) => c.toldAt === null && c.failedAt !== null));
+  const untold = (await listPublicNames(db)).filter((e) => e.takenBackAt === null && e.carriers.some((c) => c.toldAt === null && c.failedAt !== null));
   if (untold.length > 0) {
     lines.push({
       id: 'public-names',

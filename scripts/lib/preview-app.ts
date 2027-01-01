@@ -65,6 +65,7 @@ import { insertBotMessage } from '../../src/db/bot-messages.js';
 import { noteSource } from '../../src/db/source-pictures.js';
 import { drawOwnSvg } from '../../src/media/picture.js';
 import { createEmbedInstance, DEFAULT_EMBED_SETTINGS } from '../../src/db/embeds.js';
+import { proposeOwnName } from '../../src/db/name-proposals.js';
 import { addPublicName } from '../../src/db/public-names.js';
 import { refreshCaptureRooms } from '../../src/capture/room-service.js';
 import type { T } from '@simplex-chat/types';
@@ -675,6 +676,7 @@ export async function buildPreviewApp(PORT: number, quiet = false): Promise<Prev
   const waiting = await addPublicName(db, { name: 'Corvane', meaning: 'the band', about: '' }, 'preview');
   await db.query("UPDATE cinderella_public_names SET checked_at = now(), created_at = now() - interval '9 days' WHERE id = ANY($1::int[])", [[inUse, waiting]]);
   await db.query("INSERT INTO cinderella_public_name_carriers (entry_id, bot_profile_id, group_id, member_id, group_name, failed_at) VALUES ($1, 1, 4, 'preview-carrier', 'Harbour Lights', now())", [waiting]);
+  await proposeOwnName(db, { botProfileId: 1, groupId: 4, groupName: 'Harbour Lights', memberId: 'preview-proposer', displayName: 'Tamsin Ferro' }, 'the sculptor');
   const previewInstance = await createEmbedInstance(db, 'Preview archive');
   // A stream with every state a channel can be in (CCB-S6-038): in order, neither carried nor
   // public, ticked as a group and never joined, and left over.

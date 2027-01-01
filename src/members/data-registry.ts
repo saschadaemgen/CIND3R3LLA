@@ -141,6 +141,17 @@ export const MEMBER_DATA_SOURCES: readonly MemberDataSource[] = Object.freeze([
   },
 
   {
+    table: 'cinderella_public_name_proposals',
+    memberColumns: ['member_id'],
+    category: 'consent',
+    class: 'consent',
+    label:
+      'That you proposed your own name as a public one, what you said you are known for, what became of it, and whether you took it back. ' +
+      'Gone when you leave the group, except for a name that is in use.',
+    retainedBecause: 'It proves that it was your own word, and it keeps a name you took back from being put on the list again.',
+  },
+
+  {
     table: 'reply_hints',
     memberColumns: ['member_id'],
     category: 'archive',

@@ -162,6 +162,37 @@ export class CoinMarketCapProvider implements PriceProvider {
     return candidates;
   }
 
+  /** One call, the same for every question. Measured against the floor, the first thousand reach far below it. */
+  async listLargest(): Promise<AssetCandidate[]> {
+    let body: unknown;
+    try {
+      body = await httpJson(`${this.base()}/v1/cryptocurrency/listings/latest?start=1&limit=1000&sort=market_cap&convert=USD`, {
+        headers: this.headers(),
+        timeoutMs: this.opts.timeoutMs(),
+        ...(this.opts.fetchImpl ? { fetchImpl: this.opts.fetchImpl } : {}),
+      });
+    } catch (err) {
+      throw new ProviderError(this.name, err instanceof Error ? err.message : String(err));
+    }
+    const data = rec(body)['data'];
+    if (!Array.isArray(data)) throw new ProviderError(this.name, 'no list in the answer');
+    return data
+      .map((raw) => {
+        const r = rec(raw);
+        const platform = rec(r['platform']);
+        const usd = rec(rec(r['quote'])['USD']);
+        const c: AssetCandidate = { id: s(r['id']), symbol: s(r['symbol']), name: s(r['name']) };
+        const [slug, addr, rank, cap] = [platform['slug'], platform['token_address'], num(r['cmc_rank']), num(usd['market_cap'])];
+        if (typeof slug === 'string' && slug) c.chain = slug;
+        if (typeof addr === 'string' && addr) c.contract = addr;
+        if (rank !== undefined) c.rank = rank;
+        if (cap !== undefined) c.marketCap = cap;
+        if (!((num(usd['price']) ?? 0) > 0)) c.noPrice = true;
+        return c;
+      })
+      .filter((c) => c.id !== '' && c.symbol !== '');
+  }
+
   async fetchQuote(ref: AssetRef, vs: string): Promise<ProviderQuote> {
     if (!ref.id) throw new ProviderError(this.name, 'no CoinMarketCap id pinned', true);
     // Query by ID, never by symbol: the by-symbol form returns an array of every
@@ -317,6 +348,34 @@ export class CoinGeckoProvider implements PriceProvider {
       );
     }
     return candidates;
+  }
+
+  /** Two pages, the same for every question: without a key more of them would spend the minute's allowance. */
+  async listLargest(): Promise<AssetCandidate[]> {
+    const out: AssetCandidate[] = [];
+    for (const page of [1, 2]) {
+      let body: unknown;
+      try {
+        body = await httpJson(`${this.base()}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${String(page)}&sparkline=false`, {
+          headers: this.headers(),
+          timeoutMs: this.opts.timeoutMs(),
+          ...(this.opts.fetchImpl ? { fetchImpl: this.opts.fetchImpl } : {}),
+        });
+      } catch (err) {
+        throw new ProviderError(this.name, err instanceof Error ? err.message : String(err));
+      }
+      if (!Array.isArray(body)) throw new ProviderError(this.name, 'no list in the answer');
+      for (const raw of body) {
+        const r = rec(raw);
+        const c: AssetCandidate = { id: s(r['id']), symbol: s(r['symbol']), name: s(r['name']) };
+        const [rank, cap] = [num(r['market_cap_rank']), num(r['market_cap'])];
+        if (rank !== undefined) c.rank = rank;
+        if (cap !== undefined) c.marketCap = cap;
+        if (!((num(r['current_price']) ?? 0) > 0)) c.noPrice = true;
+        if (c.id !== '' && c.symbol !== '') out.push(c);
+      }
+    }
+    return out;
   }
 
   async fetchQuote(ref: AssetRef, vs: string): Promise<ProviderQuote> {

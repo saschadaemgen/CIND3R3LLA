@@ -12,7 +12,7 @@ import { levenshtein } from './text.js';
 
 /** They change what is public. They count only when the message is the command and nothing else. */
 export const CONSENT_WORDS: readonly string[] = ['publish', 'unpublish', 'republish'];
-const OTHERS: readonly string[] = ['status', 'undo', 'restore', 'hide', 'delete', 'search', 'help'];
+const OTHERS: readonly string[] = ['status', 'undo', 'restore', 'hide', 'delete', 'search', 'help', 'publicname', 'privatename'];
 
 const SHAPE = /^\s*[/\\]{1,2}\s*([\p{L}][\p{L}\p{N}_-]{1,31})(.*)$/su;
 

@@ -486,6 +486,7 @@ async function main(): Promise<void> {
   await db.query(`UPDATE evidence_holds SET state = 'released' WHERE state IN ('active', 'escalated')`);
   await db.query(`UPDATE messages SET media_error = NULL, media_path = 'x/y' WHERE type IN ('image','video','voice','file') AND media_path IS NULL AND deleted = FALSE AND content_swept_at IS NULL`);
   await db.query(`UPDATE cinderella_public_name_carriers SET told_at = now(), told_how = 'operator'`);
+  await db.query(`DELETE FROM cinderella_public_name_proposals`);
   const { publicNamesChanged } = await import('../src/members/public-names.js');
   publicNamesChanged();
   const legal = await get('/publishing/consent');

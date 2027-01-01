@@ -102,6 +102,8 @@ export type Asked =
       asked: string;
       askedItemId: number;
     }
+  /** Shall she propose the sender's own name as a public one (CCB-S6-074, D-362)? */
+  | { kind: 'ownName'; meaning: string }
   /** A question about one post, which the approval conversation keeps itself. */
   | { kind: 'approval' }
   /** Her hint to reply. What it was about, so that a reply to the hint is understood too. */
@@ -154,6 +156,7 @@ const OPEN_FOR: Record<AskedKind, number> = {
   music: 60 * MINUTE,
   offer: 60 * MINUTE,
   meaning: 15 * MINUTE,
+  ownName: 60 * MINUTE,
   hint: 60 * MINUTE,
 };
 
@@ -166,7 +169,7 @@ export const isConsentKind = (kind: AskedKind): kind is ConsentKind => CONSENT_K
 
 /** Kinds only the asked member may answer. A list of songs or an offer to search is anybody's. */
 export const isPersonal = (kind: AskedKind): boolean =>
-  isConsentKind(kind) || kind === 'approval' || kind === 'asset' || kind === 'coin';
+  isConsentKind(kind) || kind === 'approval' || kind === 'asset' || kind === 'coin' || kind === 'ownName';
 
 /** Messages kept for each room, and for how long. An ended question is told so as long. */
 const KEPT = 300;
