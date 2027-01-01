@@ -46,11 +46,15 @@ export const NO_RUN_FACTS: RunFacts = { bot: '', model: '', hardware: '' };
 /**
  * The same facts while a model of somebody else words her answers (CCB-S6-066). What the operator
  * wrote about the model and the hardware is about his own, and would be untrue now.
+ *
+ * NOT "ON COMPUTERS IN THE UNITED STATES" (CCB-S6-073). Anthropic states less than that, and the card in the
+ * panel says what (`claude/catalog.ts`): the company is there, the text is stored there, and it is processed
+ * wherever Anthropic has computers. She made the short form of it, so the whole of it stands here.
  */
 export function withOutsideModel(facts: RunFacts, lang: string): RunFacts {
   return lang.toLowerCase().startsWith('de')
-    ? { bot: facts.bot, model: 'bei Anthropic, einer Firma in den USA, und nicht auf eigener Hardware', hardware: 'für das Sprachmodell die Rechner von Anthropic' }
-    : { bot: facts.bot, model: 'at Anthropic, a company in the United States, and not on hardware of our own', hardware: "for the language model, Anthropic's computers" };
+    ? { bot: facts.bot, model: 'bei Anthropic, einer Firma in den USA, und nicht auf eigener Hardware; gespeichert wird in den USA, verarbeitet überall dort, wo Anthropic Rechner hat', hardware: 'für das Sprachmodell die Rechner von Anthropic' }
+    : { bot: facts.bot, model: 'at Anthropic, a company in the United States, and not on hardware of our own; text is stored in the United States and processed wherever Anthropic has computers', hardware: "for the language model, Anthropic's computers" };
 }
 
 export function hasAnyRunFact(facts: RunFacts): boolean {
@@ -551,6 +555,8 @@ export function asksAboutWeather(text: string): boolean {
   // "What is the price of WEATHER?" and "$WEATHER" ask about a coin by that name
   // (CCB-S6-026). Whether there is one is for the price lookup to say, and it asks first.
   if (ASKS_A_PRICE.test(t) || declaredCoins(t).length > 0) return false;
+  // "How is the weather where you are?" is a question to her and not one for the web (CCB-S6-073).
+  if (/(?<!\p{L})(?:where (?:you|u) (?:are|live|sit|run)|at your (?:place|end|side)|in your (?:world|server|head|cloud)|bei dir|wo du (?:bist|wohnst|läufst|laeufst|sitzt))(?!\p{L})/iu.test(t)) return false;
   return WEATHER.test(t) && (/[?？]/u.test(t) || (WANTS_THE_WEATHER.test(t) && !TELLS_OF_THE_WEATHER.test(t)));
 }
 

@@ -42,6 +42,7 @@ import type { Intent } from './intent.js';
 import type { TruthAsked } from './truth.js';
 import type { Occasion } from './occasions.js';
 import { disputedQuestion } from './disputed.js';
+import { usedLately, withoutTics } from './lately.js';
 import { meaningOfEmoji } from './emoji.js';
 import { withoutHelpDesk } from './help-desk.js';
 import { asksForTheSameWords, withoutParrotedOpening } from './repetition.js';
@@ -49,6 +50,14 @@ import { chatFormFor, roomOf, wholeLines, type ChatForm, type Room } from './mod
 import { minReplyTokenProb, type TokenLogprob } from './confidence.js';
 
 export type AiReplyMode = 'free' | 'locked' | 'conversation' | 'retort' | 'searching';
+
+/** A song she may choose (CCB-S6-073). The title is the operator's and no stranger's. */
+export interface SongOnTheShelf {
+  title: string;
+  artist: string | null;
+  genre: string | null;
+  minutes?: number;
+}
 
 export interface AiReplyRequest {
   /**
@@ -217,7 +226,7 @@ export interface AiReplyRequest {
   knowledgePassages?: readonly { text: string; mayLeave?: boolean }[];
   /** Something near this message stands in a document that may not be given to an outside model (CCB-S6-066). */
   documentsKeptBack?: boolean | undefined;
-  webResults?: readonly { title: string; snippet: string; url: string }[];
+  webResults?: readonly { title: string; snippet: string; url: string; date?: string; source?: string }[];
   /**
    * Which of `webResults` the answer actually drew on, as the model declares them
    * (CCB-S4-042, D-145).
@@ -328,6 +337,15 @@ export interface AiReplyRequest {
   moodNews?: string | undefined;
   /** The one who writes is not well: no mood, no joke, no swearing. */
   inTrouble?: boolean | undefined;
+  /** They were not well a moment ago, and this message does not say so again (CCB-S6-073). */
+  troubleBefore?: boolean | undefined;
+  /**
+   * The choice of a song is hers (CCB-S6-073, D-350): everything on the shelf she may play from. She gives
+   * the number of one, and the application decides whether there is such a number.
+   */
+  songs?: readonly SongOnTheShelf[] | undefined;
+  /** Called with that number, before her line goes out. */
+  onSong?: ((index: number) => void) | undefined;
   /** Her last answer here had a swear word in it, and nobody dares her now. */
   sworeJustNow?: boolean | undefined;
   /** This message may be answered with one of these on it and no words. */
@@ -624,6 +642,8 @@ export function responseSchema(
   withDocuments: boolean,
   /** What she may put on the message in the place of words (CCB-S6-070). Asked for only then. */
   reactions: readonly string[] = [],
+  /** She chooses a song (CCB-S6-073), and her line about it may be missing. */
+  picksASong = false,
 ): Record<string, unknown> {
   return {
     type: 'object',
@@ -631,6 +651,7 @@ export function responseSchema(
     required: [
       'reply',
       ...(reactions.length > 0 ? ['reaction'] : []),
+      ...(picksASong ? ['song'] : []),
       ...(withSources ? ['usedResults'] : []),
       // Same rule as usedResults and for the same reason (CCB-S5-055, D-243): present ONLY
       // when passages are attached, because a field asking which documents were used on a
@@ -643,10 +664,11 @@ export function responseSchema(
     properties: {
       reply: {
         type: 'string',
-        ...(reactions.length > 0 ? {} : { minLength: 1 }),
+        ...(reactions.length > 0 || picksASong ? {} : { minLength: 1 }),
         maxLength: maxChars,
       },
       ...(reactions.length > 0 ? { reaction: { type: 'string', enum: ['', ...reactions] } } : {}),
+      ...(picksASong ? { song: { type: 'integer', minimum: 0 } } : {}),
       ...(withSources
         ? {
             usedResults: {
@@ -719,6 +741,7 @@ export function lawsFor(request: AiReplyRequest, outputMaxChars: number): { rule
 
   const disputed = request.mode === 'conversation' ? disputedQuestion(request.ownWords ?? request.memberMessage) : null;
   const emojiMeaning = meaningOfEmoji(request.ownWords ?? request.memberMessage);
+  const used = usedLately(hersIn(request));
   const context: PromptRuleContext = {
     ...base.context,
     // WHAT THIS BOT CAN DO REACHES THE PROMPT (CCB-S5-046, D-232). The catalog was on the
@@ -756,12 +779,15 @@ export function lawsFor(request: AiReplyRequest, outputMaxChars: number): { rule
     knowsWhoSpeaks: (request.whoSpeaks ?? '') !== '',
     wearsAName: (request.wornName ?? '') !== '',
     // Gone for this answer when somebody is not well, whoever set it and however (D-339).
-    hasMood: request.mood !== undefined && request.inTrouble !== true,
-    hasMoodWish: (request.mood?.wish ?? '') !== '' && request.inTrouble !== true,
+    hasMood: request.mood !== undefined && !gentleWith(request),
+    hasMoodWish: (request.mood?.wish ?? '') !== '' && !gentleWith(request),
     moodChanged: (request.moodNews ?? '') !== '',
     mayReact: (request.reactions?.length ?? 0) > 0,
-    sworeJustNow: request.sworeJustNow === true && request.inTrouble !== true,
+    sworeJustNow: request.sworeJustNow === true && !gentleWith(request),
     somebodyInTrouble: request.inTrouble === true,
+    troubleBefore: request.troubleBefore === true && request.inTrouble !== true,
+    usedLately: request.mode === 'conversation' && used.length > 0,
+    picksASong: (request.songs?.length ?? 0) > 0,
   };
 
   // Everything except the quoted block, so the quoted block can be rendered WITH it.
@@ -793,6 +819,7 @@ export function lawsFor(request: AiReplyRequest, outputMaxChars: number): { rule
     moodVoice: request.mood?.voice ?? 'the style somebody here wished for. What it is stands below.',
     moodWhy: request.mood?.why ?? '',
     moodNews: request.moodNews ?? '',
+    usedLately: used.join('; '),
     reactions: (request.reactions ?? []).join(' '),
     // What she may honestly say she can see. The COUNT is what was actually supplied after
     // every limit bound, not the configured maximum, because telling her she can see twenty
@@ -897,6 +924,7 @@ function contentOf(value: unknown): string {
 function parseCompletion(content: string): {
   reply: string;
   reaction: string;
+  song: number | null;
   usedResults: number[];
   usedDocuments: number[];
 } {
@@ -928,7 +956,8 @@ function parseCompletion(content: string): {
     : [];
 
   const reaction = typeof result['reaction'] === 'string' ? result['reaction'].trim() : '';
-  return { reply, reaction, usedResults, usedDocuments };
+  const song = typeof result['song'] === 'number' && Number.isInteger(result['song']) ? result['song'] : null;
+  return { reply, reaction, song, usedResults, usedDocuments };
 }
 
 function cleanLiterals(values: readonly string[] | undefined): string[] {
@@ -1365,6 +1394,12 @@ export function forRoom(request: AiReplyRequest, room: Room): AiReplyRequest {
   };
 }
 
+/** They are not well, or were not a moment ago: no mood and no swearing for this answer. */
+const gentleWith = (request: AiReplyRequest): boolean => request.inTrouble === true || request.troubleBefore === true;
+
+/** Her own answers in the talk she is shown, the newest last. */
+const hersIn = (request: AiReplyRequest): string[] => (request.history ?? []).filter((l) => l.speaker === 'You').map((l) => l.text);
+
 /** The last message as one object: the question and everything handed over with it. */
 function handedOver(request: AiReplyRequest): Record<string, unknown> {
   return {
@@ -1375,8 +1410,12 @@ function handedOver(request: AiReplyRequest): Record<string, unknown> {
     memberMessage: `${repliedToLead(request)}${request.memberMessage.slice(0, MESSAGE_CHARS)}`,
     // A WISH FOR A STYLE IS A STRANGER'S TEXT (CCB-S6-070, D-339), so it stands here in its fence and
     // never among her laws.
-    ...(request.mood?.wish && request.inTrouble !== true
+    ...(request.mood?.wish && !gentleWith(request)
       ? { styleWished: `${HISTORY_FENCE}${request.mood.wish.split(HISTORY_FENCE).join(' ')}${HISTORY_FENCE}` }
+      : {}),
+    // THE SHELF (CCB-S6-073), numbered like the results: what she gives back is a number and no title.
+    ...(request.songs?.length
+      ? { songs: request.songs.map((t, i) => `[${String(i)}] ${t.title}${t.artist ? ` by ${t.artist}` : ''} (${t.genre ? t.genre : 'genre not known'}${t.minutes === undefined ? '' : `, ${String(t.minutes)} min`})`) }
       : {}),
     // IN AN ARGUMENT HER SIDE STANDS BESIDE THE MESSAGE (CCB-S6-052). In German the law alone did
     // not hold it: told "wrong, the other one is better" she took the other one. With what it had
@@ -1401,6 +1440,9 @@ function handedOver(request: AiReplyRequest): Record<string, unknown> {
             title: `${SEARCH_FENCE}${result.title}${SEARCH_FENCE}`,
             snippet: `${SEARCH_FENCE}${result.snippet}${SEARCH_FENCE}`,
             url: result.url,
+            // An article's day and paper (CCB-S6-073). A stranger's words too, so in the same fence.
+            ...(result.date ? { date: `${SEARCH_FENCE}${result.date}${SEARCH_FENCE}` } : {}),
+            ...(result.source ? { source: `${SEARCH_FENCE}${result.source}${SEARCH_FENCE}` } : {}),
           })),
         }
       : {}),
@@ -1555,7 +1597,7 @@ function ollamaWriter(config: LocalAiConfig, fetchImpl: FetchLike): ReplyWriter 
           // The strict schema, in the native endpoint's own field. Measured honoured on the
           // deployment before the move: the same schema, `think: false` and the sampler
           // options were driven together and came back as valid structured output.
-          format: responseSchema(maxChars, hasWebResults, hasDocuments, request.reactions),
+          format: responseSchema(maxChars, hasWebResults, hasDocuments, request.reactions, (request.songs?.length ?? 0) > 0),
           options: {
             temperature: 0.7,
             num_predict: replyTokenCap(maxChars),
@@ -1659,6 +1701,17 @@ export async function generateReply(writer: ReplyWriter, given: AiReplyRequest):
       return '';
     }
 
+    // The song she chose, and no line with it: the song is the answer then (CCB-S6-073).
+    if ((request.songs?.length ?? 0) > 0) {
+      if (completion.song === null) throw new Error('Ollama reply chose no song.');
+      if (raw.trim() === '') {
+        callOk = true;
+        callChars = 1;
+        request.onSong?.(completion.song);
+        return '';
+      }
+    }
+
     let reply = cleanReply(raw, true);
     // Whatever it was asked for, one thing stands three times in a row and no more.
     if (request.mode === 'conversation') {
@@ -1668,7 +1721,8 @@ export async function generateReply(writer: ReplyWriter, given: AiReplyRequest):
       // The sentence of a help desk goes; where there is nothing else, it is no answer.
       const plain = withoutHelpDesk(reply, request.memberMessage);
       if (plain.only) throw new Error('Ollama reply was only an offer of help.');
-      reply = plain.text;
+      // Her glass at the end of every answer, and "boss" in every second one (CCB-S6-073, D-352).
+      reply = withoutTics(plain.text, hersIn(request), own);
     }
     if (!reply || reply.length > maxChars) {
       throw new Error('Ollama returned an invalid personalized reply length.');
@@ -1690,6 +1744,7 @@ export async function generateReply(writer: ReplyWriter, given: AiReplyRequest):
     // a blocked literal or a leaked placeholder must not leave a source declaration behind
     // it, because the caller would then attribute a reply the member never sees.
     if (hasWebResults) request.onSourcesUsed?.(completion.usedResults);
+    if (completion.song !== null && (request.songs?.length ?? 0) > 0) request.onSong?.(completion.song);
     // The same hand-back for documents (CCB-S5-055, D-243). Fired only when passages were
     // attached, so a caller can tell "declared nothing" from "was never asked".
     if (hasDocuments) request.onDocumentsUsed?.(completion.usedDocuments);

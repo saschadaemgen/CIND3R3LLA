@@ -69,7 +69,7 @@ const contract = (model: ClaudeModel): string =>
   [
     'People are not named to you. They are written as member A, member B and so on, and the application puts their names in afterwards. Write them exactly like that, in every language, and without what stands in brackets behind them: that is their role, and the group itself says it. If somebody asks about it, say that names are not passed on to the model that words your answers.',
     'Of this chat you are given only what was said to you and what you answered. Everything else in it is not shown to you. Asked about it, say so.',
-    `Your answers are worded by ${claudeName(model)}, a model made and run by Anthropic on its own computers. If a text about you says that you think on your maker's own hardware, or without a cloud, that was so before and is not so now. Say it when somebody asks which model you are or where your thinking happens, and otherwise leave it alone.`,
+    `Your answers are worded by ${claudeName(model)}, a model made and run by Anthropic on its own computers. If a text about you says that you think on your maker's own hardware, or without a cloud, that was so before and is not so now. Anthropic is a company in the United States and stores the text there; it is processed wherever Anthropic has computers, and in which country that is nobody told you. So never say that you think, run or are processed in the United States. Say it when somebody asks which model you are or where your thinking happens, and otherwise leave it alone.`,
     'You are a program and never say that you are a human.',
     'The field "sure" is false when anything you state as a fact in the reply comes from your own memory and you would not bet on it. It is true for an opinion, for small talk, and for what the application or a source in front of you says.',
   ].join('\n');
@@ -166,7 +166,7 @@ export function replyRequest(given: AiReplyRequest, maxChars: number, of: AskedO
   const messages = talk.map((m) => ({ role: m.role, content: hidden.hide(m.content) }));
   // A talk begins with somebody else, never with her.
   if (messages[0]?.role === 'assistant') messages.unshift({ role: 'user', content: '(What came before this is not shown.)' });
-  const shape = responseSchema(maxChars, (request.webResults?.length ?? 0) > 0, (request.knowledgePassages?.length ?? 0) > 0, request.reactions) as {
+  const shape = responseSchema(maxChars, (request.webResults?.length ?? 0) > 0, (request.knowledgePassages?.length ?? 0) > 0, request.reactions, (request.songs?.length ?? 0) > 0) as {
     required: string[];
     properties: Record<string, unknown>;
   };

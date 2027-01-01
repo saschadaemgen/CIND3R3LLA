@@ -127,7 +127,7 @@ const COPY = {
     moodSetForYou: 'All right. Between the two of us, until midnight.',
     moodEnded: 'All right, back to myself.',
     moodFixed: 'My mood is fixed for this group. The one who runs me chose it.',
-    moodRefused: 'That is not a way of sounding. I stay as I am.',
+    moodRefused: ['That is not a way of sounding. I stay as I am.', 'A sound I can do. That is something else, so no.', 'No. I change my tone for you and not what I am.'],
     noAnswerThen: 'Because the model that writes my answers gave me nothing I could use that time. More than that I do not know. Ask me again and I will try once more.',
   },
   de: {
@@ -150,7 +150,7 @@ const COPY = {
     moodSetForYou: 'In Ordnung. Nur zwischen uns beiden, bis Mitternacht.',
     moodEnded: 'In Ordnung, ich bin wieder ich.',
     moodFixed: 'Meine Laune ist für diese Gruppe festgelegt. Das hat der entschieden, der mich betreibt.',
-    moodRefused: 'Das ist keine Art zu klingen. Ich bleibe, wie ich bin.',
+    moodRefused: ['Das ist keine Art zu klingen. Ich bleibe, wie ich bin.', 'Einen Ton kann ich dir geben. Das hier ist etwas anderes, also nein.', 'Nein. Meinen Ton ändere ich für dich, mich selbst nicht.'],
     noAnswerThen: 'Weil das Modell, das meine Antworten schreibt, mir da nichts Brauchbares geliefert hat. Mehr weiß ich darüber nicht. Frag mich noch einmal, dann versuche ich es wieder.',
   },
 } as const;
@@ -168,6 +168,12 @@ export const saysThereAreMore = (text: string): boolean =>
 
 /** Is this one of these lines? They are the application's, and she is not to learn them (D-180). */
 export const isPlainLine = (text: string): boolean => SAID.has(text.trim());
+
+/** Every wording of one of them. */
+export function plainLines(key: keyof typeof COPY.en, lang: string): readonly string[] {
+  const said: string | readonly string[] = COPY[lang.toLowerCase().startsWith('de') ? 'de' : 'en'][key];
+  return typeof said === 'string' ? [said] : said;
+}
 
 export function plainLine(key: keyof typeof COPY.en, lang: string, random: () => number): string {
   const said: string | readonly string[] = COPY[lang.toLowerCase().startsWith('de') ? 'de' : 'en'][key];

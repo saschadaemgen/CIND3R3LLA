@@ -231,6 +231,11 @@ export class HerMessages {
     }
   }
 
+  /** Her newest message to this member since then. */
+  lastTo(groupId: number, memberId: string, since: number): HerMessage | null {
+    return (this.rooms.get(groupId) ?? []).findLast((m) => m.memberId === memberId && m.at >= since) ?? null;
+  }
+
   /** Her newest message to anybody in this room. */
   last(groupId: number): HerMessage | null {
     return this.rooms.get(groupId)?.at(-1) ?? null;

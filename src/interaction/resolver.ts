@@ -175,6 +175,7 @@ export {
   asksWhatSomethingIs,
   mentionsConsent,
   namesAPrice,
+  asksAboutSomethingOfHers,
   namesAPriceOutright,
 } from './rules.js';
 

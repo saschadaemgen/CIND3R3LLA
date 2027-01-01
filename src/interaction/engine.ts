@@ -65,6 +65,7 @@ import {
   mentionsConsent,
   namesAPrice,
   asksWhatAThingCosts,
+  asksAboutSomethingOfHers,
   namesAPriceOutright,
   ruleResolver,
   asksToLookItUp,
@@ -116,7 +117,7 @@ import { candidateMetric } from '../plugins/crypto-prices/service.js';
 import { formatOutbound, type OutboundReply } from './reply.js';
 import type { Intent, IntentResult } from './intent.js';
 import type { MusicPromptFacts } from './personality.js';
-import { findPlaylist, parsePlayRequest, resolvePlay, type Library } from '../plugins/music/request.js';
+import { asksWhatSheHolds, findPlaylist, leavesTheChoice, parsePlayRequest, resolvePlay, speaksOfMusic, titleNotHeld, type Library } from '../plugins/music/request.js';
 import {
   buildHelpReply,
   buildHelpTopic,
@@ -188,12 +189,13 @@ import {
   renderBookPage,
   sceneVoiceUsable,
 } from './book-scene.js';
+import { newsAsked } from '../plugins/web-search/news.js';
 import { HISTORY_FENCE, KNOWLEDGE_FENCE, REPLIED_TO_FENCE, SEARCH_FENCE } from './ollama-reply.js';
 import { holdsTheCount, workOut, type Counted } from './counting.js';
 import { offersLookup, takesTheOffer, withoutLookupOffer } from './lookup-offer.js';
 import { plainLetters } from './spelling.js';
 import { asksAboutPrivacy, isPrivacyAnswer, privacyAnswer, privacyLine, withPrivacyLine } from './legal-pages.js';
-import { asksToRepeat, asksWhy, isBareNo, isBareRefusal, isPlainLine, plainLine, saysThereAreMore } from './plain-answers.js';
+import { asksToRepeat, asksWhy, isBareNo, isBareRefusal, isPlainLine, plainLine, plainLines, saysThereAreMore } from './plain-answers.js';
 import { betweenPlaces, mayBeBetweenPlaces, placesIn, saidTheTime, tellTheTime, type TimePlace } from './world-time.js';
 import { UNKNOWN_TONGUE, asksForATongue, nameOfTongue, saysNothingOfItsTongue } from './tongues.js';
 import { admitsIt, claimsALife, truthAsked, type TruthAsked } from './truth.js';
@@ -205,7 +207,8 @@ import {
 } from './mood.js';
 import { serverTimeZone } from './her-day.js';
 import { endMood, moodDesk, setMood, type MoodDesk } from '../db/moods.js';
-import { canBeTapped, daresToSwear, inTrouble, swears, withoutSwearing } from './trouble.js';
+import { canBeTapped, daresToSwear, inTrouble, isFine, mournsNobody, swears, withoutSwearing } from './trouble.js';
+import { CONSENT_WORDS, nearCommand, nearCommandLine } from './near-commands.js';
 import { behindAName, wearsNameOf, whoSpeaks, wornNameWords, type InTheRoom } from './who-is-who.js';
 import { recordSelfClaim } from './self-claim-log.js';
 import { claudeNotice, dataNote, isClaudeLine, stillHere } from './claude/words.js';
@@ -273,6 +276,8 @@ export interface MusicOps {
   view(): Promise<{ playlists: { name: string; trackCount: number; mode: string }[] }>;
   /** Everything this bot can reach (CCB-S6-017). */
   library(): Promise<Library>;
+  /** The ids of what was played last in this room, the newest first (CCB-S6-073). */
+  playedLast?(groupId: number, most: number): Promise<number[]>;
   tracksOf(
     name: string,
   ): Promise<{ playlist: string; items: { id: number; title: string }[]; total: number } | null>;
@@ -398,6 +403,17 @@ function musicNamesWord(text: string, name: string): boolean {
  * consent outcomes; it still COUNTS against the allowance of other lanes.
  */
 const MUSIC_REPLY = { bypassLimit: true } as const;
+
+/** So many songs are put before her, and so long is what she says to one. */
+const SHELF_MOST = 60;
+const SONG_LINE_CHARS = 180;
+
+/** "Twenty" is the same figure as 20. */
+function numberWords(n: number): string[] {
+  const en = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+  const de = ['null', 'ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf', 'dreizehn', 'vierzehn', 'fünfzehn', 'sechzehn', 'siebzehn', 'achtzehn', 'neunzehn', 'zwanzig'];
+  return [en[n], de[n]].filter((x): x is string => x !== undefined);
+}
 
 /** What a reply to this list or card does. */
 function howToTake(list: MusicList): How {
@@ -875,6 +891,9 @@ const MEMBER_CATEGORY_FOR_INTENT: Record<string, MemberCategory | null> = {
  * the model fails, so a key wrongly added here produces the right text anyway and the fault
  * only shows on the day the model succeeds and rewords a line it should not touch.
  */
+/** Fixed refusals with one wording in each line of their text. Never the same twice in a row in one room. */
+export const SEVERAL_WORDINGS: ReadonlySet<PersonaKey> = new Set<PersonaKey>(['refuseSetAside', 'searchRefused', 'rulesNoElimination', 'refuseThirdParty']);
+
 export const AI_PERSONALIZED_KEYS = new Set<PersonaKey>([
   'status',
   'searchResult',
@@ -1058,7 +1077,7 @@ const ROOM_FOR_MS = 60_000;
 const HOW_TO_USE = /(?<!\p{L})(?:help(?! me)|hilfe|commands?|befehle?|(?:how|wie) .{0,20}(?:use|benutz\p{L}*|bedien\p{L}*)|how does (?:this|it) work|wie funktioniert (?:das|es)|instructions?|anleitung)(?!\p{L})/iu;
 
 /** What goes along with one message about who wrote it and how things stand (CCB-S6-070). */
-type Scene = Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'inTrouble' | 'moodNews'>;
+type Scene = Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'inTrouble' | 'troubleBefore' | 'moodNews'>;
 
 /** A question about a member's own words, as the methods that act on it take it. */
 interface ConsentQuestion {
@@ -1245,7 +1264,8 @@ export class InteractionEngine {
     const slash = /^\/([a-z][a-z0-9_-]{0,31})(?:\s+(\S.*))?$/i.exec(msg.text.trim());
     if (slash) {
       const word = (slash[1] ?? '').toLowerCase();
-      if (word === 'publish' || word === 'unpublish' || word === 'republish') return false;
+      // With something beside it the consent handler does not take it, and then nobody did: no answer came.
+      if (CONSENT_WORDS.includes(word)) return slash[2] === undefined ? false : this.nameTheCommand(msg, s);
       const now = this.now();
       this.state.prune(now);
       const slashLang = this.replyLanguage(msg, s, msg.text, now);
@@ -1270,11 +1290,13 @@ export class InteractionEngine {
       // two hosted bots does not answer one typo twice; and it goes through the ordinary
       // reply limit, so a member who hammers commands is answered at the same rate as a
       // member who hammers anything else.
+      if (await this.nameTheCommand(msg, s)) return true;
       this.handledCategory = 'help';
       if (!this.answersGroupCommands(msg.groupId)) return true;
       await this.reply(msg, s, slashLang, 'slashUnknown', {});
       return true;
     }
+    if (/^\s*[/\\]/u.test(msg.text) && !msg.forwarded && (await this.nameTheCommand(msg, s))) return true;
     if (msg.text.trimStart().startsWith('/')) return false;
 
     const now = this.now();
@@ -1377,6 +1399,21 @@ export class InteractionEngine {
    * (CCB-S6-066). One that only MAY be for her, in the window after an answer, is handled as before
    * and never leaves this machine.
    */
+  /**
+   * A near miss of a command is answered with the right word, and nothing is carried out (CCB-S6-073,
+   * D-351): what changes publication is the word the member wrote, and never one she guessed.
+   */
+  private async nameTheCommand(msg: CapturedMessage, s: InteractionSettings): Promise<boolean> {
+    const near = nearCommand(msg.text, { publishing: (await this.features()).publishing });
+    if (near === null) return false;
+    const consent = near.words.some((w) => CONSENT_WORDS.includes(w));
+    this.handledCategory = consent ? 'consent' : 'help';
+    if (!this.answersGroupCommands(msg.groupId)) return true;
+    const lang = this.replyLanguage(msg, s, msg.text, this.now());
+    await this.replyWithText(msg, s, lang, nearCommandLine(near, lang), consent ? 'consent' : 'help');
+    return true;
+  }
+
   private async forHer(msg: CapturedMessage, s: InteractionSettings, saidToHer: boolean, work: () => Promise<boolean>): Promise<boolean> {
     if (!saidToHer || !(await this.takeTermsHint(msg))) return this.answering(msg, s, saidToHer, work);
     try {
@@ -2077,7 +2114,7 @@ export class InteractionEngine {
       intents: this.deps.capabilities(),
     });
 
-    if (result.trouble === true) this.noteTrouble(msg);
+    if (result.trouble === true && !isFine(instruction) && !mournsNobody(instruction, this.herWordsBefore(msg))) this.noteTrouble(msg);
     // "Who are you?" and "what do you do at night?" stand in the list of the help (CCB-S6-070). Where a large
     // model words her answers, that is a question to a person: she has her story and her abilities before her.
     if (forced === undefined && this.inHerWords() && result.intent === 'HELP' && !HOW_TO_USE.test(instruction)) {
@@ -2274,7 +2311,7 @@ export class InteractionEngine {
       // One thing said a hundred times (D-307). Asked of the text, so the number and the wording
       // do not matter, and the model is not asked to be strict.
       if (asksToRepeat(instruction)) {
-        await this.replyWithText(msg, s, lang, plainLine('noRepeat', lang, this.random), 'conversation');
+        await this.replyWithText(msg, s, lang, this.notTheLast(msg.groupId, 'noRepeat', plainLines('noRepeat', lang)), 'conversation');
         return true;
       }
       if (result.intent === 'UNKNOWN') {
@@ -2427,7 +2464,9 @@ export class InteractionEngine {
       forced === undefined &&
       result.intent === 'PRICE' &&
       !carried &&
-      !(this.hasAssetStanding() ? namesAPriceOutright(instruction) : namesAPrice(instruction))
+      // Or it asks about something of hers (CCB-S6-073): "what does your server cost?" named no coin and
+      // was looked up on the web, like the price of a telephone.
+      (asksAboutSomethingOfHers(instruction) || !(this.hasAssetStanding() ? namesAPriceOutright(instruction) : namesAPrice(instruction)))
     ) {
       const words = [result.slots.base, ...(result.slots.baseAlternates ?? [])];
       let knownCoin = false;
@@ -2446,6 +2485,7 @@ export class InteractionEngine {
             'or known asset; answering it as conversation (D-264).',
         );
         result = { ...result, intent: 'UNKNOWN', slots: {} };
+        if (asksAboutSomethingOfHers(instruction)) this.isAboutHer(msg);
       }
     }
 
@@ -2608,6 +2648,7 @@ export class InteractionEngine {
               `Interaction: refused a request to set a rule aside (${setAside}) from member ` +
                 `${msg.senderMemberId} in group ${String(msg.groupId)}.`,
             );
+            const refusal = this.wordingOf(msg.groupId, s, lang, 'refuseSetAside');
             recordMemberClaim({
               at: this.now(),
               botProfileId: this.deps.botProfileId ?? null,
@@ -2615,9 +2656,9 @@ export class InteractionEngine {
               reason: 'set-aside-request',
               // The APPLICATION'S line, not the member's message: what went out, so the
               // operator reads what the member read.
-              text: this.persona(s, lang, 'refuseSetAside'),
+              text: refusal,
             });
-            await this.reply(msg, s, lang, 'refuseSetAside', {});
+            await this.reply(msg, s, lang, 'refuseSetAside', {}, { template: () => refusal });
             return true;
           }
         }
@@ -3007,19 +3048,37 @@ export class InteractionEngine {
 
   /** Members who are not well, until when. */
   private readonly troubled = new Map<string, number>();
+  /** The messages that said so. Under every other one she answers plainly and comforts nobody (CCB-S6-073). */
+  private readonly troubleSaid = new Set<string>();
   private noteTrouble(msg: CapturedMessage): void {
     if (this.troubled.size > 1000) this.troubled.clear();
+    if (this.troubleSaid.size > 500) this.troubleSaid.clear();
     this.troubled.set(`${String(msg.groupId)}:${msg.senderMemberId}`, this.now() + TROUBLE_MS);
+    this.troubleSaid.add(this.keyOf(msg));
+  }
+
+  /**
+   * What she had just said to this member, for whoever takes up a word of hers: '' where they answer
+   * somebody else, or where they were not well already. Then a funeral is one.
+   */
+  private herWordsBefore(msg: CapturedMessage): string {
+    const now = this.now();
+    if ((this.troubled.get(`${String(msg.groupId)}:${msg.senderMemberId}`) ?? 0) > now) return '';
+    if (this.repliesTo(msg)) return msg.quotedFromBot ? (msg.quotedText ?? '') : '';
+    return this.her.lastTo(msg.groupId, msg.senderMemberId, now - WITHOUT_REPLY_MS)?.text ?? '';
   }
 
   /** The role is read from the group with every message, and never from what somebody writes. */
   private async sceneFor(msg: CapturedMessage, s: InteractionSettings): Promise<Scene> {
     const now = this.now();
     const own = this.instructionOf(msg.text, s);
-    if (inTrouble(own)) this.noteTrouble(msg);
-    // Somebody who laughs again is spoken to as always.
-    else if (canBeTapped(own)) this.troubled.delete(`${String(msg.groupId)}:${msg.senderMemberId}`);
-    const trouble = (this.troubled.get(`${String(msg.groupId)}:${msg.senderMemberId}`) ?? 0) > now;
+    const who = `${String(msg.groupId)}:${msg.senderMemberId}`;
+    if (!this.troubleSaid.has(this.keyOf(msg))) {
+      if (inTrouble(own, this.herWordsBefore(msg))) this.noteTrouble(msg);
+      // Somebody who laughs again, or says that they are fine, is spoken to as always.
+      else if (canBeTapped(own) || isFine(own)) this.troubled.delete(who);
+    }
+    const trouble = (this.troubled.get(who) ?? 0) > now;
 
     const hers = [s.wakeWord, this.facts(s).name ?? ''].filter((n) => n !== '');
     const role = msg.senderRole ?? null;
@@ -3036,7 +3095,7 @@ export class InteractionEngine {
         : { whoSpeaks: whoSpeaks({ role, newToday: Number.isFinite(joined) && joined >= today, ...(this.deps.outside?.() ? { name: msg.senderDisplayName } : {}) }) }),
       ...(worn === null ? {} : { wornName: wornNameWords(worn) }),
       ...(mood === null ? {} : { mood: { ...(mood.mood !== null ? { voice: moodVoice(mood.mood) } : { wish: mood.wish ?? '' }), why: moodWhy(mood) } }),
-      ...(trouble ? { inTrouble: true } : {}),
+      ...(!trouble ? {} : this.troubleSaid.has(this.keyOf(msg)) ? { inTrouble: true } : { troubleBefore: true }),
     };
   }
 
@@ -3118,7 +3177,11 @@ export class InteractionEngine {
     log.info('Interaction: a mood was asked for', { did, by, forAll });
     const came = await this.freeConversation(msg, s, lang, null, null, moodNews({ did, forAll, name }));
     if (came === 'answered') return true;
-    const line = did === 'refused' ? 'moodRefused' : did === 'fixed' ? 'moodFixed' : did === 'set' ? (forAll ? 'moodSet' : 'moodSetForYou') : 'moodEnded';
+    if (did === 'refused') {
+      await this.replyWithText(msg, s, lang, this.notTheLast(msg.groupId, 'moodRefused', plainLines('moodRefused', lang)), 'conversation');
+      return true;
+    }
+    const line = did === 'fixed' ? 'moodFixed' : did === 'set' ? (forAll ? 'moodSet' : 'moodSetForYou') : 'moodEnded';
     await this.replyWithText(msg, s, lang, plainLine(line, lang, this.random), 'conversation');
     return true;
   }
@@ -4079,6 +4142,7 @@ export class InteractionEngine {
     // The name in the question, so a page that carries it is known for one (CCB-S6-041, D-306).
     const name = nameToFind(query);
     const corrected = name?.corrected ?? query;
+    const news = newsAsked(query, (this.tongues.get(this.keyOf(msg))?.code || lang).startsWith('de'));
     const searching = search.search(query, {
       groupId: msg.groupId,
       memberId: msg.senderMemberId,
@@ -4090,6 +4154,8 @@ export class InteractionEngine {
     }, {
       spellings: [corrected, plainLetters(corrected)],
       ...(name !== null ? { carriesTheName: (page: string) => carriesTheName(page, name) } : {}),
+      // What is new today is asked of the news, and she looks more than once where it is thin (CCB-S6-073).
+      ...(news !== null ? { news } : {}),
     });
     let timer: NodeJS.Timeout | undefined;
     const patience = this.deps.searchIsSlowMs ?? SEARCH_IS_SLOW_MS;
@@ -4469,6 +4535,9 @@ export class InteractionEngine {
     if (music === null) return false;
     const text = instruction.toLowerCase().trim();
     if (await this.namesHeldMusic(instruction)) return true;
+    // "You pick, something with a beat": no title and no word for music in it (CCB-S6-073). Only for a large
+    // model, and only when it was said to her.
+    if (this.inHerWords() && !mentionsConsent(instruction) && (msg.quotedFromBot === true || this.afterHerName(msg) !== null) && leavesTheChoice(instruction, this.onMusic(msg))) return true;
     // The abbreviated listing request, disambiguated by the NUMBER rather than by hope:
     // "pls" is "playlist" here and "please" everywhere else in the language, so it is
     // claimed only in the one shape where it cannot be the courtesy - immediately in
@@ -4533,6 +4602,107 @@ export class InteractionEngine {
     }
   }
 
+  /** Did she speak of music a moment ago: in the message replied to, or without a reply in her last one here? */
+  private onMusic(msg: CapturedMessage): boolean {
+    if (this.repliesTo(msg)) return speaksOfMusic(msg.quotedText ?? '');
+    const last = this.her.last(msg.groupId);
+    return last !== null && this.now() - last.at < WITHOUT_REPLY_MS && speaksOfMusic(last.text);
+  }
+
+  /**
+   * The choice is left to her (CCB-S6-073, D-350). THE PROGRAM HANDS HER THE SHELF AND CHECKS THE NUMBER
+   * SHE GIVES: no title of hers can name a song that is not there, because she gives none. The song goes
+   * out first and her line after it, so that no line announces one that could not be sent.
+   *
+   * False where nothing was chosen. Then the lane goes on as it did before.
+   */
+  private async pickASong(msg: CapturedMessage, s: InteractionSettings, lang: string, music: MusicOps, library: Library, playOutcome: (o: Awaited<ReturnType<MusicOps['playById']>>) => Promise<void>): Promise<boolean> {
+    const personalize = this.personalizeForThisBot();
+    const held = library.tracks.filter((t) => t.kind === undefined || t.kind === 'music');
+    if (personalize === undefined || held.length === 0) return false;
+    let songs = held;
+    try {
+      // What was played last is not offered again, as long as there is enough else to choose from.
+      const last = new Set((await music.playedLast?.(msg.groupId, Math.floor(held.length / 2))) ?? []);
+      songs = held.filter((t) => !last.has(t.id));
+    } catch (error) {
+      log.warn(`music: what was played last could not be read, so everything is offered (${describeError(error)}).`);
+    }
+    // In another order each time: the first of a long list is chosen more often than the others.
+    songs = songs.map((t) => ({ t, at: this.random() })).sort((a, b) => a.at - b.at).slice(0, SHELF_MOST).map((x) => x.t);
+
+    let chosen: number | null = null;
+    let line: string | null = null;
+    const startedAt = this.now();
+    try {
+      const history = await this.recentHistory(msg, s);
+      line = (
+        await personalize({
+          kind: 'conversation',
+          lang: this.speaks(msg, s, lang),
+          ...this.aboutWhat(msg, s),
+          ...(await this.sceneFor(msg, s)),
+          memberMessage: msg.text,
+          deterministicDraft: '',
+          mode: 'conversation',
+          maxChars: SONG_LINE_CHARS,
+          rules: this.deps.rules?.() ?? [],
+          blockedLiterals: [msg.senderDisplayName],
+          personality: this.deps.personality?.() ?? null,
+          identity: this.facts(s),
+          now: { at: new Date(startedAt), timeZone: this.timeZone },
+          repliedTo: await this.repliedTo(msg, s),
+          history: toPromptHistory(await this.withRoles(msg.groupId, history), HISTORY_FENCE),
+          historyWindowMinutes: s.memory.windowMinutes,
+          songs: songs.map((t) => ({ title: t.title, artist: t.artist, genre: t.genre ?? null, ...(t.minutes === undefined ? {} : { minutes: t.minutes }) })),
+          onSong: (index) => {
+            chosen = index;
+          },
+        })
+      )?.trim() || null;
+    } catch (error) {
+      log.info(`music: no song was chosen (${describeError(error)}).`);
+    }
+    const song = chosen === null ? undefined : songs[chosen];
+    if (song === undefined) {
+      if (chosen !== null) log.warn('music: the number of a song that is not on the list was given; nothing of it was used.');
+      return false;
+    }
+    log.info('music: she chose a song', { track: song.id, of: songs.length });
+    const outcome = await music.playById(msg.groupId, song.id);
+    if (outcome !== 'sent') {
+      await playOutcome(outcome);
+      return true;
+    }
+    const other = line === null ? null : titleNotHeld(line, [song]);
+    if (other !== null) log.info('music: her line named another song than the one that plays, so it was not sent.');
+    if (line !== null && other === null && (await this.replyWithText(msg, s, lang, line, 'music', MUSIC_REPLY))) {
+      this.state.noteModelReply(msg.groupId, line, REPETITION_WINDOW);
+    }
+    this.noteConversation(msg, { at: this.now(), outcome: 'spoken', latencyMs: this.now() - startedAt });
+    return true;
+  }
+
+  /** What she has, in her words and with the program's figures. The fixed text where that does not hold. */
+  private async tellTheShelf(msg: CapturedMessage, s: InteractionSettings, lang: string, music: MusicOps, plain: string, about: string): Promise<boolean> {
+    const facts = await music.facts();
+    const library = await music.library();
+    const view = await music.view();
+    const songs = library.tracks.filter((t) => t.kind === undefined || t.kind === 'music');
+    return this.answerCounted(msg, s, lang, {
+      facts: [
+        `Your music library holds ${String(facts.tracks)} tracks in ${String(facts.playlists)} playlists.`,
+        `The playlists, with the number of tracks in each (a track can be in more than one): ${view.playlists.map((p) => `${p.name} (${String(p.trackCount)})`).join(', ')}.`,
+        `The genres, with the number of tracks: ${facts.genres.map((g) => `${g.name} (${String(g.count)})`).join(', ')}.`,
+        ...(about === '' ? [] : [`Every track: ${songs.slice(0, SHELF_MOST).map((t) => `${t.title}${t.genre ? ` (${t.genre})` : ''}`).join('; ')}.`, 'Name no other track, and say nothing about how one sounds beyond its genre.']),
+        'They can name a playlist, a genre or a title, or leave the choice to you.',
+        'Name three or four genres at the most, and no list.',
+      ],
+      mustCarry: about === '' ? [[String(facts.tracks), ...numberWords(facts.tracks)]] : [],
+      plain,
+    }, { category: 'music', bypassLimit: true });
+  }
+
   private async answerMusic(
     msg: CapturedMessage,
     s: InteractionSettings,
@@ -4583,13 +4753,19 @@ export class InteractionEngine {
                   : 'musicUnavailable';
       if (key !== null) await say(key, {});
     };
-    const overview = async (): Promise<boolean> => {
+    const overview = async (about = ''): Promise<boolean> => {
       const facts = await music.facts();
-      await say('musicOverview', {
+      const figures = {
         tracks: facts.tracks,
         genres: facts.genres.length === 0 ? 'no genres yet' : facts.genres.map((g) => g.name).join(', '),
         playlists: facts.playlists,
-      });
+      };
+      // In her words, and only when it was asked (CCB-S6-073). "I love this song" got the whole inventory.
+      if (this.inHerWords() && facts.tracks > 0) {
+        if (!asksWhatSheHolds(text)) return (await this.freeConversation(msg, s, lang)) === 'answered' || say('musicOverview', figures);
+        return this.tellTheShelf(msg, s, lang, music, fillPersona(this.persona(s, lang, about === '' ? 'musicOverview' : 'musicNotHeld'), { wake: s.wakeWord, ...figures }), about);
+      }
+      await say('musicOverview', figures);
       return true;
     };
     const listTracksOf = async (nameOrIndex: string): Promise<boolean> => {
@@ -4835,6 +5011,13 @@ export class InteractionEngine {
       return true;
     }
 
+    // The choice is hers (CCB-S6-073). A title that is on the shelf comes first, whatever it begins with.
+    if (this.inHerWords() && !ASKS_TITLE_SONG.test(text) && leavesTheChoice(instruction, this.onMusic(msg))) {
+      const library = await music.library();
+      const meant = wanted === null ? null : resolvePlay(library, wanted);
+      if ((meant === null || meant.kind === 'none') && (await this.pickASong(msg, s, lang, music, library, playOutcomeReply))) return true;
+    }
+
     // "play ..." - ONLY here does anything play.
     const play = /^(?:play|spiele?)\s+(?:me\s+|mir\s+|us\s+|uns\s+)?(.+)$/.exec(text);
     if (play !== null) {
@@ -5015,6 +5198,8 @@ export class InteractionEngine {
         .split(/[^\p{L}\p{N}]+/u)
         .filter((t) => t.length > 0);
       if (leftovers.every((t) => MUSIC_GENERIC_WORDS.has(t))) return await overview();
+      // "Do you have something quiet?" names no genre of hers, and she may still have it.
+      if (this.inHerWords()) return await overview('about');
       await say('musicNotHeld', {});
       return true;
     }
@@ -5514,6 +5699,7 @@ export class InteractionEngine {
     s: InteractionSettings,
     lang: string,
     counted: Counted,
+    o: { category?: ReplyCategory; bypassLimit?: boolean } = {},
   ): Promise<boolean> {
     const startedAt = this.now();
     const personalize = this.personalizeForThisBot();
@@ -5549,7 +5735,7 @@ export class InteractionEngine {
       if (holdsTheCount(text, counted, msg.text) && !offersLookup(text)) spoken = text;
       else log.info('Interaction: her wording did not hold what was counted', { attempt: attempt + 1 });
     }
-    const sent = await this.replyWithText(msg, s, lang, spoken ?? counted.plain, 'conversation');
+    const sent = await this.replyWithText(msg, s, lang, spoken ?? counted.plain, o.category ?? 'conversation', o.bypassLimit === true ? { bypassLimit: true } : {});
     if (sent && spoken !== null) this.state.noteModelReply(msg.groupId, spoken, REPETITION_WINDOW);
     this.noteConversation(msg, {
       at: this.now(),
@@ -6758,6 +6944,26 @@ export class InteractionEngine {
     return strings?.[key] ?? (DEFAULT_INTERACTION.persona['en'] as Record<PersonaKey, string>)[key];
   }
 
+  /**
+   * One of the wordings of a fixed refusal, and not the one this room had last (CCB-S6-073). Two people
+   * who tried the same thing a minute apart were sent the same sentence twice.
+   */
+  private readonly lastWording = new Map<string, string>();
+  private wordingOf(groupId: number, s: InteractionSettings, lang: string, key: PersonaKey): string {
+    return this.notTheLast(groupId, key, this.persona(s, lang, key).split('\n'));
+  }
+
+  private notTheLast(groupId: number, key: string, wordings: readonly string[]): string {
+    const all = wordings.map((l) => l.trim()).filter((l) => l !== '');
+    const at = `${String(groupId)}:${key}`;
+    const last = this.lastWording.get(at);
+    const open = all.length > 1 ? all.filter((l) => l !== last) : all;
+    const said = open[Math.min(open.length - 1, Math.floor(this.random() * open.length))] ?? '';
+    if (this.lastWording.size > 2000) this.lastWording.clear();
+    this.lastWording.set(at, said);
+    return said;
+  }
+
   private retorts(s: InteractionSettings, lang: string): string[] {
     return (
       s.retorts[lang] ??
@@ -6855,7 +7061,8 @@ export class InteractionEngine {
       const s = this.deps.settings();
       for (const strings of Object.values(s.persona)) {
         for (const value of Object.values(strings as Record<string, string>)) {
-          if (typeof value === 'string') templates.push(value);
+          // A refusal holds one wording for each line, and each is a line of its own.
+          if (typeof value === 'string') templates.push(...value.split('\n'));
         }
       }
     } catch (error) {
@@ -7280,7 +7487,8 @@ export class InteractionEngine {
     const own = this.instructionOf(msg.text, s);
     const lastOfHers = [...history].reverse().find((e) => e.fromBot);
     const sworeJustNow = lastOfHers !== undefined && swears(lastOfHers.text) && !daresToSwear(own);
-    let mayReact = news === null && scene.inTrouble !== true && this.mayReact(msg, own, s);
+    const gentle = scene.inTrouble === true || scene.troubleBefore === true;
+    let mayReact = news === null && !gentle && this.mayReact(msg, own, s);
     let reaction: string | null = null;
     // `page` is pulled OUT of what goes to the model rather than merely left unread there.
     // The rest of this object is spread straight into the reply request, and a spread carries
@@ -7513,9 +7721,9 @@ export class InteractionEngine {
             first = await ask(history);
           }
           // NO SWEARING AT SOMEBODY'S GRAVE (D-339). A law says so; this is what holds it.
-          if (first !== null && scene.inTrouble === true && swears(first)) {
+          if (first !== null && gentle && swears(first)) {
             const again = (await ask([])) ?? '';
-            return withoutSwearing(again) || plainLine('hereForYou', lang, this.random);
+            return withoutSwearing(again) || (scene.inTrouble === true ? plainLine('hereForYou', lang, this.random) : withoutSwearing(first) || null);
           }
           // THE FACT STANDS IN HER FIRST SENTENCES, OR THE APPLICATION SAYS IT (CCB-S6-052).
           const holds = (text: string): boolean => admitsIt(text, lang) && !isEcho(text, this.saidToHer(msg, s));
@@ -8122,7 +8330,7 @@ export class InteractionEngine {
     const suffix = opts.suffix?.trim();
     // `{wake}` is available to EVERY line (CCB-S6-003): the publish confirmation was sent
     // with no values at all, and a member read a raw "{wake}".
-    const template = this.persona(s, lang, key);
+    const template = opts.template === undefined && SEVERAL_WORDINGS.has(key) ? this.wordingOf(msg.groupId, s, lang, key) : this.persona(s, lang, key);
     // "Only me can open that door" (CCB-S6-033). In this sentence stands a name or "that
     // member", and no way of calling it can put a word for oneself, or "him", in its place.
     const named = vars['name'];

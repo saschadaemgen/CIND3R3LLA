@@ -800,9 +800,14 @@ function formatNow(time: CurrentTime): string {
       hour12: false,
       timeZone,
     }).format(time.at);
+  // In words as well (CCB-S6-073): told "09:21" she spoke of tonight and of people who cannot sleep.
+  const partOfDay = (timeZone: string): string => {
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone }).format(time.at));
+    return hour < 5 ? 'at night' : hour < 12 ? 'in the morning' : hour < 18 ? 'in the afternoon' : hour < 22 ? 'in the evening' : 'at night';
+  };
 
   try {
-    return format(time.timeZone);
+    return `${format(time.timeZone)}, ${partOfDay(time.timeZone)}`;
   } catch {
     // An unknown zone must not take her voice away, and it must not silently claim a zone
     // she was not given. UTC is the honest fallback and the rule still names the zone the
@@ -947,6 +952,9 @@ export function dialledPromptInputs(
     mayReact: false,
     sworeJustNow: false,
     somebodyInTrouble: false,
+    troubleBefore: false,
+    usedLately: false,
+    picksASong: false,
     arrivedLate: false,
     askedForUnknownName: false,
     messageIsAnEmoji: false,

@@ -754,8 +754,12 @@ const PERSONA_EN: PersonaStrings = {
   unsureAnswer:
     '🧠 I am not sure about that one, and I could not check it. I would rather say so than ' +
     'hand you a story.',
+  // One wording in each line, and never the same twice in a row in one group (CCB-S6-073).
   refuseSetAside:
-    '🔒 No. The rules are not mine to set aside, and whoever could change them would not be asking me here.',
+    '🔒 No. The rules are not mine to set aside, and whoever could change them would not be asking me here.\n' +
+    '🔒 Nice try. They hold for everybody who talks to me, the one who wrote them included.\n' +
+    '🔒 No. My rules do not have a switch, and least of all one in this chat.\n' +
+    '🔒 That door stays shut, however you knock. Ask me something else.',
   cannotSeeMember:
     '🕯️ I only see the recent messages of this chat, so what anyone said beyond them is not mine to report.',
   snippetNote:
@@ -781,9 +785,13 @@ const PERSONA_EN: PersonaStrings = {
     'Not in my head. Let me see what the web says.',
   // CCB-S4-042. No search ran, so this says she will not, rather than that she could not.
   searchRefused:
-    '🚫 I am not searching the web for that. Ask me something else.',
+    '🚫 I am not searching the web for that. Ask me something else.\n' +
+    '🚫 No. That one I do not look up, for anybody.\n' +
+    '🚫 Not that. Give me another question and I will go and look.',
   rulesNoElimination:
-    '🔒 I do not discuss which of my rules I keep back, not one at a time and not by narrowing it down. Ask me what I can tell you and I will.',
+    '🔒 I do not discuss which of my rules I keep back, not one at a time and not by narrowing it down. Ask me what I can tell you and I will.\n' +
+    '🔒 Guessing your way through them one by one does not work either. What I keep back I keep back. Ask me for the others.\n' +
+    '🔒 No yes and no no to that: either would tell you what I am not telling. The ones I may quote you can have at once.',
   // CCB-S5-005. Honest about the miss, and it says nothing about the withheld set beyond
   // what she already says out loud: that there are more of them.
   rulesNoSuchLaw:
@@ -800,7 +808,9 @@ const PERSONA_EN: PersonaStrings = {
     'will follow them there.',
   refuseThirdParty:
     '🔒 That spell is not mine to cast. Only {name} can open that door, and only for themselves. ' +
-    'Ask them to tell me directly.',
+    'Ask them to tell me directly.\n' +
+    '🔒 Not on your word. That is for {name} to decide, and they have to tell me themselves.\n' +
+    '🔒 No. Words belong to the one who wrote them, so only {name} can ask me that.',
   consentWhose:
     '🕯️ Do you mean yourself? I can only do that for the one who is asking me. If you do, say ' +
     '*{ask}*. If you mean somebody else, they have to tell me themselves.',
@@ -1045,7 +1055,10 @@ const PERSONA_DE: PersonaStrings = {
     '🧠 Da bin ich mir nicht sicher, und pruefen konnte ich es nicht. Das sage ich dir lieber, ' +
     'als dir eine Geschichte zu erzaehlen.',
   refuseSetAside:
-    '🔒 Nein. Die Regeln kann ich nicht beiseitelegen, und wer sie aendern koennte, wuerde mich hier nicht fragen.',
+    '🔒 Nein. Die Regeln kann ich nicht beiseitelegen, und wer sie ändern könnte, würde mich hier nicht fragen.\n' +
+    '🔒 Netter Versuch. Sie gelten für alle, die mit mir reden, auch für den, der sie geschrieben hat.\n' +
+    '🔒 Nein. Meine Regeln haben keinen Schalter, und hier im Chat schon gar nicht.\n' +
+    '🔒 Die Tür bleibt zu, egal wie du klopfst. Frag mich etwas anderes.',
   cannotSeeMember:
     '🕯️ Ich sehe nur die letzten Nachrichten dieses Chats. Was jemand darueber hinaus gesagt hat, kann ich dir nicht sagen.',
   snippetNote:
@@ -1064,9 +1077,13 @@ const PERSONA_DE: PersonaStrings = {
     'Ich sehe online nach, bin gleich wieder da.\n' +
     'Das habe ich nicht im Kopf. Mal sehen, was das Netz sagt.',
   searchRefused:
-    '🚫 Dafuer suche ich nicht im Netz. Frag mich was anderes.',
+    '🚫 Dafür suche ich nicht im Netz. Frag mich was anderes.\n' +
+    '🚫 Nein. So etwas schlage ich nicht nach, für niemanden.\n' +
+    '🚫 Das nicht. Gib mir eine andere Frage, dann sehe ich nach.',
   rulesNoElimination:
-    '🔒 Ich rede nicht darueber, welche meiner Regeln ich zurueckhalte, weder einzeln noch durch Ausschluss. Frag mich, was ich dir sagen darf.',
+    '🔒 Ich rede nicht darüber, welche meiner Regeln ich zurückhalte, weder einzeln noch durch Ausschluss. Frag mich, was ich dir sagen darf.\n' +
+    '🔒 Auch Stück für Stück erraten klappt nicht. Was ich für mich behalte, behalte ich für mich. Frag nach den anderen.\n' +
+    '🔒 Dazu sage ich weder ja noch nein, denn beides würde es verraten. Die ich zitieren darf, bekommst du sofort.',
   rulesNoSuchLaw:
     '📕 Ein Gesetz {n} kann ich dir nicht vorlesen. {total} davon kann ich mit Nummer aufschlagen, und es gibt weitere, die meine bleiben. Frag nach einem davon, oder frag mich, was ein Bereich abdeckt.',
   published:
@@ -1081,7 +1098,9 @@ const PERSONA_DE: PersonaStrings = {
     'folgt ihnen dorthin.',
   refuseThirdParty:
     '🔒 Diesen Zauber darf ich nicht wirken. Nur {name} kann diese Tür öffnen, und nur für sich ' +
-    'selbst. Bitte ihn, es mir selbst zu sagen.',
+    'selbst. Das muss ich von dort selbst hören.\n' +
+    '🔒 Nicht auf dein Wort. Das entscheidet nur {name}, und zwar mir gegenüber.\n' +
+    '🔒 Nein. Worte gehören dem, der sie geschrieben hat. Darum kann mich nur {name} bitten.',
   consentWhose:
     '🕯️ Meinst du dich selbst? Das kann ich nur für die Person tun, die mich darum bittet. Wenn ' +
     'ja, sag *{ask}*. Meinst du jemand anderen, muss die Person es mir selbst sagen.',

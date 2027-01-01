@@ -129,6 +129,9 @@ export const PROMPT_RULE_CONDITIONS = [
   'may-react',
   'swore-just-now',
   'somebody-in-trouble',
+  'trouble-before',
+  'used-lately',
+  'picks-a-song',
 ] as const;
 export type PromptRuleCondition = (typeof PROMPT_RULE_CONDITIONS)[number];
 
@@ -266,6 +269,9 @@ export interface PromptRuleContext {
   mayReact: boolean;
   sworeJustNow: boolean;
   somebodyInTrouble: boolean;
+  troubleBefore: boolean;
+  usedLately: boolean;
+  picksASong: boolean;
 }
 
 /** Nothing configured and nothing supplied. The command lanes' context, plus web results. */
@@ -316,6 +322,9 @@ export const NOTHING_IN_SCOPE: Readonly<PromptRuleContext> = Object.freeze({
   mayReact: false,
   sworeJustNow: false,
   somebodyInTrouble: false,
+  troubleBefore: false,
+  usedLately: false,
+  picksASong: false,
 });
 
 export function conditionHolds(
@@ -446,6 +455,12 @@ export function conditionHolds(
       return context.sworeJustNow;
     case 'somebody-in-trouble':
       return context.somebodyInTrouble;
+    case 'trouble-before':
+      return context.troubleBefore;
+    case 'used-lately':
+      return context.usedLately;
+    case 'picks-a-song':
+      return context.picksASong;
     case 'has-law-page':
       // Stands ALONE, unlike every other disclosure condition. A page answer hands her no
       // rules to quote by design (see migration 048): the page is printed under her words, so

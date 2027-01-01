@@ -18,6 +18,7 @@
 
 import { meaningOfEmoji } from './emoji.js';
 import { couldHurtSomebody } from './hurts.js';
+import { countsSomethingOfHers } from './rules.js';
 import { asksForAView } from './confidence.js';
 import { endsTheExchange } from './spoken-to.js';
 import { isGreetingAlone } from './tongues.js';
@@ -130,7 +131,7 @@ export function occasionsOf(m: MessageRead): ReadonlySet<Occasion> | null {
   // A few words hang on what they reply to, so that is read with them.
   const both = words.length <= 8 && quoted !== '' ? `${text} \n ${quoted}` : text;
 
-  if (m.truth != null || ABOUT_HER.some((re) => re.test(text)) || (words.length <= 8 && quoted !== '' && ABOUT_HER.slice(0, 2).some((re) => re.test(quoted)))) found.add('about-her');
+  if (m.truth != null || countsSomethingOfHers(text) || ABOUT_HER.some((re) => re.test(text)) || (words.length <= 8 && quoted !== '' && ABOUT_HER.slice(0, 2).some((re) => re.test(quoted)))) found.add('about-her');
   if (ABOUT_MUSIC.test(both)) found.add('about-music');
   if (ABOUT_TIME.test(both)) found.add('about-time');
   if (ABOUT_THE_CHAT.test(text)) found.add('about-the-chat');

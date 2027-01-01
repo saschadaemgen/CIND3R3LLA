@@ -268,6 +268,9 @@ const WHEN: Partial<Record<PromptRuleCondition, string>> = {
   'may-react': 'A reaction can be the whole answer',
   'swore-just-now': 'There was a swear word in her last answer',
   'somebody-in-trouble': 'The one who writes is not well',
+  'trouble-before': 'The one who writes was not well a short while ago',
+  'used-lately': 'Something in her last answers is used up',
+  'picks-a-song': 'The choice of a song was left to her',
 };
 
 function whenLabel(condition: string): string {

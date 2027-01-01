@@ -73,6 +73,7 @@ import {
   assignmentsForBot as musicAssignmentsForBot,
   findTrackForBot,
   libraryForBot,
+  playedLastInGroup,
   versionsOfTitleForBot,
   getTrack as musicGetTrack,
   libraryFactsForBot as musicLibraryFactsForBot,
@@ -398,6 +399,7 @@ function musicOpsFor(
     inReplyTo: (itemId, stillThere) => musicOpsFor(cfg, interaction, plugins, botProfileId, { itemId, stillThere }),
     view: () => botMusicView(deps, botProfileId),
     library: () => libraryForBot(deps.db, botProfileId),
+    playedLast: (groupId: number, most: number) => playedLastInGroup(deps.db, botProfileId, groupId, most),
     titleSong: async () => {
       const versions = await versionsOfTitleForBot(deps.db, botProfileId, 0, TITLE_SONG);
       const artist = versions[0]?.artist;

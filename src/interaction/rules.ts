@@ -1568,6 +1568,36 @@ function extractPriceSlots(tokens: Token[]): PriceSlots {
   return slots;
 }
 
+/* ── Asked about her, and not what a coin costs (CCB-S6-073, D-349) ───────── */
+
+/**
+ * "How many" and "wie viel" are in the list of price words, because "how much is a bitcoin" is asked with
+ * them. By themselves they say only that something is counted.
+ *
+ * THE DEFECT. A question how many languages she speaks was a price question at 0.94. No coin is called
+ * "languages", so it went on to the web, as the price of a telephone does. What is counted there is hers.
+ */
+const COUNTING: ReadonlySet<string> = new Set(['how many', 'how much', 'wie viel', 'wie viele'].map((p) => normTokens(p).join(' ')));
+const COUNTS = /(?<![\p{L}\p{N}])(?:how (?:many|much)|wie ?viele?)(?![\p{L}\p{N}])(.*)$/u;
+/** "You" that means anybody, and "how much do you think it is", which asks about it. */
+const ANYBODY_DOES =
+  /(?<![\p{L}\p{N}])(?:(?:you|u) (?:get|pay|need|give|have to|spend|buy|sell|lose|make|think|reckon|guess|say|suppose|believe|bet|would say|want for|charge)|(?:bekommst|kriegst|zahlst|bezahlst|brauchst|gibst|denkst|meinst|glaubst|schaetzt|schätzt|verlangst|willst) du|du (?:bekommst|kriegst|zahlst|brauchst)|kannst du .* kaufen)(?![\p{L}\p{N}])/u;
+
+/** Not "sie" and "ihr", which are as often somebody else. */
+const HER_SELF: ReadonlySet<string> = new Set(['you', 'your', 'yours', 'yourself', 'u', 'ur', 'du', 'dein', 'deine', 'deinem', 'deinen', 'deiner', 'deines', 'dich', 'dir']);
+
+/** Does this ask how many or how much of something is HERS: what she speaks, knows, has or does? */
+export function countsSomethingOfHers(text: string): boolean {
+  const tokens = tokenize(text).map((t) => t.norm);
+  const counted = COUNTS.exec(tokens.join(' '))?.[1];
+  if (counted === undefined || ANYBODY_DOES.test(counted)) return false;
+  return normTokens(counted).some((t) => HER_SELF.has(t)) && !tokens.some((_, i) => parseAmountAt(tokens, i) !== undefined);
+}
+
+/** "What does your server cost?": a thing of hers, whatever the verb asks. */
+const OF_HERS = /(?<![\p{L}\p{N}])(?:your|yours|deine?[mnrs]?)(?![\p{L}\p{N}])/iu;
+export const asksAboutSomethingOfHers = (text: string): boolean => countsSomethingOfHers(text) || OF_HERS.test(text);
+
 /* ── The resolver ────────────────────────────────────────────────────────── */
 
 function resolveRules(text: string, ctx: IntentContext): IntentResult {
@@ -1611,7 +1641,9 @@ function resolveRules(text: string, ctx: IntentContext): IntentResult {
   // other's here; a keyword identical in both (status, undo) ties and stays a job
   // for the weighted contest.
   const bestByLang = new Map<string, number>();
+  const ofHers = countsSomethingOfHers(text);
   for (const pattern of PATTERNS) {
+    if (ofHers && pattern.intent === 'PRICE' && COUNTING.has(pattern.tokens.join(' '))) continue;
     // A pattern belonging to a plugin that is off FOR THIS BOT is not merely outranked,
     // it is never considered — so a price question put to a bot without the capability is
     // UNKNOWN and follows the CCB-S3-005 silence rules rather than half-matching. The
@@ -1990,8 +2022,9 @@ export function asksForMusic(text: string): boolean {
 function matchesIntentPattern(text: string, intent: Exclude<Intent, 'UNKNOWN'>): boolean {
   const instr = normTokens(text);
   if (instr.length === 0) return false;
+  const ofHers = intent === 'PRICE' && countsSomethingOfHers(text);
   return PATTERNS.some((pattern) => {
-    if (pattern.intent !== intent) return false;
+    if (pattern.intent !== intent || (ofHers && COUNTING.has(pattern.tokens.join(' ')))) return false;
     const match = findWindow(instr, pattern.tokens);
     return match !== null && !misspeltPriceWord(pattern, match);
   });
