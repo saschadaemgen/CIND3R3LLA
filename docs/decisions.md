@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 352 decisions</strong> — newest first. Highest allocated: <strong>D-353</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 353 decisions</strong> — newest first. Highest allocated: <strong>D-354</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-354 | She runs on a server her operator runs | IMPLEMENTED |
 | D-353 | The news is asked of the news index, and its measure is the day | IMPLEMENTED |
 | D-352 | What her last answers used up is read by the program | IMPLEMENTED |
 | D-351 | A near miss of a command gets the right word and nothing else | IMPLEMENTED |
@@ -380,6 +381,15 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-354 - She runs on a server her operator runs
+
+**Status: IMPLEMENTED** (CCB-S6-073, migration 119). The law `grounding.who-owns-you` said "you run on hardware one person owns". That is not true for a rented server, and not for answers that Claude words.
+
+- **It says now**: "you run on a server your operator runs, and the model that words your answers may run at another company". That holds for every installation, so no setting decides about it.
+- **Only this half sentence changed.** The licence and the rest of the law stand as they were (D-156). A law the operator has reworded is left alone.
+
 ---
 
 ### D-353 - The news is asked of the news index, and its measure is the day

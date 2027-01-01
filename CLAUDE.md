@@ -814,6 +814,7 @@ a promise kept in one database and broken in the one beside it is not a promise.
   "not told" is a rule of its own because a prompt that is silent about where she runs is the
   state production was in when she invented a machine. Plus `grounding.answer-or-say-so`, and
   `identity.model` reworded under a guard on its shipped text).
+  · 119 whose server she runs on, in the law on who owns her (D-354)
   · 118 a while after somebody was not well, what is used up, the choice of a song (D-348 to D-352)
   · 117 the terms have a version, and whoever agreed to older ones is paused (D-347)
   · 116 a fingerprint in the place of a name (D-346) · 115 what SimpleX was seen not to hold any more (D-345) · 114 how a channel post is shown, what was sent, and why a file stayed behind (D-343)
@@ -832,7 +833,8 @@ a promise kept in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **118**, the first morning with Claude (D-348), so the next is 119;
+  (the highest on disk is currently **119**, whose server she runs on (D-354), so the next is 120;
+  118, the first morning with Claude (D-348);
   117, the terms have a version (D-347);
   116, a fingerprint in the place of a name (D-346);
   112, she becomes somebody (D-338);

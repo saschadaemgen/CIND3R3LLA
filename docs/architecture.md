@@ -153,6 +153,7 @@ Configuration is env-driven (`config.ts`), from a git-ignored `.env` in developm
 - **019** `bot_onboarding` — bot onboarding (parallel local-AI work).
 - **020** `revocation_holds` — revocation hide/delete plus evidence holds, including the BEFORE DELETE hold trigger.
 - **021** `consent_gaps` — a restore never publishes what was said while hidden.
+- **119** the law on who owns her says whose server she runs on, for every installation (CCB-S6-073, D-354).
 - **118** `trouble-before`, `used-lately`, `picks-a-song` — three more things a law can depend on (CCB-S6-073, D-348 to D-352).
 - **117** `consent_terms`, `consent_pauses`, `consent_now` — whoever agreed to older terms is paused until their own word (CCB-S6-071, D-347).
 - **022** `quarantine_withholds` — a hash match or an escalation is served to nobody.
