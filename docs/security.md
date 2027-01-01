@@ -2257,6 +2257,14 @@ installation in which an operator entered a key, tested it, set a budget, confir
 - **The model chooses a song by a number.** The program decides whether the number is on the list it gave. What leaves for the model about the library is title, artist, genre and length, and no member's upload.
 - **Articles are a stranger's text like every web page**: cut, without control characters, and inside the same fence, their date and the name of the paper too.
 
+## The name of a member, and a name that is public (CCB-S6-074, D-359 to D-361)
+
+- **No name of a member goes to a search service**, whoever asks and whatever route the question takes. Where the names cannot be read nothing is looked up.
+- **The one exception for a model outside and for a search** is a name on the operator's list, where the public meaning is plainly meant. It goes together with that meaning. Who wrote a message, mentions, and the words of a member who is replied to stay hidden for a listed name too.
+- **What is stored**: the name, its meaning, one line about it, who added it. For each member who carries it the group, their id, and when they were told. The row goes when they leave, change their name, or the entry is taken off.
+- **Nothing in a chat changes the list.** An administrator of the panel can put a private person's name on it with a made-up meaning. The page refuses "a person" and the like, whoever carries the name is told, and it is in the audit log; more than that it cannot do.
+- **What it does not do:** the program recognises a name by its letters. A nickname nobody wrote under is none, and "Tom" with a place in capitals behind it is taken for a longer name.
+
 ## Somebody in need, and what is kept of it (CCB-S6-068, D-355 to D-358)
 
 - **A serious message is never public by itself**, with consent too, and only its author can ask for exactly that one. Her answer stays out always. Both are marked `private` in the archive; the mark says nothing about why, and nothing lists who has one.

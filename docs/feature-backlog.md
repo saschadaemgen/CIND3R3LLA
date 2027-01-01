@@ -2363,6 +2363,12 @@ has the same problem in the other direction (it suggests video channels).
 - **The words of the occasions, the truth and the disputed questions are German and English**, some more for the truth. In another language every law goes along.
 - **Not seen:** the answers in a real group over several days.
 
+### After CCB-S6-074 (a name that is public)
+
+- **A member releases their own name** by their own message, recorded like a consent and taken back with one word. Proposed in the report and not built; the operator decides.
+- **The captions of her songs** in the talk she is shown hold the name of an artist, and where a member has the same name it is hidden there like every other. Nothing says that the two are one, and nothing keeps a model from guessing it.
+- **Price questions** still send the word that was typed to the price services. A member's name can be such a word.
+
 ### After CCB-S6-068 (limits and help)
 
 - **Decided against:** a private chat in a crisis. She says once that the group reads along.

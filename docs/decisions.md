@@ -18,10 +18,13 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 357 decisions</strong> — newest first. Highest allocated: <strong>D-358</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 360 decisions</strong> — newest first. Highest allocated: <strong>D-361</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-361 | Asked what she thinks, she is asked for nothing | IMPLEMENTED |
+| D-360 | A public name is a meaning, set by the operator, and whoever carries it knows first | IMPLEMENTED |
+| D-359 | No name of a member goes to a search, and she says so plainly | IMPLEMENTED |
 | D-358 | Where the model says no, she says no | IMPLEMENTED |
 | D-357 | A serious message is not public by itself | IMPLEMENTED |
 | D-356 | A number is never given without its country, and never by her | IMPLEMENTED |
@@ -385,6 +388,44 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-361 - Asked what she thinks, she is asked for nothing
+
+**Status: IMPLEMENTED** (CCB-S6-074, `interaction/her-view.ts`, asked in `rules.ts`). A long question about a design got the fixed refusal to publish somebody else.
+
+- **The fixed rules had decided, and nobody else was asked.** "A public name" was read as a slip of "publish" with a score of 0.60, which is the bar, and "we want your honest take" as somebody else who is meant. Where the rules find a wish about publishing, the model that sorts is never asked (D-334).
+- **Conversation only where both hold:** an opinion is asked for, and nothing anywhere in the message has the shape of a request: no command, no "can you", no "you should", no "go ahead". The second half is wide on purpose, because it can only make the guard stricter.
+- **The guard is not weaker.** `verify:public-names opinion` holds twenty requests for somebody else with and without a question for her view around them. Every one is a request as before.
+
+---
+
+### D-360 - A public name is a meaning, set by the operator, and whoever carries it knows first
+
+**Status: IMPLEMENTED** (CCB-S6-074, migration 121, `interaction/public-names.ts`, `members/public-names.ts`, Abilities, Public names). One member who carries the name of an artist made her unable to talk about the artist.
+
+- **An entry is "X, the musician" and no bare word.** The database stores none without a meaning. That an open word is too weak was found when the design was put to her in the group: the word is public, the sentence around it may still be about the person here.
+- **The meaning travels with the name.** A search gets "X musician", never the name alone. The model that words her answers reads "X (the musician)" and a law that says who is meant.
+- **Only the word in the text is opened.** While the names are taken out, an opened word is a sign that no name can touch; at the very end the sign becomes the name (`Opened` in `claude/outgoing.ts`). Who wrote a line, a mention, and the words of a member who is replied to go the old way. A line of the talk is opened only if it was settled for that very line.
+- **Which of the two is meant is read from the words and never decided by a model.** Signs of this room mean the person; a word of the trade, or a question who that is, means the public one; both or neither, and she asks. A yes opens the public one and nothing else.
+- **Where somebody lives, works or is, their real name, family, phone, address: never**, for the famous as well. Asked for it, the program answers and no model is asked. It is taken out of what a search brings, and out of what she writes. A page whose address tells it is not used: in the measurement a source under her answer had the real name of a musician in it.
+- **Whoever carries the name is told before it holds**: privately, as a direct message or in the thread they have with the admins, never in the group, because that would show who is meant. Then a day to object. Where no private message arrives the entry waits, and the operator can say that they told them. Somebody new with the name makes the entry rest until they know; that somebody can do so on purpose is the cheaper side to fail on.
+- **Only the panel fills the list.** No part that handles a message imports the functions that change it, and every change is in the audit log.
+- **The price:** the list comes after the fact. Somebody meets the refusal first.
+
+---
+
+### D-359 - No name of a member goes to a search, and she says so plainly
+
+**Status: IMPLEMENTED** (CCB-S6-074, `queryThatMayGo` and `aboutAName` in `engine.ts`). Asked who somebody is, she said "still just a letter on my end, and still a guest".
+
+- **A sentence of the program**, in several wordings: somebody in this group has that name, she does not look members up, and their names do not leave the server. The first time with the hint that a name can be marked as public. No model is asked, so there is no riddle. "In this group" is said only of somebody who is in it now; otherwise "that may be the name of a member", because where else somebody is a member is nobody's to know.
+- **The bar stands where every route to a search ends and not where the routes begin**, because there are nine of them. An outright "look up X" did search for a member until now. It does not any more, whoever asks and whatever they say they may.
+- **What counts as the name**: the whole name wherever it stands, a part of it where it is the very thing that is asked about. "Tom Waits" is another name than "Tom". A name that is also an ordinary word, behind an article and in small letters, is that word. The limit of it: "Tom" with a place behind it in capitals is taken for a longer name.
+- **Her own shelf is no secret.** Asked for somebody who stands as an artist in her music library, she says which tracks they are on, and nothing more. If a member has the same name she says nothing about that.
+- What was said about such a name is not shown to the model again. With the names taken out it would read as if "member A" were the artist.
+- **Measured 2027-01-01** with Opus 5.6 from the deployment, before and after: the three exchanges and thirteen neighbours, 39 paid answers for 0.64 US dollars, every one read. Before, she said "a blank label" and "a mystery guest" and searched the web for how to read the lights of a router. After, every question for a member got the plain sentence and cost nothing.
+
 ---
 
 ### D-358 - Where the model says no, she says no

@@ -814,6 +814,7 @@ a promise kept in one database and broken in the one beside it is not a promise.
   "not told" is a rule of its own because a prompt that is silent about where she runs is the
   state production was in when she invented a machine. Plus `grounding.answer-or-say-so`, and
   `identity.model` reworded under a guard on its shipped text).
+  · 121 a public name and who carries it (D-360)
   · 120 limits and help: topics, help contacts with their country, and a message that is not public by itself (D-355)
   · 119 whose server she runs on, in the law on who owns her (D-354)
   · 118 a while after somebody was not well, what is used up, the choice of a song (D-348 to D-352)
@@ -834,7 +835,8 @@ a promise kept in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **120**, limits and help (D-355), so the next is 121;
+  (the highest on disk is currently **121**, a name that is public (D-360), so the next is 122;
+  120, limits and help (D-355);
   119, whose server she runs on (D-354);
   118, the first morning with Claude (D-348);
   117, the terms have a version (D-347);
@@ -1134,6 +1136,7 @@ carries `data-of`, or it stays when its post is withdrawn. A change of the list 
 using it. Its `dock` and `large` parts (CCB-S6-054, D-317) compare the centre of the opening in her bubble with the portrait's
 and hold the channel pictures and fans to their sizes. Its `signs` part (CCB-S6-060) gives bubbles of one word one to eight reactions. Its `scene` part (CCB-S6-055) samples her exchange every 50 ms while it
 changes and is red on the code before,
+`verify:public-names` (CCB-S6-074, D-359 to D-361), through the real engine with a made-up Anthropic and a made-up search: which of two is meant, a name in nothing that left, the mean case, who is told before an entry holds, the page; about forty seconds, `words|opinion|talk|told|page` runs a part. **Whatever leads to a search ends in `answerLookup`, where `queryThatMayGo` decides, and no other place hands a query to the search. An opened name is opened in `openedIn` (`claude/outgoing.ts`) and only for a field named there. Nothing that handles a message imports what changes the list. A new word of a request goes into `REQUEST` in `her-view.ts`, which may only ever get stricter.**
 `verify:limits` (CCB-S6-068, D-355 to D-358): what a fixed topic is known by in ten languages and what only sounds like it, that no row weakens one, the country in front of every number, her own numbers taken out, no model at all, what is public, "Try it" with a made-up Anthropic, the page; a minute, `words|told|contacts|answers|numbers|nomodel|private|try|page` runs a part. **A shipped text about a topic is changed in `limits/topics.ts`, never in a law. A contact becomes words in `contactLine` and nowhere else. What is a crisis is decided in `limits/words.ts`, and `trouble.ts` asks there. Whatever keeps an excerpt of a message or an answer for a page asks `isPrivate` or `excerptOf` first. A new kind of message that must never be public gets no switch. No method of anything stands in an example or a check, not even as a counter-example.**
 `verify:first-morning` (CCB-S6-073, D-348 to D-353): a dead machine is nobody, a question about her is no price, a near miss of a command, refusals in several wordings, what her last answers used up, the choice of a song, the news; half a minute, `trouble|hers|words|refuse|tics|songs|news|clock` runs a part. **No command is
 carried out on a guess; `nearCommand` names words and its line asks nothing. A fixed refusal goes into `SEVERAL_WORDINGS` with one wording in each line. Whatever she chooses from a list she chooses by its number, and the program checks it. A new word for a thing or a person in `trouble.ts` needs its counterpart in the check.**
