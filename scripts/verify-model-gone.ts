@@ -504,9 +504,13 @@ async function searching(baseUrl: string, health: Health | null): Promise<void> 
   check('two limits, and with the provider\'s own no more than about 20 s in all', each.length === 2 && each.reduce((a, b) => a + b, 0) + WEB_SEARCH_DEFAULTS.timeoutMs <= 20_500, each);
   check('it counts as the small model, apart from the one that talks', !!health && health.modelHealth.outage(health.SMALL_MODEL)?.reason === 'timeout' && health.modelHealth.outage(MODEL) === null);
   reset(health);
+  limits.length = 0;
   server.small = 'broken';
   got = await ask();
-  check('a server that answers with an error is not asked twice', got.kind === 'failed' && got.failure === 'unjudged' && server.asked(SMALL_PATH) === 2, server.calls.length);
+  // One check is two requests at once, and the first error ends it: the other may still be on its way.
+  // So all that were sent are waited for, and then counted on both sides. A second check sends four.
+  for (let i = 0; i < 300 && server.asked(SMALL_PATH) < limits.length; i++) await new Promise((r) => setTimeout(r, 10));
+  check('a server that answers with an error is not asked twice', got.kind === 'failed' && got.failure === 'unjudged' && limits.length === 2 && server.asked(SMALL_PATH) === 2, { got, sent: limits.length, arrived: server.asked(SMALL_PATH) });
 
   // The whole way: the sentence a member reads.
   reset(health);
