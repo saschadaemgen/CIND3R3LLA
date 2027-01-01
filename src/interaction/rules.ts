@@ -30,6 +30,7 @@ import {
   type IntentResult,
   type IntentSlots,
 } from './intent.js';
+import { asksHerView } from './her-view.js';
 import {
   fuzzyEquals,
   detectLanguageFromTokens,
@@ -1760,6 +1761,11 @@ function resolveRules(text: string, ctx: IntentContext): IntentResult {
   if ((pattern.intent === 'PUBLISH' || pattern.intent === 'UNPUBLISH') && isStateQuestion(instr)) {
     pattern = { ...pattern, intent: 'STATUS' };
   }
+
+  // ASKED WHAT SHE THINKS OF IT, AND NOTHING ELSE (CCB-S6-074, D-361). The words of publishing are
+  // the subject of such a message and no wish. Anything in it that has the shape of a request keeps
+  // the old way, so what was refused for somebody else is refused as before.
+  if (CONSENT_CHANGES.has(pattern.intent) && asksHerView(text)) return unknownResult(pattern.lang);
 
   const slots: IntentSlots = {};
 
