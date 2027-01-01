@@ -153,6 +153,7 @@ Configuration is env-driven (`config.ts`), from a git-ignored `.env` in developm
 - **019** `bot_onboarding` — bot onboarding (parallel local-AI work).
 - **020** `revocation_holds` — revocation hide/delete plus evidence holds, including the BEFORE DELETE hold trigger.
 - **021** `consent_gaps` — a restore never publishes what was said while hidden.
+- **118** `trouble-before`, `used-lately`, `picks-a-song` — three more things a law can depend on (CCB-S6-073, D-348 to D-352).
 - **117** `consent_terms`, `consent_pauses`, `consent_now` — whoever agreed to older terms is paused until their own word (CCB-S6-071, D-347).
 - **022** `quarantine_withholds` — a hash match or an escalation is served to nobody.
 
@@ -5202,6 +5203,19 @@ that stand in a public stream.
 - **`consent/terms-plan.ts`** says which groups: where somebody published has written, through the bot that records the room.
 - **Panel**: Publishing, New terms (`web/views/terms.ts`, `POST /terms/publish`).
 - **Check**: `verify:new-terms`.
+
+## The first morning with Claude (CCB-S6-073, D-348 to D-353)
+
+- **Migration 118**: three conditions a law can depend on, `trouble-before`, `used-lately` and `picks-a-song`, each with one law.
+- **Not well**: `sceneFor` gives `inTrouble` for the message that says it and `troubleBefore` for what the same member writes in the twenty minutes after. `herWordsBefore` is what she had just said to them, for a joke of hers that is taken up.
+- **Used up**: `lately.ts` reads her answers out of `request.history`, inside the transport. So it sees what the model sees, after `forOutside`.
+- **A song**: `AiReplyRequest.songs` and `onSong`, one more field `song` in the answer. `MusicOps.playedLast` reads the log of plays. The library query gives genre, length and kind as well.
+- **Her library in her words** is `tellTheShelf`, an answer of `answerCounted`: the figures are handed over, and a wording with another figure gives way to the fixed text.
+- **Commands**: `near-commands.ts`, asked by `nameTheCommand` in front of "I do not know that command".
+- **Refusals**: `SEVERAL_WORDINGS` names the texts that hold one wording in each line; `wordingOf` picks.
+- **News**: `SearchProvider.news` beside `search`, `SearchHints.news` from the engine, `searchNews` in the service.
+- **The time of day** stands in words in the line with the clock.
+- **Checks**: `verify:first-morning`. The live harness (`scripts/lib/talk-live.ts`) has the real library since then and writes down what would have been played.
 
 ## What SimpleX holds, and what it is told to delete (CCB-S6-072, D-343 to D-346)
 

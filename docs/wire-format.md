@@ -793,6 +793,7 @@ this document — whose subject they are — had no entry for them.
   a cover goes as **one `MsgContent.Video` message**; a track without goes as a title line plus
   a bare `MsgContent.Voice` player. Both were proven as sends before shipping
   (`src/bot/music-port.ts`, `verify:music-encode`).
+- **Serper, the news index** (CCB-S6-073, tried 2027-01-01): `POST https://google.serper.dev/news` with `{"q", "num", "tbs": "qdr:d" | "qdr:w", "gl", "hl"}`. The articles are in `news`, each with `title`, `link`, `date` ("3 hours ago", "vor 2 Stunden") and `source`; `snippet` can be missing.
 - **`/_ttl <userId> <seconds>`** bounds everything the core keeps for a profile, public posts included. The program only reads it and switches it off (CCB-S6-072, D-345).
 - **`/_ttl <userId> @<contactId> <seconds>`** bounds one private chat. The core deletes when a limit is set where there was none or a longer one (measured, 7.2.0). The same limit said again deletes nothing, and
   neither did a start in half a minute of watching. So it is set to 0 and then to the limit.

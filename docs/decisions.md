@@ -18,10 +18,16 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 346 decisions</strong> — newest first. Highest allocated: <strong>D-347</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 352 decisions</strong> — newest first. Highest allocated: <strong>D-353</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-353 | The news is asked of the news index, and its measure is the day | IMPLEMENTED |
+| D-352 | What her last answers used up is read by the program | IMPLEMENTED |
+| D-351 | A near miss of a command gets the right word and nothing else | IMPLEMENTED |
+| D-350 | The choice of a song is hers, and the program checks it | IMPLEMENTED |
+| D-349 | What is counted of hers is no price | IMPLEMENTED |
+| D-348 | A thing is nobody, and comfort is for the message that asks for it | IMPLEMENTED |
 | D-347 | The terms have a version, and one word of the member's moves them to the next | IMPLEMENTED |
 | D-346 | A fingerprint in the place of a name | IMPLEMENTED |
 | D-345 | What the archive empties, SimpleX deletes | IMPLEMENTED |
@@ -374,6 +380,76 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-353 - The news is asked of the news index, and its measure is the day
+
+**Status: IMPLEMENTED** (CCB-S6-073, `src/plugins/web-search/news.ts`). Asked for the tech stories of the day, the search brought eight pages and handed over one, a front page.
+
+- **The cause was ours and not the web.** The ordinary search gives pages ABOUT tech news. And the relevance floor (D-183) holds a page against the words of the question: an article about a purchase answers "tech news" and is far from
+  those words, so seven of eight were thrown away.
+- **An open question about the news goes to the news index** of the same provider. An article without a date is not taken, the same story is taken once, and one paper gives two at the most.
+- **She looks up to three times by herself**: today, today in other words, and the week when the day was thin. For the member that is one question of their allowance. Where the index has nothing, the ordinary search has its turn.
+- **Where a thing is named, the article has to be about it.** The lower floor of D-306 holds there. Without a name the day is what counts.
+- Serper was tried against the deployment's key. Brave's index is written from its documentation and not tried.
+
+---
+
+### D-352 - What her last answers used up is read by the program
+
+**Status: IMPLEMENTED** (CCB-S6-073, migration 118, `src/interaction/lately.ts`). In a mood four answers in a row ended with the same emoji, and three of four used the same form of address.
+
+- **Two laws forbade it and were in front of her each time.** Her own answers in the talk show her how she writes, and an example wins against a sentence (D-180, D-183).
+- **The program reads her last answers** and names what is used up: emojis, forms of address, phrases that came twice. A law hands it over, with every mood.
+- **What is easily taken out is taken out**: no emoji after an answer that had one, none that was used just before, no address from her last three answers. Where somebody asks for emojis, they stay.
+- It is worked out from the talk as it may leave for the model, so nothing goes along that did not go before.
+
+---
+
+### D-351 - A near miss of a command gets the right word and nothing else
+
+**Status: IMPLEMENTED** (CCB-S6-073, `src/interaction/near-commands.ts`). `/rebublish` was told that she does not know that command.
+
+- **She names the word and carries nothing out.** For `/publish`, `/unpublish` and `/republish` the word a member writes is the consent, so a guess of hers would be a consent nobody gave. The line asks nothing either, so a "yes" to it does
+  nothing.
+- **Two that are as near are both named.** `/npublish` is one letter from two words that mean the opposite.
+- **The right word with something beside it** (`/republish please`, `/republish.`) was met with silence: the consent handler takes the word alone, and the engine left it to the handler. She says now that it stands alone.
+
+---
+
+### D-350 - The choice of a song is hers, and the program checks it
+
+**Status: IMPLEMENTED** (CCB-S6-073, migration 118, `leavesTheChoice` in `src/plugins/music/request.ts`, `pickASong` in the engine). Asked to pick, she read out the inventory.
+
+- **The program hands her the shelf and she gives a number.** So no song she plays can be one that is not there. A line of hers that names another title is not sent.
+- **The song goes out first and her line after it**, so that no line announces a song that could not be sent.
+- What was played last in the room is not offered again while there is enough else, and the order of the list is another one each time. Audiobooks and spots are played by name and never chosen.
+- **A title, a number, a playlist, a genre or an artist goes the way it went before**, without a model.
+- **The inventory comes when somebody asks for it**, in her words, with the program's figures, and the fixed text where a figure is wrong. A mere word about music is conversation.
+- Without a large model everything is as it was.
+
+---
+
+### D-349 - What is counted of hers is no price
+
+**Status: IMPLEMENTED** (CCB-S6-073, `countsSomethingOfHers` in `src/interaction/rules.ts`). A question how many languages she speaks went to the web, and a search really ran.
+
+- **The cause:** "how many" and "wie viel" are in the list of price words. No coin is called "languages", and a price question without a coin is looked up, as it is for a telephone (D-287).
+- **Those words count as price words only when it is not hers that is counted.** "How many euros do you get for a bitcoin" stays a price. So do amounts, and every other price word.
+- What something of hers costs, and the weather where she is, are questions to her as well.
+
+---
+
+### D-348 - A thing is nobody, and comfort is for the message that asks for it
+
+**Status: IMPLEMENTED** (CCB-S6-073, migration 118, `src/interaction/trouble.ts`). Corrects D-339 and D-340. She joked about the funeral of a graphics card, was answered in the same joke, and consoled for twenty minutes.
+
+- **"In doubt it is trouble" stays for people and animals.** Mourning for a thing is none, and neither is the answer to a joke of her own, unless a person or an animal is named. The model that sorts is held against the same test.
+- **Only the message that says it gets the comfort.** The twenty minutes stay: no mood, no swearing, no joke at their cost. But another subject gets a plain answer, and a law says that nobody asked for comfort.
+- **"I am fine", "just kidding" and the like end it.** A laugh did already.
+- Where she runs is said as the privacy page says it: Anthropic is in the United States and stores the text there, and processes it wherever it has computers. She had made "in the United States" of it.
+- Every fixed refusal has three wordings or more, and a room never gets the same one twice in a row.
+
 ---
 
 ### D-347 - The terms have a version, and one word of the member's moves them to the next

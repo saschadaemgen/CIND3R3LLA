@@ -2251,6 +2251,12 @@ installation in which an operator entered a key, tested it, set a budget, confir
   that is neither yes nor no stops the start. It is about models: web search and crypto prices ask outside services too and have switches of their own.
 - **A copy of the database** holds the encrypted key; without `SESSION_SECRET` it is worth nothing.
 
+## A word that is nearly right, a song and the news (CCB-S6-073, D-350, D-351, D-353)
+
+- **No command is carried out on a guess.** A near miss gets a line with the right word. The line stands open for no answer, so no "yes" can turn it into a consent. `verify:first-morning` compares the consent table before and after.
+- **The model chooses a song by a number.** The program decides whether the number is on the list it gave. What leaves for the model about the library is title, artist, genre and length, and no member's upload.
+- **Articles are a stranger's text like every web page**: cut, without control characters, and inside the same fence, their date and the name of the paper too.
+
 ## New terms (CCB-S6-071, D-347)
 
 - **Nobody can agree for a member.** `agreeToTerms` has one caller, the engine, and takes the sender of a message. `verify:new-terms` fails when another file calls it. An administrator of the panel can publish new

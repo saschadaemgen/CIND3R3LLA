@@ -814,6 +814,7 @@ a promise kept in one database and broken in the one beside it is not a promise.
   "not told" is a rule of its own because a prompt that is silent about where she runs is the
   state production was in when she invented a machine. Plus `grounding.answer-or-say-so`, and
   `identity.model` reworded under a guard on its shipped text).
+  · 118 a while after somebody was not well, what is used up, the choice of a song (D-348 to D-352)
   · 117 the terms have a version, and whoever agreed to older ones is paused (D-347)
   · 116 a fingerprint in the place of a name (D-346) · 115 what SimpleX was seen not to hold any more (D-345) · 114 how a channel post is shown, what was sent, and why a file stayed behind (D-343)
   · 113 nobody is remembered yet, and seven laws without an effect are off (D-338)
@@ -831,7 +832,8 @@ a promise kept in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **117**, the terms have a version (D-347), so the next is 118;
+  (the highest on disk is currently **118**, the first morning with Claude (D-348), so the next is 119;
+  117, the terms have a version (D-347);
   116, a fingerprint in the place of a name (D-346);
   112, she becomes somebody (D-338);
   111, Claude answers for her (D-334);
@@ -1128,6 +1130,8 @@ carries `data-of`, or it stays when its post is withdrawn. A change of the list 
 using it. Its `dock` and `large` parts (CCB-S6-054, D-317) compare the centre of the opening in her bubble with the portrait's
 and hold the channel pictures and fans to their sizes. Its `signs` part (CCB-S6-060) gives bubbles of one word one to eight reactions. Its `scene` part (CCB-S6-055) samples her exchange every 50 ms while it
 changes and is red on the code before,
+`verify:first-morning` (CCB-S6-073, D-348 to D-353): a dead machine is nobody, a question about her is no price, a near miss of a command, refusals in several wordings, what her last answers used up, the choice of a song, the news; half a minute, `trouble|hers|words|refuse|tics|songs|news|clock` runs a part. **No command is
+carried out on a guess; `nearCommand` names words and its line asks nothing. A fixed refusal goes into `SEVERAL_WORDINGS` with one wording in each line. Whatever she chooses from a list she chooses by its number, and the program checks it. A new word for a thing or a person in `trouble.ts` needs its counterpart in the check.**
 `verify:new-terms` (CCB-S6-071, D-347): new terms pause whoever agreed to older ones, in every public view, until the member's own `/republish`; everything that must NOT count as the word; two changes
 in a row; the announcement once in each group, stopped in the middle; the page. No model, twenty seconds. **`agreeToTerms` has one caller, the engine, and a second one turns this red. Whatever reads a consent to
 decide about something new asks `consent_now` and its `paused_from`, never `consent` alone. A yes is recorded with the version its question was about (`termsVersion`), and one that forgets it is paused. A check

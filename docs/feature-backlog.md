@@ -2363,6 +2363,13 @@ has the same problem in the other direction (it suggests video channels).
 - **The words of the occasions, the truth and the disputed questions are German and English**, some more for the truth. In another language every law goes along.
 - **Not seen:** the answers in a real group over several days.
 
+### After CCB-S6-073 (the first morning with Claude)
+
+- **Not seen:** the new answers in a running SimpleX app. They were measured on the deployment with the real model and sent to nobody.
+- **German news of the whole world** come from German papers, which write about Germany first.
+- **Brave's news index** is written from its documentation. This deployment has no key for it.
+- **How a song sounds** is known to nobody: she goes by title, genre and length. Seven of the songs have no genre in their file.
+
 ### After CCB-S6-071 (new terms, one word)
 
 - **Not seen:** the announcement in a real group, and a member writing `/republish` in a real app.
