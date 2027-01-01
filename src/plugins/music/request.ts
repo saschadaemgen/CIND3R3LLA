@@ -10,6 +10,11 @@ export interface LibraryTrack {
   id: number;
   title: string;
   artist: string | null;
+  /** As the file's tag says it, and how long it is. What a choice can go by (CCB-S6-073). */
+  genre?: string | null;
+  minutes?: number;
+  /** Absent is a song. An audiobook or a spot is played when it is named and never chosen. */
+  kind?: string;
 }
 
 export interface Library {
@@ -63,6 +68,59 @@ export function parsePlayRequest(instruction: string): string | null {
     target = target.replace(AFTER_VERB, '').replace(/["'“”„?!.]/g, '').trim();
     for (let i = 0; i < 4 && TRAILING.test(target); i++) target = target.replace(TRAILING, '').trim();
     return target === '' ? null : target;
+  }
+  return null;
+}
+
+/* ── The choice is left to her (CCB-S6-073, D-350) ─────────────────────────── */
+
+const w = (words: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'iu');
+
+/** What is asked for instead of a title: "something with bass", "a calm song", "was Ruhiges". */
+const OPEN =
+  /^(?:something|anything|whatever|sth|etwas|was|irgend\s?(?:et)?was|irgend\s?ein\p{L}*|music|musik|some (?:\p{L}+ ){0,2}(?:music|songs?|tracks?|tunes?)|(?:a|an|one|another|your|any) (?:[\p{L}-]+ ){0,4}(?:song|track|tune|one)|(?:one|any) of your (?:\p{L}+ )?(?:songs|tracks|tunes)|ein(?:en|e|s)? (?:[\p{L}-]+ ){0,4}(?:lied|song|st(?:ü|ue)ck|titel|track|nummer)|dein\p{L}* (?:\p{L}+ )?(?:lied|song|st(?:ü|ue)ck)|(?:\p{L}+ )?(?:music|musik))(?![\p{L}\p{N}])/iu;
+/** A source or a name follows, and the ladder below knows both. */
+const NAMED_AFTER = /(?<!\p{L})(?:from|off|on|aus|von|vom|called|named|namens|genannt)(?!\p{L})/iu;
+const LEAVES_IT = w(
+  "(?:you|u) (?:can )?(?:pick|choose|decide)(?: (?:one|something|a (?:song|track)|for (?:me|us)))?|your (?:pick|choice|call|turn)|pick (?:one|something|a (?:song|track)|for (?:me|us))|surprise (?:me|us)|dealer'?s choice|" +
+    "(?:such|such[e]?st) (?:du |dir |mir |uns )*(?:mal |doch |einfach |bitte )*(?:was|etwas|eins|einen|ein (?:lied|song))(?: \\p{L}+){0,2} aus|du (?:entscheidest|suchst aus|darfst (?:aussuchen|entscheiden|w(?:ä|ae)hlen)|w(?:ä|ae)hlst)|entscheide du|w(?:ä|ae)hl du|deine (?:wahl|entscheidung)|(?:ü|ue)berrasch\\p{L}* (?:mich|uns)",
+);
+const WISHES = /^(?:(?:please|bitte|ok|okay|then|dann|and|und|hey|so|now|jetzt)[\s,]+)*(?:(?:i|we)(?:'d| would)? (?:want|need|like|love|feel like)|(?:ich|wir) (?:will|wollen|brauche\p{L}*|m(?:ö|oe)chte\p{L}*|h(?:ä|ae)tte\p{L}* (?:gern\p{L}* |lieber )?)|give (?:me|us)|gib (?:mir|uns)|something|etwas|was|a bit of|mehr|more|lieber)(?!\p{L})/iu;
+const MUSIC_WORD = w('music|songs?|tracks?|tunes?|playlists?|musik|lied(?:er)?|musikst(?:ü|ue)ck|dj|play|put on|spiel\\p{L}*|auflegen|leg auf');
+/** How music can be. By itself it may be about anything, so it counts beside another sign only. */
+const SOUND = w(
+  'bass|basses|beats?|calm\\p{L}*|quiet\\p{L}*|chill\\p{L}*|relax\\p{L}*|slow\\p{L}*|loud\\p{L}*|heavy|heavier|upbeat|energetic|dance\\p{L}*|danceable|groov\\p{L}*|melanchol\\p{L}*|dreamy|ruhig\\p{L}*|leise\\p{L}*|laut\\p{L}*|wumms|wums|bumms|tanz\\p{L}*|melancholisch\\p{L}*|entspann\\p{L}*|einschlafen|sad|sadder|happy|dark\\p{L}*|traurig\\p{L}*|fröhlich\\p{L}*|düster\\p{L}*|party',
+);
+
+/** Was there talk of music in this text? */
+export const speaksOfMusic = (text: string): boolean => MUSIC_WORD.test(text) || w('bass|genres?').test(text);
+
+/**
+ * Is the choice of a song left to her? `onMusic`: the talk was about music a moment ago. A title, a
+ * playlist or an artist is no such wish, and neither is a question what she has.
+ */
+export function leavesTheChoice(instruction: string, onMusic: boolean): boolean {
+  const parts = instruction.split(/(?<=[.!?;])\s+/u).map((p) => p.trim()).filter((p) => p !== '');
+  for (const part of parts) {
+    const asked = parsePlayRequest(part);
+    if (asked !== null && OPEN.test(asked) && !NAMED_AFTER.test(asked)) return true;
+  }
+  const ofMusic = onMusic || MUSIC_WORD.test(instruction) || SOUND.test(instruction);
+  if (LEAVES_IT.test(instruction) && ofMusic) return true;
+  // "Something calm, please", said while they talk about music.
+  return parts.some((p) => WISHES.test(p) && !p.endsWith('?') && ((MUSIC_WORD.test(p) && SOUND.test(p)) || (onMusic && SOUND.test(p))));
+}
+
+/** Does this ask what she has, or what can be played? */
+const HOLDS =
+  /(?<!\p{L})(?:(?:do|did) you (?:have|hold|keep|own)|have you got|you got|what(?: \p{L}+){0,4} (?:do|can) you (?:\p{L}+ )?(?:have|play|hold|got|offer)|what(?:'?s| is) (?:in|on) your|library|collection|repertoire|(?:hast|kennst|spielst) du|gibt(?:'?s| es)|kannst du (?:\p{L}+ ){0,3}spielen|bibliothek|sammlung|auswahl|which (?:songs?|tracks?|genres?|music|playlists?)|how many|welche\p{L}* (?:songs?|lieder|musik|genres?|titel|playlists?)|wie ?viele?)(?!\p{L})/iu;
+export const asksWhatSheHolds = (text: string): boolean => HOLDS.test(text);
+
+/** A title in quotation marks that is on no shelf of hers, or null. What she says of a song is read with it. */
+export function titleNotHeld(line: string, tracks: readonly LibraryTrack[]): string | null {
+  for (const m of line.matchAll(/["“”„«»]([^"“”„«»]{2,80})["“”„«»]/gu)) {
+    const said = normal(m[1] ?? '');
+    if (said !== '' && !tracks.some((t) => normal(t.title).includes(said) || said.includes(normal(t.title)))) return m[1] ?? '';
   }
   return null;
 }

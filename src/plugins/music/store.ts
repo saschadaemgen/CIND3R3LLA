@@ -272,9 +272,11 @@ export async function libraryForBot(db: Queryable, botProfileId: number): Promis
     title: string;
     artist: string | null;
     genre: string | null;
+    duration_seconds: number | null;
+    kind: string;
     added_at: Date;
   }>(
-    `SELECT p.name AS playlist, t.id, t.title, t.artist, t.genre, pt.added_at
+    `SELECT p.name AS playlist, t.id, t.title, t.artist, t.genre, t.duration_seconds, t.kind, pt.added_at
        FROM cinderella_playlist_assignments a
        JOIN cinderella_playlists p ON p.id = a.playlist_id
        JOIN cinderella_playlist_tracks pt ON pt.playlist_id = p.id
@@ -288,7 +290,10 @@ export async function libraryForBot(db: Queryable, botProfileId: number): Promis
   const genres = new Set<string>();
   for (const r of rows) {
     const id = Number(r.id);
-    tracks.set(id, { id, title: r.title, artist: r.artist });
+    tracks.set(id, {
+      id, title: r.title, artist: r.artist, kind: r.kind, genre: (r.genre ?? '').split(',').map((g) => g.trim()).filter((g) => g !== '').join(', ') || null,
+      ...(r.duration_seconds === null ? {} : { minutes: Math.max(1, Math.round(r.duration_seconds / 60)) }),
+    });
     const list = playlists.get(r.playlist) ?? { name: r.playlist, tracks: [] };
     if (!list.tracks.some((t) => t.id === id)) {
       list.tracks.push({ id, addedAt: new Date(r.added_at).getTime() });
@@ -852,6 +857,15 @@ export async function lastPlayedInGroup(
     [botProfileId, groupId],
   );
   return rows[0] === undefined ? null : mapTrack(rows[0]);
+}
+
+/** What was played last in this room, the newest first, so that a choice is not the same again (CCB-S6-073). */
+export async function playedLastInGroup(db: Queryable, botProfileId: number, groupId: number, most: number): Promise<number[]> {
+  const { rows } = await db.query<{ track_id: string | number }>(
+    'SELECT track_id FROM cinderella_track_plays WHERE bot_profile_id = $1 AND group_id = $2 AND track_id IS NOT NULL ORDER BY played_at DESC LIMIT $3',
+    [botProfileId, groupId, most],
+  );
+  return rows.map((r) => Number(r.track_id));
 }
 
 /** Every reachable track of one genre, for the numbered genre listing (D-222). */
