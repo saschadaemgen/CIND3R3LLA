@@ -18,10 +18,12 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 360 decisions</strong> — newest first. Highest allocated: <strong>D-361</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 362 decisions</strong> — newest first. Highest allocated: <strong>D-363</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-363 | No name of a member goes to a price service, and a coin of that name still has its price | IMPLEMENTED |
+| D-362 | A member proposes their own name, the operator confirms it, and one word takes it back | IMPLEMENTED |
 | D-361 | Asked what she thinks, she is asked for nothing | IMPLEMENTED |
 | D-360 | A public name is a meaning, set by the operator, and whoever carries it knows first | IMPLEMENTED |
 | D-359 | No name of a member goes to a search, and she says so plainly | IMPLEMENTED |
@@ -388,6 +390,34 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-363 - No name of a member goes to a price service, and a coin of that name still has its price
+
+**Status: IMPLEMENTED** (CCB-S6-074, `isMember` in `crypto-prices/service.ts`, `listLargest` in the two listing adapters). "What is the price of X?" sent X to the price services, whoever X was.
+
+- **The whole list is fetched and the word is looked for here.** Asked for a word that is a member's name, she reads the largest assets of a provider, the same request for every question, at most once a day. A ticker or a name in it is a coin; what goes out then is the coin's own number, and it is pinned by the same rules as any other (D-287).
+- **What is known here already needs no question**: a seed, a pin, a coin the operator entered, a contract address.
+- **Not in the list: the plain sentence**, with the hint that a contract address says which coin is meant. That also holds for "$X" and "the X token", because anybody can call a member a token. The price of it: a small coin with the name of a member is found by its address or by the operator, and not by its name.
+- **The whole name always counts, a part of one only where the question reads it as a name.** "What does an architect cost" goes to the web search, which has a bar of its own, and to no price service.
+- **It fails closed.** Where the names cannot be read every word is taken for one; where the list cannot be read nothing is sent in its place.
+- **Tried 2027-01-01** with the real services from the deployment: KAS and PEPE by ticker, Kaspa by name, all with their price, and the word in no address. A made-up name and SHOW, which is below the thousand largest, were held back.
+
+---
+
+### D-362 - A member proposes their own name, the operator confirms it, and one word takes it back
+
+**Status: IMPLEMENTED** (CCB-S6-074 point 4, migration 122, `interaction/own-name.ts`, `db/name-proposals.ts`). Decided by the operator: the member proposes, he confirms.
+
+- **Only one's own.** No form reads a name from the message. What is proposed is the name the sender carries; what stands behind `/publicname` is what they are known for, and a member's name in it is refused. The guard in `consent-target.ts` is untouched.
+- **She asks first**, like for a consent: who decides, what would go where, that everybody can read what was just written, and the way back. A yes counts from the same member only.
+- **Nothing opens before the operator confirmed it with a meaning.** The member's words stand in the field; what stands there when he presses is what counts. If the member has left or goes by another name by then, it is refused.
+- **Whoever proposed it counts as told at once.** Everybody else of that name is told privately and has their day.
+- **`/privatename` ends it at once**, alone in the message, also in plain words. The entry does not hold from that moment, what was opened in a talk before is closed again, and a search that has not left yet does not leave. The operator cannot say for them that it holds, nor put the name on the list again while they are here under it. Only the member can, by proposing it again.
+- **What it does not reach:** an entry the operator made himself. Whoever only carries that name writes to the admins, as before. She says so.
+- **Each step is in the audit log**: proposed, confirmed, declined, taken back, with the member or the operator as the one who did it. A name that was declined or taken back is not kept.
+- The commands and what belongs to them are held like messages about consent and are never public by themselves.
+
 ---
 
 ### D-361 - Asked what she thinks, she is asked for nothing

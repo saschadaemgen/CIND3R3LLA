@@ -2262,7 +2262,9 @@ installation in which an operator entered a key, tested it, set a budget, confir
 - **No name of a member goes to a search service**, whoever asks and whatever route the question takes. Where the names cannot be read nothing is looked up.
 - **The one exception for a model outside and for a search** is a name on the operator's list, where the public meaning is plainly meant. It goes together with that meaning. Who wrote a message, mentions, and the words of a member who is replied to stay hidden for a listed name too.
 - **What is stored**: the name, its meaning, one line about it, who added it. For each member who carries it the group, their id, and when they were told. The row goes when they leave, change their name, or the entry is taken off.
-- **Nothing in a chat changes the list.** An administrator of the panel can put a private person's name on it with a made-up meaning. The page refuses "a person" and the like, whoever carries the name is told, and it is in the audit log; more than that it cannot do.
+- **A member can propose their own name and take it back** (D-362). Somebody who takes the name of a famous person can propose it as well; that is why the operator decides, and why the page says so. Taken back it ends at once and cannot be put on again over their head.
+- **Price services get no name of a member either** (D-363). They see that somebody reads their list of the largest coins, and then the number of one coin. Whoever runs such a service cannot tell a member's name from it, apart from a coin that is called the same.
+- **Nothing in a chat puts a name on the list.** An administrator of the panel can put a private person's name on it with a made-up meaning. The page refuses "a person" and the like, whoever carries the name is told, and it is in the audit log; more than that it cannot do.
 - **What it does not do:** the program recognises a name by its letters. A nickname nobody wrote under is none, and "Tom" with a place in capitals behind it is taken for a longer name.
 
 ## Somebody in need, and what is kept of it (CCB-S6-068, D-355 to D-358)

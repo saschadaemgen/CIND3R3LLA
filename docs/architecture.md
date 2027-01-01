@@ -153,6 +153,7 @@ Configuration is env-driven (`config.ts`), from a git-ignored `.env` in developm
 - **019** `bot_onboarding` — bot onboarding (parallel local-AI work).
 - **020** `revocation_holds` — revocation hide/delete plus evidence holds, including the BEFORE DELETE hold trigger.
 - **021** `consent_gaps` — a restore never publishes what was said while hidden.
+- **122** `cinderella_public_name_proposals`, `taken_back_at` on the list, `member` as a way of being told (CCB-S6-074, D-362).
 - **121** `cinderella_public_names`, `cinderella_public_name_carriers`; `public-name-meant`, `public-name-told` (CCB-S6-074, D-359 to D-361).
 - **120** `cinderella_limit_topics`, `cinderella_help_contacts`, `cinderella_topic_counts`, `cinderella_serious_notices`; `private` in the publish view; `topic-at-hand`, `topic-gives-contacts` (CCB-S6-068, D-355 to D-358).
 - **119** the law on who owns her says whose server she runs on, for every installation (CCB-S6-073, D-354).
@@ -5214,7 +5215,9 @@ In the engine: `dispatch` looks for a fixed topic first and leads to `meetTopic`
 - In the engine `aboutAName` runs before anything is sorted. What it settles stands in three maps in memory: `meant` (this message is about the public one), `meantIn` (the same for a line of the talk), `tiesTwoTogether` (lines nobody is shown again). `sceneFor` hands `publicName` to whoever words an answer. `queryThatMayGo` is asked in `answerLookup`, where every route to a search ends.
 - In `claude/outgoing.ts` `openedIn` puts a sign in the place of an opened word before the names are taken out, and `Opened.write` puts the name back as the last step.
 - `interaction/her-view.ts` says whether a message only asks what she thinks. `rules.ts` asks it before a wish about publishing counts.
-- `verify:public-names` drives it without a model (`words|opinion|talk|told|page`).
+- **A member's own name** (D-362): `interaction/own-name.ts` holds the forms and the sentences, `db/name-proposals.ts` what a message can do and, apart from it, what the operator does. The engine's `ownName` asks, `proposeName` writes the proposal, and `stillPublic` is asked wherever something was settled before.
+- **Prices** (D-363): the engine hands `isMember` to `CryptoPriceService.price`. `resolve` then reads `listLargest` and never `resolveSymbol`. `withheld` is an outcome of its own.
+- `verify:public-names` drives it without a model (`words|opinion|talk|own|prices|told|page`).
 
 ## New terms, and one word to stay published (CCB-S6-071, D-347)
 

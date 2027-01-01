@@ -2365,9 +2365,9 @@ has the same problem in the other direction (it suggests video channels).
 
 ### After CCB-S6-074 (a name that is public)
 
-- **A member releases their own name** by their own message, recorded like a consent and taken back with one word. Proposed in the report and not built; the operator decides.
+- **DONE:** a member proposes their own name and takes it back (D-362); price questions send no name of a member (D-363).
+- **A member with the same name in two groups** has to take it back in the group where they released it: the chat gives them another id in each.
 - **The captions of her songs** in the talk she is shown hold the name of an artist, and where a member has the same name it is hidden there like every other. Nothing says that the two are one, and nothing keeps a model from guessing it.
-- **Price questions** still send the word that was typed to the price services. A member's name can be such a word.
 
 ### After CCB-S6-068 (limits and help)
 
