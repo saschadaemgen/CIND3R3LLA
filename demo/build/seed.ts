@@ -44,6 +44,7 @@ import { MUSIC_ID } from '../../src/plugins/music/plugin.js';
 import { levelMeter, shapeLevels } from '../../src/plugins/music/levels.js';
 import { assignPlaylist, createPlaylist, insertTrack, recordPlay, setAssignmentCadence, setPlaylistTracks } from '../../src/plugins/music/store.js';
 import { PluginService } from '../../src/plugins/service.js';
+import { addPublicName } from '../../src/db/public-names.js';
 import { WEB_SEARCH_ID } from '../../src/plugins/web-search/plugin.js';
 import '../../src/plugins/crypto-prices/plugin.js';
 import { claimGreeting } from '../../src/plugins/welcome/store.js';
@@ -338,6 +339,10 @@ export async function seed(folder: string): Promise<Seeded> {
   await db.query(`UPDATE cinderella_bot_group_memberships SET at = now() - ((40 - id * 4) * interval '1 day')`);
   for (const [i, w] of (['luca', 'kaya', 'jonas', 'ines'] as const).entries()) await claimGreeting(db, { memberId: W.memberId(w), botProfileId: first, groupId: W.GROUPS.cafe, groupName: W.GROUP_NAMES[4] as string, memberName: W.MEMBERS[w], isReturning: i === 2, route: i === 3 ? 'suppressed' : 'group', reason: i === 3 ? 'predates-bot' : null });
   await db.query(`UPDATE cinderella_welcome_greetings SET greeted_at = now() - (id * interval '2 days')`);
+
+  /* ── a public name ── */
+  const publicName = await addPublicName(db, { name: 'Selma Quist', meaning: 'the musician', about: 'Plays the harbour festival every August.' }, ACTOR);
+  await db.query('UPDATE cinderella_public_names SET created_at = $2, checked_at = now() WHERE id = $1', [publicName, ago(6)]);
 
   /* ── knowledge ── */
   const knowledge = new KnowledgeService({

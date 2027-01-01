@@ -290,6 +290,8 @@ export interface GroupHistoryRow {
   text: string;
   /** Said to her, or said by her in answer to somebody (CCB-S6-066). */
   withHer: boolean;
+  /** The number the chat gave it. */
+  itemId: number;
 }
 
 /**
@@ -362,9 +364,10 @@ export async function listGroupHistory(
     sent_at: string;
     body: string | null;
     with_her: boolean;
+    item_id: string | number;
   }>(
     `SELECT * FROM (
-       SELECT m.id, m.sender_member_id, m.sender_display_name, m.is_bot, m.sent_at,
+       SELECT m.id, m.group_msg_id AS item_id, m.sender_member_id, m.sender_display_name, m.is_bot, m.sent_at,
               -- Said to her: she answered it. Said by her to somebody: it is such an answer.
               CASE WHEN m.is_bot THEN m.reply_to_id IS NOT NULL
                    ELSE EXISTS (SELECT 1 FROM messages a WHERE a.reply_to_id = m.id AND a.is_bot) END AS with_her,
@@ -410,5 +413,6 @@ export async function listGroupHistory(
       sentAt: new Date(row.sent_at).toISOString(),
       text: (row.body ?? '').trim(),
       withHer: row.with_her,
+      itemId: Number(row.item_id),
     }));
 }

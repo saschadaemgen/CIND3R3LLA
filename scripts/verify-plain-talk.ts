@@ -331,7 +331,7 @@ async function main(): Promise<void> {
     const here = room();
     await here.say('Good evening everybody.', { who: 'member-b', name: 'Barnaby' });
     a = await here.say('Cinderella, who is Barnaby?');
-    check('CONTROL: of somebody who has written here that is not said', a.asked.length === 1 && !told(a.asked[0]).includes('nobody with that name has written'));
+    check('CONTROL: of somebody who has written here that is not said, and no model is asked (CCB-S6-074)', a.asked.length === 0 && a.searched.length === 0 && /names (?:stay on|leave) this server/.test(a.said) && !a.said.includes('nobody with that name'), a.said);
     check('CONTROL: a whole name, a thing and somebody gone are looked up', somebodyAskedAbout('who is Ada Lovelace?') === null && somebodyAskedAbout('what do you know about Tor?') === null && somebodyAskedAbout('who was Einstein?') === null);
 
     console.log('\n   Between two places');

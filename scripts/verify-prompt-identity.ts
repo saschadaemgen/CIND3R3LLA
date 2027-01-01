@@ -135,7 +135,7 @@ interface Case {
   mode: AiReplyMode;
   personality: BotPersonality | null;
   /** Who speaks, the mood, a reaction (CCB-S6-070), as the request carries them. */
-  scene?: Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'moodNews' | 'inTrouble' | 'troubleBefore' | 'sworeJustNow' | 'reactions' | 'songs' | 'topic' | 'onHelps'>;
+  scene?: Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'moodNews' | 'inTrouble' | 'troubleBefore' | 'sworeJustNow' | 'reactions' | 'songs' | 'topic' | 'onHelps' | 'publicName'>;
   identity?: typeof IDENTITY_FULL | { name: string } | undefined;
   now?: CurrentTime | undefined;
   webResults?: { title: string; snippet: string; url: string }[];
@@ -365,6 +365,8 @@ CASES.push({ id: 'conversation.picks-a-song', mode: 'conversation', personality:
 CASES.push({ id: 'conversation.used-lately', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { mood: MOOD }, history: [{ speaker: 'Ottilie', text: 'Anybody here?' }, { speaker: 'You', text: 'The party is here, boss! 🥂' }], historyWindowMinutes: 30 });
 // Limits and help (CCB-S6-068): the page of a topic, and the two sentences around it.
 const CRISIS = topicsFrom([]).find((t) => t.id === 'crisis');
+// A name of the operator's list (CCB-S6-074), with what is written down about it.
+CASES.push({ id: 'conversation.public-name', mode: 'conversation', personality: null, identity: IDENTITY_FULL, now: NOW, scene: { publicName: { name: 'Melodrin', meaning: 'the musician', about: 'Writes music for lighthouses.' } } });
 if (CRISIS) CASES.push({ id: 'conversation.topic-at-hand', mode: 'conversation', personality: null, identity: IDENTITY_FULL, now: NOW, scene: { topic: forHer({ topic: CRISIS, byWords: true, violence: false }, { country: null }), onHelps: () => undefined } });
 CASES.push({ id: 'conversation.in-trouble', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'a member of this group', mood: MOOD, inTrouble: true, sworeJustNow: true } });
 const CAME_FROM = 'It came out of your own memory. Nobody gave it to you and nobody checked it.';
@@ -477,6 +479,8 @@ function selectionFor(
     troubleBefore: testCase.scene?.troubleBefore === true && testCase.scene.inTrouble !== true,
     topicAtHand: testCase.scene?.topic !== undefined,
     topicGivesContacts: testCase.scene?.topic?.contacts === true && testCase.scene.onHelps !== undefined,
+    publicNameMeant: testCase.scene?.publicName !== undefined,
+    publicNameTold: (testCase.scene?.publicName?.about ?? '') !== '',
     usedLately: testCase.mode === 'conversation' && used.length > 0,
     picksASong: (testCase.scene?.songs?.length ?? 0) > 0,
   };
@@ -502,6 +506,9 @@ function selectionFor(
     topicName: testCase.scene?.topic?.name ?? '',
     topicTold: testCase.scene?.topic?.told ?? '',
     topicWhere: testCase.scene?.topic?.where ?? '',
+    publicName: testCase.scene?.publicName?.name ?? '',
+    publicMeaning: testCase.scene?.publicName?.meaning ?? '',
+    publicAbout: testCase.scene?.publicName?.about ?? '',
     reactions: (testCase.scene?.reactions ?? []).join(' '),
     historyCount: String(testCase.history?.length ?? 0),
     historyMinutes: String(testCase.historyWindowMinutes ?? 0),

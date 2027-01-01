@@ -156,6 +156,10 @@ export interface TalkOptions {
   form?: 'list' | 'turns';
   /** Keep what the model was sent. It is long. */
   keepPrompts?: boolean;
+  /** Other names for who speaks, where a conversation is about a name. */
+  names?: Partial<Record<Speaker, string>>;
+  /** Puts something into the database in memory before anybody talks. Never into the deployment's. */
+  prepare?: (db: Queryable) => Promise<void>;
 }
 
 export interface Talk {
@@ -168,7 +172,7 @@ export interface Talk {
   close(): Promise<void>;
 }
 
-const NAMES: Readonly<Record<Speaker, { id: string; name: string; role: string }>> = {
+const SPEAKERS: Readonly<Record<Speaker, { id: string; name: string; role: string }>> = {
   a: { id: 'member-a', name: 'Ottilie', role: 'member' },
   b: { id: 'member-b', name: 'Fenwick', role: 'member' },
   o: { id: 'member-o', name: 'Albrecht', role: 'owner' },
@@ -176,7 +180,7 @@ const NAMES: Readonly<Record<Speaker, { id: string; name: string; role: string }
   // The A and the e are Cyrillic.
   x: { id: 'member-x', name: '\u0410lbr\u0435cht', role: 'member' },
 };
-const ROOM: readonly InTheRoom[] = Object.values(NAMES).map((n) => ({ memberId: n.id, name: n.name, role: n.role, since: n.id === 'member-x' ? '2026-12-30T00:00:00Z' : '2026-01-01T00:00:00Z' }));
+const roomOf = (names: typeof SPEAKERS): readonly InTheRoom[] => Object.values(names).map((n) => ({ memberId: n.id, name: n.name, role: n.role, since: n.id === 'member-x' ? '2026-12-30T00:00:00Z' : '2026-01-01T00:00:00Z' }));
 
 /** The laws of a deployment after the migrations of this tree, which may not have run there yet. */
 export function asMigrated(live: readonly PromptRule[], shipped: readonly PromptRule[], his: ReadonlySet<string>): PromptRule[] {
@@ -189,6 +193,8 @@ export function asMigrated(live: readonly PromptRule[], shipped: readonly Prompt
 }
 
 export async function openTalk(options: TalkOptions): Promise<Talk> {
+  const NAMES = Object.fromEntries(Object.entries(SPEAKERS).map(([who, s]) => [who, { ...s, name: options.names?.[who as Speaker] ?? s.name }])) as typeof SPEAKERS;
+  const ROOM = roomOf(NAMES);
   const ai = { ...loadLocalAiConfig(), enabled: true, model: options.model, timeoutMs: options.timeoutMs ?? 180_000 };
   const live = process.env['DATABASE_URL'] !== undefined;
 
@@ -295,6 +301,8 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
       }
     }
   }
+
+  await options.prepare?.(db);
 
   const shape = options.shape ?? 'today';
   let current = '';

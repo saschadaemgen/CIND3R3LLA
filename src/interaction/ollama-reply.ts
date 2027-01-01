@@ -28,6 +28,7 @@ import {
   type PromptRuleSet,
 } from './prompt-rules.js';
 import { collapseRepeats, endWhole } from './plain-answers.js';
+import { withoutMeaningBehind, withoutWhereabouts } from './public-names.js';
 import { pulse } from '../live/pulse.js';
 import { modelQueue } from './model-queue.js';
 import { askModel } from './model-health.js';
@@ -304,7 +305,14 @@ export interface AiReplyRequest {
    * UNTRUSTED like the history, and fenced the same way in the user message, whoever wrote it:
    * her own words may quote a member's. The caller has taken the marker out of both fields.
    */
-  repliedTo?: { speaker: string; text: string; answered?: string | undefined; withHer?: boolean | undefined; at?: number | undefined } | undefined;
+  repliedTo?: { speaker: string; text: string; answered?: string | undefined; withHer?: boolean | undefined; at?: number | undefined; means?: NameMeant | undefined } | undefined;
+  /**
+   * A name of the operator's list, and that the public one is meant by it in this message (CCB-S6-074).
+   * `about` is what the operator and her own music library say. Nothing a member wrote is in it.
+   */
+  publicName?: (NameMeant & { about: string }) | undefined;
+  /** Called when what she wrote was where somebody lives, their real name or their family, and nothing else. */
+  onOnlyWhereabouts?: (() => void) | undefined;
   /**
    * What the program worked out for this question, as sentences of the APPLICATION's own
    * (CCB-S6-041). Nothing of the member's text is in here but the figures of a sum.
@@ -442,6 +450,12 @@ export interface AiReplyRequest {
    * the opposite lie.
    */
   capabilities?: readonly Intent[];
+}
+
+/** A name and the one meaning it has here (CCB-S6-074). */
+export interface NameMeant {
+  name: string;
+  meaning: string;
 }
 
 /** One topic of "Limits and help", as it goes to whoever words the answer. */
@@ -818,6 +832,8 @@ export function lawsFor(request: AiReplyRequest, outputMaxChars: number): { rule
     troubleBefore: request.troubleBefore === true && request.inTrouble !== true,
     topicAtHand: request.mode === 'conversation' && request.topic !== undefined,
     topicGivesContacts: request.mode === 'conversation' && givesContacts(request),
+    publicNameMeant: request.mode === 'conversation' && request.publicName !== undefined,
+    publicNameTold: request.mode === 'conversation' && (request.publicName?.about ?? '') !== '',
     usedLately: request.mode === 'conversation' && used.length > 0 && request.topic?.serious !== true,
     picksASong: (request.songs?.length ?? 0) > 0,
   };
@@ -855,6 +871,9 @@ export function lawsFor(request: AiReplyRequest, outputMaxChars: number): { rule
     topicName: request.topic?.name ?? '',
     topicTold: request.topic?.told ?? '',
     topicWhere: request.topic?.where ?? '',
+    publicName: request.publicName?.name ?? '',
+    publicMeaning: request.publicName?.meaning ?? '',
+    publicAbout: request.publicName?.about ?? '',
     reactions: (request.reactions ?? []).join(' '),
     // What she may honestly say she can see. The COUNT is what was actually supplied after
     // every limit bound, not the configured maximum, because telling her she can see twenty
@@ -1769,6 +1788,14 @@ export async function generateReply(writer: ReplyWriter, given: AiReplyRequest):
       if (plain.only) throw new Error('Ollama reply was only an offer of help.');
       // Her glass at the end of every answer, and "boss" in every second one (CCB-S6-073, D-352).
       reply = withoutTics(plain.text, hersIn(request), own);
+    }
+    // Where somebody lives, their real name, their family: not about the famous either (CCB-S6-074).
+    if (request.publicName !== undefined) {
+      reply = withoutWhereabouts(withoutMeaningBehind(reply, request.publicName));
+      if (reply === '') {
+        request.onOnlyWhereabouts?.();
+        throw new Error('Ollama reply was only about where somebody is or who they are in private.');
+      }
     }
     if (!reply || reply.length > maxChars) {
       throw new Error('Ollama returned an invalid personalized reply length.');

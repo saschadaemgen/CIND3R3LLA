@@ -34,6 +34,10 @@ export interface HistoryEntry {
   text: string;
   /** Said to her, or said by her in answer to somebody. Only that may leave this machine (CCB-S6-066). */
   withHer?: boolean;
+  /** Which message it is. Read by the program and shown to nobody. */
+  itemId?: number;
+  /** The public meaning a name had in it, when that was settled (CCB-S6-074). */
+  means?: { name: string; meaning: string };
 }
 
 /** One remembered line on its way to a model. The last two are read by the program and shown to nobody. */
@@ -42,6 +46,7 @@ export interface PromptHistoryLine {
   text: string;
   withHer?: boolean;
   at?: number;
+  means?: { name: string; meaning: string };
 }
 
 /** What an operator controls, and what the transport enforces. */
@@ -170,6 +175,7 @@ export function toPromptHistory(
     text: clean(entry.text),
     withHer: entry.withHer === true,
     at: Date.parse(entry.sentAt),
+    ...(entry.means === undefined ? {} : { means: { name: entry.means.name, meaning: entry.means.meaning } }),
   }));
 }
 

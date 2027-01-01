@@ -210,17 +210,19 @@ async function main(): Promise<void> {
   await db.query(
     `INSERT INTO messages (group_id, group_msg_id, sender_member_id, sender_display_name, sent_at, type, text_body, raw_json) VALUES (1, 1, 'member-b', 'Bob', now(), 'text', 'hello', '{}')`,
   );
+  // Since CCB-S6-074 the program says it itself, in one plain sentence, and no model is asked.
+  const plainly = (said: string): boolean => /names (?:stay on|leave) this server/.test(said);
   r = await ask('Cinderella, who was Bob?', { says: 'Somebody who says hello.' });
-  check('a member of the room is not sent to a search engine', r.searched.length === 0 && r.memory === 1, JSON.stringify(r));
+  check('a member of the room is not sent to a search engine, and she says why', r.searched.length === 0 && r.memory === 0 && plainly(r.said), JSON.stringify(r));
   r = await ask('Cinderella, who is Bob?', { says: 'Somebody who says hello.', model: 'LOOKUP' });
-  check('  not even when the model calls it a web search', r.searched.length === 0 && r.memory === 1, JSON.stringify(r));
+  check('  not even when the model calls it a web search', r.searched.length === 0 && plainly(r.said), JSON.stringify(r));
   await db.query("UPDATE messages SET content_swept_at = now(), text_body = NULL, raw_json = '{}'::jsonb WHERE sender_member_id = 'member-b'");
   process.env['SESSION_SECRET'] ??= 'a-made-up-secret-for-this-check-only-0123456789';
   await markEmptiedNames(db);
   r = await ask('Cinderella, who was Bob?', { says: 'Somebody who says hello.' });
   check('  nor one whose name is only a fingerprint here (CCB-S6-072)', r.searched.length === 0, JSON.stringify(r));
   r = await ask('Cinderella, look up who Bob is', { says: 'x', model: 'LOOKUP' });
-  check('CONTROL: told outright to look somebody up, she does', r.searched.length === 1, JSON.stringify(r));
+  check('  nor when she is told outright to look them up (CCB-S6-074; until then she did)', r.searched.length === 0 && plainly(r.said), JSON.stringify(r));
   r = await ask('Cinderella, who was Alan Turing?', { says: STORY });
   check('CONTROL: somebody who is not here is', r.searched.length === 1);
   r = await ask('Cinderella, what was the Book of Eli?', { says: 'My laws, bound.' });

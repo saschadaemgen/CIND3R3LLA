@@ -100,6 +100,7 @@ import { ApprovalChat } from './consent/approval-chat.js';
 import { NOTIFY_SETTING, runNotices, writeToOperator, type NoticeChannel } from './consent/approval-notices.js';
 import { isClaudeModel } from './interaction/claude/catalog.js';
 import { outsideModelFor } from './interaction/claude/groups.js';
+import { PublicNameKeeper, publicNameKeeper, setPublicNameKeeper } from './members/public-names.js';
 import { setTermsAnnouncer, TermsAnnouncer, termsAnnouncer } from './consent/terms-announce.js';
 import { sdkTermsPort } from './bot/terms-port.js';
 import { ClaudeThinker, setClaude } from './interaction/claude/service.js';
@@ -112,7 +113,7 @@ import { makePersistenceHooks } from './capture/persist.js';
 import { withBotCapture, type BotReplyMeta } from './capture/bot-message.js';
 import { checkPublishedMedia } from './media/pipeline.js';
 import { hintAboutPicture, pictureHintText } from './consent/picture-hint.js';
-import { hintAboutReactions, reactionHintText, type PrivateSend } from './consent/reaction-hint.js';
+import { hintAboutReactions, reactionHintText, sendPrivately, type PrivateSend } from './consent/reaction-hint.js';
 import { attemptPrivate } from './bot/welcome-port.js';
 import { describeMediaEncryption } from './media/at-rest.js';
 import { sampleEncryptedOriginal } from './media/at-rest-check.js';
@@ -1079,6 +1080,31 @@ async function startCaptureWorker(
       }),
     );
 
+    // Who carries a name of the list "Public names", and that they are told before it holds (CCB-S6-074).
+    setPublicNameKeeper(
+      new PublicNameKeeper(getPool(), {
+        rooms: async () => {
+          if (host.runtime.state !== 'ready') throw new Error('The chat core is not ready yet.');
+          const rooms = [];
+          for (const bot of host.bots) {
+            for (const g of await host.runtime.listGroups(bot.simplexUserId)) {
+              if (!membershipIsCurrent(g.membership?.memberStatus)) continue;
+              const members = (await host.runtime.listMembers(bot.simplexUserId, g.groupId)).filter((m) => IS_HERE.has(String(m.memberStatus)));
+              rooms.push({
+                botProfileId: bot.config.botProfileId, groupId: g.groupId, groupName: g.groupProfile.displayName || g.localDisplayName,
+                members: members.map((m) => ({ memberId: m.memberId, groupMemberId: m.groupMemberId, contactId: m.memberContactId, name: m.memberProfile.displayName || m.localDisplayName })),
+              });
+            }
+          }
+          return rooms;
+        },
+        tell: ({ botProfileId, groupId, member, text }) =>
+          sendPrivately({ groupId, groupMemberId: member.groupMemberId, contactId: member.contactId, text }, async (route, to) =>
+            (await attemptPrivate(botProfileId, route, { ...to, memberContactId: to.contactId })).ok),
+        lang: (id) => interaction.get(id).defaultLanguage,
+      }),
+    );
+
     // The bridge's transport and its queue-job deps (CCB-S5-032), beside the
     // recital port and for the same reasons: group-id based, owner-resolved.
     // The job deps carry NO media store - the tick and propagation never fetch
@@ -1562,6 +1588,7 @@ function startApprovalNotices(interaction: InteractionService): void {
         legalPages: () => interaction.get().legalPages,
       });
       await termsAnnouncer()?.run();
+      await publicNameKeeper()?.run();
     } catch (err) {
       status.error(
         `Publication notices failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -1926,6 +1953,7 @@ async function runApp(cfg: Config, localAi: LocalAiConfig): Promise<void> {
         setCoreDeletePort(null);
         setCoreTidyPort(null);
         setTermsAnnouncer(null);
+        setPublicNameKeeper(null);
         setEnforcementHandle(null);
         setRuntimeAdminHandle(null);
         // Same reasoning as the delete port: the bridge must not go on

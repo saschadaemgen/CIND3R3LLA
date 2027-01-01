@@ -149,6 +149,7 @@ export const GROUPS: PanelGroup[] = [
     pages: [
       p('abilities', '', 'All abilities', 'Every ability with its switch, per bot.'),
       p('abilities', 'web-search', 'Web Search', 'Looks a question up on the web and names the sources.'),
+      p('abilities', 'public-names', 'Public names', 'Artists, authors, companies and others the world knows, where a member has the same name.'),
       p(
         'abilities',
         'crypto-prices',

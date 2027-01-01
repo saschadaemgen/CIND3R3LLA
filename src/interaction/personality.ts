@@ -955,6 +955,8 @@ export function dialledPromptInputs(
     troubleBefore: false,
     topicAtHand: false,
     topicGivesContacts: false,
+    publicNameMeant: false,
+    publicNameTold: false,
     usedLately: false,
     picksASong: false,
     arrivedLate: false,

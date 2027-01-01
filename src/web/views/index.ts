@@ -12,6 +12,7 @@ import { registerAi } from './ai.js';
 import { registerAiOnboarding } from './ai-onboarding.js';
 import { registerAiPersonality } from './ai-personality.js';
 import { registerLimits } from './limits.js';
+import { registerPublicNames } from './public-names.js';
 import { registerMoods } from './moods.js';
 import { registerModeration } from './moderation.js';
 import { registerBookOfEli } from './book-of-eli.js';
@@ -51,6 +52,7 @@ export function registerAdminViews(app: FastifyInstance, ctx: ViewContext): void
   registerAiPersonality(app, ctx);
   registerMoods(app, ctx);
   registerLimits(app, ctx);
+  registerPublicNames(app, ctx);
   registerModeration(app, ctx);
   registerBookOfEli(app, ctx);
   registerRecital(app, ctx);

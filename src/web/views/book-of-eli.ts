@@ -271,6 +271,8 @@ const WHEN: Partial<Record<PromptRuleCondition, string>> = {
   'trouble-before': 'The one who writes was not well a short while ago',
   'topic-at-hand': 'The message is about a topic of the page Limits and help',
   'topic-gives-contacts': 'A help contact may stand under this answer',
+  'public-name-meant': 'A name of the page Public names is meant in this message',
+  'public-name-told': 'Something is written down about that public name',
   'used-lately': 'Something in her last answers is used up',
   'picks-a-song': 'The choice of a song was left to her',
 };

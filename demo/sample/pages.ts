@@ -26,6 +26,7 @@ export const PAGES: Record<string, string[]> = {
   '/conversation/ignored': ['My cat is called Cinderella too.'],
   '/abilities': ['Web Search', 'Music'],
   '/abilities/web-search': ['CIND3R3LLA'],
+  '/abilities/public-names': ['Selma Quist', 'never the name of a private person'],
   '/abilities/crypto-prices': ['Harbour Coin'],
   '/abilities/music': ['Paper Boats', 'The Quiet Lanterns'],
   '/abilities/music/playlists': ['Evening at the café'],

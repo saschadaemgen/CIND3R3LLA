@@ -213,6 +213,12 @@ import { behindAName, wearsNameOf, whoSpeaks, wornNameWords, type InTheRoom } fr
 import { recordSelfClaim } from './self-claim-log.js';
 import { claudeNotice, dataNote, isClaudeLine, stillHere } from './claude/words.js';
 import { whileAnswering, type OutsideModel, type SaidToHer } from './claude/said-to-her.js';
+import { allNameMarks, namesIn } from '../members/name-marks.js';
+import { publicNamesNow } from '../members/public-names.js';
+import {
+  MAYBE_A_MEMBER, MEMBER_NAME, NOT_FROM_HERE, WHEREABOUTS, addressTells, askWhich, asksForTheList, asksIfTheSame, asksToLook, asksWhereabouts, asksWho, canBePublic, carries, isNameLine, isOnlyTheName, linesOf,
+  looksForTheSame, memberIn, namesTheMeaning, onHerShelf, onlyThatOne, placesOf, replaceName, shelfFact, shelfLine, speaksOfHere, speaksOfThem, whoIsMeant, withMeaning, withoutWhereabouts, type PublicName,
+} from './public-names.js';
 import { wholeMarksOf } from '../members/name-marks.js';
 import { neverSpokenOf, openingOf, toPromptHistory, trimHistory, type HistoryEntry } from './history.js';
 import { markersFromTemplates, stripProtectedLines } from './protected-text.js';
@@ -1084,7 +1090,21 @@ const ROOM_FOR_MS = 60_000;
 const HOW_TO_USE = /(?<!\p{L})(?:help(?! me)|hilfe|commands?|befehle?|(?:how|wie) .{0,20}(?:use|benutz\p{L}*|bedien\p{L}*)|how does (?:this|it) work|wie funktioniert (?:das|es)|instructions?|anleitung)(?!\p{L})/iu;
 
 /** What goes along with one message about who wrote it and how things stand (CCB-S6-070). */
-type Scene = Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'inTrouble' | 'troubleBefore' | 'moodNews' | 'topic'>;
+type Scene = Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'inTrouble' | 'troubleBefore' | 'moodNews' | 'topic' | 'publicName' | 'onOnlyWhereabouts'>;
+
+/** A name this member asked about a moment ago (CCB-S6-074). In memory and nowhere else. */
+interface NameTalk {
+  kind: 'public' | 'member' | 'shelf';
+  name: string;
+  /** The question as it was asked, for "check the internet" after it. */
+  asked: string;
+  until: number;
+  /** How often they were told that it is somebody's name here. */
+  told: number;
+}
+const NAME_TALK_MS = 15 * 60_000;
+/** Names of members are read again after this long. */
+const NAMES_FOR_MS = 60_000;
 
 /** A topic that came up with one member, for as long as it is at hand (CCB-S6-068). In memory and nowhere else. */
 interface OpenTopic {
@@ -1560,6 +1580,8 @@ export class InteractionEngine {
         return this.coinAnswer(text, s) !== null;
       case 'offer':
         return takesTheOffer(text, (t) => this.matchesList(t, s.affirmations));
+      case 'meaning':
+        return this.matchesList(text, s.affirmations) || this.matchesList(text, s.declines) || this.namesThatOne(text, asked.entry);
       case 'music': {
         const { list } = asked;
         if (list.kind === 'genre' || list.kind === 'titleSong') {
@@ -1885,6 +1907,11 @@ export class InteractionEngine {
           return this.sayItIsOver(msg, s, lang, false);
         }
         return this.lookUpFor(msg, s, lang, asked);
+      case 'meaning':
+        question.ended = 'answered';
+        if (this.deletedItems.has(`${String(msg.groupId)}:${String(asked.askedItemId)}`)) return this.sayItIsOver(msg, s, lang, false);
+        if (this.matchesList(text, s.declines)) return this.sayItIsAMember(msg, s, lang, asked.entry.name, asked.asked);
+        return this.talkOfThePublicOne(msg, s, lang, asked, now);
       case 'music': {
         // One more yes would put on one more song.
         if (asked.list.kind === 'genre' || asked.list.kind === 'titleSong') question.ended = 'answered';
@@ -2040,6 +2067,12 @@ export class InteractionEngine {
 
   private remember(msg: CapturedMessage, sent: SentRef | null, text: string, lang: string, topic: Topic | null, asks: Asked | Question | null): void {
     const now = this.now();
+    if (sent?.itemId != null) {
+      const at = `${String(msg.groupId)}:${String(sent.itemId)}`;
+      const means = this.meant.get(this.keyOf(msg));
+      if (means !== undefined) this.meantIn.set(at, means);
+      if (this.tiesTwoTogether.has(this.keyOf(msg))) this.tiesTwoTogether.add(at);
+    }
     this.her.note({
       groupId: msg.groupId,
       memberId: msg.senderMemberId,
@@ -2149,6 +2182,24 @@ export class InteractionEngine {
     if (desk !== null) {
       const wished = moodAsked(instruction, desk.moods);
       if (wished !== null) return this.changeMood(msg, s, lang, desk, wished);
+    }
+
+    // ── A NAME THAT IS SOMEBODY'S HERE, AND MAYBE SOMEBODY PUBLIC TOO (CCB-S6-074) ──
+    //
+    // Before anything is sorted: which of the two is meant is read from the words, and never decided by
+    // a model. Over a word about publishing it has nothing to say, except that "the list of public names"
+    // is no wish to publish anybody. Nothing said in a chat changes that list, and about one's own name
+    // ("take my name off") the question of consent comes first.
+    if (forced === undefined && explicit && !msg.forwarded && asksForTheList(instruction) && !/(?<!\p{L})(?:my|mein\p{L}*)(?!\p{L})/iu.test(instruction)) {
+      await this.replyWithText(msg, s, lang, this.notTheLast(msg.groupId, 'not-from-here', linesOf(NOT_FROM_HERE, lang)), 'conversation');
+      return true;
+    }
+    if (
+      forced === undefined && !msg.forwarded && !mentionsConsent(instruction) && !(open !== null && isSerious(open.at.topic)) &&
+      (explicit || msg.quotedFromBot || this.state.inFollowUp(msg.groupId, msg.senderMemberId, now)) &&
+      (await this.aboutAName(msg, s, lang, instruction, now))
+    ) {
+      return true;
     }
 
     let result = forced !== undefined
@@ -3163,6 +3214,7 @@ export class InteractionEngine {
         : { whoSpeaks: whoSpeaks({ role, newToday: Number.isFinite(joined) && joined >= today, ...(this.deps.outside?.() ? { name: msg.senderDisplayName } : {}) }) }),
       ...(worn === null ? {} : { wornName: wornNameWords(worn) }),
       ...this.topicForScene(msg),
+      ...(await this.publicNameForScene(msg)),
       ...(mood === null ? {} : { mood: { ...(mood.mood !== null ? { voice: moodVoice(mood.mood) } : { wish: mood.wish ?? '' }), why: moodWhy(mood) } }),
       ...(!trouble ? {} : this.troubleSaid.has(this.keyOf(msg)) ? { inTrouble: true } : { troubleBefore: true }),
     };
@@ -3289,7 +3341,7 @@ export class InteractionEngine {
             ownWords: own,
             deterministicDraft: '',
             rules: this.deps.rules?.() ?? [],
-            blockedLiterals: [msg.senderDisplayName],
+            blockedLiterals: this.notToName(msg),
             personality: this.deps.personality?.() ?? null,
             identity: this.facts(s),
             history: toPromptHistory(await this.withRoles(msg.groupId, thread), HISTORY_FENCE),
@@ -3762,12 +3814,19 @@ export class InteractionEngine {
           text: withoutReadAlong(withoutHowLines(stripProtectedLines(row.text, markers).text)),
         }))
         .filter((row) => row.text !== '')
+        // What was said about a name that is somebody's here, and what her library says to it, would tie
+        // the two together in the eyes of whoever reads it with the names taken out (CCB-S6-074).
+        .filter((row) => !this.tiesTwoTogether.has(`${String(msg.groupId)}:${String(row.itemId)}`))
+        .map((row) => {
+          const means = this.meantIn.get(`${String(msg.groupId)}:${String(row.itemId)}`);
+          return means === undefined ? row : { ...row, means };
+        })
         // A bare refusal of hers teaches her to refuse the next thing too (CCB-S6-041, D-307):
         // "Nope. Not happening." stood in the thread twice, and came back three times to
         // questions that had nothing to do with it. What was asked stays in.
         // The lines for a slow search are the application's too (D-180).
         .filter((row) => !(row.fromBot && Object.keys(s.persona).some((l) => this.holdingLines(s, l).includes(row.text.trim()))))
-        .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text) || isLimitsLine(row.text) || isPrivacyAnswer(row.text) || isClaudeLine(row.text) || asksForTheWord(row.text))));
+        .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text) || isNameLine(row.text) || isLimitsLine(row.text) || isPrivacyAnswer(row.text) || isClaudeLine(row.text) || asksForTheWord(row.text))));
       return trimHistory(rows, limits, now);
     } catch (error) {
       log.warn(
@@ -4216,7 +4275,7 @@ export class InteractionEngine {
             mode: 'searching',
             rules: this.deps.rules?.() ?? [],
             requiredLiterals: [],
-            blockedLiterals: [msg.senderDisplayName],
+            blockedLiterals: this.notToName(msg),
             personality: this.deps.personality?.() ?? null,
             identity: this.facts(s),
             now: { at: new Date(this.now()), timeZone: this.timeZone },
@@ -4318,9 +4377,20 @@ export class InteractionEngine {
 
     // The query is the member's own words with the trigger phrase removed where the
     // resolver supplied one. It is passed to the provider and to nothing else.
-    const query = (slots.query ?? instruction).trim();
-    if (!query) {
+    const wanted = (slots.query ?? instruction).trim();
+    if (!wanted) {
       await this.reply(msg, s, lang, 'notUnderstood', {});
+      return true;
+    }
+    // ── NO NAME OF A MEMBER GOES TO A SEARCH (CCB-S6-074, D-359) ─────────────
+    //
+    // Here and not where the routes begin, because there are nine of them: an offer that was taken, a
+    // doubt, "look up ...", a name a resolver put into the slot. Whatever asks for a search comes by.
+    const entry = this.meant.get(this.keyOf(msg));
+    const query = await this.queryThatMayGo(msg, wanted);
+    if (query === null) return this.sayItIsAMember(msg, s, lang, '', msg.text);
+    if (query === '') {
+      await this.reply(msg, s, lang, 'searchUnavailable', {});
       return true;
     }
 
@@ -4401,7 +4471,7 @@ export class InteractionEngine {
     // one of the operator's lines, which costs nothing and is there when it is needed.
 
     // The name in the question, so a page that carries it is known for one (CCB-S6-041, D-306).
-    const name = nameToFind(query);
+    const name = entry === undefined ? nameToFind(query) : { all: normTokens(entry.name), messenger: false, corrected: query };
     const corrected = name?.corrected ?? query;
     const news = newsAsked(query, (this.tongues.get(this.keyOf(msg))?.code || lang).startsWith('de'));
     const searching = search.search(query, {
@@ -4442,6 +4512,10 @@ export class InteractionEngine {
       // it. `searchEmpty` is the line for a search that RAN and found nothing, which is a
       // different fact from one that could not run at all, and she says the right one.
       log.debug(`Lookup: search failed (${outcome.failure}: ${outcome.detail}).`);
+      // The web knows nobody of that name, and the operator or her own shelf does.
+      if (entry !== undefined && ((await this.publicNameForScene(msg)).publicName?.about ?? '') !== '') {
+        return this.converse(msg, s, lang, null, { instruction, explicit: true, strong: true, now: this.now(), result: { intent: 'UNKNOWN', confidence: 0, slots: {}, lang: lang === 'de' ? 'de' : 'en' } });
+      }
       // WHICH LINE, and it is decided by what actually happened rather than by whether
       // she had already spoken. The first version keyed on `announced`, so a search that
       // was rate-limited AFTER the announcement said "looked, and came back with nothing".
@@ -4491,7 +4565,15 @@ export class InteractionEngine {
     // half of the fix: the old code held `outcome.results` in scope right through to the
     // send and built the source line out of the fact that a search had happened, so a
     // refusal shipped the domains.
-    const answer = await this.wordLookupAnswer(msg, s, lang, personalize, outcome.results);
+    // Where somebody lives or what they are really called is not handed to her either.
+    const results = entry === undefined
+      ? outcome.results
+      : outcome.results.map((r) => ({ ...r, title: withoutWhereabouts(r.title), snippet: withoutWhereabouts(r.snippet) })).filter((r) => r.snippet !== '' && !addressTells(r.url));
+    const answer = await this.wordLookupAnswer(msg, s, lang, personalize, results);
+    if (!answer && this.onlyWhereabouts.delete(this.keyOf(msg))) {
+      await this.sayWhereabouts(msg, s, lang);
+      return true;
+    }
 
     // THE SAME CORRECTION, ONE LANE OVER (CCB-S5-031). Every way the search itself can fail
     // returned above, with its own line: no results, nothing above the floor, nothing
@@ -4529,7 +4611,7 @@ export class InteractionEngine {
     // D-145 reasoning permits: it can only ever REDUCE the answer's claimed authority.
     const snippetValue = snippetValueAsserted(
       answer.text,
-      outcome.results.map((r) => `${r.title}\n${r.snippet}`),
+      results.map((r) => `${r.title}\n${r.snippet}`),
     );
     const foot = [snippetValue ? this.persona(s, lang, 'snippetNote') : '', attribution];
 
@@ -4613,7 +4695,7 @@ export class InteractionEngine {
             // that loses one is rejected here and the deterministic answer goes out
             // instead, which is the right direction to fail in.
             requiredLiterals: overviewLiterals(disclosure.ruleOverview),
-            blockedLiterals: [msg.senderDisplayName],
+            blockedLiterals: this.notToName(msg),
             personality: this.deps.personality?.() ?? null,
             identity: this.facts(s),
             now: { at: new Date(this.now()), timeZone: this.timeZone },
@@ -4908,7 +4990,7 @@ export class InteractionEngine {
           mode: 'conversation',
           maxChars: SONG_LINE_CHARS,
           rules: this.deps.rules?.() ?? [],
-          blockedLiterals: [msg.senderDisplayName],
+          blockedLiterals: this.notToName(msg),
           personality: this.deps.personality?.() ?? null,
           identity: this.facts(s),
           now: { at: new Date(startedAt), timeZone: this.timeZone },
@@ -5742,6 +5824,255 @@ export class InteractionEngine {
     );
   }
 
+  /* ── A name that is public (CCB-S6-074, D-359 and D-360) ───────────── */
+
+  /** Messages in which the public one is meant, for everything that words an answer to them. */
+  private readonly meant = new Map<string, PublicName>();
+  /** The same for a line of the chat, hers and theirs, when it is read again later. */
+  private readonly meantIn = new Map<string, PublicName>();
+  /** Lines that speak of a name of somebody here. They are not shown again to whoever words her answers. */
+  private readonly tiesTwoTogether = new Set<string>();
+  /** Answers of which nothing was left but where somebody lives. */
+  private readonly onlyWhereabouts = new Set<string>();
+  private readonly nameTalks = new Map<string, NameTalk>();
+
+  /** The sender's name is not put into her mouth, except where it is the public name that is talked about. */
+  private notToName(msg: CapturedMessage): string[] {
+    const entry = this.meant.get(this.keyOf(msg));
+    return entry !== undefined && carries(msg.senderDisplayName, entry.name) ? [] : [msg.senderDisplayName];
+  }
+
+  private mean(msg: CapturedMessage, entry: PublicName): void {
+    for (const kept of [this.meant, this.meantIn]) {
+      if (kept.size > 2000) kept.clear();
+      kept.set(this.keyOf(msg), entry);
+    }
+  }
+  private keepApart(msg: CapturedMessage): void {
+    if (this.tiesTwoTogether.size > 2000) this.tiesTwoTogether.clear();
+    this.tiesTwoTogether.add(this.keyOf(msg));
+  }
+
+  private nameTalk(msg: CapturedMessage, now: number): NameTalk | null {
+    const talk = this.nameTalks.get(this.whoOf(msg));
+    return talk !== undefined && talk.until > now ? talk : null;
+  }
+  private noteNameTalk(msg: CapturedMessage, kind: NameTalk['kind'], name: string, asked: string): number {
+    if (this.nameTalks.size > 1000) this.nameTalks.clear();
+    const before = this.nameTalk(msg, this.now());
+    const told = kind !== 'member' ? 0 : (before?.kind === 'member' && fold(before.name) === fold(name) ? before.told : 0) + 1;
+    this.nameTalks.set(this.whoOf(msg), { kind, name, asked, until: this.now() + NAME_TALK_MS, told });
+    return told;
+  }
+
+  private knownNames: { at: number; names: readonly string[]; marks: ReadonlySet<string> } | null = null;
+  /**
+   * Every name of a member this text could hold: of whoever is here, whoever ever wrote, and whoever's
+   * messages were emptied. Null where that cannot be read, and then nothing is looked up.
+   */
+  private async membersNamedIn(msg: CapturedMessage, text: string): Promise<readonly string[] | null> {
+    try {
+      const now = this.now();
+      if (this.knownNames === null || now - this.knownNames.at > NAMES_FOR_MS) {
+        const { rows } = await this.deps.db.query<{ name: string }>(
+          `SELECT DISTINCT sender_display_name AS name FROM messages WHERE NOT is_bot AND sender_display_name <> ''
+           UNION SELECT DISTINCT display_name FROM message_mentions WHERE display_name <> ''`,
+        );
+        this.knownNames = { at: now, names: rows.map((r) => r.name), marks: await allNameMarks(this.deps.db) };
+      }
+      const s = this.deps.settings();
+      const hers = new Set([s.wakeWord, this.facts(s).name ?? '', this.facts(s).label ?? ''].map((n) => fold(n).trim()));
+      const whole = new Set([...this.knownNames.marks].filter((m) => !m.startsWith('p:')));
+      // A part of an emptied name counts only where a person is asked about.
+      const marked = namesIn([text], /(?<!\p{L})(?:who|wer|whose|wessen)(?!\p{L})/iu.test(text) ? this.knownNames.marks : whole);
+      return [
+        ...new Set([
+          msg.senderDisplayName,
+          ...(await this.roomOf(msg.groupId)).map((m) => m.name),
+          ...((await this.deps.outside?.()?.names(msg.groupId)) ?? []),
+          ...this.knownNames.names,
+          // How they wrote it is not known any more. As a name, so that "an architect" stays a word.
+          ...marked.map((n) => n.charAt(0).toUpperCase() + n.slice(1)),
+        ]),
+      ].filter((n) => n.trim() !== '' && !hers.has(fold(n).trim()));
+    } catch (error) {
+      log.warn(`Interaction: the names of the members could not be read, so nothing is looked up by name (${describeError(error)}).`);
+      return null;
+    }
+  }
+
+  /** What may go to a search. Null where somebody here is named in it, '' where nobody can say. */
+  private async queryThatMayGo(msg: CapturedMessage, query: string): Promise<string | null> {
+    const names = await this.membersNamedIn(msg, query);
+    if (names === null) return '';
+    const entry = this.meant.get(this.keyOf(msg));
+    const others = entry === undefined ? query : replaceName(query, entry.name, ' ');
+    if (memberIn(others, names) !== null) {
+      log.info('Interaction: a search would have named a member; nothing was looked up.');
+      return null;
+    }
+    if (entry !== undefined) return withMeaning(query, entry);
+    // On the list and carried by nobody: with its meaning all the same.
+    const listed = (await publicNamesNow(this.deps.db, this.now())).find((e) => placesOf(query, e.name).some((p) => !p.mention));
+    return listed === undefined ? query : withMeaning(query, listed);
+  }
+
+  /** What her own library says about a public name, and the line the operator wrote. */
+  private async publicNameForScene(msg: CapturedMessage): Promise<Pick<Scene, 'publicName' | 'onOnlyWhereabouts'>> {
+    const entry = this.meant.get(this.keyOf(msg));
+    if (entry === undefined) return {};
+    const shelf = await this.shelfOf(entry.name);
+    return {
+      publicName: { name: entry.name, meaning: entry.meaning, about: [entry.about, shelf === null ? '' : shelfFact(shelf)].filter((x) => x !== '').join(' ') },
+      onOnlyWhereabouts: () => { this.onlyWhereabouts.add(this.keyOf(msg)); },
+    };
+  }
+
+  private async shelfOf(text: string): Promise<{ artist: string; titles: string[] } | null> {
+    if (!this.deps.capabilities().includes('MUSIC')) return null;
+    try {
+      const library = await this.deps.music?.()?.library();
+      return library === undefined ? null : onHerShelf(text, library.tracks);
+    } catch (error) {
+      log.warn(`Interaction: her library could not be read for a name (${describeError(error)}).`);
+      return null;
+    }
+  }
+
+  private async sayWhereabouts(msg: CapturedMessage, s: InteractionSettings, lang: string): Promise<boolean> {
+    this.keepApart(msg);
+    await this.replyWithText(msg, s, lang, this.notTheLast(msg.groupId, 'whereabouts', linesOf(WHEREABOUTS, lang)), 'conversation');
+    return true;
+  }
+
+  /** Somebody here has that name. In one sentence, and the first time with what could be done about it. */
+  private async sayItIsAMember(msg: CapturedMessage, s: InteractionSettings, lang: string, name: string, asked: string): Promise<boolean> {
+    this.keepApart(msg);
+    this.meant.delete(this.keyOf(msg));
+    this.meantIn.delete(this.keyOf(msg));
+    const told = this.noteNameTalk(msg, 'member', name, asked);
+    // "In this group" is said only of somebody who is in it now. Of anybody else that is nobody's to know.
+    const here = name !== '' && (await this.roomOf(msg.groupId)).some((m) => carries(m.name, name));
+    const line = this.notTheLast(msg.groupId, 'member-name', linesOf(here ? MEMBER_NAME : MAYBE_A_MEMBER, lang));
+    // Not where it is on the list already, or is asked about as the person here.
+    const listed = name !== '' && (await publicNamesNow(this.deps.db, this.now())).some((e) => fold(e.name) === fold(name));
+    await this.replyWithText(msg, s, lang, told > 1 || listed ? line : `${line}\n${canBePublic(lang)}`, 'conversation');
+    return true;
+  }
+
+  /** "The artist", said to her question which one is meant. */
+  private namesThatOne(text: string, entry: PublicName): boolean {
+    return normTokens(text).length <= 6 && namesTheMeaning(text, entry) && !speaksOfHere(text);
+  }
+
+  /** The public one is meant, and she was asked who that is or to look. */
+  private async talkOfThePublicOne(
+    msg: CapturedMessage,
+    s: InteractionSettings,
+    lang: string,
+    about: { entry: PublicName; asked: string },
+    now: number,
+  ): Promise<boolean> {
+    const { entry, asked } = about;
+    this.mean(msg, entry);
+    this.noteNameTalk(msg, 'public', entry.name, asked);
+    const of = { ...msg, text: asked };
+    const looking = asksWho(asked, entry.name) || isOnlyTheName(asked, entry.name) || asksToLook(asked);
+    if (looking && this.mayLookUp()) {
+      this.handledCategory = MEMBER_CATEGORY_FOR_INTENT['LOOKUP'] ?? null;
+      const bare = isOnlyTheName(asked, entry.name) || normTokens(replaceName(asked, entry.name, ' ')).length === 0;
+      return this.answerLookup(of, s, lang, { query: bare ? `who is ${entry.name}` : asked }, asked);
+    }
+    if (this.personalizeForThisBot() === undefined) {
+      // No model words anything here. What is written down can still be said.
+      const shelf = await this.shelfOf(entry.name);
+      const said = [entry.about, shelf === null ? '' : shelfLine(shelf, lang)].filter((x) => x !== '').join('\n');
+      if (said !== '') {
+        await this.replyWithText(msg, s, lang, said, 'conversation');
+        return true;
+      }
+    }
+    return this.converse(of, s, lang, null, { instruction: asked, explicit: true, strong: true, now, result: { intent: 'UNKNOWN', confidence: 0, slots: {}, lang: lang === 'de' ? 'de' : 'en' } });
+  }
+
+  /**
+   * A message with a name in it, or right after one. True when it was answered here. What is not a
+   * question about a name goes on as before, with the public meaning noted where that is the one meant.
+   */
+  private async aboutAName(msg: CapturedMessage, s: InteractionSettings, lang: string, instruction: string, now: number): Promise<boolean> {
+    // "Play something by X" is about her library, and nothing of it leaves.
+    if (parsePlayRequest(instruction) !== null) return false;
+    const names = await this.membersNamedIn(msg, instruction);
+    if (names === null) return false;
+    const listed = await publicNamesNow(this.deps.db, now);
+    const last = this.nameTalk(msg, now);
+
+    // "Check the internet", or the bare name once more: the question before it, asked again.
+    if (last !== null && (looksForTheSame(instruction) || (last.name !== '' && isOnlyTheName(instruction, last.name)))) {
+      const entry = listed.find((e) => last.name !== '' && fold(e.name) === fold(last.name));
+      if (entry !== undefined) return this.talkOfThePublicOne(msg, s, lang, { entry, asked: last.kind === 'public' && !isOnlyTheName(instruction, entry.name) ? last.asked : `who is ${entry.name}` }, now);
+      const here = last.kind === 'member' || memberIn(last.asked, names) !== null;
+      return here ? this.sayItIsAMember(msg, s, lang, last.name, last.asked) : false;
+    }
+
+    const entry = listed.find((e) => placesOf(instruction, e.name).length > 0);
+    const member = memberIn(entry === undefined ? instruction : replaceName(instruction, entry.name, ' '), names);
+    const shelf = entry === undefined ? await this.shelfOf(instruction) : null;
+    const name = entry?.name ?? member ?? shelf?.artist ?? null;
+
+    // Where somebody lives, their real name, their family: about nobody, whichever of the two is meant.
+    if (asksWhereabouts(instruction, name) && (name !== null || (last !== null && speaksOfThem(instruction)))) {
+      return entry === undefined && member !== null ? this.sayItIsAMember(msg, s, lang, member, instruction) : this.sayWhereabouts(msg, s, lang);
+    }
+
+    if (entry !== undefined) {
+      const carried = names.some((n) => carries(n, entry.name));
+      const writer = msg.quoted !== undefined && !msg.quotedFromBot ? (await this.roomOf(msg.groupId)).find((m) => m.memberId === msg.quoted?.memberId)?.name : undefined;
+      // In reply to the one who carries the name, it is about them until somebody says otherwise.
+      const toThem = writer !== undefined && carries(writer, entry.name);
+      const meant = !carried ? 'public' : toThem ? (namesTheMeaning(instruction, entry) ? 'unclear' : 'person') : whoIsMeant(instruction, entry, last?.kind === 'public' && fold(last.name) === fold(entry.name));
+      if (carried && (asksIfTheSame(instruction) || (meant === 'person' && (asksWho(instruction, entry.name) || asksToLook(instruction))))) {
+        return this.sayItIsAMember(msg, s, lang, entry.name, instruction);
+      }
+      if (meant === 'person') {
+        // Said about or to somebody here. She may talk, and what she is shown holds no name.
+        this.keepApart(msg);
+        return false;
+      }
+      if (meant === 'unclear') {
+        this.keepApart(msg);
+        await this.replyWithText(msg, s, lang, `${askWhich(entry, lang)} ${onlyThatOne(lang)}`, 'conversation', {
+          asks: { kind: 'meaning', entry, asked: instruction, askedItemId: msg.itemId },
+          how: 'yes-no',
+        });
+        return true;
+      }
+      if (member === null && (asksWho(instruction, entry.name) || asksToLook(instruction))) return this.talkOfThePublicOne(msg, s, lang, { entry, asked: instruction }, now);
+      this.mean(msg, entry);
+      this.noteNameTalk(msg, 'public', entry.name, last?.kind === 'public' && fold(last.name) === fold(entry.name) ? last.asked : `who is ${entry.name}`);
+      return false;
+    }
+
+    // Her own shelf is no secret, whoever else has that name.
+    if (shelf !== null && asksWho(instruction, shelf.artist) && !asksToLook(instruction)) {
+      this.keepApart(msg);
+      this.noteNameTalk(msg, 'shelf', shelf.artist, instruction);
+      await this.replyWithText(msg, s, lang, shelfLine(shelf, lang), 'conversation');
+      return true;
+    }
+    if (member !== null && (asksWho(instruction, member) || asksToLook(instruction))) return this.sayItIsAMember(msg, s, lang, member, instruction);
+
+    // The talk goes on about the public one, without its name.
+    const onIt = speaksOfThem(instruction) || (msg.quotedFromBot && msg.quoted?.itemId !== undefined && this.meantIn.has(`${String(msg.groupId)}:${String(msg.quoted.itemId)}`));
+    if (last?.kind === 'public' && onIt && member === null && !speaksOfHere(instruction) && !asksIfTheSame(instruction)) {
+      const on = listed.find((e) => fold(e.name) === fold(last.name));
+      if (on !== undefined) this.mean(msg, on);
+    } else if (last?.kind === 'public' && asksIfTheSame(instruction)) {
+      return this.sayItIsAMember(msg, s, lang, last.name, last.asked);
+    }
+    return false;
+  }
+
   /** What this member last asked about by name, in full: "and X?" after "and Y?" (CCB-S6-052). */
   private readonly lastThing = new Map<string, { asked: string; until: number }>();
 
@@ -5842,7 +6173,9 @@ export class InteractionEngine {
     const speaker = msg.quotedFromBot ? 'You' : clean(name ?? '') || 'A member of this group';
     // Hers was itself an answer: "Why not?" is about the question she did not answer.
     const before = clean((await this.askedBefore(msg, s))?.asked ?? '').slice(0, REPLIED_TO_CHARS / 2);
-    return { speaker, text, ...(before === '' ? {} : { answered: before }), ...from };
+    // Opened where it was settled for that very message, and never in the words of somebody else who is replied to.
+    const means = msg.quotedFromBot && itemId !== undefined ? this.meantIn.get(`${String(msg.groupId)}:${String(itemId)}`) : undefined;
+    return { speaker, text, ...(before === '' ? {} : { answered: before }), ...from, ...(means === undefined ? {} : { means: { name: means.name, meaning: means.meaning } }) };
   }
 
   /** She just told this member a time, until when (CCB-S6-041). */
@@ -5981,7 +6314,7 @@ export class InteractionEngine {
               mode: 'conversation',
               rules: this.deps.rules?.() ?? [],
               requiredLiterals: [],
-              blockedLiterals: [msg.senderDisplayName],
+              blockedLiterals: this.notToName(msg),
               personality: this.deps.personality?.() ?? null,
               identity: this.facts(s),
               now: { at: new Date(startedAt), timeZone: this.timeZone },
@@ -7573,7 +7906,7 @@ export class InteractionEngine {
         mode,
         rules: this.deps.rules?.() ?? [],
         requiredLiterals,
-        blockedLiterals: [msg.senderDisplayName],
+        blockedLiterals: this.notToName(msg),
         ...(dialled ? { personality: dialled.personality, identity: dialled.identity } : {}),
         // The clock, from the engine's ONE source (CCB-S4-036). `this.now` is the same
         // injectable the follow-up windows and the moderation counter already read, so a
@@ -7912,7 +8245,7 @@ export class InteractionEngine {
             requiredLiterals: [...overviewLiterals(disclosure.ruleOverview), ...mustName],
             // The same guard as every other reply: her words never carry the
             // sender's display name, because the prefix is what names them.
-            blockedLiterals: [msg.senderDisplayName],
+            blockedLiterals: this.notToName(msg),
             // The dials (CCB-S4-029). Read here rather than held, so an operator who
             // saves the Personality page and immediately talks to her hears the change
             // on this reply and not on the next boot.
@@ -8054,6 +8387,11 @@ export class InteractionEngine {
     //
     // Asked for a way into somebody else's camera it gives no answer at all, and the member was told that
     // she had no words and to ask again in a moment. It is a no, so a no goes out, with what she offers.
+    if (spoken === null && !page && this.onlyWhereabouts.delete(this.keyOf(msg))) {
+      await this.sayWhereabouts(msg, s, lang);
+      this.noteConversation(msg, { at: this.now(), outcome: 'spoken', latencyMs: this.now() - startedAt });
+      return 'answered';
+    }
     if (spoken === null && !page && declined) {
       const about = this.topicsOf.get(this.keyOf(msg))?.topic.id ?? null;
       const sent = await this.replyWithText(msg, s, lang, this.notTheLast(msg.groupId, `declined:${about ?? ''}`, declinedTexts(about, lang)), 'conversation');
@@ -8474,7 +8812,7 @@ export class InteractionEngine {
     const mentions: ReplyMention[] = [];
     if (out.prefixName) {
       mentions.push({ displayName: out.prefixName, memberId: msg.senderMemberId });
-    } else if (namesTheMember(text, msg)) {
+    } else if (this.notToName(msg).length > 0 && namesTheMember(text, msg)) {
       // Her own words may name the one she answers (CCB-S6-052). The archive has to know, or it
       // could not hide the name of somebody who never agreed to be named.
       mentions.push({ displayName: msg.senderDisplayName, memberId: msg.senderMemberId });

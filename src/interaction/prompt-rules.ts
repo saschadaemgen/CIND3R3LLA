@@ -135,6 +135,9 @@ export const PROMPT_RULE_CONDITIONS = [
   // CCB-S6-068: what the operator laid down for what this message is about, and that a contact may stand under it.
   'topic-at-hand',
   'topic-gives-contacts',
+  // CCB-S6-074: a name of the operator's list is meant, and there is something written about it.
+  'public-name-meant',
+  'public-name-told',
 ] as const;
 export type PromptRuleCondition = (typeof PROMPT_RULE_CONDITIONS)[number];
 
@@ -275,6 +278,8 @@ export interface PromptRuleContext {
   troubleBefore: boolean;
   topicAtHand: boolean;
   topicGivesContacts: boolean;
+  publicNameMeant: boolean;
+  publicNameTold: boolean;
   usedLately: boolean;
   picksASong: boolean;
 }
@@ -330,6 +335,8 @@ export const NOTHING_IN_SCOPE: Readonly<PromptRuleContext> = Object.freeze({
   troubleBefore: false,
   topicAtHand: false,
   topicGivesContacts: false,
+  publicNameMeant: false,
+  publicNameTold: false,
   usedLately: false,
   picksASong: false,
 });
@@ -466,6 +473,10 @@ export function conditionHolds(
       return context.topicAtHand;
     case 'topic-gives-contacts':
       return context.topicGivesContacts;
+    case 'public-name-meant':
+      return context.publicNameMeant;
+    case 'public-name-told':
+      return context.publicNameTold;
     case 'trouble-before':
       return context.troubleBefore;
     case 'used-lately':

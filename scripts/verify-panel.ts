@@ -437,9 +437,9 @@ async function main(): Promise<void> {
     const m = main ? planned.exec(text(main)) : null;
     return m ? `${a.href}: "${m[0]}"` : null;
   });
-  each('"Public Names" and "Strip metadata" are nowhere', addresses, (a) => {
+  each('"Strip metadata" is nowhere', addresses, (a) => {
     const body = fetched.get(a.href)?.body ?? '';
-    return /Public Names|stripMediaMetadata|Strip metadata/i.test(body) ? a.href : null;
+    return /stripMediaMetadata|Strip metadata/i.test(body) ? a.href : null;
   });
   each('no dash that is not a hyphen in anything a page says', addresses, (a) => {
     const root = dom.get(a.href);

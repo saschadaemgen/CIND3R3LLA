@@ -24,6 +24,7 @@ import { legalAddress, type LegalPages } from '../../interaction/legal-pages.js'
 import { unknownScopeCount } from '../../capture/scope-diagnostics.js';
 import { recentMediaFailures } from '../../media/failures.js';
 import { limitsSettings, listContacts, seriousNotices } from '../../db/limits.js';
+import { listPublicNames } from '../../db/public-names.js';
 import { isDue } from '../../interaction/limits/contacts.js';
 import { status } from '../status.js';
 
@@ -245,6 +246,17 @@ export async function readAttention(
       text: `${serious.slice(0, 3).map((n) => `${n.groupName}, ${fmtClock(new Date(n.at), new Date(now))}`).join('. ')}${serious.length > 3 ? ` and ${String(serious.length - 3)} more` : ''}. What was said is kept nowhere for you; the group${rooms.length === 1 ? '' : 's'} can read it.`,
       href: '/character/limits#around',
       action: 'Seen',
+    });
+  }
+  // Whoever carries a public name has to know before it is used (CCB-S6-074).
+  const untold = (await listPublicNames(db)).filter((e) => e.carriers.some((c) => c.toldAt === null && c.failedAt !== null));
+  if (untold.length > 0) {
+    lines.push({
+      id: 'public-names',
+      title: `${plural(untold.length, 'public name waits', 'public names wait')}`,
+      text: 'A member who carries it could not be told privately. She tries again every few hours, or you tell them.',
+      href: untold.length === 1 ? `/abilities/public-names?entry=${String(untold[0]?.id)}` : '/abilities/public-names',
+      action: 'Open it',
     });
   }
   const due = await contactsDue(db, now);

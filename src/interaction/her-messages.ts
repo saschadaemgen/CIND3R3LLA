@@ -95,6 +95,13 @@ export type Asked =
         quotedFromBot: boolean;
       };
     }
+  /** Which one is meant by a name: the public one? A yes opens that one and nothing else (CCB-S6-074). */
+  | {
+      kind: 'meaning';
+      entry: { id: number; name: string; meaning: string; about: string };
+      asked: string;
+      askedItemId: number;
+    }
   /** A question about one post, which the approval conversation keeps itself. */
   | { kind: 'approval' }
   /** Her hint to reply. What it was about, so that a reply to the hint is understood too. */
@@ -146,6 +153,7 @@ const OPEN_FOR: Record<AskedKind, number> = {
   coin: 60 * MINUTE,
   music: 60 * MINUTE,
   offer: 60 * MINUTE,
+  meaning: 15 * MINUTE,
   hint: 60 * MINUTE,
 };
 
