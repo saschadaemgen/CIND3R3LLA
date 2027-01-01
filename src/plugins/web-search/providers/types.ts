@@ -33,6 +33,17 @@ export interface SearchResult {
   snippet: string;
   /** The result URL. Untrusted, but the only field a member can independently check. */
   url: string;
+  /** For an article: the day it carries, as the provider writes it ("3 hours ago"). Untrusted. */
+  date?: string;
+  /** For an article: who published it. Untrusted. */
+  source?: string;
+}
+
+/** What the news index is asked besides the words. */
+export interface NewsScope {
+  /** How far back: one day, or one week. */
+  since: 'day' | 'week';
+  german: boolean;
 }
 
 export interface SearchProviderCapabilities {
@@ -63,6 +74,9 @@ export interface SearchProvider {
    * report an outage as an empty internet.
    */
   search(query: string, limit: number, timeoutMs: number): Promise<SearchResult[]>;
+
+  /** The same of its news index, where it has one (CCB-S6-073): articles, each with its day. */
+  news?(query: string, limit: number, timeoutMs: number, scope: NewsScope): Promise<SearchResult[]>;
 }
 
 /** Thrown when a provider cannot answer. Never swallowed; the caller says so out loud. */

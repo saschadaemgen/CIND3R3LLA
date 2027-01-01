@@ -149,6 +149,28 @@ export function braveProvider(opts: BraveOptions): SearchProvider {
         };
       });
     },
+    // GET /res/v1/news/search, `freshness` pd or pw, and the articles in a top-level `results` with their
+    // `age`. Read in the documentation and not tried: this deployment has no Brave key.
+    async news(query, limit, timeoutMs, scope) {
+      const key = opts.apiKey().trim();
+      if (!key) throw new SearchProviderError('brave', 'no API key is configured');
+      let payload: unknown;
+      try {
+        payload = await httpJson(
+          `https://api.search.brave.com/res/v1/news/search?q=${encodeURIComponent(query)}&count=${String(Math.max(1, Math.min(limit, 20)))}` +
+            `&freshness=${scope.since === 'day' ? 'pd' : 'pw'}${scope.german ? '&country=de&search_lang=de' : ''}`,
+          { headers: { 'x-subscription-token': key }, timeoutMs, ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) },
+        );
+      } catch (error) {
+        throw new SearchProviderError('brave', error instanceof Error ? error.message : String(error));
+      }
+      const results = asRecord(payload)['results'];
+      if (!Array.isArray(results)) throw new SearchProviderError('brave', 'the response carried no list of articles');
+      return results.slice(0, limit).map((raw): SearchResult => {
+        const row = asRecord(raw);
+        return { title: asText(row['title']), snippet: asText(row['description']), url: asText(row['url']), date: asText(row['age']), source: asText(asRecord(row['meta_url'])['hostname']) };
+      });
+    },
   };
 }
 
@@ -235,6 +257,30 @@ export function serperProvider(opts: BraveOptions): SearchProvider {
           // getting it wrong would produce results whose only checkable field is empty.
           url: asText(row['link']),
         };
+      });
+    },
+    // POST https://google.serper.dev/news with `tbs` qdr:d or qdr:w; the articles are in `news`, each with
+    // `date` and `source`. Tried against the deployment's own key on 2027-01-01.
+    async news(query, limit, timeoutMs, scope) {
+      const key = opts.apiKey().trim();
+      if (!key) throw new SearchProviderError('serper', 'no API key is configured');
+      let payload: unknown;
+      try {
+        payload = await httpJson('https://google.serper.dev/news', {
+          headers: { 'x-api-key': key },
+          method: 'POST',
+          body: { q: query, num: Math.max(1, Math.min(limit, 20)), tbs: scope.since === 'day' ? 'qdr:d' : 'qdr:w', ...(scope.german ? { gl: 'de', hl: 'de' } : {}) },
+          timeoutMs,
+          ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+        });
+      } catch (error) {
+        throw new SearchProviderError('serper', error instanceof Error ? error.message : String(error));
+      }
+      const results = asRecord(payload)['news'];
+      if (!Array.isArray(results)) throw new SearchProviderError('serper', 'the response carried no list of articles');
+      return results.slice(0, limit).map((raw): SearchResult => {
+        const row = asRecord(raw);
+        return { title: asText(row['title']), snippet: asText(row['snippet']), url: asText(row['link']), date: asText(row['date']), source: asText(row['source']) };
       });
     },
   };

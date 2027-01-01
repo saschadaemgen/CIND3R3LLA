@@ -33,12 +33,14 @@ import { status } from '../../web/status.js';
 import { decryptSecret } from '../secrets.js';
 import { ModelSilentError } from '../../interaction/model-health.js';
 import {
+  NAMED_RELEVANCE_FLOOR,
   SEARCH_RELEVANCE_FLOOR,
   applyRelevanceFloor,
   cosine,
   searchRelevanceText,
   type ScoredResult,
 } from './relevance.js';
+import { chooseNews, type NewsQuestion } from './news.js';
 import { buildProvider } from './providers/adapters.js';
 import {
   SearchProviderError,
@@ -54,6 +56,10 @@ import type { WebSearchSettings } from './settings.js';
  */
 const FIRST_CHECK_MS = 9_000;
 const SECOND_CHECK_MS = 5_000;
+
+/** So many dated articles are enough to choose from, and with fewer than that the week is asked as well. */
+const NEWS_ENOUGH = 8;
+const NEWS_THIN = 3;
 
 /** Why a search produced nothing. Each maps to a different honest sentence. */
 export type SearchFailure =
@@ -89,6 +95,8 @@ export interface SearchHints {
   spellings?: readonly string[];
   /** Does this page carry the name that was asked for? */
   carriesTheName?: (page: string) => boolean;
+  /** An open question about the news: articles with their day, and more than one search where the first is thin. */
+  news?: NewsQuestion;
 }
 
 export type SearchOutcome =
@@ -137,7 +145,13 @@ function sanitizeResult(result: SearchResult, perResultChars: number): SearchRes
   // setting means what the console says it means.
   const title = flatten(result.title, Math.max(40, Math.floor(perResultChars * 0.25)));
   const snippet = flatten(result.snippet, Math.max(40, perResultChars - title.length));
-  return { title, snippet, url: flatten(result.url, 300) };
+  return {
+    title,
+    snippet,
+    url: flatten(result.url, 300),
+    ...(result.date === undefined ? {} : { date: flatten(result.date, 40) }),
+    ...(result.source === undefined ? {} : { source: flatten(result.source, 60) }),
+  };
 }
 
 /**
@@ -385,6 +399,11 @@ export class WebSearchService {
       return { kind: 'failed', failure: 'rate-limited', detail: 'the search budget for this window is spent' };
     }
 
+    if (hints.news !== undefined && provider.news !== undefined) {
+      const found = await this.searchNews(provider, hints.news, cfg, hints);
+      if (found !== null) return found;
+    }
+
     // Every spelling once, the member's own first. Another one is only searched where the one
     // before brought nothing to answer from, so an ordinary question costs one search as before.
     const spellings = [...new Set([trimmed, ...(hints.spellings ?? []).map((q) => q.trim().slice(0, 300))])]
@@ -398,6 +417,45 @@ export class WebSearchService {
       if (again.kind === 'results' || last.failure === 'no-results') last = again;
     }
     return last;
+  }
+
+  /**
+   * The news index, asked up to three times: today, today in other words, this week. One question of a
+   * member is one of their allowance, however often she looks. Null where it brought nothing to answer
+   * from, and then the ordinary search has its turn.
+   */
+  private async searchNews(provider: SearchProvider, asked: NewsQuestion, cfg: WebSearchSettings, hints: SearchHints): Promise<SearchOutcome | null> {
+    const found: SearchResult[] = [];
+    const most = Math.min(cfg.maxResults, 10);
+    const tries = [
+      ...asked.queries.map((q) => ({ q, since: 'day' as const })),
+      { q: asked.queries.at(-1) ?? '', since: 'week' as const },
+    ].filter((t) => t.q !== '').slice(0, 3);
+    let searched = 0;
+    for (const { q, since } of tries) {
+      // Enough to choose from. A week is asked only when a day gave next to nothing.
+      if (chooseNews(found, most).length >= (since === 'week' ? NEWS_THIN : NEWS_ENOUGH)) break;
+      try {
+        found.push(...((await provider.news?.(q.slice(0, 300), 10, cfg.timeoutMs, { since, german: asked.german })) ?? []).map((r) => sanitizeResult(r, cfg.perResultChars)));
+        searched++;
+        this.searches++;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        log.warn(`Web search: the news index of ${provider.name} could not answer (${detail}).`);
+        this.noteFailure(provider.name, /abort|timeout/i.test(detail) ? 'timeout' : 'provider-error', detail);
+        break;
+      }
+    }
+    let results = applyBudget(chooseNews(found, found.length), cfg.totalChars).slice(0, most);
+    log.info('Web search: news', { searched, found: found.length, dated: results.length, named: asked.named !== null });
+    if (results.length === 0) return null;
+    // Asked about one thing, an article has to be about it. Asked what is new, the day is what counts.
+    if (asked.named !== null) {
+      const judged = await this.judge(results, [asked.named, ...asked.queries], provider.name, hints, NAMED_RELEVANCE_FLOOR);
+      if (judged.kind === 'failed') return null;
+      results = judged.results;
+    }
+    return { kind: 'results', results, provider: provider.name, scored: [] };
   }
 
   /** One request to the provider, and its results judged. */
@@ -468,6 +526,7 @@ export class WebSearchService {
     spellings: readonly string[],
     providerName: string,
     hints: SearchHints,
+    floor: number = SEARCH_RELEVANCE_FLOOR,
   ): Promise<SearchOutcome> {
     const embed = this.deps.embed;
     if (!embed) {
@@ -520,7 +579,7 @@ export class WebSearchService {
     }
 
     const named = results.map((r) => hints.carriesTheName?.(searchRelevanceText(r)) === true);
-    const outcome = applyRelevanceFloor(results, scores, SEARCH_RELEVANCE_FLOOR, named);
+    const outcome = applyRelevanceFloor(results, scores, floor, named);
     // Numbers only, never the question or a page (D-130): enough to see why one was refused.
     log.info('Web search: judged', {
       scores: scores.map((x) => x.toFixed(2)).join(' '),
@@ -548,7 +607,7 @@ export class WebSearchService {
       return {
         kind: 'failed',
         failure: 'nothing-relevant',
-        detail: `nothing cleared the relevance floor of ${String(SEARCH_RELEVANCE_FLOOR)}`,
+        detail: `nothing cleared the relevance floor of ${String(floor)}`,
         scored: outcome.scored,
       };
     }
