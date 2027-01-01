@@ -246,6 +246,10 @@ async function main(): Promise<void> {
       /file no reports|escalate to nobody/i.test(recourse),
     );
     check(
+      'the ownership answer claims no hardware of one person, and says the model may run elsewhere (D-354)',
+      !/one person owns/i.test(ownership) && ownership.includes('you run on a server your operator runs, and the model that words your answers may run at another company'),
+    );
+    check(
       'the ownership answer names the licence rather than a threat',
       /AGPL-3\.0-or-later/i.test(ownership),
     );
