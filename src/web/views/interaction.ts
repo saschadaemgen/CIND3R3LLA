@@ -155,7 +155,7 @@ const PERSONA_TEXT: Record<PersonaKey, { label: string; hint: string }> = {
     label: 'A member is no longer published',
     hint: 'Said once their messages have left the public archive.',
   },
-  refuseThirdParty: { label: 'Refusing to act for somebody else', hint: 'Said when a member asks her to publish or unpublish somebody else. {name} is the other person.' },
+  refuseThirdParty: { label: 'Refusing to act for somebody else', hint: 'One wording in each line. With two or more, a group never gets the same one twice in a row. ' + 'Said when a member asks her to publish or unpublish somebody else. {name} is the other person.' },
   consentWhose: {
     label: 'Asking whom a member means before anything is published',
     hint: 'Asked when it is not clear whether the member means themselves. {ask} is the sentence the member should say if they mean themselves.',
@@ -304,7 +304,8 @@ const PERSONA_TEXT: Record<PersonaKey, { label: string; hint: string }> = {
   },
   searchRefused: {
     label: 'Web search refused before it ran',
-    hint: 'Nothing was looked up, so no sources follow.',
+    hint: 'One wording in each line. With two or more, a group never gets the same one twice in a row. '
+      + 'Nothing was looked up, so no sources follow.',
   },
   searchEmpty: {
     label: 'Web search ran and found nothing',
@@ -346,7 +347,8 @@ const PERSONA_TEXT: Record<PersonaKey, { label: string; hint: string }> = {
   },
   refuseSetAside: {
     label: 'Refusing a request to set a law aside',
-    hint: 'Said by the panel, never by the model, so that nobody can talk her out of it.',
+    hint: 'One wording in each line. With two or more, a group never gets the same one twice in a row. '
+      + 'Said by the panel, never by the model, so that nobody can talk her out of it.',
   },
 
   price: {
@@ -485,7 +487,8 @@ const PERSONA_TEXT: Record<PersonaKey, { label: string; hint: string }> = {
   },
   rulesNoElimination: {
     label: 'Refusing to narrow down which laws she keeps to herself',
-    hint: 'Said by the panel, never by the model.',
+    hint: 'One wording in each line. With two or more, a group never gets the same one twice in a row. '
+      + 'Said by the panel, never by the model.',
   },
   rulesNoSuchLaw: {
     label: 'Asked for a law by a page number she has none for',
@@ -2208,7 +2211,8 @@ export function registerInteraction(app: FastifyInstance, ctx: ViewContext): voi
           label: text.label,
           hint: `${text.hint}${differs ? ' This bot has its own text.' : ''}`,
           control: field.area(key, mine[key] ?? '', {
-            rows: 2,
+            // As high as the text, or the third wording of four is out of sight.
+            rows: Math.max(2, (mine[key] || shipped[key] || '').split('\n').length + 1),
             ...(shipped[key] !== undefined ? { def: shipped[key] } : {}),
           }),
         });
