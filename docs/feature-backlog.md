@@ -2365,7 +2365,7 @@ has the same problem in the other direction (it suggests video channels).
 
 ### After CCB-S6-068 (limits and help)
 
-- **Waits for the operator:** whether she offers once, in a crisis, to go on in a private chat. What speaks for and against it is in his report of 2027-01-01.
+- **Decided against:** a private chat in a crisis. She says once that the group reads along.
 - Contacts that could not be read on 2027-01-01: eating disorders in France and Poland, and a directory for every country for drugs and for reporting cybercrime.
 - The program's own texts for a crisis are German and English. In the other eight languages the words are recognised and the text comes in English.
 - Not seen yet: the answers in a running SimpleX app.

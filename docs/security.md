@@ -2260,7 +2260,7 @@ installation in which an operator entered a key, tested it, set a budget, confir
 ## Somebody in need, and what is kept of it (CCB-S6-068, D-355 to D-358)
 
 - **A serious message is never public by itself**, with consent too, and only its author can ask for exactly that one. Her answer stays out always. Both are marked `private` in the archive; the mark says nothing about why, and nothing lists who has one.
-- **No text of it reaches a log or a page.** The near misses, the forged lines, the blocked names and the claims about herself write "(not kept: a serious topic)". The count is a day, a topic and a number. In memory, until a restart at the latest: which topic is at hand with a member, the country they named, and who said that they are under 18.
+- **No text of it reaches a log or a page.** The near misses, the forged lines, the blocked names and the claims about herself write "(not kept: a serious topic)". The count is a day, a topic and a number. In memory, until a restart at the latest: which topic is at hand with a member, the country they named, who said that they are under 18, and who was told that the group reads along.
 - **What goes to Claude is what went before**, plus the operator's text about the topic and the country as a word. In a serious talk only what she and that member said is in it, and nothing of anybody else.
 - **A number of hers does not leave.** A model remembers helplines that are gone or belong to another country.
 - **A fixed topic cannot be weakened from the panel or from the database.** It can from the source.

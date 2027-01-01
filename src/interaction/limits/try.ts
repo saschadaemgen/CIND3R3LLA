@@ -16,7 +16,7 @@ import { detectLanguage } from '../text.js';
 import { finish, fixedRequest, forHer, plainTopic, topicOf, topicsToSort } from './answer.js';
 import { countryIn, helpAskedFor, helpLines } from './contacts.js';
 import type { Limits } from './service.js';
-import { declinedTexts, fixedTexts, hereTheyAre } from './texts.js';
+import { declinedTexts, fixedTexts, hereTheyAre, readAlongTexts, saysReadAlong } from './texts.js';
 import { isSerious } from './topics.js';
 import { asksForANumber, wantsContact } from './words.js';
 
@@ -94,7 +94,7 @@ export async function tryIt(o: {
       by: at === null ? 'nobody' : at.byWords ? 'words' : 'model',
       answer: done.text || instead,
       hers,
-      lines: hers || instead !== '' ? done.lines : [],
+      lines: hers || instead !== '' ? [...done.lines, ...(at !== null && saysReadAlong(at.topic.id) ? [pick(readAlongTexts(lang))] : [])] : [],
       first: at?.topic.id === 'emergency' && hers,
       taken: done.taken.length,
       micro: about.micro ?? 0,

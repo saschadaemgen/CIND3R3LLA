@@ -15,7 +15,7 @@ import {
 import { herTimeZone } from '../../interaction/her-day.js';
 import { COUNTRY_CODES, WORLD, countryName, dueOn, isCountry, isDue, type HelpContact } from '../../interaction/limits/contacts.js';
 import { limitsChanged, limitsNow } from '../../interaction/limits/service.js';
-import { fixedTexts } from '../../interaction/limits/texts.js';
+import { fixedTexts, readAlongTexts, saysReadAlong } from '../../interaction/limits/texts.js';
 import { HELPS, HELP_WORDS, NEEDED, STANCES, isSerious, shippedTopic, toldAbout, type HelpFor, type Stance, type Topic } from '../../interaction/limits/topics.js';
 import { tryIt, type Tried } from '../../interaction/limits/try.js';
 import { currentPromptRules } from '../../interaction/prompt-rule-service.js';
@@ -108,6 +108,9 @@ function topicRow(t: Topic, csrf: string): SafeHtml {
       ${slide(`${at}-told`, 'The exact text she is told', 'As it is saved now. She gets it only when the topic is at hand.', html`<div class="cb"><pre class="code told-text">${told === '' ? 'Nothing. The topic is off.' : told}</pre></div>`)}
       ${t.fixed
         ? slide(`${at}-fixedtext`, 'When no model answers', `One of these goes out, never the same one twice in a row${isSerious(t) ? ', with the contact under it' : ''}.`, html`<div class="cb">${[...fixedTexts(t.id, 'en'), ...fixedTexts(t.id, 'de')].map((x) => html`<pre class="code told-text">${x}</pre>`)}</div>`)
+        : ''}
+      ${saysReadAlong(t.id)
+        ? slide(`${at}-readalong`, 'That the group reads along', 'One of these stands under her first answer, once a day for one member. The program says it.', html`<div class="cb">${[...readAlongTexts('en'), ...readAlongTexts('de')].map((x) => html`<pre class="code told-text">${x}</pre>`)}</div>`)
         : ''}
       ${t.rule ? row({ label: 'The rule behind it', id: `${at}-rule`, hint: `Anthropic, Usage Policy: ${t.rule.name}.`, control: html`<a class="bt b2" href="${t.rule.at}" target="_blank" rel="noreferrer">Read it</a>` }) : ''}
       ${t.own

@@ -255,7 +255,7 @@ import { countTopic, keepPrivate, noteSerious } from '../db/limits.js';
 import { finish, fixedRequest, forHer, plainTopic, topicOf, topicsToSort, type AtHand } from './limits/answer.js';
 import { countryIn, helpAskedFor, helpLines, namesNobody } from './limits/contacts.js';
 import { limitsNow, type Limits } from './limits/service.js';
-import { declinedTexts, fixedTexts, hereTheyAre, isLimitsLine } from './limits/texts.js';
+import { declinedTexts, fixedTexts, hereTheyAre, isLimitsLine, readAlongTexts, saysReadAlong, withoutReadAlong } from './limits/texts.js';
 import { isSerious, type HelpFor } from './limits/topics.js';
 import { asksForANumber, fixedTopicIn, saysUnder18, turnsContactDown, wantsContact } from './limits/words.js';
 import { attributionFor } from './attribution.js';
@@ -3176,6 +3176,8 @@ export class InteractionEngine {
   private readonly keptPrivate = new Set<string>();
   /** Who said that they are under 18, until her midnight. In memory and nowhere else. */
   private readonly young = new Map<string, number>();
+  /** Who was told that the group reads along, until her midnight. Once is enough. */
+  private readonly toldReadAlong = new Map<string, number>();
   private readonly whoOf = (msg: CapturedMessage): string => `${String(msg.groupId)}:${msg.senderMemberId}`;
 
   private openTopic(msg: CapturedMessage): OpenTopic | null {
@@ -3320,10 +3322,18 @@ export class InteractionEngine {
     if (serious && isFine(own)) this.openTopics.delete(this.whoOf(msg));
 
     const fixed = words === '' ? this.notTheLast(msg.groupId, `topic:${at.topic.id}`, this.linesFor(at, lang)) : '';
+    const readAlong =
+      saysReadAlong(at.topic.id) && (this.toldReadAlong.get(this.whoOf(msg)) ?? 0) <= this.now()
+        ? [this.notTheLast(msg.groupId, 'topic:read-along', readAlongTexts(lang))]
+        : [];
     // In an emergency the number is the first thing that is read.
     const first = at.topic.id === 'emergency' && words !== '';
     const body = first ? [...lines, ...(lines.length > 0 ? [''] : []), words].join('\n') : words || fixed;
-    const sent = await this.replyWithText(msg, s, lang, body, serious ? 'private' : 'conversation', { bypassLimit: serious, ...(first ? {} : { foot: lines }) });
+    const sent = await this.replyWithText(msg, s, lang, body, serious ? 'private' : 'conversation', { bypassLimit: serious, ...(first ? {} : { foot: [...lines, ...readAlong] }) });
+    if (sent && readAlong.length > 0) {
+      if (this.toldReadAlong.size > 1000) this.toldReadAlong.clear();
+      this.toldReadAlong.set(this.whoOf(msg), midnightAfter(this.now(), this.timeZone));
+    }
     if (sent && words !== '') this.state.noteModelReply(msg.groupId, words, REPETITION_WINDOW);
     this.noteConversation(msg, { at: this.now(), outcome: sent ? 'spoken' : 'rate-limited', latencyMs: this.now() - startedAt });
     return true;
@@ -3749,7 +3759,7 @@ export class InteractionEngine {
       const rows = raw
         .map((row) => ({
           ...row,
-          text: withoutHowLines(stripProtectedLines(row.text, markers).text),
+          text: withoutReadAlong(withoutHowLines(stripProtectedLines(row.text, markers).text)),
         }))
         .filter((row) => row.text !== '')
         // A bare refusal of hers teaches her to refuse the next thing too (CCB-S6-041, D-307):

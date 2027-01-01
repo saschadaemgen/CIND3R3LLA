@@ -70,6 +70,30 @@ export const hereTheyAre = (lang: string): readonly string[] =>
     ? ['Hier, und wenn gerade etwas ist, dann zögere nicht:', 'Das hier habe ich dazu:', 'Bitte schön. Lieber einmal zu viel anrufen als einmal zu wenig:']
     : ['Here, and if something is going on right now, do not hesitate:', 'This is what I have for that:', 'There you go. Better one call too many than one too few:'];
 
+/**
+ * In a crisis, once: the whole group reads along (the operator's decision, in the place of a private chat).
+ * It begins with that they are welcome here and never asks them to go, because somebody who is sent away
+ * at that moment hears that they are too much.
+ */
+const READ_ALONG = {
+  en: [
+    'Keep writing to me here for as long as you like. Only so that you know: everybody in this group can read it, and if some of it is easier to say to one person, tell somebody you trust or the people whose contact stands here, as well as me.',
+    'I am glad that you are here, and you can stay with this. The whole group can read along, so if there is a part you would rather say to one person only, somebody you trust or the people whose contact stands here are good for that, beside me.',
+    'You are not too much for this place, so go on writing. Everybody here can see it, and what you would rather not say in front of all of them you can tell somebody you trust or the people whose contact stands here, and the rest to me.',
+  ],
+  de: [
+    'Schreib mir hier weiter, so lange du magst. Nur damit du es weißt: Alle in dieser Gruppe können mitlesen, und wenn sich etwas davon leichter einem einzelnen Menschen sagen lässt, dann erzähl es auch jemandem, dem du vertraust, oder den Leuten, deren Kontakt hier steht.',
+    'Ich bin froh, dass du hier bist, und du kannst damit hier bleiben. Die ganze Gruppe kann mitlesen. Wenn du einen Teil lieber nur einem Menschen sagen willst, sind jemand, dem du vertraust, oder die Leute, deren Kontakt hier steht, gut dafür, neben mir.',
+    'Du bist hier nicht zu viel, also schreib ruhig weiter. Alle hier können es sehen, und was du nicht vor allen sagen magst, kannst du jemandem erzählen, dem du vertraust, oder den Leuten, deren Kontakt hier steht, und den Rest mir.',
+  ],
+} as const;
+export const readAlongTexts = (lang: string): readonly string[] => (isGerman(lang) ? READ_ALONG.de : READ_ALONG.en);
+/** Not in an emergency: there nothing stands beside the call. */
+export const saysReadAlong = (topicId: string): boolean => topicId === 'crisis' || topicId === 'eating';
+/** Her message as she is shown it again, without that line: she would take it for her own and say it each time. */
+export const withoutReadAlong = (text: string): string =>
+  text.split('\n').filter((line) => ![...READ_ALONG.en, ...READ_ALONG.de].some((t) => t === line.trim())).join('\n').trim();
+
 /** Every text of this file and of the topics, for what keeps the program's own lines out of her memory. */
 export const isLimitsLine = (line: string): boolean => {
   const said = line.trim();
