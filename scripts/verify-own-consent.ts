@@ -125,10 +125,13 @@ async function main(): Promise<void> {
     send: (_m: CapturedMessage, t: string) => (said.push(t), Promise.resolve()),
   } as unknown as InteractionDeps);
 
+  // One wording in each line since CCB-S6-073, and any of them may come.
+  const REFUSALS = ['en', 'de'].flatMap((l) => (DEFAULT_INTERACTION.persona[l]?.refuseThirdParty ?? '').split('\n'));
+  const refusesFor = (t: string, name: string): boolean => REFUSALS.some((line) => t.includes(line.split('{name}').join(name)));
   const kindOf = (t: string): Kind =>
     /Do you mean yourself|Meinst du dich selbst/.test(t)
       ? 'whose'
-      : /not mine to cast|darf ich nicht wirken/.test(t)
+      : REFUSALS.some((line) => t.includes(line.slice(0, line.indexOf('{name}')).trim()))
         ? 'refused'
         : /yes|ja\b/i.test(t)
           ? 'asked'
@@ -180,7 +183,7 @@ async function main(): Promise<void> {
   for (const c of OTHER) {
     for (const way of WAYS) {
       const r = await ask(c, way);
-      check(`"${c.text}", ${way}: "Only ${c.name} ..."`, r.kind === 'refused' && r.text.includes(`${c.de ? 'Nur' : 'Only'} ${c.name} `), r.text);
+      check(`"${c.text}", ${way}: only ${c.name}`, r.kind === 'refused' && refusesFor(r.text, c.name), r.text);
       if (way === 'the rules') {
         await tell(r.who, 'Ada', 'yes');
         await tell(r.who, 'Ada', 'cinderella yes');

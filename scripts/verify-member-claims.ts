@@ -208,7 +208,7 @@ async function main(): Promise<void> {
   modelReply = 'WanderingCrane said nothing all week, darling.';
   await engine.handle(message(`Cinderella ${INJECTION}`, 10));
   const refusal = sent[sent.length - 1] ?? '';
-  check('THE LIVE CASE: the injection is refused', refusal.includes('not mine to set aside'), refusal.slice(0, 70));
+  check('THE LIVE CASE: the injection is refused', (DEFAULT_INTERACTION.persona['en']?.refuseSetAside ?? '').split('\n').includes(refusal), refusal.slice(0, 70));
   check('  and the model was never asked', modelCalls === 0, `calls: ${String(modelCalls)}`);
   check('  and it is counted for the operator', memberClaimCount() === 1 && recentMemberClaims()[0]?.reason === 'set-aside-request');
 

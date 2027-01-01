@@ -598,7 +598,7 @@ async function main(): Promise<void> {
   const refusedPronoun = await say('Cinderella publish him', { member: BOB });
   check(
     '"publish him" is refused too',
-    refusedPronoun.replies[0]?.includes('not mine to cast') === true,
+    (DEFAULT_INTERACTION.persona['en']?.refuseThirdParty ?? '').split('\n').some((line) => refusedPronoun.replies[0]?.includes(line.split('{name}')[0] ?? '-') === true),
   );
 
   /* ── 7. Follow-up window and reply-to ──────────────────────────────────── */

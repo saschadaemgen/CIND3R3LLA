@@ -43,8 +43,11 @@ import { Embedder } from '../../src/knowledge/embed.js';
 import { KnowledgeService } from '../../src/knowledge/service.js';
 import { setLogLevel } from '../../src/log.js';
 import { decryptSecret } from '../../src/plugins/secrets.js';
+import { libraryFactsForBot, libraryForBot } from '../../src/plugins/music/store.js';
+import type { Library } from '../../src/plugins/music/request.js';
 import { PluginService } from '../../src/plugins/service.js';
 import { buildProvider } from '../../src/plugins/web-search/providers/adapters.js';
+import type { NewsScope } from '../../src/plugins/web-search/providers/types.js';
 import { WebSearchService } from '../../src/plugins/web-search/service.js';
 import { BotPersonalityService } from '../../src/profiles/bot-personality.js';
 import { seededPromptRules } from '../seeded-rules.js';
@@ -200,6 +203,7 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
   let knowledge: KnowledgeService | null = null;
   let capabilities: readonly Intent[] = capabilityCatalog(['PRICE']);
   let facts: { tracks: number; genres: { name: string; count: number }[]; playlists: number } | null = null;
+  let shelf: Library = { tracks: [], playlists: [], genres: [] };
   let bot = 1;
 
   if (live) {
@@ -234,30 +238,29 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
       const provider = buildProvider(web.provider, { apiKey: () => decryptSecret(web.apiKey) });
       const file = options.searchCache;
       const seen: Record<string, unknown> = file !== undefined && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {};
+      const once = async (key: string, ask: () => Promise<unknown> | undefined): Promise<unknown> => {
+        if (seen[key] !== undefined) return seen[key];
+        const found = await ask();
+        seen[key] = found;
+        if (file !== undefined) writeFileSync(file, JSON.stringify(seen));
+        return found;
+      };
       search = new WebSearchService({
         settings: () => ({ ...web, rateLimitPerMember: 100_000, rateLimitPerChat: 100_000 }),
         provider: {
           name: provider?.name ?? 'none',
           isConfigured: () => provider?.isConfigured() ?? false,
-          search: async (q: string, max: number, ms: number) => {
-            if (seen[q] !== undefined) return seen[q];
-            const found: unknown = await provider?.search(q, max, ms);
-            seen[q] = found;
-            if (file !== undefined) writeFileSync(file, JSON.stringify(seen));
-            return found;
-          },
+          search: (q: string, max: number, ms: number) => once(q, () => provider?.search(q, max, ms)),
+          ...(provider?.news === undefined ? {} : { news: (q: string, max: number, ms: number, scope: NewsScope) => once(`news ${JSON.stringify(scope)} ${q}`, () => provider.news?.(q, max, ms, scope)) }),
         } as never,
         embed: new Embedder({ config: embeddingConfig() }),
       });
     }
     if (capabilities.includes('MUSIC')) {
-      const count = async (sql: string): Promise<number> => Number((await pool.query<{ n: string }>(sql)).rows[0]?.n ?? 0);
-      const genres = (await pool.query<{ name: string; count: string }>("SELECT genre AS name, count(*) AS count FROM cinderella_tracks WHERE coalesce(genre, '') <> '' GROUP BY genre ORDER BY 2 DESC")).rows;
-      facts = {
-        tracks: await count('SELECT count(*) AS n FROM cinderella_tracks'),
-        genres: genres.map((g) => ({ name: g.name, count: Number(g.count) })),
-        playlists: await count('SELECT count(*) AS n FROM cinderella_playlists'),
-      };
+      // What is really on her shelf. Nothing of it is played: what would have been stands in the answers.
+      shelf = await libraryForBot(pool, bot);
+      const held = await libraryFactsForBot(pool, bot);
+      facts = { tracks: held.tracks, genres: held.genres, playlists: shelf.playlists.length };
     }
   } else {
     world = { ...world, rules: await seededPromptRules() };
@@ -392,6 +395,24 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
 
   let group = 0;
   let item = 0;
+  /** The music of one conversation. A song that would go out is written down by its title. */
+  const musicFor = (plays: (title: string) => void): Record<string, unknown> => {
+    const put = (id: number | undefined): Promise<string> => {
+      const track = shelf.tracks.find((t) => t.id === id);
+      if (track === undefined) return Promise.resolve('unknown');
+      plays(track.title);
+      return Promise.resolve('sent');
+    };
+    const first = (): Promise<string> => (shelf.tracks.length === 0 ? Promise.resolve('empty') : put(shelf.tracks[0]?.id));
+    return {
+      facts: () => Promise.resolve(facts), library: () => Promise.resolve(shelf),
+      view: () => Promise.resolve({ playlists: shelf.playlists.map((p) => ({ name: p.name, trackCount: p.tracks.length, mode: 'on-request' })) }),
+      titleSong: () => Promise.resolve(null), tracksOf: () => Promise.resolve(null), tracksOfGenre: () => Promise.resolve(null),
+      playSomething: first, playNext: first, playByTitle: (_g: number, title: string) => put(shelf.tracks.find((t) => t.title.toLowerCase() === title.toLowerCase())?.id),
+      playByGenre: () => Promise.resolve('empty'), playByArtist: () => Promise.resolve('empty'), playFromPlaylist: () => Promise.resolve('empty'),
+      playTitleSong: () => Promise.resolve('empty'), playById: (_g: number, id: number) => put(id), playUpload: () => Promise.resolve('off'), uploadLimitBytes: () => 0,
+    };
+  };
 
   return {
     world,
@@ -441,16 +462,7 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
           ? { price: async (symbol: string) => Promise.resolve({ kind: 'unknown-asset', symbol }), isPinned: () => Promise.resolve(false), standing: () => Promise.resolve('unknown') }
           : null),
         priceSettings: () => ({ rateLimitPerMember: 1000, rateLimitPerChat: 1000, disclaimer: '' }),
-        music: () => (facts === null || scripted !== undefined
-          ? null
-          : {
-              facts: () => Promise.resolve(facts), library: () => Promise.resolve({ tracks: [], playlists: [], artists: [], genres: [] }),
-              view: () => Promise.resolve({ playlists: [] }), titleSong: () => Promise.resolve(null), tracksOf: () => Promise.resolve(null),
-              tracksOfGenre: () => Promise.resolve(null), playSomething: () => Promise.resolve('sent'), playNext: () => Promise.resolve('sent'),
-              playByTitle: () => Promise.resolve('unknown'), playByGenre: () => Promise.resolve('sent'), playByArtist: () => Promise.resolve('empty'),
-              playFromPlaylist: () => Promise.resolve('empty'), playTitleSong: () => Promise.resolve('empty'), playById: () => Promise.resolve('sent'),
-              playUpload: () => Promise.resolve('off'), uploadLimitBytes: () => 0,
-            }),
+        music: () => (facts === null || scripted !== undefined ? null : musicFor((title) => { sent.push({ text: `(plays: ${title})`, category: 'music' }); })),
         personalize: async (request: AiReplyRequest): Promise<string | null> => {
           if (scripted !== undefined) return request.mode === 'conversation' ? scripted : null;
           kinds.push(`${request.mode}/${request.kind}`);

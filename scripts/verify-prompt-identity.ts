@@ -74,6 +74,7 @@ import {
   type PromptRuleSet,
 } from '../src/interaction/prompt-rules.js';
 import { meaningOfEmoji } from '../src/interaction/emoji.js';
+import { usedLately } from '../src/interaction/lately.js';
 import { disputedQuestion } from '../src/interaction/disputed.js';
 import type { TruthAsked } from '../src/interaction/truth.js';
 import { seededPromptRules } from './seeded-rules.js';
@@ -132,7 +133,7 @@ interface Case {
   mode: AiReplyMode;
   personality: BotPersonality | null;
   /** Who speaks, the mood, a reaction (CCB-S6-070), as the request carries them. */
-  scene?: Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'moodNews' | 'inTrouble' | 'sworeJustNow' | 'reactions'>;
+  scene?: Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'moodNews' | 'inTrouble' | 'troubleBefore' | 'sworeJustNow' | 'reactions' | 'songs'>;
   identity?: typeof IDENTITY_FULL | { name: string } | undefined;
   now?: CurrentTime | undefined;
   webResults?: { title: string; snippet: string; url: string }[];
@@ -356,6 +357,10 @@ const MOOD = { voice: 'Diva. Grand and theatrical.', why: 'a moderator of this g
 CASES.push({ id: 'conversation.voice-examples', mode: 'conversation', personality: personality({ voiceExamples: '"hello" - "Hey."' }), identity: IDENTITY_FULL, now: NOW });
 CASES.push({ id: 'conversation.in-a-mood', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'the owner of this group', mood: MOOD, moodNews: 'they asked you for the mood "Diva".' } });
 CASES.push({ id: 'conversation.a-wish', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'a member of this group', wornName: 'the name of the owner of this group', mood: { wish: 'like a pirate', why: MOOD.why }, reactions: ['👍'], sworeJustNow: true } });
+// CCB-S6-073: a while after somebody was not well, the choice of a song, and what her last answers used up.
+CASES.push({ id: 'conversation.trouble-before', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'a member of this group', mood: MOOD, troubleBefore: true, sworeJustNow: true } });
+CASES.push({ id: 'conversation.picks-a-song', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'a member of this group', songs: [{ title: 'A Song', artist: null, genre: 'House', minutes: 4 }] } });
+CASES.push({ id: 'conversation.used-lately', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { mood: MOOD }, history: [{ speaker: 'Ottilie', text: 'Anybody here?' }, { speaker: 'You', text: 'The party is here, boss! 🥂' }], historyWindowMinutes: 30 });
 CASES.push({ id: 'conversation.in-trouble', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'a member of this group', mood: MOOD, inTrouble: true, sworeJustNow: true } });
 const CAME_FROM = 'It came out of your own memory. Nobody gave it to you and nobody checked it.';
 
@@ -429,6 +434,8 @@ function selectionFor(
     ? dialledPromptInputs(rules, testCase.personality, testCase.identity, testCase.now, testCase.music)
     : { context: NOTHING_IN_SCOPE, values: {} as Record<string, string> };
 
+  const gentle = testCase.scene?.inTrouble === true || testCase.scene?.troubleBefore === true;
+  const used = usedLately((testCase.history ?? []).filter((l) => l.speaker === 'You').map((l) => l.text));
   const context: PromptRuleContext = {
     ...base.context,
     hasWebSearch: (testCase.capabilities ?? []).includes('LOOKUP'),
@@ -456,12 +463,15 @@ function selectionFor(
     askedHerClaim: testCase.truth === 'her-claim',
     knowsWhoSpeaks: testCase.scene?.whoSpeaks !== undefined,
     wearsAName: testCase.scene?.wornName !== undefined,
-    hasMood: testCase.scene?.mood !== undefined && testCase.scene.inTrouble !== true,
-    hasMoodWish: testCase.scene?.mood?.wish !== undefined && testCase.scene.inTrouble !== true,
+    hasMood: testCase.scene?.mood !== undefined && !gentle,
+    hasMoodWish: testCase.scene?.mood?.wish !== undefined && !gentle,
     moodChanged: testCase.scene?.moodNews !== undefined,
     mayReact: (testCase.scene?.reactions?.length ?? 0) > 0,
-    sworeJustNow: testCase.scene?.sworeJustNow === true && testCase.scene.inTrouble !== true,
+    sworeJustNow: testCase.scene?.sworeJustNow === true && !gentle,
     somebodyInTrouble: testCase.scene?.inTrouble === true,
+    troubleBefore: testCase.scene?.troubleBefore === true && testCase.scene.inTrouble !== true,
+    usedLately: testCase.mode === 'conversation' && used.length > 0,
+    picksASong: (testCase.scene?.songs?.length ?? 0) > 0,
   };
   const values: Record<string, string> = {
     ...base.values,
@@ -481,6 +491,7 @@ function selectionFor(
     moodVoice: testCase.scene?.mood?.voice ?? 'the style somebody here wished for. What it is stands below.',
     moodWhy: testCase.scene?.mood?.why ?? '',
     moodNews: testCase.scene?.moodNews ?? '',
+    usedLately: used.join('; '),
     reactions: (testCase.scene?.reactions ?? []).join(' '),
     historyCount: String(testCase.history?.length ?? 0),
     historyMinutes: String(testCase.historyWindowMinutes ?? 0),

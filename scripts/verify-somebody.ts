@@ -332,7 +332,7 @@ async function main(): Promise<void> {
     check('the mood is gone for that answer, and the law is there', !/in a mood/.test(sad.prompt) && /not well right now/.test(sad.prompt));
     check('and no swear word goes out', sad.sent.length === 1 && !swears(sad.sent[0] ?? '') && (sad.sent[0] ?? '').includes('I am here'), sad.sent);
     const next = await r.say(ANNA, 'Cinderella, he liked trains.');
-    check('the next message is still hers to be careful with', next.request?.inTrouble === true && !swears(next.sent[0] ?? 'shit'));
+    check('the next message is still hers to be careful with, and is not about it by itself', next.request?.inTrouble === undefined && next.request?.troubleBefore === true && !/in a mood/.test(next.prompt) && /not one word of comfort/.test(next.prompt) && !swears(next.sent[0] ?? 'shit'));
     const others = await r.say(BERT, 'Cinderella, what about soup?');
     check('CONTROL: for somebody else she is the diva, and may swear', /mood: Diva/.test(others.prompt) && swears(others.sent[0] ?? ''), [others.sent, others.request?.inTrouble, others.request?.mood]);
     const again = await r.say(BERT, 'Cinderella, and bread?', { reply: true });
