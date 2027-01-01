@@ -307,7 +307,8 @@ export async function recentPosts(
       WHERE m.group_id = $1 AND m.sender_member_id = $2 AND NOT m.is_bot
         AND m.content_swept_at IS NULL AND NOT m.deleted AND NOT m.group_deleted
         AND m.moderation_state <> 'rejected' AND NOT s.published
-        AND coalesce(m.member_category, '') NOT IN ('consent','confirmation','pending')
+        -- A serious message is offered to nobody. Asked for outright, by a reply to it, it can be released.
+        AND coalesce(m.member_category, '') NOT IN ('consent','confirmation','pending','private')
       ORDER BY m.sent_at DESC, m.id DESC
       LIMIT ${RECENT_POSTS * 2}`,
     [groupId, memberId],

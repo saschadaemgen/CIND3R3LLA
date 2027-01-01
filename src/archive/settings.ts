@@ -57,6 +57,11 @@ export const REPLY_CATEGORIES = [
   'music',
 ] as const;
 export type ReplyCategory = (typeof REPLY_CATEGORIES)[number];
+/**
+ * What a reply of hers is stored as. `private` is her answer to a serious message (CCB-S6-068, D-357): it is
+ * in no list and has no switch, so nothing can make it public.
+ */
+export type ReplyKind = ReplyCategory | 'private';
 
 /**
  * What kind of instruction a MEMBER's message was (CCB-S3-009 §2).
@@ -77,6 +82,8 @@ export const MEMBER_CATEGORIES = [
   'disambiguation',
 ] as const;
 export type MemberCategory = (typeof MEMBER_CATEGORIES)[number];
+/** The same for a member's message: public only when its author asks for exactly this one afterwards. */
+export type MemberKind = MemberCategory | 'private';
 
 /** Operator-facing description of each member category. */
 export const MEMBER_CATEGORY_LABELS: Record<MemberCategory, { label: string; help: string }> = {

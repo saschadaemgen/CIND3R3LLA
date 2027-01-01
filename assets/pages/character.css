@@ -342,3 +342,67 @@ details.shipped > summary {
   color: var(--fg);
 }
 
+
+/* ── Limits and help (CCB-S6-068) ──────────────────────────────────────── */
+
+.lim-text {
+  display: block;
+  max-width: 78ch;
+  line-height: 1.6;
+  color: var(--fg);
+}
+.lim-why {
+  display: block;
+  margin-top: 8px;
+  color: var(--mute);
+}
+.lim-on {
+  display: inline-block;
+  min-width: 52px;
+  margin-left: 20px;
+  text-align: right;
+}
+/* A part inside a topic opens like the topic itself, its arrow at the same edge. */
+.lim-in > summary > .chv {
+  margin-left: auto;
+}
+.lim-picks {
+  display: grid;
+  gap: 10px;
+}
+.lim-pick {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+}
+.lim-site {
+  display: block;
+  margin-top: 2px;
+  color: var(--mute);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.lim-tel {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.lim-day {
+  white-space: nowrap;
+}
+.lim-do {
+  white-space: nowrap;
+  text-align: right;
+}
+.lim-do form {
+  display: inline-block;
+  margin-right: 8px;
+}
+.lim-answer {
+  display: block;
+  max-width: 70ch;
+  color: #fff;
+  font-size: 17px;
+  line-height: 1.55;
+  white-space: pre-line;
+}

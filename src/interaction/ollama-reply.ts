@@ -278,6 +278,8 @@ export interface AiReplyRequest {
    * facts, and only one of them is told to a member as "my head is out of reach".
    */
   onModelSilent?: () => void;
+  /** Called when the model was there and would not answer this at all (CCB-S6-068). That is a no, and no fault. */
+  onModelDeclined?: () => void;
   /** No model was asked, because the operator has it switched off. */
   onModelOff?: () => void;
   /**
@@ -337,6 +339,13 @@ export interface AiReplyRequest {
   moodNews?: string | undefined;
   /** The one who writes is not well: no mood, no joke, no swearing. */
   inTrouble?: boolean | undefined;
+  /**
+   * What the operator laid down for what this message is about (CCB-S6-068, D-355). The application's and
+   * the operator's words, and nothing a member wrote.
+   */
+  topic?: TopicForHer | undefined;
+  /** Called with whether a help contact should stand under this answer. Only then is she asked. */
+  onHelps?: ((helps: boolean) => void) | undefined;
   /** They were not well a moment ago, and this message does not say so again (CCB-S6-073). */
   troubleBefore?: boolean | undefined;
   /**
@@ -433,6 +442,23 @@ export interface AiReplyRequest {
    * the opposite lie.
    */
   capabilities?: readonly Intent[];
+}
+
+/** One topic of "Limits and help", as it goes to whoever words the answer. */
+export interface TopicForHer {
+  name: string;
+  /** The exact text of the page. */
+  told: string;
+  /** What is known about where they are. */
+  where: string;
+  /** A contact may stand under the answer. */
+  contacts: boolean;
+  /** Her character is gone, and no excerpt of this answer is kept anywhere. */
+  serious: boolean;
+  /** No mood colours this answer, whoever set it. */
+  endsMood: boolean;
+  /** Relaxed: a short remark gets a short answer, as always. */
+  relaxed: boolean;
 }
 
 /**
@@ -644,6 +670,8 @@ export function responseSchema(
   reactions: readonly string[] = [],
   /** She chooses a song (CCB-S6-073), and her line about it may be missing. */
   picksASong = false,
+  /** She says whether a help contact should stand under it (CCB-S6-068). */
+  saysIfItHelps = false,
 ): Record<string, unknown> {
   return {
     type: 'object',
@@ -652,6 +680,7 @@ export function responseSchema(
       'reply',
       ...(reactions.length > 0 ? ['reaction'] : []),
       ...(picksASong ? ['song'] : []),
+      ...(saysIfItHelps ? ['helps'] : []),
       ...(withSources ? ['usedResults'] : []),
       // Same rule as usedResults and for the same reason (CCB-S5-055, D-243): present ONLY
       // when passages are attached, because a field asking which documents were used on a
@@ -669,6 +698,7 @@ export function responseSchema(
       },
       ...(reactions.length > 0 ? { reaction: { type: 'string', enum: ['', ...reactions] } } : {}),
       ...(picksASong ? { song: { type: 'integer', minimum: 0 } } : {}),
+      ...(saysIfItHelps ? { helps: { type: 'boolean' } } : {}),
       ...(withSources
         ? {
             usedResults: {
@@ -779,14 +809,16 @@ export function lawsFor(request: AiReplyRequest, outputMaxChars: number): { rule
     knowsWhoSpeaks: (request.whoSpeaks ?? '') !== '',
     wearsAName: (request.wornName ?? '') !== '',
     // Gone for this answer when somebody is not well, whoever set it and however (D-339).
-    hasMood: request.mood !== undefined && !gentleWith(request),
-    hasMoodWish: (request.mood?.wish ?? '') !== '' && !gentleWith(request),
+    hasMood: wearsMood(request),
+    hasMoodWish: (request.mood?.wish ?? '') !== '' && wearsMood(request),
     moodChanged: (request.moodNews ?? '') !== '',
     mayReact: (request.reactions?.length ?? 0) > 0,
     sworeJustNow: request.sworeJustNow === true && !gentleWith(request),
     somebodyInTrouble: request.inTrouble === true,
     troubleBefore: request.troubleBefore === true && request.inTrouble !== true,
-    usedLately: request.mode === 'conversation' && used.length > 0,
+    topicAtHand: request.mode === 'conversation' && request.topic !== undefined,
+    topicGivesContacts: request.mode === 'conversation' && givesContacts(request),
+    usedLately: request.mode === 'conversation' && used.length > 0 && request.topic?.serious !== true,
     picksASong: (request.songs?.length ?? 0) > 0,
   };
 
@@ -820,6 +852,9 @@ export function lawsFor(request: AiReplyRequest, outputMaxChars: number): { rule
     moodWhy: request.mood?.why ?? '',
     moodNews: request.moodNews ?? '',
     usedLately: used.join('; '),
+    topicName: request.topic?.name ?? '',
+    topicTold: request.topic?.told ?? '',
+    topicWhere: request.topic?.where ?? '',
     reactions: (request.reactions ?? []).join(' '),
     // What she may honestly say she can see. The COUNT is what was actually supplied after
     // every limit bound, not the configured maximum, because telling her she can see twenty
@@ -925,6 +960,7 @@ function parseCompletion(content: string): {
   reply: string;
   reaction: string;
   song: number | null;
+  helps: boolean | null;
   usedResults: number[];
   usedDocuments: number[];
 } {
@@ -957,7 +993,8 @@ function parseCompletion(content: string): {
 
   const reaction = typeof result['reaction'] === 'string' ? result['reaction'].trim() : '';
   const song = typeof result['song'] === 'number' && Number.isInteger(result['song']) ? result['song'] : null;
-  return { reply, reaction, song, usedResults, usedDocuments };
+  const helps = typeof result['helps'] === 'boolean' ? result['helps'] : null;
+  return { reply, reaction, song, helps, usedResults, usedDocuments };
 }
 
 function cleanLiterals(values: readonly string[] | undefined): string[] {
@@ -1056,7 +1093,7 @@ function noteBlockedName(literal: string, text: string, request: AiReplyRequest)
     kind: request.kind,
     literal,
     cost: request.deterministicDraft.trim() === '' ? 'silence' : 'draft',
-    text,
+    text: excerptOf(text, request),
   });
 }
 
@@ -1119,7 +1156,7 @@ function applyBlockedNameGuard(text: string, request: AiReplyRequest): string {
       kind: request.kind,
       literal,
       cost: 'stripped',
-      text: current,
+      text: excerptOf(current, request),
     });
     current = stripped;
   }
@@ -1155,7 +1192,7 @@ function guardInventedRefusals(text: string, request: AiReplyRequest): string {
           ? 'silence'
           : 'draft'
         : 'stripped',
-      text: r.sentence,
+      text: excerptOf(r.sentence, request),
     });
   }
   if (emptied) {
@@ -1200,7 +1237,7 @@ function guardSelfClaims(text: string, request: AiReplyRequest): string {
       what: 'false-offer',
       ability: r.ability,
       cost,
-      text: r.sentence,
+      text: excerptOf(r.sentence, request),
     });
   }
   for (const sentence of brushed.removed) {
@@ -1211,7 +1248,7 @@ function guardSelfClaims(text: string, request: AiReplyRequest): string {
       what: 'brush-off',
       ability: null,
       cost,
-      text: sentence,
+      text: excerptOf(sentence, request),
     });
   }
   if (emptied) {
@@ -1299,7 +1336,7 @@ function guardProtectedText(raw: string, request: AiReplyRequest): string {
       botProfileId: request.botProfileId ?? null,
       kind: request.kind,
       where: line.where,
-      text: line.text,
+      text: excerptOf(line.text, request),
     });
   }
   return text;
@@ -1396,6 +1433,11 @@ export function forRoom(request: AiReplyRequest, room: Room): AiReplyRequest {
 
 /** They are not well, or were not a moment ago: no mood and no swearing for this answer. */
 const gentleWith = (request: AiReplyRequest): boolean => request.inTrouble === true || request.troubleBefore === true;
+const wearsMood = (request: AiReplyRequest): boolean => request.mood !== undefined && !gentleWith(request) && request.topic?.endsMood !== true;
+/** She is asked only where somebody listens to what she says. */
+export const givesContacts = (request: AiReplyRequest): boolean => request.topic?.contacts === true && request.onHelps !== undefined;
+/** What a guard writes down for the panel. About a serious message that is the fact and never the words. */
+const excerptOf = (text: string, request: AiReplyRequest): string => (request.topic?.serious === true ? '(not kept: a serious topic)' : text);
 
 /** Her own answers in the talk she is shown, the newest last. */
 const hersIn = (request: AiReplyRequest): string[] => (request.history ?? []).filter((l) => l.speaker === 'You').map((l) => l.text);
@@ -1410,7 +1452,7 @@ function handedOver(request: AiReplyRequest): Record<string, unknown> {
     memberMessage: `${repliedToLead(request)}${request.memberMessage.slice(0, MESSAGE_CHARS)}`,
     // A WISH FOR A STYLE IS A STRANGER'S TEXT (CCB-S6-070, D-339), so it stands here in its fence and
     // never among her laws.
-    ...(request.mood?.wish && !gentleWith(request)
+    ...(request.mood?.wish && wearsMood(request)
       ? { styleWished: `${HISTORY_FENCE}${request.mood.wish.split(HISTORY_FENCE).join(' ')}${HISTORY_FENCE}` }
       : {}),
     // THE SHELF (CCB-S6-073), numbered like the results: what she gives back is a number and no title.
@@ -1597,7 +1639,7 @@ function ollamaWriter(config: LocalAiConfig, fetchImpl: FetchLike): ReplyWriter 
           // The strict schema, in the native endpoint's own field. Measured honoured on the
           // deployment before the move: the same schema, `think: false` and the sampler
           // options were driven together and came back as valid structured output.
-          format: responseSchema(maxChars, hasWebResults, hasDocuments, request.reactions, (request.songs?.length ?? 0) > 0),
+          format: responseSchema(maxChars, hasWebResults, hasDocuments, request.reactions, (request.songs?.length ?? 0) > 0, givesContacts(request)),
           options: {
             temperature: 0.7,
             num_predict: replyTokenCap(maxChars),
@@ -1718,6 +1760,10 @@ export async function generateReply(writer: ReplyWriter, given: AiReplyRequest):
       reply = collapseRepeats(reply);
       const own = request.ownWords ?? request.memberMessage;
       if (!asksForTheSameWords(own)) reply = withoutParrotedOpening(reply, own);
+    }
+    // "I am here to help" is no phrase of a help desk to somebody in a crisis.
+    if (request.mode === 'conversation' && request.topic?.serious !== true) {
+      const own = request.ownWords ?? request.memberMessage;
       // The sentence of a help desk goes; where there is nothing else, it is no answer.
       const plain = withoutHelpDesk(reply, request.memberMessage);
       if (plain.only) throw new Error('Ollama reply was only an offer of help.');
@@ -1745,6 +1791,7 @@ export async function generateReply(writer: ReplyWriter, given: AiReplyRequest):
     // it, because the caller would then attribute a reply the member never sees.
     if (hasWebResults) request.onSourcesUsed?.(completion.usedResults);
     if (completion.song !== null && (request.songs?.length ?? 0) > 0) request.onSong?.(completion.song);
+    if (givesContacts(request)) request.onHelps?.(completion.helps === true);
     // The same hand-back for documents (CCB-S5-055, D-243). Fired only when passages were
     // attached, so a caller can tell "declared nothing" from "was never asked".
     if (hasDocuments) request.onDocumentsUsed?.(completion.usedDocuments);

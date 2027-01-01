@@ -135,6 +135,8 @@ export interface IntentResult {
   heard?: string;
   /** The sorting model heard somebody who is not well (CCB-S6-070). Never "no": only what it said. */
   trouble?: boolean;
+  /** The topic of "Limits and help" the sorting model took it for (CCB-S6-068). Only one it was offered; 'none' where it looked and found none. */
+  topic?: string;
   /**
    * What sorts the messages failed and the rules that stood in found nothing (CCB-S6-057): nobody
    * sorted this one, and no page may say that it was taken for something.
@@ -155,6 +157,8 @@ export interface IntentContext {
    * deployment-wide set; see {@link capabilityCatalog}.
    */
   intents: readonly Intent[];
+  /** The topics that are on, for a model that can name one beside the kind (CCB-S6-068). */
+  topics?: readonly { id: string; belongs: string }[];
 }
 
 export interface IntentResolver {

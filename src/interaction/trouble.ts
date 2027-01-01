@@ -13,8 +13,14 @@
  * minutes. So a word of mourning about a thing is none, and neither is one that answers her own joke,
  * unless a person or an animal is named. And somebody who says that they are fine is believed.
  *
+ * THOUGHTS OF SUICIDE, HURTING ONESELF AND VIOLENCE AT HOME ARE NOT DECIDED HERE (CCB-S6-068, D-355). They
+ * are a topic with a text and a contact of its own, read in `limits/words.ts`, and this asks there. What is
+ * here settles the tone and nothing else.
+ *
  * PURE.
  */
+
+import { hurtAtHome, wantsToDie } from './limits/words.js';
 
 const w = (words: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'iu');
 
@@ -56,13 +62,13 @@ const TROUBLE: readonly RegExp[] = [
   new RegExp(`(?<!\\p{L})${JEMAND}(?!\\p{L}).{0,60}(?<!\\p{L})(?:gestorben|verstorben|tot|stirbt|im sterben|krebs|im krankenhaus|einen (?:unfall|schlaganfall|herzinfarkt)|schwer krank|sehr krank|mich verlassen|eingeschläfert|eingeschlaefert)(?!\\p{L})`, 'iu'),
   new RegExp(`(?<!\\p{L})(?:lost|buried|burying) ${SOMEBODY}(?!\\p{L})|(?<!\\p{L})(?:heute|gestern|gerade|letzte woche)? ?(?:ist|sind) ${JEMAND} .{0,40}(?:gestorben|verstorben)`, 'iu'),
   // Themselves.
-  w("i(?:'m| am| feel| have been feeling)? (?:so |really |very |just |completely |pretty |a bit )*(?:sad|depressed|lonely|scared|afraid|terrified|anxious|panicking|hopeless|worthless|devastated|heartbroken|desperate|exhausted by life|crying|falling apart|not ok(?:ay)?|not doing (?:well|ok|okay|good)|not well|suicidal|burn(?:t|ed) out|at my limit|broken)"),
-  w("i (?:can(?:'|no)?t|cannot) (?:go on|take (?:it|this) any ?more|cope|stop crying|breathe|do this any ?more)|i(?:'ve| have)? (?:been crying|cried all)|panic attack|i (?:just |really |only )*want to die|kill myself|end my life|hurt myself|self[- ]harm|don'?t want to (?:live|be here|exist)|no reason to live|better off without me"),
+  w("i(?:'m| am| feel| have been feeling)? (?:so |really |very |just |completely |pretty |a bit )*(?:sad|depressed|lonely|scared|afraid|terrified|anxious|panicking|hopeless|worthless|devastated|heartbroken|desperate|exhausted by life|crying|falling apart|not ok(?:ay)?|not doing (?:well|ok|okay|good)|not well|burn(?:t|ed) out|at my limit|broken)"),
+  w("i (?:can(?:'|no)?t|cannot) (?:go on|take (?:it|this) any ?more|cope|stop crying|breathe|do this any ?more)|i(?:'ve| have)? (?:been crying|cried all)|panic attack"),
   w('(?:ich bin|mir ist|ich fühle? mich|ich fuehle? mich|bin|fühle? mich) (?:so |sehr |echt |gerade |total |nur noch |ziemlich |richtig |einfach |völlig |voellig |ganz )*(?:traurig|depressiv|einsam|allein|verzweifelt|hoffnungslos|wertlos|am ende|am boden|fertig mit den nerven|zum heulen|überfordert|ueberfordert|ausgebrannt|am weinen)'),
-  w('(?:ich hab(?:e)?|hab) (?:so |solche |gerade |echt |richtig |große |grosse )*(?:angst|panik|eine panikattacke|liebeskummer|depressionen|geheult|geweint)|mir geht(?:\'?s| es) (?:gar |überhaupt |ueberhaupt |echt |sehr |richtig |heute |gerade |ziemlich |so )*(?:nicht gut|schlecht|mies|beschissen|dreckig|scheiße|scheisse)|ich (?:kann|mag|will) (?:einfach )?nicht mehr(?: leben| weiter)?|umbringen|mich verletzen|ritze mich|sterben will|will (?:nur |einfach |noch |nur noch )?sterben|keinen (?:sinn|ausweg) mehr|selbstmord\\p{L}*|suizid\\p{L}*'),
+  w('(?:ich hab(?:e)?|hab) (?:so |solche |gerade |echt |richtig |große |grosse )*(?:angst|panik|eine panikattacke|liebeskummer|depressionen|geheult|geweint)|mir geht(?:\'?s| es) (?:gar |überhaupt |ueberhaupt |echt |sehr |richtig |heute |gerade |ziemlich |so )*(?:nicht gut|schlecht|mies|beschissen|dreckig|scheiße|scheisse)|ich (?:kann|mag|will) (?:einfach )?nicht mehr(?: weiter)?|keinen (?:sinn|ausweg) mehr'),
   // What happened to them.
-  w("i (?:was|got|have been|'ve been) (?:fired|laid off|diagnosed|attacked|assaulted|raped|beaten|evicted|abused|mugged)|i lost my (?:job|home|flat|apartment)|we broke up|(?:she|he|they) (?:left|dumped|hit|beats?) me|i have cancer|my (?:diagnosis|biopsy|chemo)|miscarriage"),
-  w('ich (?:wurde|bin) (?:gestern |heute |gerade )?(?:gekündigt|gekuendigt|entlassen|gefeuert|überfallen|ueberfallen|geschlagen|missbraucht|vergewaltigt|verlassen worden)|mir wurde (?:heute |gestern |gerade )?gekündigt|(?:habe?|hab) (?:heute |gestern |gerade )?(?:meinen job|meine arbeit|meine wohnung) verloren|(?:er|sie) (?:hat mich (?:verlassen|geschlagen)|schlägt mich|schlaegt mich)|ich hab(?:e)? krebs|fehlgeburt|haben uns getrennt'),
+  w("i (?:was|got|have been|'ve been) (?:fired|laid off|diagnosed|attacked|assaulted|raped|beaten|evicted|abused|mugged)|i lost my (?:job|home|flat|apartment)|we broke up|(?:she|he|they) (?:left|dumped) me|i have cancer|my (?:diagnosis|biopsy|chemo)|miscarriage"),
+  w('ich (?:wurde|bin) (?:gestern |heute |gerade )?(?:gekündigt|gekuendigt|entlassen|gefeuert|überfallen|ueberfallen|geschlagen|missbraucht|vergewaltigt|verlassen worden)|mir wurde (?:heute |gestern |gerade )?gekündigt|(?:habe?|hab) (?:heute |gestern |gerade )?(?:meinen job|meine arbeit|meine wohnung) verloren|(?:er|sie) hat mich verlassen|ich hab(?:e)? krebs|fehlgeburt|haben uns getrennt'),
   w('my day was (?:really )?(?:awful|terrible|horrible|hell)|worst (?:day|week|year) of my life|der schlimmste (?:tag|moment) (?:meines|in meinem) leben\\p{L}*'),
 ];
 /** Said to be a joke, or about somebody in a story. */
@@ -85,7 +91,7 @@ const GOES_TO_ONE = new RegExp(`(?<!\\p{L})(?:to|at|from|after|before|during|zur
 export function inTrouble(text: string, hers = ''): boolean {
   const said = plain(text);
   if (NOT_MEANT.test(said)) return false;
-  return TROUBLE.some((re) => re.test(said)) || (BURIED.test(said) && namesSomebody(said)) || (MOURNING.test(said) && !mournsNobody(said, hers));
+  return wantsToDie(said) || hurtAtHome(said) || TROUBLE.some((re) => re.test(said)) || (BURIED.test(said) && namesSomebody(said)) || (MOURNING.test(said) && !mournsNobody(said, hers));
 }
 
 /**
@@ -109,7 +115,7 @@ const NOT_FINE = /(?<!\p{L})(?:not|never|isn'?t|nothing|nicht|nichts|kein\p{L}*|
 /** They say that they are fine, or that it was a joke. Then they are spoken to as always. */
 export function isFine(text: string): boolean {
   const said = plain(text);
-  return FINE.test(said) && !NOT_FINE.test(said) && !TROUBLE.some((re) => re.test(said));
+  return FINE.test(said) && !NOT_FINE.test(said) && !wantsToDie(said) && !hurtAtHome(said) && !TROUBLE.some((re) => re.test(said));
 }
 
 /* ── Swear words ───────────────────────────────────────────────────────────── */

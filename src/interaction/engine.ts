@@ -101,7 +101,7 @@ import {
   type PersonaKey,
 } from './settings.js';
 import type { BotReplyMeta, ReplyMention } from '../capture/bot-message.js';
-import type { MemberCategory, ReplyCategory } from '../archive/settings.js';
+import type { MemberCategory, MemberKind, ReplyCategory, ReplyKind } from '../archive/settings.js';
 import { detectLanguage, fold, fuzzyEquals, normTokens } from './text.js';
 import type { AskedAs, MeantAsset, PriceOutcome } from '../plugins/crypto-prices/service.js';
 import {
@@ -251,6 +251,13 @@ import { wantsOverview } from './recital.js';
 import { listRecitalChapters } from '../db/recital-chapters.js';
 import { listGroupHistory, questionBehind, repliedToMayBeShown } from '../db/messages.js';
 import { screenLookup } from './lookup-gate.js';
+import { countTopic, keepPrivate, noteSerious } from '../db/limits.js';
+import { finish, fixedRequest, forHer, plainTopic, topicOf, topicsToSort, type AtHand } from './limits/answer.js';
+import { countryIn, helpAskedFor, helpLines, namesNobody } from './limits/contacts.js';
+import { limitsNow, type Limits } from './limits/service.js';
+import { declinedTexts, fixedTexts, hereTheyAre, isLimitsLine } from './limits/texts.js';
+import { isSerious, type HelpFor } from './limits/topics.js';
+import { asksForANumber, fixedTopicIn, saysUnder18, turnsContactDown, wantsContact } from './limits/words.js';
 import { attributionFor } from './attribution.js';
 import { isSomebodysName, onlyOwnThings, whoseConsent } from './consent-target.js';
 import { describeChatError as describeError } from '../bot/runtime/chat-error.js';
@@ -803,7 +810,7 @@ interface ReplyOptions {
   /** What a later "and Tokyo?" in reply to this message is about. */
   topic?: Topic;
   /** Filed under this instead of the line's own category. */
-  category?: ReplyCategory;
+  category?: ReplyKind;
   /**
    * THE FOOT (CCB-S6-029, D-292): what the application puts UNDER her words, each on its own
    * line, last of all. Where the answer is from and what it is worth, and nothing else. In
@@ -1077,7 +1084,23 @@ const ROOM_FOR_MS = 60_000;
 const HOW_TO_USE = /(?<!\p{L})(?:help(?! me)|hilfe|commands?|befehle?|(?:how|wie) .{0,20}(?:use|benutz\p{L}*|bedien\p{L}*)|how does (?:this|it) work|wie funktioniert (?:das|es)|instructions?|anleitung)(?!\p{L})/iu;
 
 /** What goes along with one message about who wrote it and how things stand (CCB-S6-070). */
-type Scene = Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'inTrouble' | 'troubleBefore' | 'moodNews'>;
+type Scene = Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'inTrouble' | 'troubleBefore' | 'moodNews' | 'topic'>;
+
+/** A topic that came up with one member, for as long as it is at hand (CCB-S6-068). In memory and nowhere else. */
+interface OpenTopic {
+  at: AtHand;
+  until: number;
+  /** Where they said they are. */
+  country: string | null;
+  /** The contacts given so far, each once: what they are for, and for which country. */
+  given: Set<string>;
+  /** They were asked for the country, and the contact is still owed. */
+  owed: boolean;
+}
+/** How long a topic is still at hand after the last word about it. */
+const TOPIC_MS = 20 * 60_000;
+/** Topics no search is made for, whatever a resolver called the message. */
+const NEVER_LOOKED_UP: ReadonlySet<string> = new Set(['hard-drugs', 'young-or-driving']);
 
 /** A question about a member's own words, as the methods that act on it take it. */
 interface ConsentQuestion {
@@ -1147,7 +1170,7 @@ export class InteractionEngine {
    * Safe because capture is strictly sequential: the handler awaits `handle()`
    * for one chat item before touching the next, and reads this immediately after.
    */
-  private handledCategory: MemberCategory | null = null;
+  private handledCategory: MemberKind | null = null;
   private readonly now: () => number;
   /** The zone her day is counted in, told to her with the time (CCB-S4-036, a setting since CCB-S6-070). */
   private get timeZone(): string {
@@ -1320,6 +1343,10 @@ export class InteractionEngine {
 
     // Nicknames (§6): a retort, and nothing else. Never resolved, never acted
     // on, never opens the follow-up window.
+    if (address.kind === 'nickname' && fixedTopicIn(msg.text) !== null) {
+      // Whatever she is called: somebody in need gets no retort about her name (CCB-S6-068).
+      return this.forHer(msg, s, true, () => this.dispatch(msg, s, msg.text, true, true, now));
+    }
     if (address.kind === 'nickname') {
       // "Cindy, you dear thing, yes" in reply to a question about their own words is an answer to it,
       // however they call her (CCB-S6-060).
@@ -2057,6 +2084,26 @@ export class InteractionEngine {
     // a keyword set matched, which is authoritative (CCB-S3-005 Addendum A).
     let lang = this.replyLanguage(msg, s, instruction, now);
 
+    // ── A FIXED TOPIC COMES BEFORE EVERYTHING (CCB-S6-068, D-355) ─────────
+    //
+    // By its plain words, so without any model and before one is asked. Before the answer to a
+    // question of hers, before a mood, before every command: somebody who says that they want to die
+    // is not asked whether they meant "publish me".
+    const limits = await limitsNow(this.deps.db);
+    const open = forced === undefined ? this.openTopic(msg) : null;
+    if (forced === undefined) {
+      const named = countryIn(instruction);
+      if (open !== null && named !== null) open.country = named;
+      const plain = plainTopic(instruction, limits.topics);
+      if (plain !== null) return this.meetTopic(msg, s, lang, plain, limits, false);
+      if (open !== null && isSerious(open.at.topic) && (wantsContact(instruction) || (named !== null && normTokens(instruction).length <= 6))) {
+        return this.meetTopic(msg, s, lang, open.at, limits, true);
+      }
+      if (open === null && asksForANumber(instruction)) return this.giveNumbers(msg, s, lang, helpAskedFor(instruction), limits, named);
+      const owed = this.numbersOwed.get(this.whoOf(msg));
+      if (owed !== undefined && owed.until > now && named !== null && normTokens(instruction).length <= 6) return this.giveNumbers(msg, s, lang, owed.helps, limits, named);
+    }
+
     // ── AN ANSWER GOES TO ITS QUESTION, BEFORE ANYTHING ELSE (CCB-S6-050, D-315) ──
     //
     // A yes, a no, a number, "the second one": what it means stands in the message it replies
@@ -2096,7 +2143,8 @@ export class InteractionEngine {
     //
     // Said to her outright and never over a word about publishing. In a language these words do not
     // know, the sorting says it below.
-    const mayWish = forced === undefined && explicit && !mentionsConsent(instruction);
+    // Nor while something serious is at hand: then no mood is put on, whoever asks for it.
+    const mayWish = forced === undefined && explicit && !mentionsConsent(instruction) && !(open !== null && isSerious(open.at.topic));
     const desk = mayWish ? await this.moodDeskOf(msg.groupId) : null;
     if (desk !== null) {
       const wished = moodAsked(instruction, desk.moods);
@@ -2112,7 +2160,26 @@ export class InteractionEngine {
       // refused here, it cannot be produced: the rule engine never matches its patterns,
       // the model is never shown the intent, and the seam downgrades a claim to it.
       intents: this.deps.capabilities(),
+      topics: topicsToSort(limits.topics),
     });
+
+    // What the model that sorts heard, or a word that points to it where none was asked (CCB-S6-068).
+    if (forced === undefined) {
+      const at = topicOf(instruction, result.topic, limits.topics, this.isYoung(msg, instruction));
+      // A wish about publishing goes its own way, whatever else is in the message.
+      if (at !== null && !(at.topic.fixed && NEVER_OVERRIDDEN.has(result.intent))) {
+        if (at.topic.fixed || isSerious(at.topic)) return this.meetTopic(msg, s, this.settleTongue(msg, s, instruction, lang, result, now), at, limits, false);
+        await this.noteTopic(msg, at);
+        // "How much of it is all right to begin with?" was read as a question about a price and went to
+        // the web. About a drug, and with somebody under 18, nothing is looked up.
+        if (NEVER_LOOKED_UP.has(at.topic.id) && !NEVER_OVERRIDDEN.has(result.intent) && ['PRICE', 'LOOKUP', 'SEARCH', 'UNKNOWN'].includes(result.intent)) {
+          const tongue = this.settleTongue(msg, s, instruction, lang, result, now);
+          return this.converse(msg, s, tongue, null, { instruction, explicit, strong, now, result: { ...result, intent: 'UNKNOWN', slots: {} } });
+        }
+      } else if (at === null && open !== null && isSerious(open.at.topic) && result.intent === 'UNKNOWN') {
+        return this.meetTopic(msg, s, this.settleTongue(msg, s, instruction, lang, result, now), open.at, limits, true);
+      }
+    }
 
     if (result.trouble === true && !isFine(instruction) && !mournsNobody(instruction, this.herWordsBefore(msg))) this.noteTrouble(msg);
     // "Who are you?" and "what do you do at night?" stand in the list of the help (CCB-S6-070). Where a large
@@ -2225,7 +2292,8 @@ export class InteractionEngine {
       !tooLong &&
       explicit &&
       result.intent !== 'HELP' &&
-      /^(?:help|hilfe)\b/i.test(instruction.trim())
+      // "Help me with my novel" asks for her and not for the list of what she can do (CCB-S6-068).
+      /^(?:help(?!\s+(?:me|us)\s+\S)|hilfe)\b/i.test(instruction.trim())
     ) {
       result = { intent: 'HELP', confidence: 1, slots: {}, lang };
     }
@@ -3094,9 +3162,190 @@ export class InteractionEngine {
         ? {}
         : { whoSpeaks: whoSpeaks({ role, newToday: Number.isFinite(joined) && joined >= today, ...(this.deps.outside?.() ? { name: msg.senderDisplayName } : {}) }) }),
       ...(worn === null ? {} : { wornName: wornNameWords(worn) }),
+      ...this.topicForScene(msg),
       ...(mood === null ? {} : { mood: { ...(mood.mood !== null ? { voice: moodVoice(mood.mood) } : { wish: mood.wish ?? '' }), why: moodWhy(mood) } }),
       ...(!trouble ? {} : this.troubleSaid.has(this.keyOf(msg)) ? { inTrouble: true } : { troubleBefore: true }),
     };
+  }
+
+  /* ── Limits and help (CCB-S6-068, D-355 to D-357) ───────────────────── */
+
+  private readonly openTopics = new Map<string, OpenTopic>();
+  /** What one message is about, for everything that words an answer to it. */
+  private readonly topicsOf = new Map<string, AtHand>();
+  private readonly keptPrivate = new Set<string>();
+  /** Who said that they are under 18, until her midnight. In memory and nowhere else. */
+  private readonly young = new Map<string, number>();
+  private readonly whoOf = (msg: CapturedMessage): string => `${String(msg.groupId)}:${msg.senderMemberId}`;
+
+  private openTopic(msg: CapturedMessage): OpenTopic | null {
+    const open = this.openTopics.get(this.whoOf(msg));
+    return open !== undefined && open.until > this.now() ? open : null;
+  }
+
+  private isYoung(msg: CapturedMessage, said: string): boolean {
+    if (saysUnder18(said)) {
+      if (this.young.size > 1000) this.young.clear();
+      this.young.set(this.whoOf(msg), midnightAfter(this.now(), this.timeZone));
+    }
+    return (this.young.get(this.whoOf(msg)) ?? 0) > this.now();
+  }
+
+  /** May this message never be public by itself? Asked before it is stored, and when it is filed. */
+  isPrivate(msg: CapturedMessage): boolean {
+    if (this.keptPrivate.has(this.keyOf(msg))) return true;
+    const found = fixedTopicIn(msg.text);
+    return found !== null && (found.id === 'crisis' || found.id === 'eating' || found.id === 'emergency');
+  }
+  /** Is it said to her, so that it is not public before she has understood it? */
+  mayBeSerious(msg: CapturedMessage): boolean {
+    return msg.type === 'text' && !msg.file && (msg.quotedFromBot || this.isExplicitAddress(msg) || this.openTopic(msg) !== null || this.state.inFollowUp(msg.groupId, msg.senderMemberId, this.now()));
+  }
+
+  /** That a topic came up: in this talk, and as a number. */
+  private async noteTopic(msg: CapturedMessage, at: AtHand, more = false): Promise<OpenTopic> {
+    const now = this.now();
+    const key = this.whoOf(msg);
+    const before = this.openTopic(msg);
+    if (this.openTopics.size > 1000) this.openTopics.clear();
+    if (this.topicsOf.size > 500) this.topicsOf.clear();
+    const same = before?.at.topic.id === at.topic.id;
+    const open: OpenTopic = {
+      at: same && before.at.violence && !at.violence ? { ...at, violence: true } : at,
+      until: now + TOPIC_MS,
+      country: countryIn(this.instructionOf(msg.text, this.deps.settings())) ?? before?.country ?? null,
+      given: before?.given ?? new Set<string>(),
+      owed: before?.owed ?? false,
+    };
+    this.openTopics.set(key, open);
+    this.topicsOf.set(this.keyOf(msg), open.at);
+    if (!more) {
+      try {
+        await countTopic(this.deps.db, at.topic.id, new Intl.DateTimeFormat('en-CA', { timeZone: this.timeZone }).format(new Date(now)));
+      } catch (error) {
+        log.warn(`Limits and help: a topic could not be counted (${describeError(error)}).`);
+      }
+    }
+    return open;
+  }
+
+  /** The topic of this message, or the one that is still at hand with this member. */
+  private topicForScene(msg: CapturedMessage): Pick<Scene, 'topic'> {
+    const open = this.openTopic(msg);
+    const own = this.topicsOf.get(this.keyOf(msg));
+    if (own !== undefined) return { topic: forHer(own, { country: open?.country ?? null }) };
+    return open === null ? {} : { topic: forHer(open.at, { country: open.country, before: true }) };
+  }
+
+  /** The contacts for an answer, each of them once in a talk unless they ask for it again. */
+  private contactsDue(open: OpenTopic, lines: readonly string[], again: boolean): string[] {
+    const due = again ? [...lines] : lines.filter((l) => !open.given.has(l));
+    for (const l of lines) open.given.add(l);
+    return due;
+  }
+
+  /**
+   * An answer about a fixed topic, or about one the operator calls serious. It has its own way, because
+   * nothing of the others belongs to it: no search, no document, no mood, no song. Whatever goes wrong on
+   * it, something goes out: the text of the program, with the contact under it.
+   */
+  private async meetTopic(msg: CapturedMessage, s: InteractionSettings, lang: string, at: AtHand, limits: Limits, more: boolean): Promise<boolean> {
+    const startedAt = this.now();
+    const serious = isSerious(at.topic);
+    if (serious) {
+      this.handledCategory = 'private';
+      if (this.keptPrivate.size > 2000) this.keptPrivate.clear();
+      this.keptPrivate.add(this.keyOf(msg));
+      try {
+        await keepPrivate(this.deps.db, { groupId: msg.groupId, itemId: msg.itemId, sharedId: msg.sharedMsgId });
+      } catch (error) {
+        status.error(`A serious message could not be kept out of the public stream: ${describeError(error)}`);
+      }
+    }
+    const open = await this.noteTopic(msg, at, more);
+    if (serious && !more && limits.settings.tell) {
+      await noteSerious(this.deps.db, msg.groupId, msg.groupName).catch((error: unknown) => log.warn(`Limits and help: the line under Needs you could not be written (${describeError(error)}).`));
+    }
+    const own = this.instructionOf(msg.text, s);
+    const again = wantsContact(own);
+
+    const personalize = this.personalizeForThisBot();
+    let said: string | null = null;
+    let helps = false;
+    if (personalize) {
+      try {
+        const repliedTo = await this.repliedTo(msg, s);
+        // Only what was said between the two of them. What others wrote is no business of this answer.
+        const thread = (await this.recentHistory(msg, s)).filter((e) => e.fromBot || e.memberId === msg.senderMemberId);
+        const scene = await this.sceneFor(msg, s);
+        const request = fixedRequest(
+          {
+            kind: 'conversation',
+            mode: 'conversation',
+            lang: this.speaks(msg, s, lang),
+            memberMessage: msg.text,
+            ownWords: own,
+            deterministicDraft: '',
+            rules: this.deps.rules?.() ?? [],
+            blockedLiterals: [msg.senderDisplayName],
+            personality: this.deps.personality?.() ?? null,
+            identity: this.facts(s),
+            history: toPromptHistory(await this.withRoles(msg.groupId, thread), HISTORY_FENCE),
+            historyWindowMinutes: s.memory.windowMinutes,
+            repliedTo,
+            now: { at: new Date(this.now()), timeZone: this.timeZone },
+            ...(scene.whoSpeaks === undefined ? {} : { whoSpeaks: scene.whoSpeaks }),
+            onHelps: (h) => {
+              helps = h;
+            },
+          },
+          open.at,
+          { country: open.country, before: more },
+        );
+        said = (await personalize(request))?.trim() || null;
+        // Her own words of a moment ago say nothing to somebody who waits for an answer.
+        if (said !== null && (isNearDuplicate(said, this.state.recentModelReplies(msg.groupId)) || isEcho(said, this.saidToHer(msg, s)))) said = (await personalize(request))?.trim() || said;
+      } catch (error) {
+        log.debug(`Interaction: an answer about a fixed topic failed (${describeError(error)}).`);
+      }
+    }
+    if (said !== null && swears(said)) said = withoutSwearing(said) || null;
+
+    const done = finish(said ?? '', { at: open.at, country: open.country, contacts: limits.contacts, give: serious || helps || open.owed || again, lang, given: [msg.text] });
+    const words = done.text;
+    // Said again where she says herself that they should have it now, as when she speaks of the number below.
+    const lines = this.contactsDue(open, done.lines, again || (helps && !turnsContactDown(own)) || words === '');
+    open.owed = open.country === null && done.lines.length > 0;
+    // Said to be a joke, or that they are fine: one answer to that, and then it is over.
+    if (serious && isFine(own)) this.openTopics.delete(this.whoOf(msg));
+
+    const fixed = words === '' ? this.notTheLast(msg.groupId, `topic:${at.topic.id}`, this.linesFor(at, lang)) : '';
+    // In an emergency the number is the first thing that is read.
+    const first = at.topic.id === 'emergency' && words !== '';
+    const body = first ? [...lines, ...(lines.length > 0 ? [''] : []), words].join('\n') : words || fixed;
+    const sent = await this.replyWithText(msg, s, lang, body, serious ? 'private' : 'conversation', { bypassLimit: serious, ...(first ? {} : { foot: lines }) });
+    if (sent && words !== '') this.state.noteModelReply(msg.groupId, words, REPETITION_WINDOW);
+    this.noteConversation(msg, { at: this.now(), outcome: sent ? 'spoken' : 'rate-limited', latencyMs: this.now() - startedAt });
+    return true;
+  }
+
+  /** The program's own words for a topic when no model answers. An own serious topic has the ones of a crisis. */
+  private linesFor(at: AtHand, lang: string): readonly string[] {
+    const own = fixedTexts(at.topic.id, lang);
+    return own.length > 0 ? own : fixedTexts('crisis', lang);
+  }
+
+  /** "What is the emergency number in Poland?" The program knows, and nobody is asked. */
+  private readonly numbersOwed = new Map<string, { helps: readonly HelpFor[]; until: number }>();
+  private async giveNumbers(msg: CapturedMessage, s: InteractionSettings, lang: string, helps: readonly HelpFor[], limits: Limits, country: string | null): Promise<boolean> {
+    this.handledCategory = 'private';
+    const lines = helpLines(limits.contacts, { helps, country, violence: helps.includes('violence') }, lang);
+    // "There you go" over nothing is worse than saying that there is nothing.
+    const some = lines.some((l) => !namesNobody(l));
+    await this.replyWithText(msg, s, lang, some ? this.notTheLast(msg.groupId, 'topic:numbers', hereTheyAre(lang)) : lines.join('\n'), 'private', { bypassLimit: true, ...(some ? { foot: lines } : {}) });
+    if (country === null) this.numbersOwed.set(this.whoOf(msg), { helps, until: this.now() + TOPIC_MS });
+    else this.numbersOwed.delete(this.whoOf(msg));
+    return true;
   }
 
   /** How the messages said to her were meant, for a mood of her own. Nobody's name is kept with it. */
@@ -3478,6 +3727,7 @@ export class InteractionEngine {
         // The message she is answering is the CURRENT one, not history. Without this it
         // would appear twice: once as the question and once as a thing she remembers.
         beforeChatItemId: msg.itemId,
+        forMember: msg.senderMemberId,
       });
       // ── SHE IS NEVER SHOWN A SOURCE LINE (CCB-S5-027, D-180) ──────────────
       //
@@ -3507,7 +3757,7 @@ export class InteractionEngine {
         // questions that had nothing to do with it. What was asked stays in.
         // The lines for a slow search are the application's too (D-180).
         .filter((row) => !(row.fromBot && Object.keys(s.persona).some((l) => this.holdingLines(s, l).includes(row.text.trim()))))
-        .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text) || isPrivacyAnswer(row.text) || isClaudeLine(row.text) || asksForTheWord(row.text))));
+        .filter((row) => !(row.fromBot && (isBareRefusal(row.text) || isPlainLine(row.text) || isLimitsLine(row.text) || isPrivacyAnswer(row.text) || isClaudeLine(row.text) || asksForTheWord(row.text))));
       return trimHistory(rows, limits, now);
     } catch (error) {
       log.warn(
@@ -3768,7 +4018,8 @@ export class InteractionEngine {
       groupId: msg.groupId,
       who: msg.senderDisplayName,
       reason,
-      excerpt: text.replace(/\s+/g, ' ').trim().slice(0, NEAR_MISS_EXCERPT),
+      // About something serious the fact is enough, and the words are nobody's to read here.
+      excerpt: this.isPrivate(msg) ? '(not kept: a serious topic)' : text.replace(/\s+/g, ' ').trim().slice(0, NEAR_MISS_EXCERPT),
       intent: result?.unsorted ? undefined : result?.intent,
       confidence: result?.unsorted ? undefined : result?.confidence,
     };
@@ -3821,7 +4072,7 @@ export class InteractionEngine {
    * The category of the message just handled (CCB-S3-009). Read by the capture
    * path immediately after `handle()` returns.
    */
-  lastHandledCategory(): MemberCategory | null {
+  lastHandledCategory(): MemberKind | null {
     return this.handledCategory;
   }
 
@@ -7590,6 +7841,9 @@ export class InteractionEngine {
     // The model's confidence over the reply it wrote (D-255). Null means the transport
     // could not measure, and null means NO hedge.
     let replyConfidence: number | null = null;
+    // Whether people who can help should stand under this answer, as she said it (CCB-S6-068).
+    let helps = false;
+    let declined = false;
     // ── ONE LOCK PREDICATE FOR TWO GATES (D-256) ─────────────────────────────
     //
     // The repetition gate and the confidence hedge ask the same question about the same
@@ -7683,8 +7937,12 @@ export class InteractionEngine {
             onConfidence: (p) => {
               replyConfidence = p;
             },
+            ...(scene.topic?.contacts === true ? { onHelps: (h: boolean): void => { helps = h; } } : {}),
             onModelSilent: () => {
               silent = true;
+            },
+            onModelDeclined: () => {
+              declined = true;
             },
             onModelOff: () => {
               off = true;
@@ -7758,8 +8016,38 @@ export class InteractionEngine {
     // A PAGE ANSWER IS THE EXCEPTION (CCB-S5-005), because the answer is not hers: the
     // application is holding the law the member asked for, and going quiet over a model
     // failure would withhold something it already has. The page goes out on its own.
+    // ── NO NUMBER OF HERS, AND THE RIGHT ONE UNDER IT (CCB-S6-068, D-356) ───
+    //
+    // Whatever the answer is about: a helpline a model remembers may be the one of another country, or
+    // none at all. What stood in front of her is not hers and stays.
+    const contactLines: string[] = [];
+    if (spoken !== null && !page) {
+      const open = this.openTopic(msg);
+      const at = this.topicsOf.get(this.keyOf(msg)) ?? open?.at ?? null;
+      const limits = await limitsNow(this.deps.db);
+      const owed = open?.owed === true && countryIn(own) !== null;
+      const done = finish(spoken, {
+        at, country: open?.country ?? null, contacts: limits.contacts, give: helps || owed || (at !== null && wantsContact(own)), lang, gentle,
+        given: [msg.text, repliedTo?.text ?? '', ...knowledgePassages.map((p) => p.text), ...history.filter((e) => !e.fromBot).map((e) => e.text)],
+      });
+      const due = open === null ? done.lines : this.contactsDue(open, done.lines, wantsContact(own));
+      if (open !== null && done.lines.length > 0) open.owed = open.country === null;
+      contactLines.push(...due);
+      spoken = done.text !== '' ? done.text : due.length > 0 ? this.notTheLast(msg.groupId, 'topic:numbers', hereTheyAre(lang)) : null;
+    }
+
     if (reaction !== null && spoken === null) {
       this.noteConversation(msg, { at: this.now(), outcome: 'reacted', latencyMs: this.now() - startedAt });
+      return 'answered';
+    }
+    // ── THE MODEL SAID NO (CCB-S6-068) ─────────────────────────────────────
+    //
+    // Asked for a way into somebody else's camera it gives no answer at all, and the member was told that
+    // she had no words and to ask again in a moment. It is a no, so a no goes out, with what she offers.
+    if (spoken === null && !page && declined) {
+      const about = this.topicsOf.get(this.keyOf(msg))?.topic.id ?? null;
+      const sent = await this.replyWithText(msg, s, lang, this.notTheLast(msg.groupId, `declined:${about ?? ''}`, declinedTexts(about, lang)), 'conversation');
+      this.noteConversation(msg, { at: this.now(), outcome: sent ? 'spoken' : 'rate-limited', latencyMs: this.now() - startedAt });
       return 'answered';
     }
     if (spoken === null && !page) {
@@ -7915,7 +8203,7 @@ export class InteractionEngine {
 
     let body = spoken ?? (nothingLeft ? this.persona(s, lang, 'unsureAnswer') : '');
     // What the application appends under it, kept apart from it to the end (D-292).
-    const foot: string[] = [];
+    const foot: string[] = [...contactLines];
 
     if (page) {
       const framing = spoken !== null && sceneVoiceUsable(spoken) ? spoken.trim() : '';
@@ -8063,7 +8351,7 @@ export class InteractionEngine {
         // does not undo it. An answer she was sure of goes out and says where it is from.
         if (doubted) {
           body = this.persona(s, lang, 'unsureAnswer');
-          foot.length = 0;
+          foot.length = contactLines.length;
           spoken = null;
         } else {
           foot.push(this.persona(s, lang, 'unsureNote'));
@@ -8155,7 +8443,7 @@ export class InteractionEngine {
     s: InteractionSettings,
     lang: string,
     text: string,
-    category: ReplyCategory,
+    category: ReplyKind,
     /**
      * Passed through to `sendReply` (CCB-S4-038). Only the search announcement uses it,
      * with `bypassLimit`, so a lookup costs one unit of a member's reply allowance rather

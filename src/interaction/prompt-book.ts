@@ -117,6 +117,8 @@ const EVERYTHING_IN_SCOPE: PromptRuleContext = {
   sworeJustNow: true,
   somebodyInTrouble: true,
   troubleBefore: true,
+  topicAtHand: true,
+  topicGivesContacts: true,
   usedLately: true,
   picksASong: true,
 };

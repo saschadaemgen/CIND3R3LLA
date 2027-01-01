@@ -23,6 +23,8 @@ import { fmtClock } from './clock.js';
 import { legalAddress, type LegalPages } from '../../interaction/legal-pages.js';
 import { unknownScopeCount } from '../../capture/scope-diagnostics.js';
 import { recentMediaFailures } from '../../media/failures.js';
+import { limitsSettings, listContacts, seriousNotices } from '../../db/limits.js';
+import { isDue } from '../../interaction/limits/contacts.js';
 import { status } from '../status.js';
 
 export interface AttentionLine {
@@ -83,6 +85,13 @@ export async function waitingPages(db: Queryable, backupStatusPath: string | und
   if (recentMediaFailures(1).length > 0) pages.push('publishing:media-safety');
   if (backup !== null && backupProblem(backup, now) !== null) pages.push('system:backups');
   return pages;
+}
+
+/** How many help contacts are older than they should be (CCB-S6-068). */
+async function contactsDue(db: Queryable, now: number): Promise<number> {
+  const [contacts, { months }] = await Promise.all([listContacts(db), limitsSettings(db)]);
+  const today = new Date(now).toISOString().slice(0, 10);
+  return contacts.filter((c) => isDue(c.checkedOn, months, today)).length;
 }
 
 /** What does not answer her: the models she sorts and writes with, and the small one, apart from them. */
@@ -225,6 +234,27 @@ export async function readAttention(
       text: 'A file that could not be cleaned is not published. Anything else here is a fault.',
       href: '/publishing/media-safety#withheld',
       action: 'Open',
+    });
+  }
+  const serious = await seriousNotices(db);
+  if (serious.length > 0) {
+    const rooms = [...new Set(serious.map((n) => n.groupName))];
+    lines.push({
+      id: 'serious',
+      title: `A serious topic came up ${serious.length === 1 ? 'once' : `${String(serious.length)} times`}`,
+      text: `${serious.slice(0, 3).map((n) => `${n.groupName}, ${fmtClock(new Date(n.at), new Date(now))}`).join('. ')}${serious.length > 3 ? ` and ${String(serious.length - 3)} more` : ''}. What was said is kept nowhere for you; the group${rooms.length === 1 ? '' : 's'} can read it.`,
+      href: '/character/limits#around',
+      action: 'Seen',
+    });
+  }
+  const due = await contactsDue(db, now);
+  if (due > 0) {
+    lines.push({
+      id: 'help-contacts',
+      title: `Please check ${plural(due, 'help contact', 'help contacts')}`,
+      text: 'They were last looked at too long ago. A wrong number is worse than none.',
+      href: '/character/limits/contacts',
+      action: 'Check them',
     });
   }
   const conflicts = conflictsOf(captureRoomState().decisions);

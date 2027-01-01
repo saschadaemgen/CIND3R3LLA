@@ -182,6 +182,7 @@
     "verify:plain-talk": "tsx scripts/verify-plain-talk.ts",
     "verify:somebody": "tsx scripts/verify-somebody.ts",
     "verify:first-morning": "tsx scripts/verify-first-morning.ts",
+    "verify:limits": "tsx scripts/verify-limits.ts",
     "measure:somebody": "tsx scripts/measure-somebody.ts",
     "verify:talk-live": "tsx scripts/verify-talk-live.ts",
     "measure:talk-series": "tsx scripts/measure-talk-series.ts",

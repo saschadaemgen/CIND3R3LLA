@@ -24,7 +24,7 @@ import { withTransaction, type Queryable } from '../db/pool.js';
 import { insertBotMessage, resolveMemberByDisplayName, type BotMention } from '../db/bot-messages.js';
 import { redactNames } from '../archive/redact.js';
 import { messageIdFor } from '../media/pipeline.js';
-import type { ReplyCategory } from '../archive/settings.js';
+import type { ReplyKind } from '../archive/settings.js';
 import type { SentRef } from '../interaction/her-messages.js';
 
 /** A member named in a reply, as the send site knows them. */
@@ -50,7 +50,7 @@ export interface BotReplyMeta {
    * The kind of reply. Null means a send site nobody classified — it is stored
    * (the operator can see it) but never published.
    */
-  category: ReplyCategory | null;
+  category: ReplyKind | null;
   /** The language she answered in. */
   lang: string;
   /** Members named in the text. */

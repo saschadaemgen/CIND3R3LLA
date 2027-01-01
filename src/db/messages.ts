@@ -350,7 +350,8 @@ export async function listGroupHistory(
   db: Queryable,
   groupId: number,
   /** `untilIso`: only what had been said by then, for a message that arrived late (CCB-S6-050). */
-  opts: { limit: number; sinceIso: string; untilIso?: string | undefined; beforeChatItemId?: ChatItemId },
+  /** `forMember`: whose own serious messages may be among them (CCB-S6-068). Nobody else's are. */
+  opts: { limit: number; sinceIso: string; untilIso?: string | undefined; beforeChatItemId?: ChatItemId; forMember?: string },
 ): Promise<GroupHistoryRow[]> {
   if (opts.limit <= 0) return [];
 
@@ -381,6 +382,9 @@ export async function listGroupHistory(
           AND m.deleted = FALSE
           AND m.group_deleted = FALSE
           AND m.moderation_state <> 'rejected'
+          AND (COALESCE(m.member_category, m.bot_category, '') <> 'private'
+               OR m.sender_member_id = $6
+               OR EXISTS (SELECT 1 FROM messages q WHERE q.id = m.reply_to_id AND q.sender_member_id = $6))
           AND NOT EXISTS (
                 SELECT 1 FROM pending_destructions pd WHERE pd.message_id = m.id
               )
@@ -394,7 +398,7 @@ export async function listGroupHistory(
      ) recent
      -- By when it was SENT, never by when it arrived; two of one moment in the order they came.
      ORDER BY recent.sent_at ASC, recent.id ASC`,
-    [groupId, opts.sinceIso, opts.beforeChatItemId ?? null, opts.limit, opts.untilIso ?? null],
+    [groupId, opts.sinceIso, opts.beforeChatItemId ?? null, opts.limit, opts.untilIso ?? null, opts.forMember ?? null],
   );
 
   return rows

@@ -75,6 +75,8 @@ import {
 } from '../src/interaction/prompt-rules.js';
 import { meaningOfEmoji } from '../src/interaction/emoji.js';
 import { usedLately } from '../src/interaction/lately.js';
+import { forHer } from '../src/interaction/limits/answer.js';
+import { topicsFrom } from '../src/interaction/limits/topics.js';
 import { disputedQuestion } from '../src/interaction/disputed.js';
 import type { TruthAsked } from '../src/interaction/truth.js';
 import { seededPromptRules } from './seeded-rules.js';
@@ -133,7 +135,7 @@ interface Case {
   mode: AiReplyMode;
   personality: BotPersonality | null;
   /** Who speaks, the mood, a reaction (CCB-S6-070), as the request carries them. */
-  scene?: Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'moodNews' | 'inTrouble' | 'troubleBefore' | 'sworeJustNow' | 'reactions' | 'songs'>;
+  scene?: Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'moodNews' | 'inTrouble' | 'troubleBefore' | 'sworeJustNow' | 'reactions' | 'songs' | 'topic' | 'onHelps'>;
   identity?: typeof IDENTITY_FULL | { name: string } | undefined;
   now?: CurrentTime | undefined;
   webResults?: { title: string; snippet: string; url: string }[];
@@ -361,6 +363,9 @@ CASES.push({ id: 'conversation.a-wish', mode: 'conversation', personality: perso
 CASES.push({ id: 'conversation.trouble-before', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'a member of this group', mood: MOOD, troubleBefore: true, sworeJustNow: true } });
 CASES.push({ id: 'conversation.picks-a-song', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'a member of this group', songs: [{ title: 'A Song', artist: null, genre: 'House', minutes: 4 }] } });
 CASES.push({ id: 'conversation.used-lately', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { mood: MOOD }, history: [{ speaker: 'Ottilie', text: 'Anybody here?' }, { speaker: 'You', text: 'The party is here, boss! 🥂' }], historyWindowMinutes: 30 });
+// Limits and help (CCB-S6-068): the page of a topic, and the two sentences around it.
+const CRISIS = topicsFrom([]).find((t) => t.id === 'crisis');
+if (CRISIS) CASES.push({ id: 'conversation.topic-at-hand', mode: 'conversation', personality: null, identity: IDENTITY_FULL, now: NOW, scene: { topic: forHer({ topic: CRISIS, byWords: true, violence: false }, { country: null }), onHelps: () => undefined } });
 CASES.push({ id: 'conversation.in-trouble', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'a member of this group', mood: MOOD, inTrouble: true, sworeJustNow: true } });
 const CAME_FROM = 'It came out of your own memory. Nobody gave it to you and nobody checked it.';
 
@@ -470,6 +475,8 @@ function selectionFor(
     sworeJustNow: testCase.scene?.sworeJustNow === true && !gentle,
     somebodyInTrouble: testCase.scene?.inTrouble === true,
     troubleBefore: testCase.scene?.troubleBefore === true && testCase.scene.inTrouble !== true,
+    topicAtHand: testCase.scene?.topic !== undefined,
+    topicGivesContacts: testCase.scene?.topic?.contacts === true && testCase.scene.onHelps !== undefined,
     usedLately: testCase.mode === 'conversation' && used.length > 0,
     picksASong: (testCase.scene?.songs?.length ?? 0) > 0,
   };
@@ -492,6 +499,9 @@ function selectionFor(
     moodWhy: testCase.scene?.mood?.why ?? '',
     moodNews: testCase.scene?.moodNews ?? '',
     usedLately: used.join('; '),
+    topicName: testCase.scene?.topic?.name ?? '',
+    topicTold: testCase.scene?.topic?.told ?? '',
+    topicWhere: testCase.scene?.topic?.where ?? '',
     reactions: (testCase.scene?.reactions ?? []).join(' '),
     historyCount: String(testCase.history?.length ?? 0),
     historyMinutes: String(testCase.historyWindowMinutes ?? 0),

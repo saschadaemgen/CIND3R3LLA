@@ -953,6 +953,8 @@ export function dialledPromptInputs(
     sworeJustNow: false,
     somebodyInTrouble: false,
     troubleBefore: false,
+    topicAtHand: false,
+    topicGivesContacts: false,
     usedLately: false,
     picksASong: false,
     arrivedLate: false,

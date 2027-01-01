@@ -28,6 +28,8 @@ export interface SaidToHer {
   told: () => Promise<number | null>;
   /** Set once this message has been counted for the hour. */
   counted?: boolean;
+  /** What its calls cost so far, in millionths of a US dollar. For whoever asks from the panel. */
+  micro?: number;
 }
 
 /** What the engine asks for while a model of somebody else words her answers. For one bot. */

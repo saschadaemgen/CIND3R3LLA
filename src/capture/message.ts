@@ -60,7 +60,7 @@ export interface CapturedMessage {
    * Stored not public from the start (CCB-S6-015): a consent command, or a message that may be
    * an answer in a consent exchange and is released once she has said it was not.
    */
-  holdAs?: 'consent' | 'pending' | undefined;
+  holdAs?: 'consent' | 'pending' | 'private' | undefined;
   /**
    * The sender's role in the group, or undefined when the adapter could not say
    * (CCB-S4-032). Carried because moderation exempts staff, and because the arming

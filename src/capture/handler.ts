@@ -73,6 +73,13 @@ export interface CaptureHooks {
   onReaction?: (reaction: MemberReaction) => Promise<void>;
   /** Might this message be part of a consent exchange? Asked before it is stored. */
   mayBeConsent?: (msg: CapturedMessage) => boolean;
+  /**
+   * Plainly about something serious, for its author or somebody close to them (CCB-S6-068, D-357)? Then it
+   * is never public by itself. Asked of every message before it is stored, whoever it is said to.
+   */
+  isPrivate?: (msg: CapturedMessage) => boolean;
+  /** A message that was stored already became one, by an edit. */
+  onPrivate?: (msg: CapturedMessage) => Promise<void>;
   /** A held message turned out to be ordinary. */
   onRelease?: (msg: CapturedMessage) => Promise<void>;
   /** A member left the group or was removed. */
@@ -234,6 +241,14 @@ export function registerCapture(
     if (commandFor(msg)) return; // an edit does not (re)trigger a consent command
     // Nor does it re-open a dialogue — but a message addressed to her is still
     // not archive content, so it is dropped rather than persisted.
+    if (hooks.isPrivate?.(msg)) {
+      // First, so that the new words are not public for a moment.
+      try {
+        await hooks.onPrivate?.(msg);
+      } catch (err) {
+        status.error(`A changed message could not be kept out of the public stream: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     if (hooks.isAddressed?.(msg)) return;
     await persist(msg);
   };
@@ -301,7 +316,8 @@ export function registerCapture(
       // Persist runs FIRST so the row exists before she answers: her reply is
       // linked to it, and the pair publishes or withholds together.
       // A consent answer is never public, not even for the moment before she has read it.
-      if (hooks.mayBeConsent?.(msg)) msg.holdAs = 'pending';
+      if (hooks.isPrivate?.(msg)) msg.holdAs = 'private';
+      else if (hooks.mayBeConsent?.(msg)) msg.holdAs = 'pending';
       const persisted = await persist(msg);
       const handled = await interacted(msg);
       if (handled === false && msg.holdAs === 'pending' && persisted) {

@@ -54,7 +54,7 @@ export function activeResolverName(): string {
 }
 
 /** Coerces any resolver's output into a valid, in-catalog result. */
-function sanitize(raw: unknown, lang: string, catalog: readonly Intent[]): IntentResult {
+function sanitize(raw: unknown, lang: string, catalog: readonly Intent[], topics: NonNullable<IntentContext['topics']> = []): IntentResult {
   if (!raw || typeof raw !== 'object') return unknownResult(lang);
   const r = raw as Record<string, unknown>;
   // Validated against THIS BOT'S catalog, not just the compile-time one: an intent
@@ -106,6 +106,7 @@ function sanitize(raw: unknown, lang: string, catalog: readonly Intent[]): Inten
     langMatched: r['langMatched'] === true,
     ...(typeof r['heard'] === 'string' ? { heard: r['heard'] } : {}),
     ...(r['trouble'] === true ? { trouble: true } : {}),
+    ...(typeof r['topic'] === 'string' && (r['topic'] === 'none' || topics.some((t) => t.id === r['topic'])) ? { topic: r['topic'] } : {}),
   };
 }
 
@@ -192,7 +193,7 @@ function explicitOnly(result: IntentResult, text: string): IntentResult {
     `Intent resolver "${active.name}" claimed ${result.intent} for a message that ${bar.why}; ` +
       'answering it as conversation instead (D-183).',
   );
-  return { ...unknownResult(result.lang), ...(result.heard === undefined ? {} : { heard: result.heard }), ...(result.trouble === true ? { trouble: true } : {}) };
+  return { ...unknownResult(result.lang), ...(result.heard === undefined ? {} : { heard: result.heard }), ...(result.trouble === true ? { trouble: true } : {}), ...(result.topic === undefined ? {} : { topic: result.topic }) };
 }
 
 /**
@@ -202,7 +203,7 @@ function explicitOnly(result: IntentResult, text: string): IntentResult {
 export async function resolveIntent(text: string, ctx: IntentContext): Promise<IntentResult> {
   try {
     return explicitOnly(
-      sanitize(await active.resolve(text, ctx), ctx.defaultLanguage, ctx.intents),
+      sanitize(await active.resolve(text, ctx), ctx.defaultLanguage, ctx.intents, ctx.topics),
       text,
     );
   } catch (err) {
@@ -214,7 +215,7 @@ export async function resolveIntent(text: string, ctx: IntentContext): Promise<I
   }
   try {
     const stoodIn = explicitOnly(
-      sanitize(await fallback.resolve(text, ctx), ctx.defaultLanguage, ctx.intents),
+      sanitize(await fallback.resolve(text, ctx), ctx.defaultLanguage, ctx.intents, ctx.topics),
       text,
     );
     return stoodIn.intent === 'UNKNOWN' ? { ...stoodIn, unsorted: true } : stoodIn;

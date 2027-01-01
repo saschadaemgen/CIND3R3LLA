@@ -92,6 +92,17 @@ export const GROUPS: PanelGroup[] = [
         'What she says about herself when a member asks: where she runs, and where to find her.',
       ),
       p('character', 'language', 'Language', 'Which language she answers in.'),
+      p(
+        'character',
+        'limits',
+        'Limits and help',
+        'Where she jokes, where she is serious, where she says no, and who can really help.',
+        [
+          ['topics', 'Topics', '/character/limits'],
+          ['contacts', 'Help contacts', '/character/limits/contacts'],
+          ['try', 'Try it', '/character/limits/try'],
+        ],
+      ),
       p('character', 'book', 'The Book of Eli', 'The laws she runs under, and what happens when you change one.', [
         ['laws', 'Laws', '/character/book'],
         ['history', 'History', '/character/book/history'],

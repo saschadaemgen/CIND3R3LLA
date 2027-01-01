@@ -11,6 +11,7 @@ import { registerInteraction } from './interaction.js';
 import { registerAi } from './ai.js';
 import { registerAiOnboarding } from './ai-onboarding.js';
 import { registerAiPersonality } from './ai-personality.js';
+import { registerLimits } from './limits.js';
 import { registerMoods } from './moods.js';
 import { registerModeration } from './moderation.js';
 import { registerBookOfEli } from './book-of-eli.js';
@@ -49,6 +50,7 @@ export function registerAdminViews(app: FastifyInstance, ctx: ViewContext): void
   registerAiOnboarding(app, ctx);
   registerAiPersonality(app, ctx);
   registerMoods(app, ctx);
+  registerLimits(app, ctx);
   registerModeration(app, ctx);
   registerBookOfEli(app, ctx);
   registerRecital(app, ctx);

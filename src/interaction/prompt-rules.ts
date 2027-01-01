@@ -132,6 +132,9 @@ export const PROMPT_RULE_CONDITIONS = [
   'trouble-before',
   'used-lately',
   'picks-a-song',
+  // CCB-S6-068: what the operator laid down for what this message is about, and that a contact may stand under it.
+  'topic-at-hand',
+  'topic-gives-contacts',
 ] as const;
 export type PromptRuleCondition = (typeof PROMPT_RULE_CONDITIONS)[number];
 
@@ -270,6 +273,8 @@ export interface PromptRuleContext {
   sworeJustNow: boolean;
   somebodyInTrouble: boolean;
   troubleBefore: boolean;
+  topicAtHand: boolean;
+  topicGivesContacts: boolean;
   usedLately: boolean;
   picksASong: boolean;
 }
@@ -323,6 +328,8 @@ export const NOTHING_IN_SCOPE: Readonly<PromptRuleContext> = Object.freeze({
   sworeJustNow: false,
   somebodyInTrouble: false,
   troubleBefore: false,
+  topicAtHand: false,
+  topicGivesContacts: false,
   usedLately: false,
   picksASong: false,
 });
@@ -455,6 +462,10 @@ export function conditionHolds(
       return context.sworeJustNow;
     case 'somebody-in-trouble':
       return context.somebodyInTrouble;
+    case 'topic-at-hand':
+      return context.topicAtHand;
+    case 'topic-gives-contacts':
+      return context.topicGivesContacts;
     case 'trouble-before':
       return context.troubleBefore;
     case 'used-lately':

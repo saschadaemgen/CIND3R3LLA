@@ -153,7 +153,7 @@ async function heldSince(ctx: ViewContext, r: PublicationRequest): Promise<Admin
     `SELECT id FROM messages
       WHERE sender_member_id = $1 AND sent_at >= $2 AND NOT is_bot AND NOT deleted
         AND NOT group_deleted AND content_swept_at IS NULL
-        AND coalesce(member_category, '') NOT IN ('consent','confirmation','pending')
+        AND coalesce(member_category, '') NOT IN ('consent','confirmation','pending','private')
       ORDER BY sent_at DESC LIMIT ${HELD_SHOWN}`,
     [r.memberId, r.requestedAt],
   );

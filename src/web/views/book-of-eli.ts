@@ -269,6 +269,8 @@ const WHEN: Partial<Record<PromptRuleCondition, string>> = {
   'swore-just-now': 'There was a swear word in her last answer',
   'somebody-in-trouble': 'The one who writes is not well',
   'trouble-before': 'The one who writes was not well a short while ago',
+  'topic-at-hand': 'The message is about a topic of the page Limits and help',
+  'topic-gives-contacts': 'A help contact may stand under this answer',
   'used-lately': 'Something in her last answers is used up',
   'picks-a-song': 'The choice of a song was left to her',
 };

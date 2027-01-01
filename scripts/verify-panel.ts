@@ -324,7 +324,14 @@ async function main(): Promise<void> {
   // what it may not hold is a wall of settings.
   each('no section is a wall of settings: at most 12 before its "Advanced"', sections, (s) => {
     const settings = ordinaryRows(s).filter((r) => all(r, (e) => ['input', 'select', 'textarea'].includes(e.tag) && e.attrs['type'] !== 'hidden').length > 0);
-    return settings.length <= 12 ? null : `${s.href} "${s.title}": ${String(settings.length)}`;
+    // In a list of things that are closed (the topics of Limits and help) each thing is counted by itself.
+    const inOne = new Map<El | null, number>();
+    for (const r of settings) {
+      const thing = closest(r, (e) => e.tag === 'details' && hasClass(e, 'lawgrp') && !('open' in e.attrs));
+      inOne.set(thing, (inOne.get(thing) ?? 0) + 1);
+    }
+    const most = Math.max(0, ...inOne.values());
+    return most <= 12 ? null : `${s.href} "${s.title}": ${String(most)}`;
   });
   const advanced = sections.flatMap((s) => all(s.el, (e) => e.tag === 'details' && hasClass(e, 'adv')).map((el) => ({ s, el })));
   check('the panel has sections with an "Advanced" of their own', advanced.length >= 12, String(advanced.length));

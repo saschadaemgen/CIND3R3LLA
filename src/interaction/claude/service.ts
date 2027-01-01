@@ -264,6 +264,8 @@ export class ClaudeThinker {
       });
       const real = costOf(outgoing.model, answered.used);
       await this.budget.settle(held, { micro: real, used: answered.used });
+      const who = saidToHer();
+      if (who !== null) who.micro = (who.micro ?? 0) + real;
       return { ...answered, micro: real };
     } catch (error) {
       if (error instanceof NoUsableAnswerError) await this.budget.settle(held, { micro: costOf(outgoing.model, error.used), used: error.used });
@@ -308,7 +310,11 @@ export class ClaudeThinker {
       prepare: (r) => ({ ...forRoom(forOutside(r, toldAt), roomOf(model)), ...(maxChars === undefined ? {} : { maxChars }) }),
       write: async (r, maxChars) => {
         const { outgoing, hidden } = replyRequest(r, maxChars, { model, effort, names: namesFor(r), ids: who.ids, form: this.deps.form });
-        const { text } = await this.call(outgoing, 'reply', REPLY_MS);
+        const { text } = await this.call(outgoing, 'reply', REPLY_MS).catch((error: unknown) => {
+          // It was asked and said no. Whoever waits is told that, and not to ask again in a moment.
+          if (error instanceof NoUsableAnswerError && error.why === 'refused') r.onModelDeclined?.();
+          throw error;
+        });
         let given: Record<string, unknown>;
         try {
           given = JSON.parse(text) as Record<string, unknown>;

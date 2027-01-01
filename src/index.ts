@@ -120,6 +120,7 @@ import { consentCommandsFor } from './consent/commands.js';
 import type { CapturedMessage } from './capture/message.js';
 import { assertDbReachable, closePool, getPool, withTransaction } from './db/pool.js';
 import { markInterruptedMediaReceipts, setMemberCategory } from './db/messages.js';
+import { keepPrivate } from './db/limits.js';
 import { SettingsService } from './settings/service.js';
 import { SecurityService } from './security/settings.js';
 import { ArchiveService } from './archive/settings.js';
@@ -838,7 +839,8 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
       getPool(),
       msg.groupId,
       msg.itemId,
-      category ?? (approvalTalk ? 'consent' : engine.lastHandledCategory()),
+      // A serious message stays what it is, whatever else was done about it (CCB-S6-068, D-357).
+      category ?? (approvalTalk ? 'consent' : engine.isPrivate(msg) ? 'private' : engine.lastHandledCategory()),
     );
   };
   hooks.isAddressed = (msg) => engine.isExplicitAddress(msg);
@@ -899,7 +901,10 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
   });
   // Items the approval conversation took, so they are filed as consent talk.
   const approvalItems = new Set<string>();
-  hooks.mayBeConsent = (msg) => engine.mayBeConsent(msg) || approval.mayBeConsent(msg);
+  // Nor is a message said to her public before she has understood what it is about (CCB-S6-068).
+  hooks.mayBeConsent = (msg) => engine.mayBeConsent(msg) || approval.mayBeConsent(msg) || engine.mayBeSerious(msg);
+  hooks.isPrivate = (msg) => engine.isPrivate(msg);
+  hooks.onPrivate = (msg) => keepPrivate(getPool(), { groupId: msg.groupId, itemId: msg.itemId, sharedId: msg.sharedMsgId });
   // A deleted message is not answered (CCB-S6-024, part C). The engine is told FIRST and
   // synchronously, before the archive is touched: a reply being composed checks this at
   // the moment it would leave, and the archive write takes a database round trip.

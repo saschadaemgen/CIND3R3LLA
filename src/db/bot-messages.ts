@@ -14,7 +14,7 @@
 import type { Queryable } from './pool.js';
 import { wholeMarksOf } from '../members/name-marks.js';
 import { escapeRegex } from '../archive/redact.js';
-import type { ReplyCategory } from '../archive/settings.js';
+import type { ReplyKind } from '../archive/settings.js';
 
 /** A member named inside one of her messages. */
 export interface BotMention {
@@ -39,7 +39,7 @@ export interface BotMessageRow {
   sentAt: string;
   text: string;
   /** Null when no handler classified this reply — such a row never publishes. */
-  category: ReplyCategory | null;
+  category: ReplyKind | null;
   /** The language she answered in, for the localised redaction placeholder. */
   lang: string;
   /**

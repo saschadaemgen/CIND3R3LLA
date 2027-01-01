@@ -22,7 +22,7 @@ export function lengthFor(request: AiReplyRequest): number | undefined {
   const most = replyCharBudget(dial);
   // Where the application gave her something to say, or somebody is not well, no figure hurries her.
   if (
-    request.inTrouble === true || request.moodNews !== undefined || request.ruleOverview !== undefined || request.lawPage === true ||
+    request.inTrouble === true || (request.topic !== undefined && !request.topic.relaxed) || request.moodNews !== undefined || request.ruleOverview !== undefined || request.lawPage === true ||
     (request.nameableRules?.length ?? 0) > 0 || (request.counted?.length ?? 0) > 0 || (request.requiredLiterals?.length ?? 0) > 0 || (request.truth ?? null) !== null
   ) return most;
   const said = request.ownWords ?? request.memberMessage;

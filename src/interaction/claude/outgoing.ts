@@ -21,7 +21,7 @@ import { hideNames, type Hidden } from './names.js';
 import { chatFormFor, type ChatForm } from '../model-traits.js';
 import { alwaysAlong } from '../occasions.js';
 import { withoutRole } from '../who-is-who.js';
-import { lawsFor, messagesFor, replyTokenCap, responseSchema, type AiReplyRequest } from '../ollama-reply.js';
+import { givesContacts, lawsFor, messagesFor, replyTokenCap, responseSchema, type AiReplyRequest } from '../ollama-reply.js';
 import { promptRulePlaceholders, type PromptRule, type PromptRuleCondition } from '../prompt-rules.js';
 
 export type Effort = 'low' | 'medium' | 'high';
@@ -135,6 +135,8 @@ export interface AskedOf {
 const OURS: ReadonlySet<string> = new Set([
   'rules', 'nameableRules', 'personality', 'identity', 'music', 'now', 'occasions', 'capabilities', 'protectedMarkers', 'requiredLiterals',
   'blockedLiterals', 'mode', 'kind', 'lang', 'truth', 'botProfileId', 'maxChars', 'ruleOverview', 'reactions',
+  // The operator's page about one topic, and a country.
+  'topic',
 ]);
 
 function withoutNames(request: AiReplyRequest, hidden: Hidden): AiReplyRequest {
@@ -166,7 +168,7 @@ export function replyRequest(given: AiReplyRequest, maxChars: number, of: AskedO
   const messages = talk.map((m) => ({ role: m.role, content: hidden.hide(m.content) }));
   // A talk begins with somebody else, never with her.
   if (messages[0]?.role === 'assistant') messages.unshift({ role: 'user', content: '(What came before this is not shown.)' });
-  const shape = responseSchema(maxChars, (request.webResults?.length ?? 0) > 0, (request.knowledgePassages?.length ?? 0) > 0, request.reactions, (request.songs?.length ?? 0) > 0) as {
+  const shape = responseSchema(maxChars, (request.webResults?.length ?? 0) > 0, (request.knowledgePassages?.length ?? 0) > 0, request.reactions, (request.songs?.length ?? 0) > 0, givesContacts(request)) as {
     required: string[];
     properties: Record<string, unknown>;
   };
