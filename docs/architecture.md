@@ -153,6 +153,7 @@ Configuration is env-driven (`config.ts`), from a git-ignored `.env` in developm
 - **019** `bot_onboarding` — bot onboarding (parallel local-AI work).
 - **020** `revocation_holds` — revocation hide/delete plus evidence holds, including the BEFORE DELETE hold trigger.
 - **021** `consent_gaps` — a restore never publishes what was said while hidden.
+- **120** `cinderella_limit_topics`, `cinderella_help_contacts`, `cinderella_topic_counts`, `cinderella_serious_notices`; `private` in the publish view; `topic-at-hand`, `topic-gives-contacts` (CCB-S6-068, D-355 to D-358).
 - **119** the law on who owns her says whose server she runs on, for every installation (CCB-S6-073, D-354).
 - **118** `trouble-before`, `used-lately`, `picks-a-song` — three more things a law can depend on (CCB-S6-073, D-348 to D-352).
 - **117** `consent_terms`, `consent_pauses`, `consent_now` — whoever agreed to older terms is paused until their own word (CCB-S6-071, D-347).
@@ -5189,6 +5190,21 @@ that stand in a public stream.
 - **A slow search** is told of by `sayWhatTakesSoLong`, two seconds after it began, with a line of the text `lookingUp`.
 - **The card**: `card-room.ts`, asked from `ModelWatch.tick`, read by `web/panel/attention.ts`.
 - **Checks.** `verify:plain-talk` offline; `verify:talk-live`, `measure:talk-series` and `measure:talk-laws` with the real model.
+
+## Limits and help (CCB-S6-068, D-355 to D-358)
+
+What a message is about, what she is told about it, and whom somebody can call. Everything is in `src/interaction/limits/`, the rows in `src/db/limits.ts`, the page in `src/web/views/limits.ts`.
+
+- `topics.ts` the shipped topics with their texts, and `topicsFrom(rows)`, the one place where the rows are laid over them and where a fixed topic is fixed. `toldAbout` is the exact text, for her and for the page.
+- `words.ts` the plain sayings a fixed topic is known by, in ten languages; words that point to the others; who says that they are under 18; who asks for a number.
+- `contacts.ts` countries, the line for a contact, which contacts belong to an answer, and the sentences with a number of hers in them.
+- `texts.ts` what the program says where no model answers or the model says no.
+- `answer.ts` the way from a message to a topic and from her words to what goes out. The engine and "Try it" (`try.ts`) share it.
+- `service.ts` topics and contacts of this process, read again after a change on the page. Without the database the shipped topics hold.
+
+In the engine: `dispatch` looks for a fixed topic first and leads to `meetTopic`. Everything else goes its way with `topic` in the scene, so whoever words an answer is told. The sorting is offered the topics in `IntentContext.topics` and names one in `IntentResult.topic`; a small local model is not asked for it. In the capture handler `isPrivate` is asked before a message is stored and after an edit, and `mayBeSerious` holds what is said to her until it is understood.
+
+`verify:limits` drives all of it without a model (`words|told|contacts|answers|numbers|nomodel|private|try|page`).
 
 ## New terms, and one word to stay published (CCB-S6-071, D-347)
 

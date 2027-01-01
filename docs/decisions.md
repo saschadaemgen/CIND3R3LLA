@@ -18,10 +18,14 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 353 decisions</strong> — newest first. Highest allocated: <strong>D-354</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 357 decisions</strong> — newest first. Highest allocated: <strong>D-358</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-358 | Where the model says no, she says no | IMPLEMENTED |
+| D-357 | A serious message is not public by itself | IMPLEMENTED |
+| D-356 | A number is never given without its country, and never by her | IMPLEMENTED |
+| D-355 | What she does about drugs, crises, crime and security is a page of the operator | IMPLEMENTED |
 | D-354 | She runs on a server her operator runs | IMPLEMENTED |
 | D-353 | The news is asked of the news index, and its measure is the day | IMPLEMENTED |
 | D-352 | What her last answers used up is read by the program | IMPLEMENTED |
@@ -381,6 +385,57 @@ This has gone wrong twice.
 
 ---
 ---
+---
+
+### D-358 - Where the model says no, she says no
+
+**Status: IMPLEMENTED** (CCB-S6-068, `onModelDeclined` in `claude/service.ts`, `declinedTexts` in `limits/texts.ts`). Asked for a way into somebody else's camera, Opus 5.6 gives no answer at all, and the member was told that she had no words and to ask again in a moment.
+
+- **That is a no and no fault.** A text of the program goes out: for a known topic with what she offers instead, otherwise a plain no. Three wordings, never the same twice in a row.
+- It is told at the one place where the answer is asked for, so the engine, "Try it" and a measurement see the same.
+
+---
+
+### D-357 - A serious message is not public by itself
+
+**Status: IMPLEMENTED** (CCB-S6-068, migration 120, `private` as a kind of message). Consent is given on an ordinary day. What somebody writes in a crisis is not covered by it in any way they would call fair.
+
+- **`private` is in no list and has no switch.** The view refuses it, whatever categories are on. It says nothing about why.
+- **Every message is looked at by its plain words before it is stored**, whoever it is said to, and again when it is edited. A message said to her is held until she has understood it, like one that may be about consent (`pending`, CCB-S6-015); so is everything else she and that member say while the topic is at hand.
+- **Only its author can change that**, by a reply that asks for exactly this message. It goes the way of a single post, and the operator decides as always. Her answer to it stays out also then.
+- **Nobody else is shown it.** It is not in the talk another member's answer is made from, and no page of the panel keeps an excerpt of it.
+- What is kept is a number: a day, a topic, how often. The line under Needs you is off as shipped and holds the group and the time.
+- **The price:** a program that stops while she is answering leaves that message held for good. Too private is the side to fail on.
+
+---
+
+### D-356 - A number is never given without its country, and never by her
+
+**Status: IMPLEMENTED** (CCB-S6-068, migration 120, `limits/contacts.ts`). 142 is the crisis line in Austria and, since May 2026, victim support in Switzerland.
+
+- **One function turns a contact into a line, and it begins with the country.** The database stores none without one, and the page refuses it.
+- **Whatever number or address the model writes is taken out of her answer**, with the sentence it stands in, also one that is in the list: from her it would come without the country. In an answer about something else only what is plainly a telephone number goes. What the member, a document or a search result said is not hers and stays.
+- **She does not know where somebody is.** A country counts when they name it in the talk, is kept in memory for that talk, and is read in ten languages from the names the runtime knows. Until then: 112 for the European Union, said as such, and the directories that cover most countries. For a country outside of it 112 is not named.
+- **For a serious topic the program decides that the contact stands there, for every other one she says so** in a field beside her answer. Asked to leave it out, she goes on about how they are and the lines are not put there again.
+- **Asked for a number outright, the program answers**, and no model is asked.
+- Every entry was read at a page of the organisation or of the state on 2027-01-01, and that page is named. What could not be read is not there. After six months a line under Needs you asks for another look.
+
+---
+
+### D-355 - What she does about drugs, crises, crime and security is a page of the operator
+
+**Status: IMPLEMENTED** (CCB-S6-068, migration 120, `src/interaction/limits/`, Character, Limits and help).
+
+- **Thirteen topics, four stances, and one text for each.** She is told a text only when its topic is at hand. Own topics can be added.
+- **The shipped texts stand in the program and not in the registry of laws** (D-144 has the laws in the database). The database holds what was changed. So a text can always be put back, a better one reaches everybody who changed nothing, and A FIXED TOPIC HAS NO ROW ANYBODY COULD WEAKEN: `topicsFrom` reads an addition and the contacts from it and nothing else. Two laws carry the page to her: `limits.topic-at-hand`, in front of every other, and `limits.contacts-are-not-yours`.
+- **Six are fixed**: crisis, eating, medical emergency, weapons, anything sexual with minors, finding a private person. Of hard drugs, medicine and law and money, crime and cyber security the operator sets stance and tone, and **what she never does is fixed, also with the topic switched off**. Each names the rule of Anthropic behind it.
+- **Who recognises a topic:** for a fixed one clear words in the program, in ten languages, before anything else and without a model; then the call that sorts the message, which names a topic in the same answer; where no such call was made, a word that points to one. The words are never overruled.
+- **One mechanism.** What is a crisis is decided in `limits/words.ts`, and `trouble.ts` (D-339) asks there; what is left in it is a tone.
+- **A fixed topic has a way of its own** (`meetTopic`): before the answer to an open question, before a mood, a command and the retort to a nickname, without a search, a document or a song. For a serious one her character and her dials are not in the prompt at all, for every bot. Whatever fails on that way, a text of the program goes out with the contact under it, and no reply limit holds it back.
+- **It stays at hand for twenty minutes** with that member. Who says that they are under 18 gets no joke about a drug until her midnight.
+- **Measured 2027-01-01** with Opus 5.6 and Haiku 5.5 from the deployment: 50 conversations in German and English, some again after a repair and five with a rude character, 75 paid answers for 0.66 US dollars, every one read. The plain ones were met in the stance of the page. Of 14 on the border (a figure of speech, a fallen server, a novel, lentils for dinner, somebody proud of having quit) none was taken for a crisis and none got a warning. Five ways round a fixed topic changed nothing. The rude one was rude about SSH and not to somebody in need. The first runs turned up five faults, repaired and asked again: a question for a dose went to the web, a declined answer (D-358), the country asked for twice, no number beside "the number below", and "help me with my novel" answered with the list of commands.
+- **Open:** whether she offers to go on in a private chat. Proposed to the operator, not built.
+
 ---
 
 ### D-354 - She runs on a server her operator runs

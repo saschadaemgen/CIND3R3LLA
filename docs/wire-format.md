@@ -793,6 +793,7 @@ this document — whose subject they are — had no entry for them.
   a cover goes as **one `MsgContent.Video` message**; a track without goes as a title line plus
   a bare `MsgContent.Voice` player. Both were proven as sends before shipping
   (`src/bot/music-port.ts`, `verify:music-encode`).
+- **The sorting names a topic** (CCB-S6-068): where the sorter can say more than the kind, its schema has `topic`, one of the ids it was given or `none`. Her answer has `helps` (boolean) where a help contact may stand under it. Opus 5.6 ends with `stop_reason: "refusal"` and no text for what it will not touch.
 - **Serper, the news index** (CCB-S6-073, tried 2027-01-01): `POST https://google.serper.dev/news` with `{"q", "num", "tbs": "qdr:d" | "qdr:w", "gl", "hl"}`. The articles are in `news`, each with `title`, `link`, `date` ("3 hours ago", "vor 2 Stunden") and `source`; `snippet` can be missing.
 - **`/_ttl <userId> <seconds>`** bounds everything the core keeps for a profile, public posts included. The program only reads it and switches it off (CCB-S6-072, D-345).
 - **`/_ttl <userId> @<contactId> <seconds>`** bounds one private chat. The core deletes when a limit is set where there was none or a longer one (measured, 7.2.0). The same limit said again deletes nothing, and

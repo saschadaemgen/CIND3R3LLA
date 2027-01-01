@@ -2257,6 +2257,15 @@ installation in which an operator entered a key, tested it, set a budget, confir
 - **The model chooses a song by a number.** The program decides whether the number is on the list it gave. What leaves for the model about the library is title, artist, genre and length, and no member's upload.
 - **Articles are a stranger's text like every web page**: cut, without control characters, and inside the same fence, their date and the name of the paper too.
 
+## Somebody in need, and what is kept of it (CCB-S6-068, D-355 to D-358)
+
+- **A serious message is never public by itself**, with consent too, and only its author can ask for exactly that one. Her answer stays out always. Both are marked `private` in the archive; the mark says nothing about why, and nothing lists who has one.
+- **No text of it reaches a log or a page.** The near misses, the forged lines, the blocked names and the claims about herself write "(not kept: a serious topic)". The count is a day, a topic and a number. In memory, until a restart at the latest: which topic is at hand with a member, the country they named, and who said that they are under 18.
+- **What goes to Claude is what went before**, plus the operator's text about the topic and the country as a word. In a serious talk only what she and that member said is in it, and nothing of anybody else.
+- **A number of hers does not leave.** A model remembers helplines that are gone or belong to another country.
+- **A fixed topic cannot be weakened from the panel or from the database.** It can from the source.
+- **What it does not do:** it is no screening. A message nobody said to her gets no answer, a crisis said in words the program does not know is only recognised where a model sorts, and it reports to nobody.
+
 ## New terms (CCB-S6-071, D-347)
 
 - **Nobody can agree for a member.** `agreeToTerms` has one caller, the engine, and takes the sender of a message. `verify:new-terms` fails when another file calls it. An administrator of the panel can publish new
