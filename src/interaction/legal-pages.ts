@@ -60,9 +60,17 @@ export function legalLinks(pages: LegalPages, lang: string): { name: string; hre
 
 const LINE = { en: 'How this works in detail: ', de: 'Wie das genau geregelt ist: ' };
 
-/** The line with the privacy page, or '' when there is none. */
-export function privacyLine(pages: LegalPages, lang: string): string {
-  const address = legalAddress(pages, 'privacy', lang);
+/** Where the privacy page speaks of public names, in each of its languages. */
+const ABOUT_NAMES = { en: '#public-names', de: '#oeffentliche-namen' };
+
+/**
+ * The line with the privacy page, or '' when there is none. `aboutNames`: to what it says of public names
+ * and not to what it says of publishing (CCB-S6-079).
+ */
+export function privacyLine(pages: LegalPages, lang: string, aboutNames = false): string {
+  const entered = legalAddress(pages, 'privacy', lang);
+  const inGerman = isGerman(lang) && pages.privacyDe !== '' && pages.privacyDe !== pages.privacy;
+  const address = aboutNames && entered !== '' ? `${entered.replace(/#.*$/su, '')}${ABOUT_NAMES[inGerman ? 'de' : 'en']}` : entered;
   return address === '' ? '' : `${LINE[isGerman(lang) ? 'de' : 'en']}${address}`;
 }
 

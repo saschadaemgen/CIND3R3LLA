@@ -95,6 +95,8 @@ export interface SearchHints {
   spellings?: readonly string[];
   /** Does this page carry the name that was asked for? */
   carriesTheName?: (page: string) => boolean;
+  /** A page without that name is about somebody else and is not used, however well it fits (CCB-S6-079). */
+  onlyWithTheName?: boolean;
   /** An open question about the news: articles with their day, and more than one search where the first is thin. */
   news?: NewsQuestion;
 }
@@ -521,13 +523,20 @@ export class WebSearchService {
    * "I could not judge what I found" is a different sentence from "I found nothing".
    */
   private async judge(
-    results: SearchResult[],
+    found: SearchResult[],
     /** The question in every spelling; a page is held against the one it fits best. */
     spellings: readonly string[],
     providerName: string,
     hints: SearchHints,
     floor: number = SEARCH_RELEVANCE_FLOOR,
   ): Promise<SearchOutcome> {
+    const results = hints.onlyWithTheName === true ? found.filter((r) => hints.carriesTheName?.(searchRelevanceText(r)) === true) : found;
+    if (results.length === 0 && found.length > 0) {
+      log.info('Web search: judged', { named: 0, kept: 0, of: found.length });
+      this.noteFailure(providerName, 'nothing-relevant', 'no page carried the name that was asked for');
+      this.belowFloor++;
+      return { kind: 'failed', failure: 'nothing-relevant', detail: 'no page carried the name that was asked for' };
+    }
     const embed = this.deps.embed;
     if (!embed) {
       // NOT a quiet pass-through. A deployment with no embedder cannot judge relevance, and

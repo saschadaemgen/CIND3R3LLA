@@ -216,14 +216,14 @@ import { recordSelfClaim } from './self-claim-log.js';
 import { claudeNotice, dataNote, isClaudeLine, stillHere } from './claude/words.js';
 import { whileAnswering, type OutsideModel, type SaidToHer } from './claude/said-to-her.js';
 import { allNameMarks, namesIn } from '../members/name-marks.js';
-import { publicNamesChanged, publicNamesNow } from '../members/public-names.js';
+import { publicNameKeeper, publicNamesChanged, publicNamesNow } from '../members/public-names.js';
 import { hasReleased, proposeOwnName, takeBackOwnName } from '../db/name-proposals.js';
 import { PublicNameError, readPublicName } from '../db/public-names.js';
-import { behindYesOrNo, meaningIn, ownNameCommand, ownNameTexts, wishAboutOwnName, type OwnNameWish } from './own-name.js';
+import { asWritten, behindYesOrNo, fieldSaid, isSomethingElse, meaningIn, ownNameCommand, ownNameTexts, saysItIsRight, wishAboutOwnName, type OwnNameWish } from './own-name.js';
 import { askedAbout, isSomebodysWords, isWish, saidAgainst, plainlyDeletes, plainlyTakesBack, plainWords, whoseWish, WISH_INTENTS, type WishIntent } from './wishes.js';
 import {
-  MAYBE_A_MEMBER, MEMBER_NAME, NOT_FROM_HERE, WHEREABOUTS, addressTells, askWhich, asksForTheList, asksIfTheSame, asksToLook, asksWhereabouts, asksWho, canBePublic, carries, isNameLine, isOnlyTheName, linesOf,
-  looksForTheSame, mayBeAMember, memberIn, orAnAddress, namesTheMeaning, onHerShelf, onlyThatOne, placesOf, replaceName, shelfFact, shelfLine, speaksOfHere, speaksOfThem, whoIsMeant, withMeaning, withoutWhereabouts, type PublicName,
+  MAYBE_A_MEMBER, MEMBER_NAME, NOTHING_ON_THEM, NOT_FROM_HERE, WHEREABOUTS, aboutThePublicOne, askWhich, asksForTheList, asksIfTheSame, asksToLook, asksWhereabouts, asksWho, canBePublic, carries, fieldOf, isNameLine, isOnlyTheName, linesOf,
+  looksForTheSame, mayBeAMember, memberIn, orAnAddress, namesTheMeaning, onHerShelf, onlyThatOne, placesOf, replaceName, shelfFact, shelfLine, speaksOfHere, speaksOfThem, whoIsMeant, withMeaning, type PublicName,
 } from './public-names.js';
 import { wholeMarksOf } from '../members/name-marks.js';
 import { neverSpokenOf, openingOf, toPromptHistory, trimHistory, type HistoryEntry } from './history.js';
@@ -822,7 +822,7 @@ interface ReplyOptions {
   /** How the question is answered, said in a line of the application's under it. */
   how?: How;
   /** Ends with the line that leads to the privacy page, where there is one (CCB-S6-056). */
-  privacy?: boolean;
+  privacy?: boolean | 'names';
   /** What a later "and Tokyo?" in reply to this message is about. */
   topic?: Topic;
   /** Filed under this instead of the line's own category. */
@@ -1201,7 +1201,7 @@ type AnswerWay = 'reply' | 'name' | 'loose';
 /** What a member said to a question about their own words. */
 type ConsentAnswer = 'yes' | 'no' | 'hide' | 'delete';
 /** What an answer about one's own name says. Only `yes` proposes anything. */
-type NameAnswer = { kind: 'yes' } | { kind: 'no' } | { kind: 'meaning'; meaning: string } | { kind: 'other' };
+type NameAnswer = { kind: 'yes' } | { kind: 'no' } | { kind: 'meaning'; meaning: string } | { kind: 'else' } | { kind: 'other' };
 
 export class InteractionEngine {
   private readonly state = new ConversationState();
@@ -1705,6 +1705,9 @@ export class InteractionEngine {
     const lang = detectLanguage(text, s.defaultLanguage).lang === 'de' ? 'de' : asked.lang;
     const read = await (async (): Promise<NameAnswer> => {
       const behind = behindYesOrNo(text);
+      if (asked.kind === 'ownNameMeaning' && isSomethingElse(text)) return { kind: 'else' };
+      // Her question ends with "Right?".
+      if (asked.kind === 'ownName' && saysItIsRight(text)) return { kind: 'yes' };
       const plain = meaningIn(behind === '' ? text : behind, lang);
       if (plain !== null) return { kind: 'meaning', meaning: plain };
       if (behind === '') {
@@ -1713,10 +1716,10 @@ export class InteractionEngine {
       }
       if (/\?\s*$/u.test(text) || text.length > 200) return { kind: 'other' };
       const heard = await readMeaning(text, lang);
-      if (heard !== null) return heard.kind === 'no' ? { kind: 'no' } : heard.kind === 'meaning' ? heard : { kind: 'other' };
+      if (heard !== null) return heard.kind === 'no' ? { kind: 'no' } : heard.kind === 'meaning' ? { kind: 'meaning', meaning: asWritten(heard.meaning, behind === '' ? text : behind) } : { kind: 'other' };
       // Without a model a few words in reply to that very question are taken as they are. She shows them.
       const words = normTokens(text);
-      return asked.kind === 'ownNameMeaning' && words.length > 0 && words.length <= 5 && !mentionsConsent(text) ? { kind: 'meaning', meaning: text.trim().replace(/[\s.!]+$/u, '') } : { kind: 'other' };
+      return asked.kind === 'ownNameMeaning' && words.length > 0 && words.length <= 5 && !mentionsConsent(text) ? { kind: 'meaning', meaning: fieldOf(text.trim().replace(/[\s.!]+$/u, '')) } : { kind: 'other' };
     })();
     this.nameAnswers.set(asked, { text, read });
     return read;
@@ -2002,7 +2005,8 @@ export class InteractionEngine {
         if (said.kind === 'other') return false;
         question.ended = 'answered';
         this.handledCategory = 'consent';
-        // The right words are shown once more: a yes is always to a meaning they have seen.
+        if (said.kind === 'else') return this.askForField(msg, s, lang, true);
+        // The right words are shown once more: a yes is always to a field they have seen.
         if (said.kind === 'meaning') return this.ownName(msg, s, lang, { kind: 'release', meaning: said.meaning }, text);
         if (said.kind === 'yes' && asked.kind === 'ownName') return this.proposeName(msg, s, lang, asked.meaning);
         await this.reply(msg, s, lang, 'cancelled', {});
@@ -2655,7 +2659,7 @@ export class InteractionEngine {
     if (about !== null) {
       this.handledCategory = 'consent';
       if (about === 'name') {
-        await this.replyWithText(msg, s, lang, ownNameTexts(lang).about, 'consent', { asks: { kind: 'ownNameMeaning', lang }, how: 'own-words' });
+        await this.replyWithText(msg, s, lang, ownNameTexts(lang).about, 'consent', { asks: { kind: 'ownNameMeaning', lang }, how: 'own-words', privacy: 'names' });
       } else {
         const terms = await currentTerms(this.deps.db);
         const paused = (await memberTerms(this.deps.db, msg.senderMemberId))?.pausedFrom != null;
@@ -4595,7 +4599,7 @@ export class InteractionEngine {
 
     // The name in the question, so a page that carries it is known for one (CCB-S6-041, D-306).
     const name = entry === undefined ? nameToFind(query) : { all: normTokens(entry.name), messenger: false, corrected: query };
-    const corrected = name?.corrected ?? query;
+    const corrected = entry !== undefined ? `"${entry.name}"` : (name?.corrected ?? query);
     const news = newsAsked(query, (this.tongues.get(this.keyOf(msg))?.code || lang).startsWith('de'));
     const searching = search.search(query, {
       groupId: msg.groupId,
@@ -4608,6 +4612,8 @@ export class InteractionEngine {
     }, {
       spellings: [corrected, plainLetters(corrected)],
       ...(name !== null ? { carriesTheName: (page: string) => carriesTheName(page, name) } : {}),
+      // A page that does not carry the public name is about somebody else, however well it fits.
+      ...(entry !== undefined ? { onlyWithTheName: true } : {}),
       // What is new today is asked of the news, and she looks more than once where it is thin (CCB-S6-073).
       ...(news !== null ? { news } : {}),
     });
@@ -4635,10 +4641,8 @@ export class InteractionEngine {
       // it. `searchEmpty` is the line for a search that RAN and found nothing, which is a
       // different fact from one that could not run at all, and she says the right one.
       log.debug(`Lookup: search failed (${outcome.failure}: ${outcome.detail}).`);
-      // The web knows nobody of that name, and the operator or her own shelf does.
-      if (entry !== undefined && ((await this.publicNameForScene(msg)).publicName?.about ?? '') !== '') {
-        return this.converse(msg, s, lang, null, { instruction, explicit: true, strong: true, now: this.now(), result: { intent: 'UNKNOWN', confidence: 0, slots: {}, lang: lang === 'de' ? 'de' : 'en' } });
-      }
+      // She said that she looks, so she says what came of it, and then what is known here (CCB-S6-079).
+      if (entry !== undefined && ['no-results', 'nothing-relevant'].includes(outcome.failure)) return this.sayTheWebHasNothing(msg, s, lang, entry);
       // WHICH LINE, and it is decided by what actually happened rather than by whether
       // she had already spoken. The first version keyed on `announced`, so a search that
       // was rate-limited AFTER the announcement said "looked, and came back with nothing".
@@ -4688,11 +4692,13 @@ export class InteractionEngine {
     // half of the fix: the old code held `outcome.results` in scope right through to the
     // send and built the source line out of the fact that a search had happened, so a
     // refusal shipped the domains.
-    // Where somebody lives or what they are really called is not handed to her either.
-    const results = entry === undefined
-      ? outcome.results
-      : outcome.results.map((r) => ({ ...r, title: withoutWhereabouts(r.title), snippet: withoutWhereabouts(r.snippet) })).filter((r) => r.snippet !== '' && !addressTells(r.url));
-    const answer = await this.wordLookupAnswer(msg, s, lang, personalize, results);
+    // Where somebody lives or what they are really called is not handed to her either. A page that says it
+    // is used all the same: what it says of that is left out, and its link where the link says it.
+    const about = entry === undefined || name === null ? null : aboutThePublicOne(outcome.results.filter((r) => carriesTheName(`${r.title} ${r.snippet}`, name)), entry.name);
+    const results = about?.results ?? outcome.results;
+    if (entry !== undefined && results.length === 0) return this.sayTheWebHasNothing(msg, s, lang, entry);
+    const worded = await this.wordLookupAnswer(msg, s, lang, personalize, results);
+    const answer = worded === null || about === null ? worded : { ...worded, text: about.without(worded.text) };
     if (!answer && this.onlyWhereabouts.delete(this.keyOf(msg))) {
       await this.sayWhereabouts(msg, s, lang);
       return true;
@@ -6075,6 +6081,14 @@ export class InteractionEngine {
     }
   }
 
+  /** The web was asked about the public one and had nothing to answer from. Then what is known here. */
+  private async sayTheWebHasNothing(msg: CapturedMessage, s: InteractionSettings, lang: string, entry: PublicName): Promise<boolean> {
+    const shelf = await this.shelfOf(entry.name);
+    const said = [this.notTheLast(msg.groupId, 'web-nothing', linesOf(NOTHING_ON_THEM, lang)), entry.about, shelf === null ? '' : shelfLine(shelf, lang)];
+    await this.replyWithText(msg, s, lang, said.filter((x) => x !== '').join('\n'), 'lookup');
+    return true;
+  }
+
   private async sayWhereabouts(msg: CapturedMessage, s: InteractionSettings, lang: string): Promise<boolean> {
     this.keepApart(msg);
     await this.replyWithText(msg, s, lang, this.notTheLast(msg.groupId, 'whereabouts', linesOf(WHEREABOUTS, lang)), 'conversation');
@@ -6228,25 +6242,23 @@ export class InteractionEngine {
       await this.sayOwn(msg, s, listed ? say.listed : say[came]);
       return true;
     }
-    const known = async (): Promise<boolean> => {
-      await this.replyWithText(msg, s, lang, say.known, 'consent', { asks: { kind: 'ownNameMeaning', lang }, how: 'own-words', bypassLimit: true });
-      return true;
-    };
-    if (wish.meaning === '') return known();
+    // Said on the way, it is not asked for again: "it is my artist name".
+    const given = wish.meaning === '' ? (fieldSaid(readFrom ?? this.instructionOf(msg.text, s), lang) ?? '') : wish.meaning;
+    if (given === '') return this.askForField(msg, s, lang);
     // "/publicname Fenwick the musician": somebody else in it, or nothing that could be a meaning.
-    const names = await this.membersNamedIn(msg, `${wish.meaning} ${readFrom ?? ''}`);
+    const names = await this.membersNamedIn(msg, `${given} ${readFrom ?? ''}`);
     const others = names === null ? null : names.filter((n) => fold(n).trim() !== fold(msg.senderDisplayName).trim());
     // Also in the words it was made from: "as Fenwick the singer" must not become "the singer".
-    if (others === null || memberIn(wish.meaning, others) !== null || memberIn(readFrom ?? '', others) !== null || placesOf(wish.meaning, msg.senderDisplayName).length > 0) {
+    if (others === null || memberIn(given, others) !== null || memberIn(readFrom ?? '', others) !== null || placesOf(given, msg.senderDisplayName).length > 0) {
       await this.sayOwn(msg, s, say.onlyOwn);
       return true;
     }
-    // "I make music" is no name for what somebody is. It becomes one, and they see it.
-    const plain = meaningIn(wish.meaning, lang);
-    const heard = readFrom !== null || plain !== null || /^(?:the|der|die|das)\s/iu.test(wish.meaning) || msg.text.trimStart().startsWith('/') ? null : await readMeaning(wish.meaning, lang);
-    const meaning = plain ?? (heard?.kind === 'meaning' ? heard.meaning : wish.meaning);
+    // "I make music" becomes a field, and they see it. A field stays as they wrote it, without an article.
+    const plain = meaningIn(given, lang);
+    const heard = readFrom !== null || plain !== null || /^(?:the|der|die|das)\s/iu.test(given) || msg.text.trimStart().startsWith('/') ? null : await readMeaning(given, lang);
+    const meaning = fieldOf(plain ?? (heard?.kind === 'meaning' ? asWritten(heard.meaning, given) : given));
     try {
-      readPublicName({ name: msg.senderDisplayName, meaning: 'the musician', about: '' });
+      readPublicName({ name: msg.senderDisplayName, meaning: 'musician', about: '' });
     } catch {
       await this.sayOwn(msg, s, say.cannot);
       return true;
@@ -6254,11 +6266,18 @@ export class InteractionEngine {
     try {
       readPublicName({ name: msg.senderDisplayName, meaning, about: '' });
     } catch {
-      return known();
+      return this.askForField(msg, s, lang);
     }
     await this.replyWithText(msg, s, lang, say.ask(meaning), 'consent', {
-      asks: { kind: 'ownName', meaning, lang }, how: 'yes-no', privacy: true, bypassLimit: true,
+      asks: { kind: 'ownName', meaning, lang }, how: 'yes-no', privacy: 'names', bypassLimit: true,
     });
+    return true;
+  }
+
+  /** In which direction? One short question, and a shorter one after "something else". */
+  private async askForField(msg: CapturedMessage, s: InteractionSettings, lang: string, somethingElse = false): Promise<boolean> {
+    const say = ownNameTexts(lang);
+    await this.replyWithText(msg, s, lang, somethingElse ? say.knownElse : say.known, 'consent', { asks: { kind: 'ownNameMeaning', lang }, how: 'own-words', bypassLimit: true });
     return true;
   }
 
@@ -6266,14 +6285,16 @@ export class InteractionEngine {
     const say = ownNameTexts(lang);
     this.keepApart(msg);
     try {
-      await proposeOwnName(this.deps.db, { botProfileId: this.deps.botProfileId ?? 0, groupId: msg.groupId, groupName: msg.groupName, memberId: msg.senderMemberId, displayName: msg.senderDisplayName }, meaning);
+      await proposeOwnName(this.deps.db, { botProfileId: this.deps.botProfileId ?? 0, groupId: msg.groupId, groupName: msg.groupName, memberId: msg.senderMemberId, displayName: msg.senderDisplayName, lang }, meaning);
     } catch (error) {
       if (!(error instanceof PublicNameError)) throw error;
       await this.sayOwn(msg, s, say.cannot);
       return true;
     }
     log.info('Interaction: a member proposed their own name as a public one; the operator decides.');
-    await this.sayOwn(msg, s, say.proposed);
+    // Promised only where she can keep it, whatever the decision is.
+    const tells = (await publicNameKeeper()?.mayTell(this.deps.botProfileId ?? 0, msg.groupId)) === true;
+    await this.sayOwn(msg, s, tells ? `${say.proposed} ${say.letYouKnow}` : say.proposed);
     return true;
   }
 
@@ -9251,8 +9272,9 @@ export class InteractionEngine {
       this.lateSaid.add(key);
       own.push(fillPersona(this.persona(s, lang, 'lateNote'), { late: inWords(late, lang) }));
     }
-    if (opts.how !== undefined) own.push(howLine(opts.how, lang));
-    if (opts.privacy === true) own.push(privacyLine(s.legalPages, lang));
+    // How to answer in one's own words is said only where she hears nothing but a reply.
+    if (opts.how !== undefined && (opts.how !== 'own-words' || s.goesOn === 'reply')) own.push(howLine(opts.how, lang));
+    if (opts.privacy !== undefined && opts.privacy !== false) own.push(privacyLine(s.legalPages, lang, opts.privacy === 'names'));
     // Not under a holding line, and not beside a question: that is answered first.
     if (this.termsHints.get(key) === 'due' && opts.uncounted !== true && opts.asks === undefined && !asksForTheWord((opts.foot ?? []).join())) own.push(termsLine('hint', lang));
     return own.length === 0 ? opts : { ...opts, foot: [...(opts.foot ?? []), ...own] };

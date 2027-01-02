@@ -28,7 +28,7 @@ import {
   type PromptRuleSet,
 } from './prompt-rules.js';
 import { collapseRepeats, endWhole } from './plain-answers.js';
-import { withoutMeaningBehind, withoutWhereabouts } from './public-names.js';
+import { aField, fieldOf, withoutMeaningBehind, withoutWhereabouts } from './public-names.js';
 import { pulse } from '../live/pulse.js';
 import { modelQueue } from './model-queue.js';
 import { askModel } from './model-health.js';
@@ -873,7 +873,7 @@ export function lawsFor(request: AiReplyRequest, outputMaxChars: number): { rule
     topicTold: request.topic?.told ?? '',
     topicWhere: request.topic?.where ?? '',
     publicName: request.publicName?.name ?? '',
-    publicMeaning: request.publicName?.meaning ?? '',
+    publicMeaning: aField(fieldOf(request.publicName?.meaning ?? '')),
     publicAbout: request.publicName?.about ?? '',
     reactions: (request.reactions ?? []).join(' '),
     // What she may honestly say she can see. The COUNT is what was actually supplied after

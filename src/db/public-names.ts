@@ -7,7 +7,7 @@
 import { writeAudit } from './audit.js';
 import type { Queryable } from './pool.js';
 import { NO_NAME } from '../interaction/claude/names.js';
-import type { PublicName } from '../interaction/public-names.js';
+import { fieldOf, type PublicName } from '../interaction/public-names.js';
 import { fold } from '../interaction/text.js';
 
 /** A refusal in words for the page. */
@@ -87,18 +87,18 @@ const SIGNS = /["“”„\\<>{}[\]()\p{Cc}\p{Co}]/u;
 /** The three lines of an entry, or a refusal in words. */
 export function readPublicName(o: PublicNameInput): PublicNameInput {
   const line = (x: string): string => x.replace(/\s+/gu, ' ').trim();
-  const [name, meaning, about] = [line(o.name), line(o.meaning), line(o.about)];
+  const [name, meaning, about] = [line(o.name), fieldOf(o.meaning), line(o.about)];
   if (name === '') throw new PublicNameError('Enter the name.');
-  if (meaning === '') throw new PublicNameError('Say who or what that is, like "the musician". A name without a meaning is not put on the list: the sentence around it could be about a member.');
-  if (SIGNS.test(name) || SIGNS.test(meaning)) throw new PublicNameError('Leave out quotation marks and brackets in the name and in what it means.');
+  if (meaning === '') throw new PublicNameError('Say the field they are known in, like "musician". Without one a name is not put on the list: the sentence around it could be about a member.');
+  if (SIGNS.test(name) || SIGNS.test(meaning)) throw new PublicNameError('Leave out quotation marks and brackets in the name and in the field.');
   if (/[\p{Cc}\p{Co}]/u.test(about)) throw new PublicNameError('There is a sign in the line that cannot be used.');
   const key = nameKey(name);
   if ([...key].length < 2) throw new PublicNameError('That is too short for a name.');
-  if (name.length > 60 || meaning.length > 60) throw new PublicNameError('The name and what it means have at most 60 letters each.');
-  if (!/\p{L}{3}/u.test(meaning)) throw new PublicNameError('Say who or what that is in a word or two, like "the author" or "the company".');
-  if (nameKey(meaning) === key) throw new PublicNameError('What it means cannot be the name itself. Say what kind of public figure it is, like "the musician".');
-  if (/^(?:(?:the|a|an|der|die|das|ein|eine) )?(?:member|guest|person|human|somebody|someone|man|woman|guy|user|friend|mitglied|gast|mensch|jemand|mann|frau|typ|freund\p{L}*)$/iu.test(meaning)) {
-    throw new PublicNameError(`"${meaning}" can be anybody. Say what they are known for, like "the musician". This list is not for private people.`);
+  if (name.length > 60 || meaning.length > 60) throw new PublicNameError('The name and the field have at most 60 letters each.');
+  if (!/\p{L}{2}/u.test(meaning)) throw new PublicNameError('Say the field in a word or two, like "author" or "company".');
+  if (nameKey(meaning) === key) throw new PublicNameError('The field cannot be the name itself. Say what they are known for, like "musician".');
+  if (/^(?:member|guest|person|human|somebody|someone|man|woman|guy|user|friend|mitglied|gast|mensch|jemand|mann|frau|typ|freund\p{L}*)$/iu.test(meaning)) {
+    throw new PublicNameError(`"${meaning}" can be anybody. Say what they are known for, like "musician". This list is not for private people.`);
   }
   if (NO_NAME.has(key)) throw new PublicNameError(`"${name}" is an ordinary word. She can say it without this list.`);
   if (about.length > 300) throw new PublicNameError('The line about it has at most 300 letters.');

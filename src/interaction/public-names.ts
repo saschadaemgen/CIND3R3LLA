@@ -5,7 +5,7 @@
  * artist, and she said so in riddles. Two protections did what they were built for, and both stay: no
  * name of a member goes to a model outside, and no member is looked up on the web.
  *
- * What is new is a list of the operator's. AN ENTRY IS A MEANING AND NO BARE WORD: "X, the musician". It
+ * What is new is a list of the operator's. AN ENTRY IS A MEANING AND NO BARE WORD: "X, musician". It
  * opens the word in the text of a message that is about the musician, and nothing that points at the
  * person here. Where nobody can tell which of the two is meant, she asks.
  *
@@ -18,7 +18,7 @@ import { fold, normTokens } from './text.js';
 export interface PublicName {
   id: number;
   name: string;
-  /** "the musician". Never empty. */
+  /** The field, without an article: "musician". Never empty. */
   meaning: string;
   /** One line of the operator's about who that is, or ''. */
   about: string;
@@ -255,7 +255,7 @@ const TO_THEM: readonly RegExp[] = [
   new RegExp(`(?<!\\p{L})(?:and|und|,)\\s*${N}\\s+(?:and|und)\\s+(?:i|me|ich|mich)(?!\\p{L})`, 'iu'),
 ];
 
-/** The words of the meaning that single it out: "musician" of "the musician". */
+/** The words of the field that single it out: "musician" of "synth musician". */
 const meaningWords = (meaning: string): string[] => normTokens(meaning).filter((t) => t.length > 2 && !/^(?:the|der|die|das|ein|eine|and|und|from|aus|von)$/u.test(t));
 
 /** Is the meaning itself named: "the artist", "the musician"? */
@@ -293,14 +293,27 @@ export const asksForTheList = (text: string): boolean =>
 
 /* ── What goes out to a search ─────────────────────────────────────────────── */
 
-const bareMeaning = (meaning: string): string => meaning.trim().replace(/^(?:the|a|an|der|die|das|ein|eine)\s+/iu, '');
+/** A field of work and no title (CCB-S6-079): an article in front of it is taken off, whoever wrote it. */
+export const fieldOf = (text: string): string => text.replace(/\s+/gu, ' ').trim().replace(/^(?:the|an?|der|die|das|den|eine?n?)\s+(?=\S)/iu, '');
+/** With the article an English sentence needs: "a musician", "an author". None before a plural. */
+export function aField(field: string): string {
+  if (/(?:[^su'i]s|ing|phy)$/iu.test(field)) return field;
+  const spoken = /^[FHLMNRSX]\p{Lu}/u.test(field) || (/^(?:[aeio]|u(?!ni|se)|hour|honou?r)/iu.test(field) && !/^(?:one|eu)/iu.test(field));
+  return `${spoken ? 'an' : 'a'} ${field}`;
+}
 
-/** The name never goes alone: "who is X" becomes "who is X musician". */
+/**
+ * The name never goes alone: "who is X" becomes '"X" musician'. IN QUOTATION MARKS (CCB-S6-079): without
+ * them the search took a rare name for a slip, looked for a band of a similar one, and not one page of
+ * eight was about X.
+ */
 export function withMeaning(query: string, entry: PublicName): string {
-  const { name } = entry;
-  const meaning = bareMeaning(entry.meaning);
-  if (placesOf(query, name).length === 0) return `${name} ${meaning} ${query}`.trim();
-  const first = placesOf(query, name).find((p) => !p.mention);
+  const name = `"${entry.name}"`;
+  const meaning = fieldOf(entry.meaning);
+  const rest = replaceName(query, entry.name, ' ');
+  if (isAskedWho(query, entry.name) || onlyFiller(withoutTheLooking(rest))) return `${name} ${meaning}`;
+  if (placesOf(query, entry.name).length === 0) return `${name} ${meaning} ${query}`.trim();
+  const first = placesOf(query, entry.name).find((p) => !p.mention);
   if (first === undefined) return query;
   const stop = /^['’]?s(?![\p{L}])/iu.exec(query.slice(first.end))?.[0].length ?? 0;
   return `${query.slice(0, first.start)}${name} ${meaning}${query.slice(first.end + stop)}`;
@@ -324,6 +337,9 @@ const SAYS_WHERE: readonly RegExp[] = [
 export function withoutWhereabouts(text: string): string {
   // "Berlin-based producer" loses the place and not the sentence.
   const plain = text
+    // "X (born 1990 in Lisbon) makes slow synth music": what stands in brackets goes, and not the sentence.
+    .replace(/\s*\([^()]*(?<!\p{L})(?:born|née|né|real name|birth name|geboren|geb\.|bürgerlich\p{L}*|eigentlich)(?!\p{L})[^()]*\)/giu, '')
+    .replace(/\s*,\s*(?:born|geboren)(?!\p{L})[^,.;!?\n]*(?:,|(?=[;.!?\n]|$))/giu, '')
     .replace(new RegExp(`(?:\\b[Aa]n?\\s+)?${PLACE}(?:\\s${PLACE})?-(?:based|born)\\s+`, 'gu'), (found: string) => (/^a/iu.test(found) && /^(?:a|an)\s/iu.test(found) ? 'a ' : ''))
     .replace(new RegExp(`(?:\\bin\\s)?${PLACE}\\s(?:lebende|wohnhafte|ansässige)[rnsm]?\\s+`, 'gu'), '');
   const kept = plain.match(/[^.!?\n]+(?:[.!?]+["'”“»)]*|\n+|$)\s*/gu)?.filter((s) => !SAYS_WHERE.some((r) => r.test(s))) ?? [];
@@ -337,19 +353,81 @@ const IN_AN_ADDRESS = b('born|real name|birth name|full name|true identity|wife|
  * had the real name of a musician in it.
  */
 export function addressTells(url: string): boolean {
-  let path = url.replace(/^[a-z]+:\/\/[^/]*/iu, '');
+  return IN_AN_ADDRESS.test(readable(url.replace(/^[a-z]+:\/\/[^/]*/iu, '')).replace(/[-_/+.?=&]+/gu, ' '));
+}
+function readable(address: string): string {
   try {
-    path = decodeURIComponent(path);
+    return decodeURIComponent(address);
   } catch {
-    // Read as it stands.
+    return address;
   }
-  return IN_AN_ADDRESS.test(path.replace(/[-_/+.?=&]+/gu, ' '));
 }
 
-/** What a model wrote after the name the way it was handed to it: "X (the musician)". */
+const CAP = String.raw`\p{Lu}[\p{L}'’-]+`;
+const PERSON = String.raw`${CAP}(?:\s\p{Lu}\.)?(?:\s${CAP}){1,2}`;
+/** In brackets behind a name stand other things as well. */
+const NO_PERSON = b('official|video|audio|remix|live|album|music|lyrics?|musician|artist|singer|producer|band|songs?|ep|lp|records?|edition|version|feat|ft|the|und|and|tour|website|profile|channel|facebook|instagram|youtube|spotify|musiker\\p{L}*|k(?:ü|ue)nstler\\p{L}*|offiziell\\p{L}*');
+const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const letters = (s: string): string => fold(s).replace(/[^\p{L}\p{N}]/gu, '');
+
+/** What these pages say the public figure is really called. It is looked for so that it can be left out. */
+function civilNames(pages: readonly { title: string; snippet: string; url: string }[], name: string): string[] {
+  const X = `["“”'‘’]?${esc(name)}["“”'‘’]?`;
+  // "known professionally as", "otherwise known as", "known by her recording alias", with or without a birthday before it.
+  const ALIAS = String.raw`(?:\s*\([^()]*\))?(?:,?\s*(?:\p{Ll}+\s+){0,2}(?:known|credited|performing|recording|releasing)(?:\s+\p{Ll}+){0,4}?\s+(?:as|alias|name|moniker|pseudonym)|,?\s*(?:aka|a\.k\.a\.?|alias|(?:besser |auch )?bekannt (?:als|unter dem Namen)|k(?:ü|ue)nstlername))`;
+  const says: readonly RegExp[] = [
+    new RegExp(`(?<!\\p{L})(?:[Bb]orn|[Nn]ée|[Nn]é|[Rr]eal name(?: is|:)?|[Bb]irth name(?: is|:)?|[Ll]egal name(?: is|:)?|[Gg]eboren als|[Bb]ürgerlich(?:er Name)?:?|[Rr]ichtiger Name(?: ist|:)?|[Ee]igentlich|[Hh]eißt)(?: as)?\\s+(${PERSON})`, 'gu'),
+    new RegExp(`(${PERSON})\\s*\\(\\s*(?:aka |alias |@)?${X}\\s*\\)`, 'gu'),
+    new RegExp(`${X}\\s*\\(\\s*(?:aka |alias )?(${PERSON})\\s*\\)`, 'gu'),
+    new RegExp(`(${PERSON})${ALIAS}\\s+${X}`, 'gu'),
+    new RegExp(`${X}${ALIAS}\\s+(${PERSON})`, 'gu'),
+    new RegExp(`${X}\\s+(?:is|ist)\\s+(?:the\\s|das\\s|der\\s)?(?:stage name|artist name|moniker|recording name|alias|pseudonym|(?:solo )?project|Künstlername|Pseudonym|Projekt)\\s+(?:of|by|von)\\s+(?:\\p{Ll}+\\s+){0,4}(${PERSON})`, 'gu'),
+    new RegExp(`(${CAP})\\s+["“„'‘]${esc(name)}["”“'’]\\s+(${CAP})`, 'gu'),
+  ];
+  const own = new Set(normTokens(name));
+  const found = new Set<string>();
+  const take = (person: string): void => {
+    if (!NO_PERSON.test(person) && !normTokens(person).some((t) => own.has(t))) found.add(person.trim());
+  };
+  for (const page of pages) {
+    for (const text of [page.title, page.snippet]) for (const r of says) for (const m of text.matchAll(r)) take([m[1], m[2]].filter((x) => x !== undefined).join(' '));
+    const told = /(?:born|real-name|birth-name)[-_/](?:is-)?(\p{L}{2,})[-_](\p{L}{2,})/iu.exec(readable(page.url));
+    if (told && !/^(?:in|on|at|to)$/iu.test(told[1] as string)) take([told[1], told[2]].map((w) => (w as string).charAt(0).toUpperCase() + (w as string).slice(1)).join(' '));
+  }
+  return [...found];
+}
+
+/**
+ * Pages about a public figure, as they may be used (CCB-S6-079). Many artists have pages that carry both of
+ * their names, and the whole page used to be thrown away for it. Now it is used, and what it says about
+ * their civil name and where they live is left out: of the text, of the answer, and of the links. A page
+ * whose address says it is used without its address.
+ */
+export function aboutThePublicOne<T extends { title: string; snippet: string; url: string }>(pages: readonly T[], name: string): { results: T[]; without: (text: string) => string } {
+  const civil = civilNames(pages, name);
+  // The whole name, and each part of it where it is written as a name.
+  const parts = [...new Set(civil.flatMap((c) => [c, ...c.split(/\s+/u).filter((w) => w.length > 2)]))].sort((x, y) => y.length - x.length);
+  const X = esc(name);
+  const without = (text: string): string => {
+    if (parts.length === 0) return text;
+    return parts
+      .reduce((t, p) => t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${esc(p)}(?![\\p{L}\\p{N}])`, /\s/u.test(p) ? 'giu' : 'gu'), name), text)
+      .replace(new RegExp(`${X}\\s*\\((?:(?:born|née|né|aka|alias)\\s+)?${X}\\)`, 'giu'), name)
+      .replace(new RegExp(`${X},?\\s+(?:is\\s+)?(?:(?:\\p{Ll}+ ){0,2}(?:known|bekannt)(?: \\p{Ll}+){0,4} (?:as|als|alias|name|moniker)|aka|a\\.k\\.a\\.?|alias)\\s+${X},?`, 'giu'), name)
+      .replace(new RegExp(`${X}(?:\\s+["“„]?${X}["”]?)+`, 'giu'), name);
+  };
+  const tells = (url: string): boolean => url === '' || addressTells(url) || parts.some((p) => letters(readable(url.replace(/^[a-z]+:\/\//iu, ''))).includes(letters(p)));
+  const clean = (text: string): string => without(withoutWhereabouts(without(text.replace(/(?:https?:\/\/|www\.)\S+|(?<![\p{L}\p{N}@.])[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{Ll}{2,12}\/\S*/giu, ' ').replace(/[ \t]{2,}/gu, ' '))));
+  const bare = letters(name);
+  const results = pages
+    .map((r) => ({ ...r, title: clean(r.title), snippet: clean(r.snippet), url: tells(r.url) ? '' : r.url }))
+    .filter((r) => letters(r.snippet).replaceAll(bare, '') !== '' || letters(r.title).replaceAll(bare, '') !== '');
+  return { results, without };
+}
+
+/** What a model wrote after the name the way it was handed to it: "X (musician)". */
 export function withoutMeaningBehind(text: string, entry: Pick<PublicName, 'name' | 'meaning'>): string {
-  const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return text.replace(new RegExp(`(${esc(entry.name)})\\s*\\(${esc(entry.meaning)}\\)`, 'giu'), '$1');
+  return text.replace(new RegExp(`(${esc(entry.name)})\\s*\\((?:(?:the|an?|der|die|das|eine?)\\s+)?${esc(entry.meaning)}\\)`, 'giu'), '$1');
 }
 
 /* ── What the application says ─────────────────────────────────────────────── */
@@ -379,8 +457,8 @@ export const MAYBE_A_MEMBER = {
   ],
 } as const;
 const CAN_BE_PUBLIC = {
-  en: 'If you mean somebody the world knows: whoever runs me can mark a name as public.',
-  de: 'Falls du jemanden meinst, den man öffentlich kennt: Wer mich betreibt, kann einen Namen als öffentlich eintragen.',
+  en: 'If you mean somebody the world knows: the admin team can mark a name as public.',
+  de: 'Falls du jemanden meinst, den man öffentlich kennt: Das Admin-Team kann einen Namen als öffentlich eintragen.',
 } as const;
 export const canBePublic = (lang: string): string => CAN_BE_PUBLIC[german(lang) ? 'de' : 'en'];
 
@@ -402,20 +480,26 @@ export const WHEREABOUTS = {
   ],
 } as const;
 
-export const NOT_FROM_HERE = {
-  en: ['That list is filled by whoever runs me, in their panel, and never from this chat.'],
-  de: ['Diese Liste füllt nur, wer mich betreibt, und zwar im eigenen Panel, nie von diesem Chat aus.'],
+/** She went to look, and this is what came of it. */
+export const NOTHING_ON_THEM = {
+  en: ['The web has nothing on them that I would trust.', 'I looked, and the web has nothing on them that I would rely on.'],
+  de: ['Das Netz hat nichts dazu, dem ich trauen würde.', 'Ich habe nachgesehen, und im Netz steht dazu nichts, worauf ich mich verlassen würde.'],
 } as const;
 
-const SAID: ReadonlySet<string> = new Set([MEMBER_NAME, MAYBE_A_MEMBER, WHEREABOUTS, NOT_FROM_HERE, CAN_BE_PUBLIC, OR_AN_ADDRESS].flatMap((c) => [c.en, c.de].flatMap((x: string | readonly string[]) => (typeof x === 'string' ? [x] : [...x]))));
+export const NOT_FROM_HERE = {
+  en: ['That list is filled by the admin team, in the Admin Panel, and never from this chat.'],
+  de: ['Diese Liste füllt nur das Admin-Team, und zwar im Admin Panel, nie von diesem Chat aus.'],
+} as const;
+
+const SAID: ReadonlySet<string> = new Set([MEMBER_NAME, MAYBE_A_MEMBER, WHEREABOUTS, NOTHING_ON_THEM, NOT_FROM_HERE, CAN_BE_PUBLIC, OR_AN_ADDRESS].flatMap((c) => [c.en, c.de].flatMap((x: string | readonly string[]) => (typeof x === 'string' ? [x] : [...x]))));
 /** Is this one of these lines, alone or two of them together? She is not to learn them (D-180). */
 export const isNameLine = (text: string): boolean => text.split('\n').map((l) => l.trim()).filter((l) => l !== '').every((l) => SAID.has(l)) && text.trim() !== '';
 
 export const linesOf = (of: { en: readonly string[]; de: readonly string[] }, lang: string): readonly string[] => of[german(lang) ? 'de' : 'en'];
 
-/** "Do you mean X, the musician?" */
+/** "Do you mean X (musician)?" */
 export const askWhich = (entry: PublicName, lang: string): string =>
-  german(lang) ? `Meinst du ${entry.name} (${entry.meaning})?` : `Do you mean ${entry.name}, ${entry.meaning}?`;
+  `${german(lang) ? 'Meinst du' : 'Do you mean'} ${entry.name} (${entry.meaning})?`;
 /** Said after it under the same question: what a yes does not open. */
 export const onlyThatOne = (lang: string): string =>
   german(lang) ? 'Nur davon kann ich sprechen. Wer hier so heißt, über den sage ich nichts.' : 'Only that one I can talk about. Of anybody here with that name I say nothing.';

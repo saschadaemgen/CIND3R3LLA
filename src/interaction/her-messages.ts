@@ -285,7 +285,7 @@ const HOW: Record<'en' | 'de', Record<How, string>> = {
     play: 'Reply to this message with a number and I play it.',
     search: 'Reply to this message with *yes* and I look it up.',
     'put-on': 'Reply to this message with *yes* and I put one on.',
-    'own-words': 'Reply to this message with your own words.',
+    'own-words': 'Just reply to this message.',
   },
   de: {
     'yes-no': 'Antworte auf diese Nachricht mit *ja* oder *nein*.',
@@ -297,7 +297,7 @@ const HOW: Record<'en' | 'de', Record<How, string>> = {
     play: 'Antworte auf diese Nachricht mit einer Nummer, dann spiele ich es.',
     search: 'Antworte auf diese Nachricht mit *ja*, dann sehe ich nach.',
     'put-on': 'Antworte auf diese Nachricht mit *ja*, dann lege ich etwas auf.',
-    'own-words': 'Antworte auf diese Nachricht mit deinen eigenen Worten.',
+    'own-words': 'Antworte einfach auf diese Nachricht.',
   },
 };
 

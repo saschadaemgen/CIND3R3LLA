@@ -1112,6 +1112,13 @@ async function startCaptureWorker(
         tell: ({ botProfileId, groupId, member, text }) =>
           sendPrivately({ groupId, groupMemberId: member.groupMemberId, contactId: member.contactId, text }, async (route, to) =>
             (await attemptPrivate(botProfileId, route, { ...to, memberContactId: to.contactId })).ok),
+        // Whoever moderates a group can write to each of its members in their thread with the admins.
+        mayTell: async (botProfileId, groupId) => {
+          const bot = host.bots.find((b) => b.config.botProfileId === botProfileId);
+          if (!bot) return false;
+          const g = (await host.runtime.listGroups(bot.simplexUserId)).find((x) => x.groupId === groupId);
+          return ['owner', 'admin', 'moderator'].includes(String(g?.membership?.memberRole)) && String(g?.fullGroupPreferences?.support?.enable) !== 'off';
+        },
         lang: (id) => interaction.get(id).defaultLanguage,
       }),
     );

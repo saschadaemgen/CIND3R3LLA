@@ -21,15 +21,17 @@ export interface Proposal {
   state: 'waiting' | 'confirmed' | 'declined' | 'withdrawn';
   proposedAt: string;
   entryId: number | null;
+  /** The language they spoke with her, where it is known. */
+  lang: string | null;
 }
 
 interface Row {
-  id: number; bot_profile_id: string; group_id: string; group_name: string; member_id: string; name: string; meaning: string; state: Proposal['state']; proposed_at: string | Date; entry_id: number | null;
+  id: number; bot_profile_id: string; group_id: string; group_name: string; member_id: string; name: string; meaning: string; state: Proposal['state']; proposed_at: string | Date; entry_id: number | null; lang: string | null;
 }
-const COLUMNS = 'id, bot_profile_id, group_id, group_name, member_id, name, meaning, state, proposed_at, entry_id';
+const COLUMNS = 'id, bot_profile_id, group_id, group_name, member_id, name, meaning, state, proposed_at, entry_id, lang';
 const of = (r: Row): Proposal => ({
   id: Number(r.id), botProfileId: Number(r.bot_profile_id), groupId: Number(r.group_id), groupName: r.group_name, memberId: r.member_id, name: r.name, meaning: r.meaning,
-  state: r.state, proposedAt: new Date(r.proposed_at).toISOString(), entryId: r.entry_id === null ? null : Number(r.entry_id),
+  state: r.state, proposedAt: new Date(r.proposed_at).toISOString(), entryId: r.entry_id === null ? null : Number(r.entry_id), lang: r.lang,
 });
 
 export async function waitingProposals(db: Queryable): Promise<Proposal[]> {
@@ -45,15 +47,15 @@ export async function proposalById(db: Queryable, id: number): Promise<Proposal 
 /** The sender proposes the name they carry. Throws in words where it can be no entry. */
 export async function proposeOwnName(
   db: Queryable,
-  who: { botProfileId: number; groupId: number; groupName: string; memberId: string; displayName: string },
+  who: { botProfileId: number; groupId: number; groupName: string; memberId: string; displayName: string; lang?: string },
   meaning: string,
 ): Promise<void> {
   const o = readPublicName({ name: who.displayName, meaning, about: '' });
   // A new one takes the place of the one before it.
   await db.query("DELETE FROM cinderella_public_name_proposals WHERE group_id = $1 AND member_id = $2 AND state = 'waiting'", [who.groupId, who.memberId]);
   const { rows } = await db.query<{ id: number }>(
-    'INSERT INTO cinderella_public_name_proposals (bot_profile_id, group_id, group_name, member_id, name, meaning) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
-    [who.botProfileId, who.groupId, who.groupName, who.memberId, o.name, o.meaning],
+    'INSERT INTO cinderella_public_name_proposals (bot_profile_id, group_id, group_name, member_id, name, meaning, lang) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
+    [who.botProfileId, who.groupId, who.groupName, who.memberId, o.name, o.meaning, who.lang ?? null],
   );
   await writeAudit(db, 'member', 'cinderella.public-name.proposed', `proposal:${String(rows[0]?.id)}`, { member: who.memberId, group: who.groupId, meaning: o.meaning });
 }
@@ -136,6 +138,25 @@ export async function memberKnows(db: Queryable, entry: Pick<ListedName, 'id' | 
         SELECT 1 FROM cinderella_public_name_proposals p WHERE p.entry_id = c.entry_id AND p.member_id = c.member_id AND p.state = 'confirmed' AND p.entry_meaning = $2)`,
     [entry.id, entry.meaning, at.toISOString()],
   );
+}
+
+/* ── The decision is told (CCB-S6-079) ─────────────────────────────────────── */
+
+const TRY_AGAIN = "interval '6 hours'";
+/** After this long it is no news any more, and whoever could not be reached has seen it otherwise. */
+const NO_NEWS = "interval '7 days'";
+/** Decided, and whoever proposed it has not been told. */
+export async function untoldDecisions(db: Queryable, at: Date): Promise<(Proposal & { entryMeaning: string | null })[]> {
+  const { rows } = await db.query<Row & { entry_meaning: string | null }>(
+    `SELECT ${COLUMNS}, entry_meaning FROM cinderella_public_name_proposals
+      WHERE state IN ('confirmed', 'declined') AND told_at IS NULL AND decided_at > $1::timestamptz - ${NO_NEWS} AND (tell_tried IS NULL OR tell_tried < $1::timestamptz - ${TRY_AGAIN})
+      ORDER BY id`,
+    [at.toISOString()],
+  );
+  return rows.map((r) => ({ ...of(r), entryMeaning: r.entry_meaning }));
+}
+export async function noteDecisionTold(db: Queryable, id: number, at: Date, arrived: boolean): Promise<void> {
+  await db.query(`UPDATE cinderella_public_name_proposals SET tell_tried = $2${arrived ? ', told_at = $2' : ''} WHERE id = $1`, [id, at.toISOString()]);
 }
 
 /** Members who took their own name back. It is not put on the list again over their heads. */

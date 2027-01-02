@@ -46,7 +46,7 @@ export const SHORTCUTS = {
   delete: { en: 'delete my posts', de: 'lösch meine Beiträge' },
   search: { en: 'search the archive for glass slipper', de: 'durchsuche das Archiv nach gläserner Schuh' },
   help: { en: 'help', de: 'Hilfe' },
-  publicname: { en: 'release my name as the musician', de: 'gib meinen Namen frei als der Musiker' },
+  publicname: { en: 'release my name as a musician', de: 'gib meinen Namen frei als Musiker' },
   privatename: { en: 'take my name back', de: 'nimm meinen Namen zurück' },
 } as const satisfies Record<string, { en: string; de: string }>;
 export type Command = keyof typeof SHORTCUTS;
@@ -65,7 +65,7 @@ const REPORTS =
 
 /**
  * Is what sounds like a wish in here only quoted? Long words in quotation marks are somebody's, and short
- * ones beside "said" or in a question are spoken about. A name for what one is known for is neither.
+ * ones beside "said" or in a question are spoken about. The field one is known in is neither.
  */
 export function isSomebodysWords(text: string): boolean {
   const quoted = quotedRanges(text).map(([a, b]) => text.slice(a, b)).filter((q) => normTokens(q).length > 0);

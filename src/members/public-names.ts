@@ -12,8 +12,9 @@
  */
 
 import { forgetOtherGroups, holds, listPublicNames, noteChecked, noteTold, setCarriers, type Carrier, type ListedName } from '../db/public-names.js';
-import { forgetWhoLeft, memberKnows } from '../db/name-proposals.js';
+import { forgetWhoLeft, memberKnows, noteDecisionTold, untoldDecisions } from '../db/name-proposals.js';
 import type { Queryable } from '../db/pool.js';
+import { decisionText } from '../interaction/own-name.js';
 import { carries, type PublicName } from '../interaction/public-names.js';
 import { log } from '../log.js';
 
@@ -35,6 +36,8 @@ export interface RoomsPort {
   /** Every group of every bot with who is in it now. Throws where it cannot be read. */
   rooms(): Promise<Room[]>;
   tell(to: { botProfileId: number; groupId: number; member: RoomMember; text: string }): Promise<boolean>;
+  /** Can she write to a member of this group privately, whoever it is? Left out: nobody can say. */
+  mayTell?(botProfileId: number, groupId: number): Promise<boolean>;
   /** In the language this bot answers in by default. */
   lang(botProfileId: number): string;
 }
@@ -72,11 +75,11 @@ export async function publicNamesNow(db: Queryable, now: number): Promise<readon
 export function publicNameNotice(entry: PublicName, lang: string): string {
   return lang.toLowerCase().startsWith('de')
     ? `Eine Nachricht nur an dich, weil du hier einen Namen trägst, den man auch öffentlich kennt: ${entry.name} (${entry.meaning}). ` +
-        'Wer mich betreibt, möchte, dass ich darüber sprechen kann. Ab morgen um diese Zeit gilt: Meint jemand im Gespräch mit mir offensichtlich die öffentliche Bedeutung, darf das Wort an das Modell gehen, das meine Antworten formuliert, und an die Websuche, immer zusammen mit der Bedeutung. ' +
+        'Das Admin-Team möchte, dass ich darüber sprechen kann. Ab morgen um diese Zeit gilt: Meint jemand im Gespräch mit mir offensichtlich den öffentlichen Namen, darf er an mein KI-Modell und an die Websuche gehen, immer zusammen mit dem Gebiet. ' +
         'Für dich bleibt alles, wie es ist: Wer du bist, was du schreibst, Erwähnungen von dir und Antworten an dich bleiben verborgen. Ich suche nichts über dich und sage nichts über dich, auch nicht, ob du etwas damit zu tun hast. ' +
         'Möchtest du das nicht, schreib es den Admins dieser Gruppe über "Chat mit Admins". Nur sie können den Namen wieder herausnehmen.'
-    : `A message for you alone, because the name you use here is also known in public: ${entry.name}, ${entry.meaning}. ` +
-        'Whoever runs me would like me to be able to talk about that one. From this time tomorrow on: where somebody who talks to me plainly means the public one, the word may go to the model that words my answers and to the web search, always together with what it means. ' +
+    : `A message for you alone, because the name you use here is also known in public: ${entry.name} (${entry.meaning}). ` +
+        'The admin team would like me to be able to talk about that one. From this time tomorrow on: where somebody who talks to me plainly means the public name, it may go to my AI model and to the web search, always together with the field. ' +
         'For you everything stays as it is: who you are, what you write, mentions of you and replies to you stay hidden. I look nothing up about you and say nothing about you, and not whether you have anything to do with it. ' +
         'If you do not want this, write it to the admins of this group in "Chat with admins". Only they can take the name off again.';
 }
@@ -102,21 +105,27 @@ export class PublicNameKeeper {
     if (this.running !== null) return atOnce ? this.running.then(() => this.run(true)) : this.running;
     if (!atOnce && this.now() - this.at < AGAIN_MS) return Promise.resolve();
     this.at = this.now();
-    this.running = this.look().finally(() => {
-      this.running = null;
-      publicNamesChanged();
-    });
+    this.running = this.look()
+      .catch((error: unknown) => {
+        // The chat was not there yet. It is looked at with the next turn and not in five minutes.
+        this.at = 0;
+        throw error;
+      })
+      .finally(() => {
+        this.running = null;
+        publicNamesChanged();
+      });
     return this.running;
   }
 
-  /** A message of hers to one member, best effort. */
-  async say(to: { botProfileId: number; groupId: number; memberId: string }, text: (lang: string) => string): Promise<boolean> {
-    try {
-      const member = (await this.port.rooms()).find((r) => r.botProfileId === to.botProfileId && r.groupId === to.groupId)?.members.find((m) => m.memberId === to.memberId);
-      return member !== undefined && (await this.port.tell({ botProfileId: to.botProfileId, groupId: to.groupId, member, text: text(this.port.lang(to.botProfileId)) }));
-    } catch {
-      return false;
-    }
+  /** Is there a look going on at this moment? */
+  working(): boolean {
+    return this.running !== null;
+  }
+
+  /** May she promise somebody of this group a private message? */
+  async mayTell(botProfileId: number, groupId: number): Promise<boolean> {
+    return (await this.port.mayTell?.(botProfileId, groupId).catch(() => false)) ?? false;
   }
 
   private async anythingToDo(entries: number): Promise<boolean> {
@@ -154,6 +163,23 @@ export class PublicNameKeeper {
         // Without the name: the log is no place where a member is connected with one.
         log.info(`Public names: a member who carries a listed name ${delivered ? 'was told privately' : 'could not be told privately'} (group ${String(c.groupId)}).`);
       }
+    }
+    await this.tellDecisions(rooms);
+  }
+
+  /** Whoever proposed their own name hears what became of it, after a yes and after a no (CCB-S6-079). */
+  private async tellDecisions(rooms: readonly Room[]): Promise<void> {
+    const at = new Date(this.now());
+    const open = await untoldDecisions(this.db, at);
+    if (open.length === 0) return;
+    const names = await listPublicNames(this.db);
+    for (const p of open) {
+      const member = rooms.find((r) => r.botProfileId === p.botProfileId && r.groupId === p.groupId)?.members.find((m) => m.memberId === p.memberId);
+      const entry = names.find((e) => e.id === p.entryId);
+      const text = decisionText({ confirmed: p.state === 'confirmed', name: p.name, meaning: p.entryMeaning ?? p.meaning, inUse: entry !== undefined && holds(entry, this.now()) }, p.lang ?? this.port.lang(p.botProfileId));
+      const arrived = member !== undefined && (await this.port.tell({ botProfileId: p.botProfileId, groupId: p.groupId, member, text }).catch(() => false));
+      await noteDecisionTold(this.db, p.id, at, arrived);
+      if (!arrived) log.warn(`Public names: the decision about a proposed name could not be told privately (group ${String(p.groupId)}). It is tried again.`);
     }
   }
 }

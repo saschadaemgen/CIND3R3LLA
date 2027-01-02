@@ -135,7 +135,7 @@ export const MEMBER_DATA_SOURCES: readonly MemberDataSource[] = Object.freeze([
     category: 'safety',
     class: 'safety',
     label:
-      'That your name here is also a public name on the list of whoever runs me, and when you were told. ' +
+      'That your name here is also a public name on the list of the admin team, and when you were told. ' +
       'Gone when you carry another name, leave, or the name is taken off.',
     retainedBecause: 'It is what makes sure that you are told before the name is opened, and only once.',
   },
