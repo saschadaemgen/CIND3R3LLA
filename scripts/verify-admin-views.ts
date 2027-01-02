@@ -1163,7 +1163,7 @@ async function main(): Promise<void> {
   // for and the region must be inert.
   check(
     'backup: does not poll when no run was requested',
-    !bkFailed.body.includes('hx-trigger'),
+    !bkFailed.body.includes('data-soon'),
   );
 
   writeFileSync(
@@ -1176,18 +1176,9 @@ requested-by=harness
   const bkPending = await getPage('/backup');
   check(
     'backup: polls while a request is outstanding',
-    bkPending.body.includes('hx-get="/backup/fragment"') &&
-      bkPending.body.includes('hx-trigger="every 3s"'),
+    bkPending.body.includes('id="backup-status" class="bleed" data-soon'),
   );
   check('backup: shows the request as pending', bkPending.body.includes('requested'));
-
-  // The fragment is the same renderer, so the live view cannot disagree with the page.
-  const bkFrag = await getPage('/backup/fragment');
-  check('backup: the polled fragment renders', bkFrag.code === 200);
-  check(
-    'backup: the fragment carries the status region, not a whole page',
-    bkFrag.body.includes('id="backup-status"') && !bkFrag.body.includes('<html'),
-  );
 
   // A stale request stops the polling AND says so, rather than spinning forever.
   writeFileSync(
@@ -1196,7 +1187,7 @@ requested-by=harness
     'utf8',
   );
   const bkStale = await getPage('/backup');
-  check('backup: a stale request stops the polling', !bkStale.body.includes('hx-trigger'));
+  check('backup: a stale request stops the polling', !bkStale.body.includes('data-soon'));
   check(
     'backup: and says the request was not picked up',
     bkStale.body.includes('not picked up'),
@@ -1226,7 +1217,7 @@ requested-by=harness
   const bkRunning = await getPage('/backup');
   check(
     'backup: KEEPS POLLING while a run is active even with the marker already deleted',
-    bkRunning.body.includes('hx-trigger="every 3s"'),
+    bkRunning.body.includes('data-soon'),
   );
   check('backup: shows the run as running', bkRunning.body.includes('Backup running'));
   check(
@@ -1347,7 +1338,7 @@ requested-by=harness
   const bkStaleProg = await getPage('/backup');
   check(
     'backup: a stale progress file stops the polling rather than spinning',
-    !bkStaleProg.body.includes('hx-trigger'),
+    !bkStaleProg.body.includes('data-soon'),
   );
   rmSync(join(BACKUP_TMP, 'backup-progress.json'), { force: true });
 

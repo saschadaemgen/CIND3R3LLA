@@ -672,11 +672,11 @@ export async function buildPreviewApp(PORT: number, quiet = false): Promise<Prev
   // "create an instance first" branch and the public surfaces 404, which is the state the
   // operator is least likely to be in and the one hardest to judge.
   // Two public names (CCB-S6-074): one in use, and one whose member has not been told.
-  const inUse = await addPublicName(db, { name: 'Oda Reef', meaning: 'the author', about: 'Writes about harbours.' }, 'preview');
-  const waiting = await addPublicName(db, { name: 'Corvane', meaning: 'the band', about: '' }, 'preview');
+  const inUse = await addPublicName(db, { name: 'Oda Reef', meaning: 'author', about: 'Writes about harbours.' }, 'preview');
+  const waiting = await addPublicName(db, { name: 'Corvane', meaning: 'band', about: '' }, 'preview');
   await db.query("UPDATE cinderella_public_names SET checked_at = now(), created_at = now() - interval '9 days' WHERE id = ANY($1::int[])", [[inUse, waiting]]);
   await db.query("INSERT INTO cinderella_public_name_carriers (entry_id, bot_profile_id, group_id, member_id, group_name, failed_at) VALUES ($1, 1, 4, 'preview-carrier', 'Harbour Lights', now())", [waiting]);
-  await proposeOwnName(db, { botProfileId: 1, groupId: 4, groupName: 'Harbour Lights', memberId: 'preview-proposer', displayName: 'Tamsin Ferro' }, 'the sculptor');
+  await proposeOwnName(db, { botProfileId: 1, groupId: 4, groupName: 'Harbour Lights', memberId: 'preview-proposer', displayName: 'Tamsin Ferro' }, 'sculptor');
   const previewInstance = await createEmbedInstance(db, 'Preview archive');
   // A stream with every state a channel can be in (CCB-S6-038): in order, neither carried nor
   // public, ticked as a group and never joined, and left over.

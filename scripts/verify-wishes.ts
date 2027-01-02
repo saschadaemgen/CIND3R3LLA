@@ -199,9 +199,9 @@ async function talks(stage: WishStage): Promise<void> {
   const m = await stage.member('new', 'en');
   await m.say('release my name');
   const made = await m.say('glass blowing', { reply: true });
-  check('without a model her question takes a few words as they are, and shows them', made.outcome === 'ask:name' && /"glass blowing"/u.test(made.hers.join()), made);
+  check('without a model her question takes a few words as they are, and shows them', made.outcome === 'ask:name' && /I know you for glass blowing\. Right\?/u.test(made.hers.join()), made);
   const late = await m.say('yes', { reply: true });
-  check('and a yes proposes exactly those', late.hers.join().startsWith('Proposed.') && (await m.state()).names.at(-1)?.meaning === 'glass blowing', late);
+  check('and a yes proposes exactly those', late.hers.join().startsWith('Done, ') && (await m.state()).names.at(-1)?.meaning === 'glass blowing', late);
 
   // The audit log and the journal say what happened, as before.
   const rows = (await stage.db.query<{ action: string }>("SELECT action FROM audit_log WHERE action LIKE 'cinderella.public-name.%'")).rows.map((r) => r.action);
@@ -259,8 +259,8 @@ function texts(): void {
     for (const k of ['asksFirst', 'standingWaiting', 'standingAlreadyWaiting', 'standingAlreadyActive', 'requestCancelled', 'nothingPublic', 'nothingToDelete', 'singleTakenBack', 'directAnnounce', 'whichPost', 'noPosts', 'confirmPost', 'agree', 'singleWaiting', 'singlePublishedDirectly', 'dropped', 'standingApproved', 'standingRefused', 'singleApproved', 'singleRefused'] as const) all.push([`${lang}.approval.${k}`, approvalLine(k, lang)]);
     for (const k of ['back', 'current', 'word', 'hint', 'statusCurrent', 'statusPaused', 'about', 'aboutPaused', 'askedAgain'] as const) all.push([`${lang}.terms.${k}`, termsLine(k, lang)]);
     const own = ownNameTexts(lang);
-    for (const [k, v] of Object.entries(own)) all.push([`${lang}.name.${k}`, typeof v === 'function' ? (v as (m: string) => string)('the musician') : String(v)]);
-    for (const confirmed of [true, false]) all.push([`${lang}.name.decision`, decisionText({ confirmed, name: 'X', meaning: 'the musician' }, lang)]);
+    for (const [k, v] of Object.entries(own)) all.push([`${lang}.name.${k}`, typeof v === 'function' ? (v as (m: string) => string)('musician') : String(v)]);
+    for (const confirmed of [true, false]) all.push([`${lang}.name.decision`, decisionText({ confirmed, name: 'X', meaning: 'musician', inUse: false }, lang)]);
     for (const claude of [true, false]) all.push([`${lang}.announcement`, announcementText({ privacy: PAGE, privacyDe: PAGE } as never, lang, claude)]);
     const features = { conversation: true, webSearch: true, prices: true, music: true, documents: true, publishing: true, archiveSearch: true } as never;
     all.push([`${lang}.help`, buildHelpReply({ intro: '', wake: 'W', lang, goesOn: 'reply', features, needsApproval: true, exampleTrack: 'Brass Kettle', links: [], privacy: '' } as never)], [`${lang}.help.consent`, buildHelpTopic('consent', 'W', lang)]);
@@ -325,7 +325,7 @@ async function guard(stage: WishStage): Promise<void> {
   check('a quotation is known by its marks, and a meaning in marks is none', isSomebodysWords('she said "publish me"') && !isSomebodysWords('release my name as "the musician"'));
   check('taking back at once needs a whole plain sentence', plainlyTakesBack('can you take my posts off the website?') && plainlyTakesBack('nimm mich raus') && plainlyDeletes('lösch meine Beiträge bitte') && !plainlyTakesBack('take it back to the shop') && !plainlyTakesBack('why would I take it back?') && !plainlyTakesBack('i might want to hide my posts one day') && !plainlyDeletes('delete my posts about the war only'));
   check('a question about it is known from the wish', askedAbout('what happens if I release my name?') === 'name' && askedAbout('was ändert sich mit den neuen Bedingungen?') === 'terms' && askedAbout('can you release my name?') === null && askedAbout('what are the new terms of my landlord?') === null);
-  check('the right words are read behind a no', meaningIn(behindYesOrNo('No, as a producer'), 'en') === 'the producer' && behindYesOrNo('no thanks') === '' && meaningIn('als Produzent', 'de') === 'Produzent' && meaningIn('how do you mean?', 'en') === null);
+  check('the right words are read behind a no', meaningIn(behindYesOrNo('No, as a producer'), 'en') === 'producer' && behindYesOrNo('no thanks') === '' && meaningIn('als Produzent', 'de') === 'Produzent' && meaningIn('how do you mean?', 'en') === null);
 }
 
 /* ── 9. Held until she has understood ─────────────────────────────────────── */

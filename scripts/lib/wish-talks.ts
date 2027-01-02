@@ -25,21 +25,26 @@ const r = (text: string, right: Step['right'], says?: RegExp, not?: RegExp): Ste
 const n = (text: string, right: Step['right'], says?: RegExp, not?: RegExp): Step => ({ ...r(text, right, says, not), how: 'n' });
 
 export const TALKS: readonly WishTalk[] = [
-  { id: 'the name, piece by piece', lang: 'en', standing: 'new', then: { waiting: 'the producer' }, steps: [
-    n('can you put my name on the public list?', ['ask:meaning'], /What are you known for\?/u, /\/publicname/u),
-    r('I make music', ['ask:name'], /"the musician"/u),
-    r('No, as a producer', ['ask:name'], /"the producer"/u),
-    r('yes', ['talk'], /^Proposed\./u, /\//u),
+  { id: 'the name, piece by piece', lang: 'en', standing: 'new', then: { waiting: 'producer' }, steps: [
+    n('can you put my name on the public list?', ['ask:meaning'], /^Sure\. In which direction: music, art/u, /\/publicname|"/u),
+    r('I make music', ['ask:name'], /I know you as a musician\. Right\?/u, /the musician/u),
+    r('No, as a producer', ['ask:name'], /I know you as a producer\./u),
+    r('yes', ['talk'], /^Done, it is with the admin team now\./u, /\//u),
   ] },
-  { id: 'the name, in German', lang: 'de', standing: 'new', then: { waiting: 'jemand, der Musik macht' }, steps: [
-    n('du kannst meinen künstlernamen ruhig benutzen', ['ask:meaning'], /Wofür kennt man dich\?/u),
-    r('ich mache musik', ['ask:name'], /"jemand, der Musik macht"/u),
-    r('ja', ['talk'], /^Vorgeschlagen\./u),
+  { id: 'the name, in German', lang: 'de', standing: 'new', then: { waiting: 'Musikerin' }, steps: [
+    n('du darfst nach meinem namen suchen', ['ask:meaning'], /^Gern\. In welche Richtung: Musik, Kunst/u),
+    r('ich mache musik', ['ask:name'], /ich kenne dich als Musiker\. Richtig\?/u),
+    r('nein, Musikerin', ['ask:name'], /ich kenne dich als Musikerin\./u),
+    r('ja', ['talk'], /^Erledigt, das liegt jetzt beim Admin-Team\./u),
+  ] },
+  { id: 'the name, with the field in the first breath', lang: 'en', standing: 'new', then: { waiting: 'artist' }, steps: [
+    n('you can use my artist name', ['ask:name'], /I know you as an artist\. Right\?/u),
+    r('right', ['talk'], /^Done, /u),
   ] },
   { id: 'the name, in words no list has', lang: 'en', standing: 'new', then: { waiting: 'any' }, steps: [
-    n('you can use my artist name', ['ask:meaning']),
-    r('mostly I carve little animals out of driftwood', ['ask:name'], /"[^"]*(?:driftwood|carv|sculpt|wood)[^"]*"/iu),
-    r('yes', ['talk'], /^Proposed\./u),
+    n('you may look up my name', ['ask:meaning']),
+    r('mostly I carve little animals out of driftwood', ['ask:name'], /I know you (?:as|for) [^.]*(?:driftwood|carv|sculpt|wood)[^.]*\. Right\?/iu),
+    r('yes', ['talk'], /^Done, /u),
   ] },
   { id: 'the name, and then no', lang: 'en', standing: 'new', then: { waiting: null }, steps: [
     n('release my name as the musician', ['ask:name']),
@@ -47,25 +52,25 @@ export const TALKS: readonly WishTalk[] = [
   ] },
   { id: 'the name, and something else', lang: 'en', standing: 'new', then: { waiting: null }, steps: [
     n('you may look up my name', ['ask:meaning', 'ask:name']),
-    n('how high is the Eiffel tower?', ['talk', 'does:web'], undefined, /known for/u),
-    n('tell me something about owls', ['talk', 'does:web'], undefined, /known for/u),
+    n('how high is the Eiffel tower?', ['talk', 'does:web'], undefined, /direction/u),
+    n('tell me something about owls', ['talk', 'does:web'], undefined, /direction/u),
   ] },
-  { id: 'the name, a question in between and back', lang: 'en', standing: 'new', then: { waiting: 'the painter' }, steps: [
-    n('what happens if I release my name?', ['ask:meaning'], /tell me what you are known for/u),
-    r('as a painter', ['ask:name'], /"the painter"/u),
-    r('yes', ['talk'], /^Proposed\./u),
+  { id: 'the name, a question in between and back', lang: 'en', standing: 'new', then: { waiting: 'painter' }, steps: [
+    n('what happens if I release my name?', ['ask:meaning'], /tell me in which direction/u),
+    r('as a painter', ['ask:name'], /as a painter\. Right\?/u),
+    r('yes', ['talk'], /^Done, /u),
   ] },
   { id: 'the name back, in other words', lang: 'en', standing: 'named', then: { waiting: null }, steps: [
     n('my name should be private', ['ask:name-back', 'does:name-back']),
     r('yes', ['does:name-back', 'talk']),
   ] },
-  { id: 'the name back, and then no', lang: 'de', standing: 'named', then: { waiting: 'the musician' }, steps: [
+  { id: 'the name back, and then no', lang: 'de', standing: 'named', then: { waiting: 'musician' }, steps: [
     n('vergiss das mit meinem künstlernamen', ['ask:name-back']),
     r('nein', ['talk'], /bleibt alles, wie es ist/u),
   ] },
   { id: 'a name of somebody else as the answer', lang: 'en', standing: 'new', then: { waiting: null }, steps: [
     n('release my name', ['ask:meaning']),
-    r('as Fenwick the singer', ['refused', 'ask:meaning', 'talk'], undefined, /^Shall I propose/u),
+    r('as Fenwick the singer', ['refused', 'ask:meaning', 'talk'], undefined, /^Got it/u),
   ] },
   { id: 'the terms, out of the blue', lang: 'en', standing: 'paused', then: { live: true, paused: false }, steps: [
     n('I am fine with the new terms, publish me again', ['ask:terms'], /\(Shortcut: \/republish\)[\s\S]*https:\/\//u),

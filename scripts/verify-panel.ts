@@ -380,6 +380,12 @@ async function main(): Promise<void> {
     }
   }
   check('the panel has settings that are saved through the bar', saveForms.length >= 30 && controls.length >= 150, `${String(saveForms.length)} forms, ${String(controls.length)} controls`);
+  // A decision is no setting (CCB-S6-079): in the save bar its button is only there after a change, and whoever
+  // wants to say yes to a thing as it stands finds no button at all. So what is saved there says "Save".
+  each('what the save bar saves are settings, and a decision has a button of its own', saveForms, ({ href, form }) => {
+    const words = all(form, (e) => e.tag === 'button' && e.attrs['type'] === 'submit' && !('formaction' in e.attrs)).map((e) => text(e).trim());
+    return words.some((w) => /^(?:Save|Set)(?!\p{L})/u.test(w)) ? null : `${href}: ${words.join(', ')}`;
+  });
   each('every setting stands in a row with a name', controls, (c) => {
     const row = closest(c.el, isRow);
     return row && (row.attrs['data-find'] ?? '').trim().length > 1 ? null : `${c.href} ${c.el.attrs['name'] ?? ''}`;

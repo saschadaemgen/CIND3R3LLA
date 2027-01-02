@@ -342,9 +342,9 @@ export async function seed(folder: string): Promise<Seeded> {
   await db.query(`UPDATE cinderella_welcome_greetings SET greeted_at = now() - (id * interval '2 days')`);
 
   /* ── a public name ── */
-  const publicName = await addPublicName(db, { name: 'Selma Quist', meaning: 'the musician', about: 'Plays the harbour festival every August.' }, ACTOR);
+  const publicName = await addPublicName(db, { name: 'Selma Quist', meaning: 'musician', about: 'Plays the harbour festival every August.' }, ACTOR);
   await db.query('UPDATE cinderella_public_names SET created_at = $2, checked_at = now() WHERE id = $1', [publicName, ago(6)]);
-  await proposeOwnName(db, { botProfileId: first, groupId: W.GROUPS.cafe, groupName: W.GROUP_NAMES[4] as string, memberId: W.memberId('ines'), displayName: W.MEMBERS.ines }, 'the painter');
+  await proposeOwnName(db, { botProfileId: first, groupId: W.GROUPS.cafe, groupName: W.GROUP_NAMES[4] as string, memberId: W.memberId('ines'), displayName: W.MEMBERS.ines }, 'painter');
 
   /* ── knowledge ── */
   const knowledge = new KnowledgeService({

@@ -184,6 +184,8 @@
     "verify:first-morning": "tsx scripts/verify-first-morning.ts",
     "verify:limits": "tsx scripts/verify-limits.ts",
     "verify:public-names": "tsx scripts/verify-public-names.ts",
+    "verify:renews": "tsx scripts/verify-renews.ts",
+    "verify:renews-browser": "tsx scripts/verify-renews-browser.ts",
     "measure:somebody": "tsx scripts/measure-somebody.ts",
     "verify:talk-live": "tsx scripts/verify-talk-live.ts",
     "verify:wishes": "tsx scripts/verify-wishes.ts",

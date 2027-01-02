@@ -41,6 +41,7 @@
  *   npx tsx scripts/verify-prompt-identity.ts
  */
 
+import { aField } from '../src/interaction/public-names.js';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -366,7 +367,7 @@ CASES.push({ id: 'conversation.used-lately', mode: 'conversation', personality: 
 // Limits and help (CCB-S6-068): the page of a topic, and the two sentences around it.
 const CRISIS = topicsFrom([]).find((t) => t.id === 'crisis');
 // A name of the operator's list (CCB-S6-074), with what is written down about it.
-CASES.push({ id: 'conversation.public-name', mode: 'conversation', personality: null, identity: IDENTITY_FULL, now: NOW, scene: { publicName: { name: 'Melodrin', meaning: 'the musician', about: 'Writes music for lighthouses.' } } });
+CASES.push({ id: 'conversation.public-name', mode: 'conversation', personality: null, identity: IDENTITY_FULL, now: NOW, scene: { publicName: { name: 'Melodrin', meaning: 'musician', about: 'Writes music for lighthouses.' } } });
 if (CRISIS) CASES.push({ id: 'conversation.topic-at-hand', mode: 'conversation', personality: null, identity: IDENTITY_FULL, now: NOW, scene: { topic: forHer({ topic: CRISIS, byWords: true, violence: false }, { country: null }), onHelps: () => undefined } });
 CASES.push({ id: 'conversation.in-trouble', mode: 'conversation', personality: personality(), identity: IDENTITY_FULL, now: NOW, scene: { whoSpeaks: 'a member of this group', mood: MOOD, inTrouble: true, sworeJustNow: true } });
 const CAME_FROM = 'It came out of your own memory. Nobody gave it to you and nobody checked it.';
@@ -507,7 +508,7 @@ function selectionFor(
     topicTold: testCase.scene?.topic?.told ?? '',
     topicWhere: testCase.scene?.topic?.where ?? '',
     publicName: testCase.scene?.publicName?.name ?? '',
-    publicMeaning: testCase.scene?.publicName?.meaning ?? '',
+    publicMeaning: aField(testCase.scene?.publicName?.meaning ?? ''),
     publicAbout: testCase.scene?.publicName?.about ?? '',
     reactions: (testCase.scene?.reactions ?? []).join(' '),
     historyCount: String(testCase.history?.length ?? 0),
