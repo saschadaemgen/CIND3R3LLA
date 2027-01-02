@@ -44,8 +44,8 @@ Conversation is not sent to an external model provider unless an operator enters
 Web search and price lookups, when in use, send their query to the provider you choose.
 
 **Nothing a member posts is published without that member's consent.**
-A member opts in with `/publish` or by asking her, she asks back once what that covers, and publication counts from that moment on.
-`/unpublish` takes it back: everything is hidden at once, and the member chooses whether it is kept or deleted.
+A member opts in by asking her in their own words (shortcut: `/publish`), she asks back once what that covers, and publication counts from that moment on.
+Telling her to take it back (shortcut: `/unpublish`) is enough: everything is hidden at once, and the member chooses whether it is kept or deleted.
 Profile pictures and reactions are covered only when the member's consent names them.
 
 **Her rules are readable: The Book of Eli.**

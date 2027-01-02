@@ -153,6 +153,7 @@ Configuration is env-driven (`config.ts`), from a git-ignored `.env` in developm
 - **019** `bot_onboarding` — bot onboarding (parallel local-AI work).
 - **020** `revocation_holds` — revocation hide/delete plus evidence holds, including the BEFORE DELETE hold trigger.
 - **021** `consent_gaps` — a restore never publishes what was said while hidden.
+- **123** the law `clock.theirs-is-unknown`, and the words of her late mood (CCB-S6-078, D-364).
 - **122** `cinderella_public_name_proposals`, `taken_back_at` on the list, `member` as a way of being told (CCB-S6-074, D-362).
 - **121** `cinderella_public_names`, `cinderella_public_name_carriers`; `public-name-meant`, `public-name-told` (CCB-S6-074, D-359 to D-361).
 - **120** `cinderella_limit_topics`, `cinderella_help_contacts`, `cinderella_topic_counts`, `cinderella_serious_notices`; `private` in the publish view; `topic-at-hand`, `topic-gives-contacts` (CCB-S6-068, D-355 to D-358).
@@ -5207,6 +5208,18 @@ What a message is about, what she is told about it, and whom somebody can call. 
 In the engine: `dispatch` looks for a fixed topic first and leads to `meetTopic`. Everything else goes its way with `topic` in the scene, so whoever words an answer is told. The sorting is offered the topics in `IntentContext.topics` and names one in `IntentResult.topic`; a small local model is not asked for it. In the capture handler `isPrivate` is asked before a message is stored and after an edit, and `mayBeSerious` holds what is said to her until it is understood.
 
 `verify:limits` drives all of it without a model (`words|told|contacts|answers|numbers|nomodel|private|try|page`).
+
+## A wish in plain words (CCB-S6-078, D-364)
+
+- `interaction/wishes.ts` is pure: the wishes (`WISH_INTENTS`), the commands with their plain sentence (`SHORTCUTS`), whose wish it is (`whoseWish`, which asks `consent-target.ts` first), what is only quoted, what is said against it, one post or everything, and the whole sentences that take something back at once.
+- **The way of a message.** The fixed rules are sure only where the message is one of their sentences and nothing else (`isAWholePhrase`). Otherwise the sorter reads it: `slots.whose` says whose it is, `slots.meaning` what somebody is known for. `wishMeant` puts right what the words point at, the seam in `resolver.ts` takes out quotations, and `dispatch` hands a wish to `meetWish` before every lane that answers something.
+- `meetWish` refuses what is somebody else's, asks for what makes more public, and does at once what plainly takes something back. Where a member stands decides what a wish means: "put me back" is about the terms for one who is paused and about hidden posts for one who hid them.
+- **Questions that take an answer** are in `her-messages.ts` as before. New: `terms`, `ownNameMeaning`, `ownNameBack`. `letGo` marks a question somebody walked away from. An answer about a name is read by form first (`meaningIn`) and by `IntentResolver.meaning` where that does not tell.
+- **One post in other words** goes to `ApprovalChat.askAbout`, and taking one back to `takeOneBack`, through two functions the host hands to the engine.
+- `askedAbout` knows a question about releasing a name or about the terms. Both are answered by the program.
+- `mayBeAWish` holds everything said to her out of the public stream until she has understood it.
+- `interaction/their-hour.ts` takes what she says about the hour of somebody else out of an answer.
+- `verify:wishes` drives it with what the real model answered (`scripts/fixtures/wishes.json`; `offers|wishes|talks|texts|guard|clock`). `verify:wishes-live` asks the real one and records, `--fresh` with other sentences, `--talks` with whole conversations. `verify:her-hour-live` is the late mood.
 
 ## A name that is public (CCB-S6-074, D-359 to D-361)
 

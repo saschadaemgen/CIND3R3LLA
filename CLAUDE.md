@@ -23,10 +23,10 @@ here for five seasons; every other reference in the tree says SimpleGo).
 ## The one rule: consent-first
 
 **Nothing a member posts appears on the public archive unless that member opted
-in** — by sending `/publish` or asking her in plain language, and saying yes when she asks
+in** — by asking her in their own words or sending `/publish`, and saying yes when she asks
 back (CCB-S6-056: one question for both, naming name, picture and reactions; consent is
 always first-person). When the terms change, whoever agreed to older ones is paused until they
-say `/republish` themselves (CCB-S6-071, D-347): one word, and nobody can say it for them. This is the product's legal backbone. Publication is _derived_
+agree to the new ones themselves (CCB-S6-071, D-347): in words, by a yes to her question, or `/republish`. Nobody can say it for them. This is the product's legal backbone. Publication is _derived_
 (never a stale flag) from the `consent` table, `sent_at` (forward-only from
 opt-in), `deleted`/`group_deleted`, `moderation_state`, and the `consent_gaps` a
 hide/restore cycle leaves behind — see the `message_publish_state` /
@@ -40,6 +40,14 @@ ran. The content of messages from members who have never touched consent AT ALL 
 past a bound, leaving a tombstone: *the content is gone, the fact that a message existed is
 not*. The SimpleX core deletes exactly the same messages in its own copy (CCB-S6-072, D-345), because
 a promise kept in one database and broken in the one beside it is not a promise.
+
+## The second rule: you talk to her (CCB-S6-078, D-364)
+
+**Whatever a member can do with a command, a member can do by talking to her.** The command is a shortcut for somebody
+who knows it. She never needs it and never presents it as the way: in her texts it stands in brackets behind the plain words,
+or not at all. A wish is built in plain words first. What the model that sorts hears leads to her QUESTION and never to an
+act; only what takes something back is done at once, and only where the words are one plain sentence. `verify:wishes`
+refuses a command that has no plain way.
 
 ## Non-negotiables (base briefing §1)
 
@@ -814,6 +822,7 @@ a promise kept in one database and broken in the one beside it is not a promise.
   "not told" is a rule of its own because a prompt that is silent about where she runs is the
   state production was in when she invented a machine. Plus `grounding.answer-or-say-so`, and
   `identity.model` reworded under a guard on its shipped text).
+  · 123 her clock is hers, and not theirs (D-364)
   · 122 a member proposes their own name (D-362)
   · 121 a public name and who carries it (D-360)
   · 120 limits and help: topics, help contacts with their country, and a message that is not public by itself (D-355)
@@ -836,7 +845,8 @@ a promise kept in one database and broken in the one beside it is not a promise.
   **full filename** and applies files in filename order, so all six apply exactly once. But
   **never rename an applied migration** (it would re-apply), the number is a label rather
   than an ordinal, and new migrations allocate from **the highest number on disk plus one**
-  (the highest on disk is currently **122**, a member proposes their own name (D-362), so the next is 123;
+  (the highest on disk is currently **123**, her clock is hers (D-364), so the next is 124;
+  122, a member proposes their own name (D-362);
   121, a name that is public (D-360);
   120, limits and help (D-355);
   119, whose server she runs on (D-354);
@@ -1138,6 +1148,9 @@ carries `data-of`, or it stays when its post is withdrawn. A change of the list 
 using it. Its `dock` and `large` parts (CCB-S6-054, D-317) compare the centre of the opening in her bubble with the portrait's
 and hold the channel pictures and fans to their sizes. Its `signs` part (CCB-S6-060) gives bubbles of one word one to eight reactions. Its `scene` part (CCB-S6-055) samples her exchange every 50 ms while it
 changes and is red on the code before,
+`verify:wishes` (CCB-S6-078, D-364), every wish in the words people use, with what the real sorting model answered: a command without a plain way, ten sentences for each wish, what is none, whole conversations, her texts, whose it is, her hour; a minute, `offers|wishes|talks|texts|guard|clock`
+runs a part. **A new command gets its plain sentence in `SHORTCUTS` or it does not compile, and its wish ten sentences in `scripts/lib/wishes.ts`. A new wish gets an intent in `WISH_INTENTS` and is met in `meetWish` and nowhere else. Whoever changes what the sorter is told asks the real one again with `verify:wishes-live -- --record` (from the deployment,
+a few cents; `--fresh` for sentences nobody looked at, `--talks` for conversations) and copies the answers into `scripts/fixtures/wishes.json`. A text of hers that offers a sentence is found and tried by the check.**
 `verify:public-names` (CCB-S6-074, D-359 to D-361), through the real engine with a made-up Anthropic and a made-up search: which of two is meant, a name in nothing that left, the mean case, who is told before an entry holds, the page; about forty seconds, `words|opinion|talk|own|prices|told|page` runs a part. **Whatever leads to a search ends in `answerLookup`, where `queryThatMayGo` decides, and no other place hands a query to the search. An opened name is opened in `openedIn` (`claude/outgoing.ts`) and only for a field named there. Nothing that handles a message imports what changes the list; of `db/name-proposals.ts` it may use proposing the sender's own name and taking it back. A new price provider that finds a coin by a word needs `listLargest` too, or a coin with the name of a member is not found there. A new word of a request goes into `REQUEST` in `her-view.ts`, which may only ever get stricter.**
 `verify:limits` (CCB-S6-068, D-355 to D-358): what a fixed topic is known by in ten languages and what only sounds like it, that no row weakens one, the country in front of every number, her own numbers taken out, no model at all, what is public, "Try it" with a made-up Anthropic, the page; a minute, `words|told|contacts|answers|numbers|nomodel|private|try|page` runs a part. **A shipped text about a topic is changed in `limits/topics.ts`, never in a law. A contact becomes words in `contactLine` and nowhere else. What is a crisis is decided in `limits/words.ts`, and `trouble.ts` asks there. Whatever keeps an excerpt of a message or an answer for a page asks `isPrivate` or `excerptOf` first. A new kind of message that must never be public gets no switch. No method of anything stands in an example or a check, not even as a counter-example.**
 `verify:first-morning` (CCB-S6-073, D-348 to D-353): a dead machine is nobody, a question about her is no price, a near miss of a command, refusals in several wordings, what her last answers used up, the choice of a song, the news; half a minute, `trouble|hers|words|refuse|tics|songs|news|clock` runs a part. **No command is

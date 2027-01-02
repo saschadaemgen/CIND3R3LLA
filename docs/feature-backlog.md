@@ -2363,6 +2363,14 @@ has the same problem in the other direction (it suggests video channels).
 - **The words of the occasions, the truth and the disputed questions are German and English**, some more for the truth. In another language every law goes along.
 - **Not seen:** the answers in a real group over several days.
 
+### After CCB-S6-078 (you talk to her)
+
+- **DONE:** every wish in plain words, a question for what is missing, shortcuts in brackets (D-364).
+- **Her questions are in English or German**, whatever language the wish was in. So are the words that count as yes and no; the operator can add others on the page Consent.
+- **In a direct chat about one post** only the fixed sentences are understood. No model is asked there.
+- **Eight sentences that do not get through** stand in `scripts/fixtures/wishes-missed.json`.
+- **Not seen in the real app:** the new questions and the private messages.
+
 ### After CCB-S6-074 (a name that is public)
 
 - **DONE:** a member proposes their own name and takes it back (D-362); price questions send no name of a member (D-363).

@@ -2257,6 +2257,15 @@ installation in which an operator entered a key, tested it, set a budget, confir
 - **The model chooses a song by a number.** The program decides whether the number is on the list it gave. What leaves for the model about the library is title, artist, genre and length, and no member's upload.
 - **Articles are a stranger's text like every web page**: cut, without control characters, and inside the same fence, their date and the name of the paper too.
 
+## Who may wish for what (CCB-S6-078, D-364)
+
+- **The model that sorts may name a wish about publishing now.** Until then it could only confirm the fixed sentences. What keeps that safe is not the model: what it names leads to a question, the question is always about the asker's own posts or name, and only that member's yes does something.
+- **The guard for somebody else is as strict as before and has more words.** `verify:wishes guard` drives eight kinds of wish with a model that calls everything a wish of the sender's with full certainty: fifteen requests for somebody else are refused, four quotations and a forwarded message are none, and nothing in the database has changed after any of them.
+- **At once goes only what takes something back**, for the sender, in one whole plain sentence. It can be brought back by the same member as long as they did not say "delete". Deleting still takes the word itself.
+- **A name somebody else carries does not come in through an answer.** What the model made of "as Fenwick the singer" is checked together with the words it was made from.
+- **The answer to "what are you known for?" goes to the sorting model**, like every message to her, without names of members. What comes back is at most 60 characters, is shown to the member, and is decided on by the operator.
+- **Everything said to her is held out of the public stream until she has understood it.** If she stops in between, it stays out.
+
 ## The name of a member, and a name that is public (CCB-S6-074, D-359 to D-361)
 
 - **No name of a member goes to a search service**, whoever asks and whatever route the question takes. Where the names cannot be read nothing is looked up.

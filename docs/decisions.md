@@ -18,10 +18,11 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 362 decisions</strong> — newest first. Highest allocated: <strong>D-363</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 363 decisions</strong> — newest first. Highest allocated: <strong>D-364</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-364 | You talk to her: a wish is understood in plain words first, and the command is only a shortcut | IMPLEMENTED |
 | D-363 | No name of a member goes to a price service, and a coin of that name still has its price | IMPLEMENTED |
 | D-362 | A member proposes their own name, the operator confirms it, and one word takes it back | IMPLEMENTED |
 | D-361 | Asked what she thinks, she is asked for nothing | IMPLEMENTED |
@@ -392,6 +393,25 @@ This has gone wrong twice.
 ---
 ---
 
+### D-364 - You talk to her: a wish is understood in plain words first, and the command is only a shortcut
+
+**Status: IMPLEMENTED** (CCB-S6-078, migration 123, `interaction/wishes.ts`, `interaction/own-name.ts`, `interaction/their-hour.ts`, `meetWish` in `engine.ts`). Decided by the operator: "Cinderella does not work with these commands. She has to be able to interact. The commands are only shortcuts."
+
+- **THE RULE, for everything that is built from now on.** Whatever a member can do with a command, a member can do by talking to her. A wish is built in plain words first, the shortcut comes after it, and she never presents it as the way.
+- **`verify:wishes` refuses a command without a plain way.** Every command is found in the code that listens for it. Each needs a sentence in `SHORTCUTS`, in English and German, and that sentence has to do without any model what the command does. None of her texts may name a command except in brackets behind the words, or in "Quick ways" in her help.
+- **The model that sorts may say what is wished for.** Until now it could only confirm what the fixed sentences had found (the gate of D-181's file, since CCB-S3-013). Measured before: it heard "you may show my posts on your site" at 0.90, and the program threw it away. For one's own name and for the terms it was not asked at all.
+- **What it hears leads to a question and never to an act.** Only the yes of the same member to that question counts. What is taken back is done at once only where the message is one whole plain sentence, read by fixed rules; every other wording is asked about. That is new for "unpublish me" in words, which used to ask.
+- **Whose it is stays with the words.** `whoseWish` asks `consent-target.ts` first and can only add to it. Quotation marks, a forwarded message and "don't publish me" are no wish, whatever a model says: held with a model that calls everything a wish of the sender's.
+- **She asks for the one thing that is missing.** "What are you known for?" - "I make music" - and her question shows the meaning she made of it. "No, as a producer" gets a new question. A yes is always to a meaning they have seen. Somebody who goes on to something else is not asked again.
+- **New terms** (changes D-347): agreement in a member's own words gets one question, with the link and the shortcut at its end, and the yes in reply to it counts. Agreement in reply to a message of hers that names `/republish` counts at once, as before, and so does `/republish` itself.
+- **Two causes lay underneath.** "X to Y" and "X in Y" have the shape of a currency conversion, and the shape alone was taken for a certain price question, so no such sentence was ever sorted: "add me to the stream" was one. And one word about publishing anywhere in a sentence was enough for the fixed rules, so "put my name on the public list" asked about publishing everything.
+- **Said to her, it is held until it is understood.** A wish in words no list knows would have stood in the public stream until she had read it.
+- **Her clock is hers.** A law says what she cannot know, and `withoutTheirHour` takes out what gets past it: whether it is late for somebody else, unless they said what time it is for them or where they are.
+- **Measured 2027-01-02** with the sorting model of the deployment (Haiku 5.5) on made-up sentences, ten for each wish in English and German and some in French and Spanish: the table is in the register. Sentences written after the rules, at their first try: 83 of 93 wishes got through, and 7 of 93 with the program of before. What led to a correction was replaced by new sentences, and then it was 92 of 93. Ten openings in her late mood with Opus 5.6: at least four about the hour of the other person before, none after.
+- **The limits.** Plain sentences that work without a model are German and English. In other languages she understands with a model and asks in English or German. Eight sentences do not get through; they stand in `scripts/fixtures/wishes-missed.json`.
+
+---
+
 ### D-363 - No name of a member goes to a price service, and a coin of that name still has its price
 
 **Status: IMPLEMENTED** (CCB-S6-074, `isMember` in `crypto-prices/service.ts`, `listLargest` in the two listing adapters). "What is the price of X?" sent X to the price services, whoever X was.
@@ -409,6 +429,7 @@ This has gone wrong twice.
 
 **Status: IMPLEMENTED** (CCB-S6-074 point 4, migration 122, `interaction/own-name.ts`, `db/name-proposals.ts`). Decided by the operator: the member proposes, he confirms.
 
+- **In any words since D-364**, and she asks for what is missing. Only the fixed forms take a name back at once.
 - **Only one's own.** No form reads a name from the message. What is proposed is the name the sender carries; what stands behind `/publicname` is what they are known for, and a member's name in it is refused. The guard in `consent-target.ts` is untouched.
 - **She asks first**, like for a consent: who decides, what would go where, that everybody can read what was just written, and the way back. A yes counts from the same member only.
 - **Nothing opens before the operator confirmed it with a meaning.** The member's words stand in the field; what stands there when he presses is what counts. If the member has left or goes by another name by then, it is refused.
@@ -599,6 +620,7 @@ This has gone wrong twice.
   written in between stays private for good, which is why the end of a pause is stored.
 - **Only the member's own message does it.** One function writes it, the engine is its one caller, and it takes the sender of the message. The panel has no button and no route for it, also not for the operator's
   own profiles. A forwarded word, an edited message, a word from before the change and the word inside a sentence are none.
+- **Changed by D-364:** in words, agreement gets a question of hers and the yes to it counts; only in reply to a message that names the word does it count at once. What follows describes the state before.
 - **What counts in words is a list of complete sentences.** "I agree" counts as a reply to a message of hers that names the word, and nowhere else. Where it is not certain she changes nothing and names the word. No
   model is asked.
 - **A yes counts for the terms its question was about.** A question from before the change is asked again. A request that waits from before cannot be approved any more, because approving it would publish something on
