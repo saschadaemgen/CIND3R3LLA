@@ -483,8 +483,8 @@ async function main(): Promise<void> {
       const publish = async (who: string): Promise<void> => {
         const [q] = await r.say(who, w.publish);
         await r.say(who, w.yes, { to: q!.id });
-        const [u] = await r.say(who, w.unpublish);
-        await r.say(who, w.yes, { to: u!.id });
+        // Said plainly it is done at once (CCB-S6-078), and what is left to ask is hide or delete.
+        await r.say(who, w.unpublish);
       };
       await publish('Ann');
       const choice = r.hers.at(-1)!;

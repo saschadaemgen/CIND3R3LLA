@@ -437,7 +437,7 @@ async function own(): Promise<void> {
   every('CONTROL: nobody else\'s, and no talk about it', ['release Fenwicks name as the musician', 'put Fenwick on the list of public names', 'what happens if I release my name?', 'should I release my name as the musician?', 'he said release my name', 'publish me', 'my name is Melodrin'], (t) => wishAboutOwnName(t) === null);
   every('the word to take it back', ['/privatename', ' /PrivateName '], (t) => ownNameCommand(t)?.kind === 'take-back');
   every('CONTROL: only alone in the message', ['/privatename please', 'say /privatename', '/privatenames'], (t) => ownNameCommand(t) === null);
-  every('no long dash in what she says', [ownNameTexts('en'), ownNameTexts('de')].flatMap((c) => [c.how('W'), c.onlyOwn, c.cannot, c.ask('x', 'W'), c.proposed('W'), c.stopped, c.cancelled, c.listed, c.nothing]), (t) => !/[\u2013\u2014\u2015]/u.test(t));
+  every('no long dash in what she says', [ownNameTexts('en'), ownNameTexts('de')].flatMap((c) => [c.known, c.about, c.onlyOwn, c.cannot, c.ask('x'), c.askBack, c.proposed, c.stopped, c.cancelled, c.listed, c.nothing]), (t) => !/[\u2013\u2014\u2015]/u.test(t));
 
   const { db, room, reset, left } = await world();
   const at = (): Date => new Date(clock.at);
@@ -453,15 +453,15 @@ async function own(): Promise<void> {
   group = r.group;
   reset();
   let out = await r.say('Melodrin', '/publicname');
-  check('without what they are known for she asks for it', out.includes('/publicname the musician') && (await waitingProposals(db)).length === 0, out);
+  check('without what they are known for she asks for it', out.startsWith(ownNameTexts('en').known) && (await waitingProposals(db)).length === 0, out);
   out = await r.say('Ottilie', '/publicname Fenwick the musician');
   check('somebody else in it: nothing is taken', out === ownNameTexts('en').onlyOwn && (await waitingProposals(db)).length === 0, out);
   out = await r.say('Melodrin', '/publicname a person');
-  check('a meaning that could be anybody is none', out.includes('/publicname the musician'), out);
+  check('a meaning that could be anybody is none', out.startsWith(ownNameTexts('en').known), out);
   out = await r.say('Melodrin', '/publicname the musician', { forwarded: true });
   check('forwarded it is nobody\'s word', out === '' && (await waitingProposals(db)).length === 0, out);
   out = await r.say('Melodrin', '/publicname the musician');
-  check('she asks first, with who decides, what goes where, who reads it and the way back', ['"the musician"', 'Whoever runs me decides', 'web search', 'Everybody here can read', '/privatename', '*yes*'].every((w) => out.includes(w)) && (await waitingProposals(db)).length === 0, out);
+  check('she asks first, with who decides, what goes where, who reads it and the way back', ['"the musician"', 'Whoever runs me decides', 'web search', 'Everybody here can read', 'take your name back at any moment, just tell me', '*yes*'].every((w) => out.includes(w)) && (await waitingProposals(db)).length === 0, out);
   const question = { itemId: r.sent.at(-1)?.itemId ?? 0, memberId: 'bot', text: r.sent.at(-1)?.text ?? '' };
   out = await r.say('Ottilie', 'yes', { reply: true });
   check('the yes of somebody else counts for nothing', (await waitingProposals(db)).length === 0, out);

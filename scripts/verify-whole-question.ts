@@ -371,9 +371,9 @@ async function main(): Promise<void> {
     (await listRequests(db, { memberId: m, state: 'pending' })).map((r) => `${String(r.withName)} ${String(r.withPicture)} ${String(r.withReactions)}`).join();
   const T = {
     en: { yes: 'yes', no: 'no', mixed: 'cindy you dear thing ;) yes', long: 'yes but what about all of my pictures', loose: 'yes oh yes', waits: approvalLine('asksFirst', 'en'),
-      plain: 'For this I need a plain *yes* or *no* as a reply to my question.', off: 'cinderella take it back', on: 'cinderella publish me' },
+      plain: 'For this I need a plain *yes* or *no* as a reply to my question.', off: 'cinderella, this unpublish thing, I think I need it', on: 'cinderella publish me' },
     de: { yes: 'ja', no: 'nein', mixed: 'cindy du Liebe ;) ja', long: 'ja aber was ist mit allen meinen Bildern', loose: 'ja ach ja', waits: approvalLine('asksFirst', 'de'),
-      plain: 'Dafür brauche ich ein einfaches *ja* oder *nein* als Antwort auf meine Frage.', off: 'cinderella nimm es zurück', on: 'cinderella veröffentliche mich' },
+      plain: 'Dafür brauche ich ein einfaches *ja* oder *nein* als Antwort auf meine Frage.', off: 'cinderella, ich glaube, ich sollte das widerrufen', on: 'cinderella veröffentliche mich' },
   } as const;
   const over = normalizeInteraction(DEFAULT_INTERACTION).persona;
   for (const l of ['en', 'de'] as const) {

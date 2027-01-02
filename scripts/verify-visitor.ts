@@ -693,7 +693,7 @@ async function main(): Promise<void> {
   // ── D3. `/clear` ─────────────────────────────────────────────────────────
   r = await say('/clear', { gap: HOUR });
   const unknown = r.replies[0] ?? '';
-  check('D3 "/clear" gets one short line and a pointer', r.replies.length === 1 && !unknown.includes('\n') && unknown.length < 200 && unknown.includes('/help'), short(unknown, 200));
+  check('D3 "/clear" gets one short line and a pointer', r.replies.length === 1 && !unknown.includes('\n') && unknown.length < 200 && /, help\*/.test(unknown), short(unknown, 200));
   check('   which does not repeat what was typed', !/clear/i.test(unknown));
   // Several bots in one group: only the elected one answers a command that names nobody.
   const other = new InteractionEngine(deps({ answersGroupCommands: () => false } as never));
@@ -830,8 +830,7 @@ async function main(): Promise<void> {
     if (filed) await decide(async (fn) => fn(db) as never, filed.id, true, 'operator', null);
 
     r = await say(name(ex.takeBack), { member: who, gap: HOUR });
-    check(`D6 ${lang} "${name(ex.takeBack)}": she asks before taking everything back`, (r.replies[0] ?? '').startsWith(opens((lang === 'de' ? DE : EN)['unpublishConfirm'] ?? '')), short(r.replies[0]));
-    await say(lang === 'de' ? 'nein' : 'no', { member: who });
+    check(`D6 ${lang} "${name(ex.takeBack)}": said plainly, it is taken back at once`, (r.replies[0] ?? '').startsWith(approvalLine('requestCancelled', lang)) || (r.replies[0] ?? '').startsWith(opens((lang === 'de' ? DE : EN)['unpublished'] ?? '')), short(r.replies[0]));
 
     // A single post: reply to it and say the words. A member who is not publishing.
     const single = `single-${lang}`;

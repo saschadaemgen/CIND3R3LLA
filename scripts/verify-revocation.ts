@@ -465,7 +465,8 @@ async function main(): Promise<void> {
     await engine.handle(m);
   };
 
-  await engine.handle(say('cinderella, unpublish me'));
+  // Not said in one of the plain sentences, so she asks first (CCB-S6-078).
+  await engine.handle(say('cinderella, this unpublish thing, I think I need it'));
   check('she asks for confirmation of the revocation', sent.some((t) => /takes back everything[\s\S]*Reply to this message with \*yes\*/.test(t)), sent.join(' | '));
 
   await sayBack('yes');

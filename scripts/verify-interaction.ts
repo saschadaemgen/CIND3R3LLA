@@ -545,8 +545,14 @@ async function main(): Promise<void> {
 
   coolDown();
   const askOut = await say('Cinderella, can you unpublish me?');
-  check('unpublish also asks first', askOut.replies[0]?.includes('with *yes* or *no*') === true);
-  check('still opted in while unconfirmed', (await consentRow(ALICE)).revoked === false);
+  // CCB-S6-078: whoever plainly wants to be taken back is taken back at once. Words that are not plain are asked about.
+  check('said plainly it is done at once', askOut.replies[0]?.includes('Back into the dark') === true && (await consentRow(ALICE)).revoked === true);
+  coolDown();
+  await clearConsent(ALICE);
+  await say('Cinderella publish me');
+  await answer('yes');
+  const unsure = await say('Cinderella, this unpublish thing, I think I need it');
+  check('said less plainly she asks first', unsure.replies[0]?.includes('with *yes* or *no*') === true && (await consentRow(ALICE)).revoked === false);
   const confirmOut = await answer('yes');
   check(
     'she confirms the withdrawal',
@@ -1917,7 +1923,7 @@ async function main(): Promise<void> {
   );
 
   coolDown();
-  const unpubPrompt = (await say('Cinderella unpublish me')).replies[0] ?? '';
+  const unpubPrompt = settings.persona['en']?.unpublishConfirm ?? '';
   // CCB-S3-013 is the "later briefing" the previous version of this check
   // deferred to. The prompt now says the revocation is immediate and that the
   // hide-or-delete question follows, which is what actually happens.

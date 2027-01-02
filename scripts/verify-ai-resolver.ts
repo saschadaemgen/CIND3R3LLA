@@ -134,7 +134,7 @@ async function main(): Promise<void> {
     germanStatusShield.intent,
   );
 
-  console.log('\n2. Consent requires deterministic agreement');
+  console.log('\n2. What the model hears leads to a question, and the words decide whose it is (CCB-S6-078)');
 
   const publish = await resolveWith('publish me', {
     intent: 'PUBLISH',
@@ -159,8 +159,8 @@ async function main(): Promise<void> {
     lang: 'en',
   });
   check(
-    'AI-only consent wording is forced to UNKNOWN',
-    novelConsent.intent === 'UNKNOWN',
+    'a wish in other words is heard, and is asked about',
+    novelConsent.intent === 'PUBLISH',
     novelConsent.intent,
   );
 
@@ -171,8 +171,8 @@ async function main(): Promise<void> {
     lang: 'en',
   });
   check(
-    'low-confidence consent is forced to UNKNOWN',
-    lowConfidence.intent === 'UNKNOWN',
+    'half a certainty is enough to ask',
+    lowConfidence.intent === 'PUBLISH',
     lowConfidence.intent,
   );
 

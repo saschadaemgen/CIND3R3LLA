@@ -133,7 +133,8 @@ async function main(): Promise<void> {
       ? 'whose'
       : REFUSALS.some((line) => t.includes(line.slice(0, line.indexOf('{name}')).trim()))
         ? 'refused'
-        : /yes|ja\b/i.test(t)
+        : // Nobody in here has published, so there is nothing to take back, and that is said to the one who asks (CCB-S6-078).
+          /yes|ja\b|^Nothing of yours is public|^Von dir ist nichts öffentlich/i.test(t)
           ? 'asked'
           : 'else';
   let last = '';

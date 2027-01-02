@@ -321,7 +321,7 @@ async function leaves(): Promise<void> {
   anthropic.intent = 'PUBLISH';
   const invented = await whileAnswering({ who: 'x', ids: [], names: () => Promise.resolve([]), told: () => Promise.resolve(0) }, () =>
     resolveIntent('what a colourful evening that was', { threshold: 0.6, defaultLanguage: 'en', intents: [...CORE_INTENTS] }));
-  check('  and one that only Claude sees is none', anthropic.calls.length === n + 1 && invented.intent === 'UNKNOWN', invented);
+  check('  and one that only Claude hears goes on as a wish, which leads to a question and to nothing else', anthropic.calls.length === n + 1 && invented.intent === 'PUBLISH', invented);
 
   check('quick for small talk, more for a question', first?.body.output_config?.effort === 'low' && needsThought({ mode: 'conversation', memberMessage: 'why is the sky blue?' } as AiReplyRequest) && !needsThought({ mode: 'conversation', memberMessage: 'nice evening' } as AiReplyRequest));
 

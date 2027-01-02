@@ -379,7 +379,7 @@ async function main(): Promise<void> {
   check('she continues in a direct chat', direct.some((d) => d.contact === 1000 + gm('dee') && d.text.includes('dee first post')), JSON.stringify(direct));
   check('nothing is waiting before the member says yes', (await countPendingRequests(db)) === 0);
   await answerDirect('dee', 'yes');
-  check('she explains the operator and the way back', direct.at(-1)?.text.includes('/unpublish') === true);
+  check('she explains the operator and the way back', direct.at(-1)?.text.includes('you can take it back at any time, just tell me') === true);
   await answerDirect('dee', 'yes');
   check('now it waits', (await countPendingRequests(db)) === 1 && (await publicTexts('dee')).length === 0);
   const single = (await listRequests(db, { state: 'pending', memberId: 'dee' }))[0]!;

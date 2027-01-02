@@ -357,7 +357,12 @@ async function main(): Promise<void> {
     // guard; this is the same statement made where a red run can show it.
     const EXCLUDED: readonly Intent[] = [
       'PUBLISH',
+      'PUBLISH_ONE',
       'UNPUBLISH',
+      'DELETE',
+      'TERMS',
+      'NAME',
+      'NAME_BACK',
       'STATUS',
       'HELP',
       'UNDO',

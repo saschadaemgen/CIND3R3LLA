@@ -213,15 +213,15 @@ async function main(): Promise<void> {
   if (wanted('words')) {
     console.log('\nThe right word, and nothing done');
     const line = (t: string): string => { const n = nearCommand(t); return n === null ? '' : nearCommandLine(n, 'en'); };
-    check('the one of the morning', line('/rebublish') === 'The word is /republish.' && nearCommandLine(nearCommand('/rebublish') ?? { words: [], notAlone: false }, 'de') === 'Das Wort heißt /republish.', line('/rebublish'));
-    every('near ones', [['/publsih', '/publish'], ['/unpublsh', '/unpublish'], ['/ republish', '/republish'], ['/rеpublish', '/republish'], ['/stats', '/status'], ['/helo', '/help']] as const, ([t, w]) => line(t) === `The word is ${w}.`);
-    check('two that are as near are both named', line('/npublish') === 'That is none of my words. Do you mean /publish or /unpublish?', line('/npublish'));
+    check('the one of the morning', line('/rebublish') === 'That is nearly it. Just say "I agree to the new terms" (/republish).' && nearCommandLine(nearCommand('/rebublish') ?? { words: [], notAlone: false }, 'de') === 'Das ist fast richtig. Sag einfach "ich stimme den neuen Bedingungen zu" (/republish).', line('/rebublish'));
+    every('near ones', [['/publsih', '/publish'], ['/unpublsh', '/unpublish'], ['/ republish', '/republish'], ['/rеpublish', '/republish'], ['/stats', '/status'], ['/helo', '/help']] as const, ([t, w]) => line(t).startsWith('That is nearly it. Just say "') && line(t).endsWith(`" (${w}).`));
+    check('two that are as near are both named', line('/npublish') === 'That is none of my words. Do you mean "publish me" (/publish) or "take it back" (/unpublish)?', line('/npublish'));
     every('CONTROL: these are near nothing', ['/banana', '/hi', '/start', 'republish', 'a / b'], (t) => nearCommand(t) === null);
     const r = room();
     const before = JSON.stringify((await pg.query('SELECT * FROM consent')).rows);
     for (const t of ['/rebublish', '/publsih', '/unpublsh', '/republish.', '/republish please', '/publish my messages']) {
       const said = await r.say(t);
-      check(`${t}: one line, kept out of the archive, and no question asked`, said.answered && said.sent.length === 1 && /^(?:The word is|Do you mean|That is none)/.test(said.sent[0] ?? '') && said.categories[0] === 'consent' && said.category === 'consent' && said.asked.length === 0 && parseConsentCommand(t) === null, said);
+      check(`${t}: one line, kept out of the archive, and no question asked`, said.answered && said.sent.length === 1 && /^(?:That is nearly it|Just say|That is none)/.test(said.sent[0] ?? '') && said.categories[0] === 'consent' && said.category === 'consent' && said.asked.length === 0 && parseConsentCommand(t) === null, said);
       const yes = await r.say('yes', { reply: true });
       check('  and a yes to it does nothing', JSON.stringify((await pg.query('SELECT * FROM consent')).rows) === before, yes.sent);
     }
