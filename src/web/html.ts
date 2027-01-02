@@ -179,7 +179,7 @@ export function renderBotSwitcher(sw: BotSwitcher | undefined, csrfToken: string
   const newBotHref = `/engine/bot-setup?new=1&returnTo=${encodeURIComponent(sw.returnTo)}`;
   const current = sharedCurrent ? 'All bots' : (sw.selectedName ?? 'none');
 
-  return html`<details class="bs" data-dz data-bot-switcher>
+  return html`<details class="bs" data-dz data-bot-switcher data-bot="${sharedCurrent || sw.selectedId === null ? '' : String(sw.selectedId)}">
     <summary class="bss">
       <span class="bsl">
         <span class="bsk">${sharedCurrent ? 'Editing' : 'Editing bot'}</span>
@@ -335,7 +335,7 @@ export function page(options: PageOptions): string {
           </header>
           <button type="button" class="qx" aria-label="Close the search results" data-search-close tabindex="-1"></button>
           <main class="mn" id="main" tabindex="-1">
-            <div class="sl" data-page-layer>
+            <div class="sl" data-page-layer data-renew="">
               <div class="nts${options.active === 'home' ? ' nts-home' : ''}">${raw(REPORT_BAR_MARKER)}</div>
               ${options.body}
               <div class="sv cl" data-savebar role="status" aria-live="polite">
@@ -376,6 +376,7 @@ export function page(options: PageOptions): string {
               <script src="/assets/auth.js" defer></script>
               <script src="/assets/panel.js" defer></script>
               <script src="/assets/panel-live.js" defer></script>
+              <script src="/assets/panel-renew.js" defer></script>
               <script src="/assets/admin-player.js" defer></script>`
           : html``}
         ${options.head ?? html``}

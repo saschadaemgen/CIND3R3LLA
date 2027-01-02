@@ -488,6 +488,21 @@
 
   /** Sends a step. With `whole` the answer brings the page as it is afterwards. */
   async function sendAsked(action, body, whole) {
+    onTheWay++;
+    steps++;
+    try {
+      return await sendOne(action, body, whole);
+    } finally {
+      onTheWay--;
+    }
+  }
+  var onTheWay = 0;
+  var steps = 0;
+  /** Something is asked, sent or being added right now: the page is not renewed under it. */
+  function busy() {
+    return onTheWay > 0 || saving || asking !== null || screen !== null || document.querySelector('.gr-asks, form[data-busy], .ask.q') !== null;
+  }
+  async function sendOne(action, body, whole) {
     var send = function () {
       return fetch(action, {
         method: 'POST',
@@ -1376,6 +1391,10 @@
 
   /** For the pages' own scripts. */
   window.Panel = {
+    busy: busy,
+    steps: function () {
+      return steps;
+    },
     send: sendAsked,
     words: words,
     readAgain: readAgain,

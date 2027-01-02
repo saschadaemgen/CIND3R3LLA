@@ -29,7 +29,7 @@ import { html, page, type SafeHtml } from '../html.js';
 import { resolveSelectedBot } from '../selected-bot.js';
 import type { ViewContext } from '../server.js';
 import { status } from '../status.js';
-import { pageHead, row, section, tag, textLink, truncate } from './ui.js';
+import { atWork, pageHead, row, section, tag, textLink, truncate } from './ui.js';
 
 const HERE = '/system/bots';
 
@@ -45,14 +45,14 @@ export function serviceDown(): { tag: SafeHtml; line: string } {
       line: `SimpleX did not start in this service${status.botError ? `: ${truncate(status.botError, 160)}` : '.'}`,
     };
   }
-  if (status.botState === 'starting') return { tag: tag('starting'), line: 'The service is still starting.' };
+  if (status.botState === 'starting') return { tag: atWork('starting'), line: 'The service is still starting.' };
   return { tag: tag('not running', 'off'), line: 'SimpleX is not running in this service right now.' };
 }
 
 /** Whether the service runs this bot, in one small label. Amber only for a fault. */
 function stateTag(profile: BotOnboardingProfile, hosted: HostedIdentity | null): SafeHtml {
   if (!profile.enabled) return tag('paused', 'off');
-  if (hosted !== null) return hosted.state === 'ready' ? tag('running', 'on') : tag('starting');
+  if (hosted !== null) return hosted.state === 'ready' ? tag('running', 'on') : atWork('starting');
   if (runtimeAdminAvailable()) return tag('starts at the next restart');
   return serviceDown().tag;
 }

@@ -547,6 +547,14 @@ export function tag(text: string, kind: 'on' | 'off' | 'warn' | 'plain' = 'plain
   return html`<span class="tag${kind === 'plain' ? '' : ` tag-${kind}`}">${text}</span>`;
 }
 
+/**
+ * Something is at work at this moment and will be done by itself. The page looks more often while one of
+ * these stands on it (`assets/panel-renew.js`).
+ */
+export function atWork(text: string): SafeHtml {
+  return html`<span class="tag tag-work" data-soon>${text}</span>`;
+}
+
 /** A status tile: label, value, and the one line that says what it means. */
 export function statusTile(label: string, value: string, note?: string): SafeHtml {
   return html`<div class="tc">

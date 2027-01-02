@@ -1656,6 +1656,58 @@ a.nt:hover {
   background: var(--amber-bg);
   color: var(--amber-fg);
 }
+/* At work right now, and done by itself. */
+.tag-work {
+  gap: 7px;
+  background: var(--tint);
+  color: var(--ac);
+}
+.tag-work::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--ac);
+  animation: work calc(var(--mv) * 3) var(--ez) infinite alternate;
+}
+@keyframes work {
+  to {
+    opacity: 0.2;
+  }
+}
+/* What stands here is old: the server is away, or nobody is signed in any more. */
+.old {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  padding: 12px var(--px, 20px);
+  background: #2b1f0c;
+  color: var(--amber-fg);
+  font-weight: 600;
+}
+.old a {
+  color: inherit;
+}
+.st {
+  display: block;
+  margin-top: 4px;
+}
+/* Two answers to one question, side by side. */
+.two {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@media (min-width: 900px) {
+  .rc-free:has(> .two) {
+    justify-content: flex-end;
+  }
+}
 .bn .tag {
   background: var(--bg);
 }

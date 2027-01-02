@@ -468,46 +468,4 @@
       );
     });
   }
-
-  /* ── 3. A row that is connecting ───────────────────────────────────────── */
-
-  function connectingRows() {
-    return all('[data-channel][data-state="connecting"]');
-  }
-
-  function lookAgain() {
-    setTimeout(async function () {
-      var rows = connectingRows();
-      if (rows.length === 0) {
-        looking = false;
-        return;
-      }
-      try {
-        if (!document.hidden) {
-          var res = await fetch(STATE + location.search, { credentials: 'same-origin', headers: { accept: 'application/json' } });
-          var now = await res.json();
-          for (var i = 0; i < rows.length; i++) {
-            if (now.channels[rows[i].getAttribute('data-channel')] === 'connecting') continue;
-            if (!(await refresh(rows[i].id, null))) location.reload();
-            else {
-              Did.light(rows[i]);
-              Panel.announce(rows[i].querySelector('.ch-n').textContent + ': ' + rows[i].querySelector('.ch-w').textContent);
-            }
-          }
-        }
-      } catch (e) {
-        /* The next look tries again. */
-      }
-      lookAgain();
-    }, EVERY);
-  }
-  // One look at a time, also after the page was taken over with a new row in it.
-  var looking = false;
-  function look() {
-    if (looking || connectingRows().length === 0) return;
-    looking = true;
-    lookAgain();
-  }
-  look();
-  document.addEventListener('panel:taken', look);
 })();

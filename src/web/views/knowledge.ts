@@ -32,6 +32,7 @@ import { html, page, type SafeHtml } from '../html.js';
 import { fmtTime } from '../panel/clock.js';
 import type { ViewContext } from '../server.js';
 import {
+  atWork,
   actionForm,
   factList,
   field,
@@ -133,7 +134,7 @@ function stateWords(d: KbDocument): string {
 function stateTag(d: KbDocument): SafeHtml {
   if (d.state === 'ready') return tag('ready', 'on');
   if (d.state === 'failed') return tag('failed', 'warn');
-  return tag(d.state === 'pending' ? 'waiting' : 'being read in');
+  return atWork(d.state === 'pending' ? 'waiting' : 'being read in');
 }
 
 /** The line a page shows after one of its forms was posted the plain way. */

@@ -688,7 +688,7 @@ export function channelArticle(v: ChannelView, c: RowContext, open: boolean): Sa
   const line = headLine(v);
   const chosen = v.groups.filter((g) => g.refused === null);
   return html`<div class="chw" id="${id}-w" data-item><div>
-    <article class="ch ch-${line.kind}" id="${id}" data-channel="${String(r.groupId)}" data-state="${r.choice.joined}" data-find="${r.choice.name}" data-hint="${line.said}" aria-labelledby="${id}-name">
+    <article class="ch ch-${line.kind}" id="${id}"${line.kind === 'busy' ? raw(' data-soon') : ''} data-channel="${String(r.groupId)}" data-state="${r.choice.joined}" data-find="${r.choice.name}" data-hint="${line.said}" aria-labelledby="${id}-name">
       <div class="ch-h">
         ${c.faces.channel(r.choice.key, r.choice.name)}
         <div class="ch-t">

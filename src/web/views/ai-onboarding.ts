@@ -78,6 +78,7 @@ import { addButton, addPage, addScreen, type Adder } from '../panel/add.js';
 import { escapeHtml, html, page, raw, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
 import {
+  atWork,
   actionForm,
   factList,
   field,
@@ -672,7 +673,7 @@ function runningRow(profile: BotOnboardingProfile, hosted: HostedIdentity | null
             warn: `SimpleX still knows it as ${hosted.displayName}. The name stored here, ${profile.displayName}, is put on its profile when the service next starts.`,
           }
         : {}),
-      control: hosted.state === 'ready' ? tag('running', 'on') : tag('starting'),
+      control: hosted.state === 'ready' ? tag('running', 'on') : atWork('starting'),
     });
   }
   if (runtimeAdminAvailable()) {
@@ -826,9 +827,9 @@ function addressSection(profile: BotOnboardingProfile, csrf: string, hosted: Hos
     hosted !== null
       ? undefined
       : !runtimeAdminAvailable()
-        ? 'SimpleX is not running in this service right now, so no address can be created. Start the service, then open this page again.'
+        ? 'SimpleX is not running in this service right now, so no address can be created. Start the service; this page notices it by itself.'
         : profile.enabled
-          ? 'The service is running without this bot, so there is no SimpleX profile to create the address on. A bot is picked up when the service starts: restart the service, then open this page again.'
+          ? 'The service is running without this bot, so there is no SimpleX profile to create the address on. A bot is picked up when the service starts: restart the service, and this page notices it by itself.'
           : html`This bot is paused, so the service does not run it and there is no SimpleX profile to create
               the address on. Switch <a href="#s-enabled">Start it with the service</a> on, then restart the
               service.`;

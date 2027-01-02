@@ -27,7 +27,7 @@ import { listBotOnboardingProfiles } from '../../profiles/bot-onboarding.js';
 import { asks, wasAsked } from '../panel/ask.js';
 import { html, page, type SafeHtml } from '../html.js';
 import type { ViewContext } from '../server.js';
-import { field, flash, fmtDate, linkButton, notice, pageHead, row, section, statusTile, statusTiles, table, tag } from './ui.js';
+import { atWork, field, flash, fmtDate, linkButton, notice, pageHead, row, section, statusTile, statusTiles, table, tag } from './ui.js';
 
 const PAGE = '/publishing/terms';
 /** Long enough for the usual two or three groups, so that the page already says how it went. */
@@ -223,7 +223,7 @@ export function registerTerms(app: FastifyInstance, ctx: ViewContext): void {
 
     const waiting = told.filter((a) => a.version === now.version && (a.state === 'waiting' || a.state === 'sending'));
     const open = waiting.length > 0
-      ? notice('warn', `She has not told ${waiting.map((a) => a.groupName).join(', ')} yet`, 'It is tried again every few seconds. Open this page again in a moment.')
+      ? notice('warn', `She has not told ${waiting.map((a) => a.groupName).join(', ')} yet`, html`${atWork('telling them')} It is tried again every few seconds.`)
       : '';
 
     reply.type('text/html');

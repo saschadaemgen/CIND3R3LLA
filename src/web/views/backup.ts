@@ -39,7 +39,7 @@ import { log } from '../../log.js';
 import { html, page, raw, type SafeHtml } from '../html.js';
 import { backupProblem } from '../panel/attention.js';
 import type { ViewContext } from '../server.js';
-import { actionForm, factList, flash, fmtDate, linkButton, pageHead, row, section, table, tag } from './ui.js';
+import { atWork, actionForm, factList, flash, fmtDate, linkButton, pageHead, row, section, table, tag } from './ui.js';
 
 const PAGE = '/system/backups';
 const KEPT_PAGE = '/publishing/retention/backups';
@@ -276,7 +276,7 @@ function runningSection(p: BackupProgress): SafeHtml {
   return section({
     title: 'Backup running',
     id: 'running',
-    purpose: 'Read from the record backup.sh updates about once a second. This part refreshes by itself while the run lasts.',
+    purpose: 'Read from the record backup.sh updates about once a second. It goes on by itself while the run lasts.',
     scope: 'all',
     body: html`<div class="cb" data-backup-running>
         <p class="sy-run-h">
@@ -348,7 +348,7 @@ function runNowSection(csrf: string, pendingMs: number | null, running: boolean)
             }
           : {}),
         free: true,
-        control: html`${waiting ? tag('requested') : stale ? tag('not picked up', 'warn') : null}
+        control: html`${waiting ? atWork('requested') : stale ? tag('not picked up', 'warn') : null}
         ${actionForm({
           action: '/backup/run',
           csrf,
@@ -397,20 +397,9 @@ function statusRegion(
   // the gap between the button press and the run starting; the progress file covers the
   // run itself and outlives the marker by the whole duration of the backup.
   const outstanding = running || (pending !== null && pending <= REQUEST_STALE_MS);
-  // Two literal shapes rather than an interpolated attribute, so the polling attributes
-  // are either present in the markup or absent from it, with nothing in between.
+  // The page renews itself like every other, and more often while this stands on it (CCB-S6-079).
   // `bleed`: the region spans the page like the sections it holds.
-  return outstanding
-    ? html`<div
-        id="backup-status"
-        class="bleed"
-        hx-get="/backup/fragment"
-        hx-trigger="every 3s"
-        hx-swap="outerHTML"
-      >
-        ${inner}
-      </div>`
-    : html`<div id="backup-status" class="bleed">${inner}</div>`;
+  return html`<div id="backup-status" class="bleed"${outstanding ? raw(' data-soon') : ''}>${inner}</div>`;
 }
 
 /**
@@ -510,13 +499,6 @@ export function registerBackup(app: FastifyInstance, ctx: ViewContext): void {
         ${flash(req.query)} ${await regionFor(csrf)} ${where}`,
       }),
     );
-  });
-
-  // The polled fragment. Same source, same renderer, so the live view and the full page
-  // can never disagree about what the run record says.
-  app.get('/backup/fragment', async (req, reply) => {
-    const csrf = req.session?.csrfToken ?? '';
-    return reply.type('text/html').send((await regionFor(csrf)).value);
   });
 
   // The Backups tab of Publishing, Retention. The other tabs belong to their own files.

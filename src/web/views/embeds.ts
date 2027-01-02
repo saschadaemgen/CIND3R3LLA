@@ -543,7 +543,7 @@ async function membersSection(s: EmbedSettings): Promise<SafeHtml> {
       ? 'This stream shows every group, so there is no one size to show. Choose a single group under "Groups in this stream" first.'
       : 'This works for a stream of exactly one group that a bot is in. Check "Groups in this stream".'
     : size === 'unknown'
-      ? `The size of "${room.displayName}" cannot be read right now. Reload this page in a moment.`
+      ? `The size of "${room.displayName}" cannot be read right now. It is asked again in a moment.`
       : size === null
         ? `No bot is a member of "${room.displayName}" at the moment, or it is a channel, so nothing is shown.`
         : `"${room.displayName}" has ${plural(size.members, 'member', 'members')} now, with ${plural(size.administrators, 'administrator', 'administrators')}, ${plural(size.moderators, 'moderator', 'moderators')} and ${plural(size.bots, 'bot', 'bots')}.`;

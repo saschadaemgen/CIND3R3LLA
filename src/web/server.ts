@@ -45,6 +45,7 @@ import { resolveSelectedBot } from './selected-bot.js';
 import { listBotOnboardingProfiles, type BotOnboardingProfile } from '../profiles/bot-onboarding.js';
 import { registerPanelSearch, forgetSearchIndex } from './panel/search.js';
 import { waitingPages } from './panel/attention.js';
+import { RENEW_HEADER, RENEW_MARKER, botShown, isRenewal, markOf } from './panel/renew.js';
 import { LIVE_PATH, liveLinesHtml, liveStateHtml, readLive } from './panel/live.js';
 import { ZONE_COOKIE, inZone } from './panel/clock.js';
 import { ACCENT_MARKER, accentCss, accentHref } from './panel/accent.js';
@@ -328,6 +329,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           renderBotSwitcher(selection && { ...selection, returnTo: req.url, scope: 'shared' }, req.session.csrfToken).value,
         );
       }
+      // What the page says, in few letters. An open page asks with them, and hears nothing where nothing changed.
+      if (out.includes(RENEW_MARKER)) {
+        const mark = markOf(out);
+        if (isRenewal(req) && req.headers[RENEW_HEADER] === mark) {
+          reply.code(204).removeHeader('content-type').removeHeader('content-length');
+          return '';
+        }
+        out = out.replace(RENEW_MARKER, `data-renew="${mark}"`);
+      }
       return out;
     }
     return payload;
@@ -379,12 +389,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           out = drawn;
         }
       } else reply.header('location', to);
-    } else if (req.session && req.method === 'GET' && reply.statusCode === 200 && String(reply.getHeader('content-type') ?? '').startsWith('text/html')) {
+    } else if (req.session && req.method === 'GET' && !isRenewal(req) && reply.statusCode === 200 && String(reply.getHeader('content-type') ?? '').startsWith('text/html')) {
       lookedAt(req.session.sessionId, req.url);
     }
     // Named by the route and not by the address, and told to nobody but who is signed in.
     const path = req.url.split('?')[0] ?? req.url;
-    if (!path.startsWith('/assets/') && path !== LIVE_PATH && path !== '/healthz' && req.routeOptions.url !== undefined) {
+    if (!path.startsWith('/assets/') && path !== LIVE_PATH && path !== '/healthz' && !isRenewal(req) && req.routeOptions.url !== undefined) {
       const took = noteTime(`${req.method} ${req.routeOptions.url}`);
       if (took !== null && req.session && !isPublicFront(path)) reply.header('server-timing', took);
     }
@@ -462,7 +472,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }
     }
 
-    req.session = await readSession(req, sessions, path !== LIVE_PATH);
+    // What a page asks by itself is nobody being there.
+    req.session = await readSession(req, sessions, path !== LIVE_PATH && !isRenewal(req));
+    const shown = isRenewal(req) ? botShown(req) : null;
+    if (req.session && shown !== null) req.session.selectedBotProfileId = shown;
     // Request-rate limit (assets + public surfaces excluded). For strangers only: whoever is
     // signed in passes and is not counted, or signing in again would find the limit used up.
     if (!req.session && !path.startsWith('/assets/') && !isPublicSurface && !globalLimiter.allow(req.ip)) {
@@ -522,7 +535,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       return;
     }
 
-    if (req.method === 'GET' && !req.headers['hx-request'] && path !== LIVE_PATH) {
+    if (req.method === 'GET' && !req.headers['hx-request'] && path !== LIVE_PATH && !isRenewal(req)) {
       return reply.redirect('/login');
     }
     return reply.code(401).send({ error: 'unauthorized' });

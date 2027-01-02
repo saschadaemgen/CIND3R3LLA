@@ -221,9 +221,17 @@
     document.body.dataset.csrf = page.body.dataset.csrf || document.body.dataset.csrf || '';
   }
 
-  /** The setup's steps are laid out by their own script from the beginning, so that page is loaded anew. */
-  function can() {
-    return document.querySelector('[data-page-layer]') !== null && document.querySelector('[data-setup-form]') === null;
+  /**
+   * The setup's steps are laid out by their own script from the beginning, so that page is loaded anew. A page
+   * that only renews itself leaves them alone, where they stand on a screen of their own behind a button.
+   */
+  function can(renewing) {
+    return (
+      document.querySelector('[data-page-layer]') !== null &&
+      all('[data-setup-form]').every(function (form) {
+        return renewing && form.closest('[data-add-screen]') !== null;
+      })
+    );
   }
 
   /**
@@ -231,11 +239,11 @@
    * are stored, so the new page's hold. Gives false, and changes nothing, where that is no page of
    * the panel or needs a script this one does not have.
    */
-  function takePage(text, sent) {
+  function takePage(text, sent, keepWords) {
     var page = new DOMParser().parseFromString(text, 'text/html');
     var here = document.querySelector('[data-page-layer]');
     var there = page.querySelector('[data-page-layer]');
-    if (!here || !there || !can()) return false;
+    if (!here || !there || !can(keepWords)) return false;
     var has = all('script[src]').map(function (s) {
       return s.getAttribute('src').split('?')[0];
     });
@@ -249,7 +257,7 @@
     fresh = 0;
     // The word about a step stays while it is read. One from a while ago has been.
     all('[data-apart].said, [data-apart].said-tr').forEach(function (line) {
-      if (performance.now() - (line.saidAt || 0) > 5000) line.remove();
+      if (!keepWords && performance.now() - (line.saidAt || 0) > 5000) line.remove();
     });
     // The save bar belongs to the script. The screens that add something may stand at the end of
     // the document, where they were opened: each is taken over where it stands.
@@ -257,6 +265,14 @@
     var newBar = there.querySelector('[data-savebar]');
     if (newBar) newBar.remove();
     if (bar) bar.setAttribute('data-apart', '');
+    var setup = all('[data-add-screen]').filter(function (screen) {
+      return screen.querySelector('[data-setup-form]') !== null;
+    });
+    setup.forEach(function (screen) {
+      var same = there.querySelector('#' + CSS.escape(screen.id));
+      if (same) same.remove();
+      screen.setAttribute('data-apart', '');
+    });
     all('[data-add-screen]', there).forEach(function (screen) {
       var open = document.getElementById(screen.id);
       if (!open || here.contains(open)) return;
@@ -266,7 +282,11 @@
       if (open.hidden) takeScreen(open);
     });
     takeChildren(here, there, sent || null);
+    if (there.hasAttribute('data-renew')) here.setAttribute('data-renew', there.getAttribute('data-renew'));
     if (bar) bar.removeAttribute('data-apart');
+    setup.forEach(function (screen) {
+      screen.removeAttribute('data-apart');
+    });
     takeFrame(page);
     if (fresh > 0) here.dispatchEvent(new Event('panel:new', { bubbles: true }));
     document.dispatchEvent(new Event('panel:taken'));

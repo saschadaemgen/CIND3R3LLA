@@ -29,7 +29,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ViewContext } from '../server.js';
 import { html, page, type SafeHtml } from '../html.js';
 import { readFaces, withFace } from '../panel/faces.js';
-import { actionForm, field, fmtDate, notice, pageHead, row, section, statusTile, statusTiles, table, tag } from './ui.js';
+import { atWork, actionForm, field, fmtDate, notice, pageHead, row, section, statusTile, statusTiles, table, tag } from './ui.js';
 import {
   DEFAULT_RETENTION,
   PRIVATE_DAYS,
@@ -252,7 +252,7 @@ export function registerRetentionPage(app: FastifyInstance, ctx: ViewContext): v
           }),
         ],
         body: html`<div class="cb pb-prose" data-core-state>
-          ${pending ? html`<p>${tag('at work', 'on')} She is looking through SimpleX. Load this page again in a moment.</p>` : ''}
+          ${pending ? html`<p>${atWork('at work')} She is looking through SimpleX.</p>` : ''}
           <p>
             ${inSimplex === 0
               ? 'No emptied message is left to be looked for in SimpleX.'
