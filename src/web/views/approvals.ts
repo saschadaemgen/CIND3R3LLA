@@ -37,7 +37,7 @@ const FLASH: Record<string, [string, 'ok' | 'warn']> = {
   refused: ['Refused. Nothing of it is public, and she tells the member.', 'ok'],
   gone: ['That request is no longer waiting: the member may have taken it back.', 'warn'],
   postgone: ['That post is no longer held, so there is nothing to approve. Refuse it instead.', 'warn'],
-  oldterms: ['Not approved: the terms have changed since they asked. They have to ask again, with /publish. If you refuse this one you can tell them so.', 'warn'],
+  oldterms: ['Not approved: the terms have changed since they asked. They have to ask again. If you refuse this one you can tell them so.', 'warn'],
   withdrawn: ['Approval taken back. The posts are hidden.', 'ok'],
   group: ['Saved.', 'ok'],
   notify: ['Saved. She will write to you when somebody asks.', 'ok'],
@@ -199,7 +199,7 @@ function requestBlock(
     ${over
       ? html`<p class="pb-line" data-old-terms>
           The terms have changed since they asked: version ${String(terms)} is in force. This request cannot be approved any more.
-          They have to ask again, with /publish. If you refuse it, tell them so in the reason.
+          They have to ask again. If you refuse it, tell them so in the reason.
         </p>`
       : null}
     ${has

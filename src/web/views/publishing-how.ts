@@ -171,7 +171,7 @@ export function registerPublishingHow(app: FastifyInstance, ctx: ViewContext): v
       title: 'Key 2: the member asked',
       id: 'key-member',
       purpose:
-        'Only the member turns this one, and only for their own words: by sending /publish or asking her in plain words, and saying yes when she asks back. It counts from that moment on; nothing they said before becomes public. A member can also ask for one single post. The member can take it back at any time, at once, and needs nobody for that.',
+        'Only the member turns this one, and only for their own words: by asking her in their own words (shortcut: /publish) and saying yes when she asks back. It counts from that moment on; nothing they said before becomes public. A member can also ask for one single post. The member can take it back at any time, at once, and needs nobody for that.',
       scope: 'all',
       rows: [
         row({
@@ -183,7 +183,7 @@ export function registerPublishingHow(app: FastifyInstance, ctx: ViewContext): v
         row({
           label: 'The terms they agreed to',
           id: 'key-member-terms',
-          hint: `Version ${String(terms.version)} is in force. ${plural(onTerms.current, 'published member is', 'published members are')} on it, ${plural(onTerms.paused, 'is', 'are')} paused.${onTerms.paused > 0 ? ' Nothing new of theirs goes public until they write /republish themselves.' : ''}`,
+          hint: `Version ${String(terms.version)} is in force. ${plural(onTerms.current, 'published member is', 'published members are')} on it, ${plural(onTerms.paused, 'is', 'are')} paused.${onTerms.paused > 0 ? ' Nothing new of theirs goes public until they agree to the new ones themselves.' : ''}`,
           control: link('/publishing/terms', 'New terms'),
         }),
         row({
@@ -261,7 +261,7 @@ export function registerPublishingHow(app: FastifyInstance, ctx: ViewContext): v
           label: 'What a member wrote while new terms waited for their word',
           id: 'never-paused',
           wideText: true,
-          hint: 'When you publish new terms, whoever agreed to older ones is paused until they write /republish. What they wrote or changed in between stays private, also afterwards.',
+          hint: 'When you publish new terms, whoever agreed to older ones is paused until they agree to the new ones. What they wrote or changed in between stays private, also afterwards.',
         }),
         row({
           label: 'A message that was deleted, or that you took off the website',

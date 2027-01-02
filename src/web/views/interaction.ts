@@ -139,7 +139,7 @@ const D = DEFAULT_INTERACTION;
 const PERSONA_TEXT: Record<PersonaKey, { label: string; hint: string }> = {
   publishConfirm: {
     label: 'Asking before she publishes a member',
-    hint: 'Asked when a member says "publish me" or sends /publish. She adds herself what it covers: name, picture and reactions.',
+    hint: 'Asked when a member wants to be published, in whatever words or with /publish. She adds herself what it covers: name, picture and reactions.',
   },
   extrasConfirm: {
     label: 'Asking a published member about picture and reactions',
@@ -149,7 +149,7 @@ const PERSONA_TEXT: Record<PersonaKey, { label: string; hint: string }> = {
   published: { label: 'A member is now published', hint: 'Said once a member agreed to be published. {wake} is her name.' },
   unpublishConfirm: {
     label: 'Asking before she takes a member off the public archive',
-    hint: 'Asked when a member says "unpublish me" in their own words. /unpublish does not ask.',
+    hint: 'Asked when she is not certain that a member wants to be taken off. Where the words are plain, and for /unpublish, she does it at once and asks nothing.',
   },
   unpublished: {
     label: 'A member is no longer published',
@@ -287,7 +287,7 @@ const PERSONA_TEXT: Record<PersonaKey, { label: string; hint: string }> = {
     label: 'Archive search: something was found',
     hint: 'Her answer to an archive search that found something. {n} is the number of public messages found, {query} what was searched for.',
   },
-  searchNoQuery: { label: 'Archive search with nothing to search for', hint: 'Said to /search with nothing after it. {wake} is her name.' },
+  searchNoQuery: { label: 'Archive search with nothing to search for', hint: 'Said when somebody wants the archive searched and does not say for what. {wake} is her name.' },
   searchNothing: { label: 'Archive search: nothing was found', hint: 'Said when an archive search matched nothing. {query} is what was searched for.' },
   searchNothingWeb: {
     label: 'Archive search: nothing was found, the offer to look on the web',

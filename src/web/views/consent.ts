@@ -36,11 +36,11 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
       id: 'who-agreed',
       scope: 'all',
       purpose: html`Only members give consent and take it back, so nothing here can be changed. They
-        ask with /publish or in words, she asks back once, and one yes covers their words, their name,
+        ask in their own words or with /publish, she asks back once, and one yes covers their words, their name,
         their picture and their reactions. "No" beside a picture means that they said no to it, or agreed before all of that was one
         question. A member who agreed and is not approved yet waits under
         <a href="/publishing/approvals">Approvals</a>. "Paused" means that the terms have changed since they agreed: what is public
-        stays, and nothing new goes public until they write /republish. <a href="/publishing/terms">New terms</a>.`,
+        stays, and nothing new goes public until they agree to the new ones. <a href="/publishing/terms">New terms</a>.`,
       body: html`${byGroup.length > 0
           ? table(
               ['Member', 'Group', 'Words', 'Terms', 'Picture', 'Reactions', 'Agreed', 'Taken back', 'Messages', 'Public'],
@@ -87,7 +87,7 @@ export function registerConsent(app: FastifyInstance, ctx: ViewContext): void {
       id: 'words',
       scope: 'all',
       purpose:
-        'Before she publishes a member or takes them off the public archive, she asks and waits for an answer. These are the answers she accepts. /publish asks the same question as words do. /unpublish needs no answer and always works.',
+        'Before she publishes a member or takes them off the public archive, she asks and waits for an answer. These are the answers she accepts. Where somebody plainly wants to be taken off, in words or with /unpublish, she does it at once and asks nothing.',
       form: consentWordsForm(csrf),
       rows: wordRows.rows,
       advanced: wordRows.advanced,
