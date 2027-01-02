@@ -153,6 +153,7 @@ Configuration is env-driven (`config.ts`), from a git-ignored `.env` in developm
 - **019** `bot_onboarding` — bot onboarding (parallel local-AI work).
 - **020** `revocation_holds` — revocation hide/delete plus evidence holds, including the BEFORE DELETE hold trigger.
 - **021** `consent_gaps` — a restore never publishes what was said while hidden.
+- **124** a field without its article, and `lang`, `told_at`, `tell_tried` on the proposals (CCB-S6-079, D-365).
 - **123** the law `clock.theirs-is-unknown`, and the words of her late mood (CCB-S6-078, D-364).
 - **122** `cinderella_public_name_proposals`, `taken_back_at` on the list, `member` as a way of being told (CCB-S6-074, D-362).
 - **121** `cinderella_public_names`, `cinderella_public_name_carriers`; `public-name-meant`, `public-name-told` (CCB-S6-074, D-359 to D-361).
@@ -4901,6 +4902,12 @@ play request to the music lane when the model did not, and to choose the track.
   `ollama-resolver.ts` (`modelCalled`) and `engine.ts` (`sent`). `web/panel/live.ts` reads it with the
   four lines; the server puts the first values into the page and answers `GET /panel/live.json`;
   `assets/panel-live.js` asks and draws. `verify:live`, `verify:live-browser`.
+- **A page renews itself (D-366).** `page()` puts an empty mark into every page, the `onSend` hook of
+  `server.ts` fills it (`markOf` in `web/panel/renew.ts`: the page's own part, its title and the dots in the
+  menu) and answers 204 to a request that carries the same one (`x-panel-renew`). `assets/panel-renew.js` asks
+  and hands the page to `PanelTake.page`. `atWork` in `views/ui.ts` marks what is being done right now
+  (`data-soon`), and then it asks more often. A page has nothing to do for it. `Panel.busy()` says when it is
+  left alone. `verify:renews`, `verify:renews-browser`.
 - **Checks.** `verify:accent` and `verify:accent-browser` (contrast of every text on every page, the
   line read out of a picture taken half way, the fill, choosing a colour). `verify:panel` (structure, old addresses, protections, sections, rows, search, Home,
   look), `verify:panel-inventory`, `verify:panel-save` (every form: one change, read back, the other
@@ -5229,6 +5236,8 @@ In the engine: `dispatch` looks for a fixed topic first and leads to `meetTopic`
 - In `claude/outgoing.ts` `openedIn` puts a sign in the place of an opened word before the names are taken out, and `Opened.write` puts the name back as the last step.
 - `interaction/her-view.ts` says whether a message only asks what she thinks. `rules.ts` asks it before a wish about publishing counts.
 - **A member's own name** (D-362): `interaction/own-name.ts` holds the forms and the sentences, `db/name-proposals.ts` what a message can do and, apart from it, what the operator does. The engine's `ownName` asks, `proposeName` writes the proposal, and `stillPublic` is asked wherever something was settled before.
+- **The field** (D-365): `fieldOf` takes an article off, `aField` and `asField` set one where a sentence needs it. `meaningIn` reads an answer, `fieldSaid` what was said on the way, `asWritten` keeps the member's own spelling where the model said the same word. `PublicNameKeeper.tellDecisions` tells whoever proposed a name what became of it, and `mayTell` says whether that can be promised.
+- **The web on a public figure** (D-367): `withMeaning` writes the query, `aboutThePublicOne` makes the pages usable: the civil name and where somebody lives are left out of the text, the answer and the links. `sayTheWebHasNothing` ends a search that brought nothing.
 - **Prices** (D-363): the engine hands `isMember` to `CryptoPriceService.price`. `resolve` then reads `listLargest` and never `resolveSymbol`. `withheld` is an outcome of its own.
 - `verify:public-names` drives it without a model (`words|opinion|talk|own|prices|told|page`).
 

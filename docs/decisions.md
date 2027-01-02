@@ -18,10 +18,13 @@ This has gone wrong twice.
 
 <!-- BEGIN DECISION INDEX -->
 <details>
-<summary><strong>Index of all 363 decisions</strong> — newest first. Highest allocated: <strong>D-364</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
+<summary><strong>Index of all 366 decisions</strong> — newest first. Highest allocated: <strong>D-367</strong>. Not allocated: D-108. (Generated; run <code>npm run verify:decisions-index -- --update</code> after adding one.)</summary>
 
 | Id | Decision | Status |
 |---|---|---|
+| D-367 | A page with both names of an artist is used, and a rare name is searched for as it is written | IMPLEMENTED |
+| D-366 | Every page of the Admin Panel renews itself, in one way | IMPLEMENTED |
+| D-365 | What somebody is known for is a field of work and no title, and a proposal is approved as it stands | IMPLEMENTED |
 | D-364 | You talk to her: a wish is understood in plain words first, and the command is only a shortcut | IMPLEMENTED |
 | D-363 | No name of a member goes to a price service, and a coin of that name still has its price | IMPLEMENTED |
 | D-362 | A member proposes their own name, the operator confirms it, and one word takes it back | IMPLEMENTED |
@@ -393,6 +396,49 @@ This has gone wrong twice.
 ---
 ---
 
+### D-367 - A page with both names of an artist is used, and a rare name is searched for as it is written
+
+**Status: IMPLEMENTED** (CCB-S6-079, `withMeaning` and `aboutThePublicOne` in `interaction/public-names.ts`, `onlyWithTheName` in `web-search/service.ts`). Changes D-360. Asked about an artist she had just been allowed to look up, she said that she looks, and then told only what stands in her own library.
+
+- **What had happened**, found with the real search: eight pages came back and not one was about the name. Without quotation marks the search took the rare name for a slip and answered about a band of a similar one. The relevance bar refused all eight, rightly. With the name in quotation marks the same search brings eight pages that carry it, and all eight pass.
+- **So the name goes out in quotation marks**, `"X" musician`, and where that brings nothing, `"X"` alone. A page that does not carry the name is about somebody else and is not used, however well it fits: a band of a similar name could have passed the bar and been told as the artist.
+- **The suspicion in the order was a fault as well, and not the cause.** A page whose address held the civil name was thrown away whole. Now it is used. What the pages say about the civil name is looked for in the ways real pages write it ("known professionally as", "the moniker of", in brackets, in an address), replaced by the public name in everything she is given and in what she writes, and a link that holds it is left out. Birthday and birthplace in brackets go alone and no longer take the sentence with them.
+- **Where somebody lives, works or is, family, phone and address stay closed as before.**
+- **What she announces she finishes.** Where the web has nothing she says so, "The web has nothing on them that I would trust", and then what stands here: the operator's line and her shelf. The program says it and no model is asked.
+- **Measured 2027-01-02** on the deployment with the real search and Opus 5.6, five answers for 0.13 US dollars: three artists, two of them with a civil name on nearly every page. No civil name in an answer or in a link.
+- **The limit:** a civil name in a shape nobody wrote down here is not recognised. A page behind a link may say it; its address does not.
+
+---
+
+### D-366 - Every page of the Admin Panel renews itself, in one way
+
+**Status: IMPLEMENTED** (CCB-S6-079, `web/panel/renew.ts`, `assets/panel-renew.js`, `verify:renews`, `verify:renews-browser`). The operator sat in front of a page that said "waiting" and nothing moved. By the time he looked again it had been done for a while.
+
+- **THE RULE, for every page from now on:** a page that shows a state which changes by itself renews that state by itself. It is no property a page has to claim: all of them do it, so none can be forgotten.
+- **One way for all.** Each page carries a mark made from what it says. Its script asks for the page again with that mark; where nothing changed the answer is empty (204), otherwise it is the page, which is taken over in place by the same function that takes it over after a step (D-323). What is the same stays the very same part.
+- **Calm.** What is typed stays, with the cursor in it. What is being looked at does not move. Under an open question, a screen that adds something, an open list, a pressed button or a step on its way the page is left alone. What was at work and is done lights up once.
+- **Four questions a minute**, twelve while something on the page is at work (`data-soon`, at most three minutes without a change). None in a tab nobody looks at; shown again it asks at once.
+- **Nobody is there.** The request does not lengthen a session, is not counted in the times of the day, and is answered for the bot the page shows, also where another tab went on to another one.
+- **Old is said to be old.** Without the server the page says "No connection to the server" and from when it is; signed out it says that and asks no more.
+- **The content policy is as it was.** It is a request to the panel itself.
+- **Two ways of their own are gone**: the Backups page asked every three seconds for a part of itself, a channel that connects every two. The Backups page was written for exactly this fault (D-122), for one page.
+- **The check reads what stands on a page and not its code.** Over every page of the panel, more than five hundred with the data of the preview: each has to renew itself, and to be silent where nothing changed. Its mark or its script taken away, it is found.
+
+---
+
+### D-365 - What somebody is known for is a field of work and no title, and a proposal is approved as it stands
+
+**Status: IMPLEMENTED** (CCB-S6-079, migration 124, `interaction/own-name.ts`, `web/views/public-names.ts`). Changes D-360, D-362 and D-364. The operator walked the whole way as a member and in the panel: "extremely confusing and made complicated". It worked, and every step of it was unclear.
+
+- **The word stays as it was written.** A member wrote "musician". The program made "the musician" of it, asked with it, stored it and put it into the panel. "My line of work is not 'the musician'. I am a musician." Now it is stored, asked with and shown as it was written; an article somebody writes is taken off, and where a sentence needs one the program sets it. Migration 124 takes it off what is stored.
+- **She asks in which direction**, with a choice and without an example in quotation marks: that had read like another name that was to replace their own. Said in the first message, it is not asked again: "it is my artist name" is an answer.
+- **The second question is four short lines.** The admin team checks it and approves it if it fits; that stands in plain sight, and "whoever runs me" is gone from every text about names. The link under it goes to what the privacy page says about public names. Which place that is, is known for the operator's website (`#public-names`, `#oeffentliche-namen`); on another page the link opens at its top.
+- **"I will let you know" is said only where it holds.** The decision is written down as told only when the private message went out, and is tried again every six hours for a week. She promises it only in a group where she can write to every member privately, which takes the role of a moderator and the members' thread with the admins.
+- **A decision is no setting.** Approving was a form of the save bar, and the bar comes only after a change: whoever wanted to approve a proposal as it stood saw "Decline" and nothing else. "Approve" and "Decline" stand side by side now, on the proposal, in the list and on Home. `verify:panel` refuses a form in the save bar whose button is not called "Save". No other page had the fault.
+- **The look for others of that name happens in the same click**, so the normal case comes back as "in use".
+
+---
+
 ### D-364 - You talk to her: a wish is understood in plain words first, and the command is only a shortcut
 
 **Status: IMPLEMENTED** (CCB-S6-078, migration 123, `interaction/wishes.ts`, `interaction/own-name.ts`, `interaction/their-hour.ts`, `meetWish` in `engine.ts`). Decided by the operator: "Cinderella does not work with these commands. She has to be able to interact. The commands are only shortcuts."
@@ -402,7 +448,7 @@ This has gone wrong twice.
 - **The model that sorts may say what is wished for.** Until now it could only confirm what the fixed sentences had found (the gate of D-181's file, since CCB-S3-013). Measured before: it heard "you may show my posts on your site" at 0.90, and the program threw it away. For one's own name and for the terms it was not asked at all.
 - **What it hears leads to a question and never to an act.** Only the yes of the same member to that question counts. What is taken back is done at once only where the message is one whole plain sentence, read by fixed rules; every other wording is asked about. That is new for "unpublish me" in words, which used to ask.
 - **Whose it is stays with the words.** `whoseWish` asks `consent-target.ts` first and can only add to it. Quotation marks, a forwarded message and "don't publish me" are no wish, whatever a model says: held with a model that calls everything a wish of the sender's.
-- **She asks for the one thing that is missing.** "What are you known for?" - "I make music" - and her question shows the meaning she made of it. "No, as a producer" gets a new question. A yes is always to a meaning they have seen. Somebody who goes on to something else is not asked again.
+- **She asks for the one thing that is missing.** "What are you known for?" - "I make music" - and her question shows the meaning she made of it (worded anew in D-365). "No, as a producer" gets a new question. A yes is always to a meaning they have seen. Somebody who goes on to something else is not asked again.
 - **New terms** (changes D-347): agreement in a member's own words gets one question, with the link and the shortcut at its end, and the yes in reply to it counts. Agreement in reply to a message of hers that names `/republish` counts at once, as before, and so does `/republish` itself.
 - **Two causes lay underneath.** "X to Y" and "X in Y" have the shape of a currency conversion, and the shape alone was taken for a certain price question, so no such sentence was ever sorted: "add me to the stream" was one. And one word about publishing anywhere in a sentence was enough for the fixed rules, so "put my name on the public list" asked about publishing everything.
 - **Said to her, it is held until it is understood.** A wish in words no list knows would have stood in the public stream until she had read it.
@@ -455,11 +501,11 @@ This has gone wrong twice.
 
 **Status: IMPLEMENTED** (CCB-S6-074, migration 121, `interaction/public-names.ts`, `members/public-names.ts`, Abilities, Public names). One member who carries the name of an artist made her unable to talk about the artist.
 
-- **An entry is "X, the musician" and no bare word.** The database stores none without a meaning. That an open word is too weak was found when the design was put to her in the group: the word is public, the sentence around it may still be about the person here.
-- **The meaning travels with the name.** A search gets "X musician", never the name alone. The model that words her answers reads "X (the musician)" and a law that says who is meant.
+- **An entry is a name with its field, "X, musician", and no bare word** (without an article since D-365). The database stores none without a meaning. That an open word is too weak was found when the design was put to her in the group: the word is public, the sentence around it may still be about the person here.
+- **The meaning travels with the name.** A search gets "X" musician, never the name alone (in quotation marks since D-367). The model that words her answers reads "X (musician)" and a law that says who is meant.
 - **Only the word in the text is opened.** While the names are taken out, an opened word is a sign that no name can touch; at the very end the sign becomes the name (`Opened` in `claude/outgoing.ts`). Who wrote a line, a mention, and the words of a member who is replied to go the old way. A line of the talk is opened only if it was settled for that very line.
 - **Which of the two is meant is read from the words and never decided by a model.** Signs of this room mean the person; a word of the trade, or a question who that is, means the public one; both or neither, and she asks. A yes opens the public one and nothing else.
-- **Where somebody lives, works or is, their real name, family, phone, address: never**, for the famous as well. Asked for it, the program answers and no model is asked. It is taken out of what a search brings, and out of what she writes. A page whose address tells it is not used: in the measurement a source under her answer had the real name of a musician in it.
+- **Where somebody lives, works or is, their real name, family, phone, address: never**, for the famous as well. Asked for it, the program answers and no model is asked. It is taken out of what a search brings, and out of what she writes. A page whose address tells it was not used, because in the measurement a source under her answer had the real name of a musician in it. Since D-367 it is used without its address.
 - **Whoever carries the name is told before it holds**: privately, as a direct message or in the thread they have with the admins, never in the group, because that would show who is meant. Then a day to object. Where no private message arrives the entry waits, and the operator can say that they told them. Somebody new with the name makes the entry rest until they know; that somebody can do so on purpose is the cheaper side to fail on.
 - **Only the panel fills the list.** No part that handles a message imports the functions that change it, and every change is in the audit log.
 - **The price:** the list comes after the fact. Somebody meets the refusal first.

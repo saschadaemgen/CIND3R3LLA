@@ -2263,7 +2263,7 @@ installation in which an operator entered a key, tested it, set a budget, confir
 - **The guard for somebody else is as strict as before and has more words.** `verify:wishes guard` drives eight kinds of wish with a model that calls everything a wish of the sender's with full certainty: fifteen requests for somebody else are refused, four quotations and a forwarded message are none, and nothing in the database has changed after any of them.
 - **At once goes only what takes something back**, for the sender, in one whole plain sentence. It can be brought back by the same member as long as they did not say "delete". Deleting still takes the word itself.
 - **A name somebody else carries does not come in through an answer.** What the model made of "as Fenwick the singer" is checked together with the words it was made from.
-- **The answer to "what are you known for?" goes to the sorting model**, like every message to her, without names of members. What comes back is at most 60 characters, is shown to the member, and is decided on by the operator.
+- **The answer to her question for the field goes to the sorting model**, like every message to her, without names of members. What comes back is at most 60 characters, is shown to the member, and is decided on by the operator.
 - **Everything said to her is held out of the public stream until she has understood it.** If she stops in between, it stays out.
 
 ## The name of a member, and a name that is public (CCB-S6-074, D-359 to D-361)
@@ -2275,6 +2275,16 @@ installation in which an operator entered a key, tested it, set a budget, confir
 - **Price services get no name of a member either** (D-363). They see that somebody reads their list of the largest coins, and then the number of one coin. Whoever runs such a service cannot tell a member's name from it, apart from a coin that is called the same.
 - **Nothing in a chat puts a name on the list.** An administrator of the panel can put a private person's name on it with a made-up meaning. The page refuses "a person" and the like, whoever carries the name is told, and it is in the audit log; more than that it cannot do.
 - **What it does not do:** the program recognises a name by its letters. A nickname nobody wrote under is none, and "Tom" with a place in capitals behind it is taken for a longer name.
+
+- **A page about a public figure that carries their civil name is used since D-367**, and the name is taken out of it before a model sees it, out of the answer, and out of the links. It is recognised in the ways pages write it; one in another shape would get through to the model, where a law and the filter on what she writes still stand.
+- **A proposal keeps the language it was made in**, and when its decision was told.
+
+## A page that asks for itself (CCB-S6-079, D-366)
+
+- **It does not keep a session alive.** The request is read like the one of the living menu: the idle time goes on, and a session that ended is answered with 401 and no page.
+- **It can only read.** The header counts for GET alone. The bot it names is used for that one answer and written nowhere.
+- **The mark is a digest of what the page says** and is given to nobody who cannot read the page.
+- **The content policy is not widened**: same origin, no new address outside.
 
 ## Somebody in need, and what is kept of it (CCB-S6-068, D-355 to D-358)
 
