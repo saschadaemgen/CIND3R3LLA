@@ -218,7 +218,7 @@ const WHO: Readonly<Record<SetBy, string>> = {
 const OWN_WHY: Readonly<Record<OwnMood, string>> = {
   snippy: 'nobody put you in it. They have been teasing you in here for a good while.',
   soft: 'nobody put you in it. They have been kind to you in here.',
-  thoughtful: 'nobody put you in it. It is late and quiet in here.',
+  thoughtful: 'nobody put you in it. It is late on your clock, and quiet in here.',
 };
 
 /** Why she is like this, true and without a name. */

@@ -104,6 +104,8 @@ export interface Call {
   cached?: number;
   stop?: unknown;
   messages?: { role: string; content: string }[];
+  /** What it was told about herself, with `keepPrompts` and for Claude. */
+  system?: string;
 }
 
 export interface Answer {
@@ -333,7 +335,7 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
     const call: Call = { part: 'other', ms: Date.now() - started, status: res.status, raw: '', thinking: 0 };
     try {
       const said = JSON.parse(body) as Record<string, unknown>;
-      const asked = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { messages?: { role: string; content: string }[] };
+      const asked = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { messages?: { role: string; content: string }[]; system?: unknown };
       const ms = (key: string): number => Math.round(Number(said[key] ?? 0) / 1e6);
       if (url.includes('anthropic.com')) {
         const text = ((said['content'] ?? []) as { type?: string; text?: string }[]).map((b) => b.text ?? '').join('');
@@ -341,7 +343,7 @@ export async function openTalk(options: TalkOptions): Promise<Talk> {
         Object.assign(call, {
           part: JSON.stringify(asked).includes('baseAlternates') ? 'sort' : 'reply', raw: text,
           promptTokens: (used['input_tokens'] ?? 0) + (used['cache_read_input_tokens'] ?? 0) + (used['cache_creation_input_tokens'] ?? 0), tokens: used['output_tokens'] ?? 0,
-          cached: used['cache_read_input_tokens'] ?? 0, stop: said['stop_reason'],
+          cached: used['cache_read_input_tokens'] ?? 0, stop: said['stop_reason'], ...(options.keepPrompts ? { system: JSON.stringify(asked.system ?? '') } : {}),
         });
         if (options.keepPrompts && asked.messages) call.messages = asked.messages;
       } else if (url.includes('/api/chat')) {

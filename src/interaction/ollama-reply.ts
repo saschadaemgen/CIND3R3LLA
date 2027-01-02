@@ -46,6 +46,7 @@ import { disputedQuestion } from './disputed.js';
 import { usedLately, withoutTics } from './lately.js';
 import { meaningOfEmoji } from './emoji.js';
 import { withoutHelpDesk } from './help-desk.js';
+import { withoutTheirHour } from './their-hour.js';
 import { asksForTheSameWords, withoutParrotedOpening } from './repetition.js';
 import { chatFormFor, roomOf, wholeLines, type ChatForm, type Room } from './model-traits.js';
 import { minReplyTokenProb, type TokenLogprob } from './confidence.js';
@@ -1788,6 +1789,12 @@ export async function generateReply(writer: ReplyWriter, given: AiReplyRequest):
       if (plain.only) throw new Error('Ollama reply was only an offer of help.');
       // Her glass at the end of every answer, and "boss" in every second one (CCB-S6-073, D-352).
       reply = withoutTics(plain.text, hersIn(request), own);
+    }
+    // Her clock is hers: whether they are up late, nobody here can know (CCB-S6-078).
+    if (request.mode === 'conversation') {
+      const hour = withoutTheirHour(reply, [request.memberMessage, ...(request.history ?? []).filter((l) => l.speaker !== 'You').map((l) => l.text)]);
+      if (hour.only) throw new Error('Ollama reply was only about the hour of somebody else.');
+      reply = hour.text;
     }
     // Where somebody lives, their real name, their family: not about the famous either (CCB-S6-074).
     if (request.publicName !== undefined) {
