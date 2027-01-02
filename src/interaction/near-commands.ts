@@ -9,10 +9,11 @@
  */
 
 import { levenshtein } from './text.js';
+import { COMMANDS, plainWords, type Command } from './wishes.js';
 
 /** They change what is public. They count only when the message is the command and nothing else. */
 export const CONSENT_WORDS: readonly string[] = ['publish', 'unpublish', 'republish'];
-const OTHERS: readonly string[] = ['status', 'undo', 'restore', 'hide', 'delete', 'search', 'help', 'publicname', 'privatename'];
+const OTHERS: readonly string[] = COMMANDS.filter((c) => !CONSENT_WORDS.includes(c));
 
 const SHAPE = /^\s*[/\\]{1,2}\s*([\p{L}][\p{L}\p{N}_-]{1,31})(.*)$/su;
 
@@ -39,11 +40,13 @@ export function nearCommand(text: string, o: { publishing?: boolean } = {}): Nea
   return { words: far.filter((x) => x.d === best).map((x) => x.word), notAlone: false };
 }
 
+/** Plain words first, and the shortcut in brackets behind them (CCB-S6-078). */
 export function nearCommandLine(near: NearCommand, lang: string): string {
   const de = lang.toLowerCase().startsWith('de');
-  const words = near.words.map((w) => `/${w}`);
-  const named = words.length === 1 ? (words[0] as string) : `${words.slice(0, -1).join(', ')} ${de ? 'oder' : 'or'} ${words.at(-1) as string}`;
-  if (near.notAlone) return de ? `Das Wort heißt ${named}, ganz allein in der Nachricht.` : `The word is ${named}, alone in the message.`;
-  if (words.length > 1) return de ? `Das ist keins meiner Worte. Meinst du ${named}?` : `That is none of my words. Do you mean ${named}?`;
-  return de ? `Das Wort heißt ${named}.` : `The word is ${named}.`;
+  const said = near.words.map((w) => `"${plainWords(w as Command, lang)}" (/${w})`);
+  const named = said.length === 1 ? (said[0] as string) : `${said.slice(0, -1).join(', ')} ${de ? 'oder' : 'or'} ${said.at(-1) as string}`;
+  // What is shown has "glass slipper" and "the musician" in it, and is an example.
+  if (near.notAlone) return de ? `Sag einfach ${named}. Die Abkürzung zählt nur, wenn sie allein in der Nachricht steht.` : `Just say ${named}. The shortcut counts only when it stands alone in the message.`;
+  if (said.length > 1) return de ? `Das ist keins meiner Worte. Meinst du ${named}?` : `That is none of my words. Do you mean ${named}?`;
+  return de ? `Das ist fast richtig. Sag einfach ${named}.` : `That is nearly it. Just say ${named}.`;
 }

@@ -21,6 +21,7 @@ import type { DirectText } from '../bot/parse.js';
 import type { CapturedMessage } from '../capture/message.js';
 import { isPlainMatter, openFor, yesAndRest, type SentRef } from '../interaction/her-messages.js';
 import { withPrivacyLine, type LegalPages } from '../interaction/legal-pages.js';
+import { isSomebodysWords, plainlyDeletes, plainlyTakesBack } from '../interaction/wishes.js';
 import type { Queryable } from '../db/pool.js';
 import {
   dropAsking,
@@ -61,6 +62,10 @@ export interface ApprovalChatDeps {
 
 const HERE = /^\s*(here|hier)\b/i;
 const TAKE_BACK = /unpublish|take (it|this|that) back|zurückziehen|nimm .*zurück/i;
+
+/** Said in a direct chat, where nobody else can be meant and nothing else is talked about. */
+const wantsItBack = (text: string): boolean =>
+  !isSomebodysWords(text) && (plainlyTakesBack(text) || plainlyDeletes(text) || (text.length <= 80 && !text.includes('?') && TAKE_BACK.test(text)));
 
 /** Words that say it is about publishing a post, for a yes that is no reply. */
 const THE_MATTER = /publish|veröffentlich|veroeffentlich|\b(post|beitrag)\b/iu;
@@ -143,13 +148,7 @@ export class ApprovalChat {
 
     // Taking ONE post back by replying to it. Without a release there is nothing to take, and
     // the ordinary withdrawal answers.
-    if (ref && ref.memberId === msg.senderMemberId && TAKE_BACK.test(msg.text)) {
-      if (await takeBackPost(this.deps.db, msg.groupId, msg.senderMemberId, ref)) {
-        this.open.delete(key(msg.groupId, msg.senderMemberId));
-        await this.deps.sayInGroup(msg, await this.withRules(approvalLine('singleTakenBack', this.deps.lang()), this.deps.lang()));
-        return true;
-      }
-    }
+    if (TAKE_BACK.test(msg.text) && (await this.takeOneBack(msg))) return true;
 
     const asking = await this.askingOf(msg.groupId, msg.senderMemberId);
     if (asking) {
@@ -192,6 +191,28 @@ export class ApprovalChat {
     // A new request. Replying to their own post is enough; otherwise they must address her.
     const ownReply = ref?.memberId === msg.senderMemberId;
     if (!asksForSinglePost(msg.text, ref !== undefined) || !(addressed || ownReply)) return false;
+    return this.begin(msg, ref);
+  }
+
+  /** The released post this message replies to, private again. False where it replies to none of theirs. */
+  async takeOneBack(msg: CapturedMessage): Promise<boolean> {
+    const ref = refOf(msg);
+    if (!ref || ref.memberId !== msg.senderMemberId || !(await takeBackPost(this.deps.db, msg.groupId, msg.senderMemberId, ref))) return false;
+    this.open.delete(key(msg.groupId, msg.senderMemberId));
+    await this.deps.sayInGroup(msg, await this.withRules(approvalLine('singleTakenBack', this.deps.lang()), this.deps.lang()));
+    return true;
+  }
+
+  /**
+   * The same conversation, where the wish for one post was heard in other words (CCB-S6-078). Nothing is
+   * decided by that: which post it is, and the yes to it, are asked for as always.
+   */
+  async askAbout(msg: CapturedMessage): Promise<boolean> {
+    if (msg.type !== 'text' || msg.file || msg.forwarded) return false;
+    return this.begin(msg, refOf(msg));
+  }
+
+  private async begin(msg: CapturedMessage, ref: PostRef | undefined): Promise<boolean> {
     const opened = await beginSingle(this.deps.db, {
       memberId: msg.senderMemberId,
       groupId: msg.groupId,
@@ -288,7 +309,8 @@ export class ApprovalChat {
       const known = await listRequests(this.deps.db, { contactId });
       if (known.length === 0) return;
       const last = known[known.length - 1]!;
-      if (/^\s*\/?unpublish\b/i.test(text)) {
+      // In words as well as with the word: she tells them here that they only have to say so (CCB-S6-078).
+      if (/^\s*\/?unpublish\b/i.test(text) || wantsItBack(text)) {
         const open = known.some((r) => r.state === 'asking' || r.state === 'pending');
         await applyConsentChange(this.deps.db, {
           memberId: last.memberId,

@@ -19,7 +19,12 @@
 
 export const INTENTS = [
   'PUBLISH', // opt in
+  'PUBLISH_ONE', // one post and no other (CCB-S6-078)
   'UNPUBLISH', // opt out / withdraw
+  'DELETE', // erase what is held of me (CCB-S6-078)
+  'TERMS', // I agree to the new terms, I want to be live again (CCB-S6-078)
+  'NAME', // you may use my own name in public (CCB-S6-078)
+  'NAME_BACK', // and no longer (CCB-S6-078)
   'STATUS', // what do you have on me
   'SEARCH', // find something in the archive
   'HELP', // what can you do
@@ -40,7 +45,12 @@ export type Intent = (typeof INTENTS)[number];
  */
 export const CORE_INTENTS: readonly Intent[] = [
   'PUBLISH',
+  'PUBLISH_ONE',
   'UNPUBLISH',
+  'DELETE',
+  'TERMS',
+  'NAME',
+  'NAME_BACK',
   'STATUS',
   'SEARCH',
   'HELP',
@@ -109,6 +119,10 @@ export interface IntentSlots {
   targetName?: string;
   /** MOOD: the mood or the style in the words of the message, or "normal". */
   mood?: string;
+  /** A wish: whose posts or whose name it is about, as the model that sorts reads it. */
+  whose?: 'self' | 'other';
+  /** NAME: what the sender says they are known for. */
+  meaning?: string;
   /** MOOD: only for the one who asks, and not for the group. */
   onlyMe?: boolean;
 }
@@ -165,7 +179,15 @@ export interface IntentResolver {
   /** Identifies the implementation in logs (`rules`, later `ai`). */
   readonly name: string;
   resolve(text: string, ctx: IntentContext): Promise<IntentResult>;
+  /**
+   * What an answer to "what are you known for?" says, where the fixed rules cannot tell (CCB-S6-078). It is
+   * shown to the member in a question before anything is done with it. Without a model there is none.
+   */
+  meaning?(text: string, lang: string): Promise<MeaningRead>;
 }
+
+/** An answer about what somebody is known for. `other`: it is about something else. */
+export type MeaningRead = { kind: 'meaning'; meaning: string } | { kind: 'no' } | { kind: 'other' };
 
 export function unknownResult(lang: string): IntentResult {
   return { intent: 'UNKNOWN', confidence: 0, slots: {}, lang };

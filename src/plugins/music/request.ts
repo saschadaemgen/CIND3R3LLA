@@ -92,6 +92,10 @@ const SOUND = w(
   'bass|basses|beats?|calm\\p{L}*|quiet\\p{L}*|chill\\p{L}*|relax\\p{L}*|slow\\p{L}*|loud\\p{L}*|heavy|heavier|upbeat|energetic|dance\\p{L}*|danceable|groov\\p{L}*|melanchol\\p{L}*|dreamy|ruhig\\p{L}*|leise\\p{L}*|laut\\p{L}*|wumms|wums|bumms|tanz\\p{L}*|melancholisch\\p{L}*|entspann\\p{L}*|einschlafen|sad|sadder|happy|dark\\p{L}*|traurig\\p{L}*|fröhlich\\p{L}*|düster\\p{L}*|party',
 );
 
+/** "Put some music on", "drop a track", "mach mal Musik an", "mets de la musique": any of it will do (CCB-S6-078). */
+const PUTS_ON =
+  /(?<!\p{L})(?:(?:put|start|drop|throw|turn|stick)\s+(?:(?:on|us|me|some|a|another|any|in|the)\s+){0,3}(?:music|musik|songs?|tracks?|tunes?)|(?:mach|leg|schmei(?:ß|ss)|spiel|spil|dreh)e?\s+(?:(?:mal|bitte|uns|mir|doch|etwas|ein|einen|eine|die)\s+){0,4}(?:musik|song|lied|track|platte)|(?:mets|lance|joue|passe|pon|ponme|ponnos|toca|metti|suona|zet|speel|pu(?:ś|s)(?:ć|c)|w(?:ł|l)(?:ą|a)cz|увімкни|постав|включи|поставь)\s+(?:(?:de la|une|nous|un po' di|una|un|algo de|algune?|wat|jak(?:ą|a)(?:ś|s)|якусь|какую-нибудь)\s+){0,2}(?:musique|chanson|m(?:ú|u)sica|canci(?:ó|o)n|canzone|muziek|muzyk\p{L}*|piosenk\p{L}*|музик\p{L}*|пісн\p{L}*|музык\p{L}*|песн\p{L}*))(?!\p{L})/iu;
+
 /** Was there talk of music in this text? */
 export const speaksOfMusic = (text: string): boolean => MUSIC_WORD.test(text) || w('bass|genres?').test(text);
 
@@ -100,6 +104,7 @@ export const speaksOfMusic = (text: string): boolean => MUSIC_WORD.test(text) ||
  * playlist or an artist is no such wish, and neither is a question what she has.
  */
 export function leavesTheChoice(instruction: string, onMusic: boolean): boolean {
+  if (PUTS_ON.test(instruction) && !NAMED_AFTER.test(instruction.replace(/\s+on(?![\p{L}]).*$/iu, ''))) return true;
   const parts = instruction.split(/(?<=[.!?;])\s+/u).map((p) => p.trim()).filter((p) => p !== '');
   for (const part of parts) {
     const asked = parsePlayRequest(part);

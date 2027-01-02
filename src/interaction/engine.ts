@@ -76,6 +76,7 @@ import {
   sameQuestionAbout,
   somebodyAskedAbout,
   type NamedThing,
+  readMeaning,
 } from './resolver.js';
 import { ConversationState, readingAllowanceMs } from './state.js';
 import {
@@ -83,6 +84,7 @@ import {
   placeNamed, plainAnswerLine, withoutHowLines, yesAndRest,
   type Asked, type AssetOption, type ConsentKind, type HerMessage, type How, type MusicList, type Question,
   type SentRef, type Topic,
+  isNameKind,
 } from './her-messages.js';
 import { claimReplyHint, releaseReplyHint } from '../db/reply-hints.js';
 import {
@@ -102,7 +104,7 @@ import {
 } from './settings.js';
 import type { BotReplyMeta, ReplyMention } from '../capture/bot-message.js';
 import type { MemberCategory, MemberKind, ReplyCategory, ReplyKind } from '../archive/settings.js';
-import { detectLanguage, fold, fuzzyEquals, normTokens } from './text.js';
+import { detectLanguage, fold, fuzzyEquals, levenshtein, normTokens } from './text.js';
 import type { AskedAs, MeantAsset, PriceOutcome } from '../plugins/crypto-prices/service.js';
 import {
   contractIn,
@@ -217,7 +219,8 @@ import { allNameMarks, namesIn } from '../members/name-marks.js';
 import { publicNamesChanged, publicNamesNow } from '../members/public-names.js';
 import { hasReleased, proposeOwnName, takeBackOwnName } from '../db/name-proposals.js';
 import { PublicNameError, readPublicName } from '../db/public-names.js';
-import { ownNameCommand, ownNameTexts, wishAboutOwnName, type OwnNameWish } from './own-name.js';
+import { behindYesOrNo, meaningIn, ownNameCommand, ownNameTexts, wishAboutOwnName, type OwnNameWish } from './own-name.js';
+import { askedAbout, isSomebodysWords, isWish, saidAgainst, plainlyDeletes, plainlyTakesBack, plainWords, whoseWish, WISH_INTENTS, type WishIntent } from './wishes.js';
 import {
   MAYBE_A_MEMBER, MEMBER_NAME, NOT_FROM_HERE, WHEREABOUTS, addressTells, askWhich, asksForTheList, asksIfTheSame, asksToLook, asksWhereabouts, asksWho, canBePublic, carries, isNameLine, isOnlyTheName, linesOf,
   looksForTheSame, mayBeAMember, memberIn, orAnAddress, namesTheMeaning, onHerShelf, onlyThatOne, placesOf, replaceName, shelfFact, shelfLine, speaksOfHere, speaksOfThem, whoIsMeant, withMeaning, withoutWhereabouts, type PublicName,
@@ -628,6 +631,10 @@ export interface InteractionDeps {
    * message is asked for here and not known here.
    */
   outside?: () => OutsideModel | null;
+  /** Begins the conversation about ONE post (CCB-S6-078). False where this message cannot begin one. */
+  askAboutPost?: (msg: CapturedMessage) => Promise<boolean>;
+  /** Takes back the one released post this message replies to. False where there is none. */
+  takePostBack?: (msg: CapturedMessage) => Promise<boolean>;
   /**
    * The moderation ladders (CCB-S4-032, D-136), read live so a threshold the operator
    * just tuned applies to the next message.
@@ -890,7 +897,12 @@ const MEMBER_CATEGORY_FOR_INTENT: Record<string, MemberCategory | null> = {
   HELP: 'help',
   // The consent mechanics themselves. Archiving them adds noise, not meaning.
   PUBLISH: 'consent',
+  PUBLISH_ONE: 'consent',
   UNPUBLISH: 'consent',
+  DELETE: 'consent',
+  TERMS: 'consent',
+  NAME: 'consent',
+  NAME_BACK: 'consent',
   UNDO: 'consent',
   RESTORE: 'consent',
   MOOD: null,
@@ -1047,7 +1059,7 @@ function extrasNotice(lang: string, picture: boolean, reactions: boolean): strin
 /** What her rules tell every bot about the project, whatever its own history says (D-290). */
 const PROJECT_FACTS = 'AGPL AGPL-3.0 AGPL-3.0-or-later AGPLv3 GitHub CIND3R3LLA';
 
-const NEVER_OVERRIDDEN: ReadonlySet<string> = new Set(['PUBLISH', 'UNPUBLISH', 'RESTORE']);
+const NEVER_OVERRIDDEN: ReadonlySet<string> = new Set(WISH_INTENTS);
 
 /**
  * The slash forms of actions her own replies tell a member to say (CCB-S6-024, D).
@@ -1090,7 +1102,14 @@ const TROUBLE_MS = 20 * 60_000;
 const ROOM_FOR_MS = 60_000;
 
 /** Asked how to use her, and not who she is or what she is up to. */
-const HOW_TO_USE = /(?<!\p{L})(?:help(?! me)|hilfe|commands?|befehle?|(?:how|wie) .{0,20}(?:use|benutz\p{L}*|bedien\p{L}*)|how does (?:this|it) work|wie funktioniert (?:das|es)|instructions?|anleitung)(?!\p{L})/iu;
+const HOW_TO_USE = /(?<!\p{L})(?:help(?! me)|hilfe|commands?|befehle?|(?:how|wie) .{0,20}(?:use|benutz\p{L}*|bedien\p{L}*)|how (?:does|do) (?:this|it|that|publishing) work|how (?:this|it|that) works|how (?:can|do) i (?:talk|speak) (?:to|with) you|wie funktioniert(?: [\p{L}]+){0,2}|wie (?:geht|ginge) (?:das|es|hier)|wie (?:das|es) (?:hier )?geht|wie (?:kann|soll|muss) ich mit dir (?:reden|sprechen)|options|manual|guide|instructions?|anleitung|handbuch)(?!\p{L})/iu;
+/** "Hlep", "hilffe": one word, with two letters swapped or one too many. Nothing shorter: "hell" is none. */
+function isASlipOfHelp(text: string): boolean {
+  const words = normTokens(text);
+  const word = words[0] ?? '';
+  const sorted = (w: string): string => [...w].sort().join('');
+  return words.length === 1 && ['help', 'hilfe'].some((h) => word !== h && word[0] === 'h' && (sorted(word) === sorted(h) || (word.length === h.length + 1 && levenshtein(word, h, 1) === 1)));
+}
 
 /** What goes along with one message about who wrote it and how things stand (CCB-S6-070). */
 type Scene = Pick<AiReplyRequest, 'whoSpeaks' | 'wornName' | 'mood' | 'inTrouble' | 'troubleBefore' | 'moodNews' | 'topic' | 'publicName' | 'onOnlyWhereabouts'>;
@@ -1181,6 +1200,8 @@ type AnswerWay = 'reply' | 'name' | 'loose';
 
 /** What a member said to a question about their own words. */
 type ConsentAnswer = 'yes' | 'no' | 'hide' | 'delete';
+/** What an answer about one's own name says. Only `yes` proposes anything. */
+type NameAnswer = { kind: 'yes' } | { kind: 'no' } | { kind: 'meaning'; meaning: string } | { kind: 'other' };
 
 export class InteractionEngine {
   private readonly state = new ConversationState();
@@ -1520,7 +1541,15 @@ export class InteractionEngine {
     const about = this.her.repliedTo(msg)?.question?.asked;
     return about === undefined
       ? asksForAReply(msg.quotedText ?? '')
-      : isConsentKind(about.kind) || about.kind === 'approval' || about.kind === 'ownName' || about.kind === 'hint';
+      : isConsentKind(about.kind) || about.kind === 'approval' || isNameKind(about.kind) || about.kind === 'hint';
+  }
+
+  /**
+   * Said to her, so it may be a wish about publishing in words no list knows (CCB-S6-078). It stays out of
+   * the public stream until she has understood it, and not one moment longer.
+   */
+  mayBeAWish(msg: CapturedMessage): boolean {
+    return msg.type === 'text' && !msg.file && (msg.quotedFromBot || this.isExplicitAddress(msg));
   }
 
   isExplicitAddress(msg: CapturedMessage): boolean {
@@ -1582,6 +1611,8 @@ export class InteractionEngine {
       case 'restoreConfirm':
       case 'revokeChoice':
       case 'deleteConfirm':
+      case 'terms':
+      case 'ownNameBack':
         return this.consentAnswer(asked.kind, text, s) !== null;
       case 'approval':
         return this.matchesList(text, s.affirmations) || this.matchesList(text, s.declines) || placeNamed(text, 9) !== null;
@@ -1592,7 +1623,8 @@ export class InteractionEngine {
       case 'offer':
         return takesTheOffer(text, (t) => this.matchesList(t, s.affirmations));
       case 'ownName':
-        return this.matchesList(text, s.declines) || (this.matchesList(text, s.affirmations) && isPlainMatter(text));
+      case 'ownNameMeaning':
+        return (await this.nameAnswer(asked, text, s)).kind !== 'other';
       case 'meaning':
         return this.matchesList(text, s.affirmations) || this.matchesList(text, s.declines) || this.namesThatOne(text, asked.entry);
       case 'music': {
@@ -1616,7 +1648,7 @@ export class InteractionEngine {
    * What an answer says to a question about a member's own words. A no counts first, whatever the
    * question: nothing may be harder to stop than to start. A yes with a doubt in it is none.
    */
-  private consentAnswer(kind: ConsentKind, text: string, s: InteractionSettings): ConsentAnswer | null {
+  private consentAnswer(kind: ConsentKind | 'ownNameBack', text: string, s: InteractionSettings): ConsentAnswer | null {
     if (this.matchesList(text, s.declines)) return 'no';
     // ONLY the word itself, and read before anything else could take it for something of its own.
     if (kind === 'revokeChoice' || kind === 'deleteConfirm') {
@@ -1648,7 +1680,8 @@ export class InteractionEngine {
       if (this.namesOwn(rest, s.hideWords)) return 'hide';
       return this.namesOwn(rest, s.deleteWords) ? 'delete' : null;
     }
-    if (!said) return null;
+    // Agreement to terms counts as a reply to the question that names them, and in no other way.
+    if (!said || asked.kind === 'terms') return null;
     if (asked.kind === 'deleteConfirm') return this.namesOwn(rest, s.deleteWords) ? 'delete' : null;
     const meant = await ruleResolver.resolve(rest, {
       threshold: s.confidenceThreshold,
@@ -1656,6 +1689,37 @@ export class InteractionEngine {
       intents: ['PUBLISH', 'UNPUBLISH', 'RESTORE'],
     });
     return meant.intent === (asked.kind === 'restoreConfirm' ? 'RESTORE' : asked.intent) ? 'yes' : null;
+  }
+
+  /** What was made of an answer about one's own name. Asked for twice for each message, and read once. */
+  private readonly nameAnswers = new WeakMap<Asked, { text: string; read: NameAnswer }>();
+
+  /**
+   * An answer to "what are you known for?", or to the question that shows what she made of it (CCB-S6-078).
+   * The yes is the yes of publishing and a model is never asked for it. What the model may say is what the
+   * right words are, and those are shown in a question of their own. Anything else is no answer.
+   */
+  private async nameAnswer(asked: Extract<Asked, { kind: 'ownName' | 'ownNameMeaning' }>, text: string, s: InteractionSettings): Promise<NameAnswer> {
+    const before = this.nameAnswers.get(asked);
+    if (before?.text === text) return before.read;
+    const lang = detectLanguage(text, s.defaultLanguage).lang === 'de' ? 'de' : asked.lang;
+    const read = await (async (): Promise<NameAnswer> => {
+      const behind = behindYesOrNo(text);
+      const plain = meaningIn(behind === '' ? text : behind, lang);
+      if (plain !== null) return { kind: 'meaning', meaning: plain };
+      if (behind === '') {
+        if (this.matchesList(text, s.declines)) return { kind: 'no' };
+        if (this.matchesList(text, s.affirmations) && isPlainMatter(text)) return asked.kind === 'ownName' ? { kind: 'yes' } : { kind: 'other' };
+      }
+      if (/\?\s*$/u.test(text) || text.length > 200) return { kind: 'other' };
+      const heard = await readMeaning(text, lang);
+      if (heard !== null) return heard.kind === 'no' ? { kind: 'no' } : heard.kind === 'meaning' ? heard : { kind: 'other' };
+      // Without a model a few words in reply to that very question are taken as they are. She shows them.
+      const words = normTokens(text);
+      return asked.kind === 'ownNameMeaning' && words.length > 0 && words.length <= 5 && !mentionsConsent(text) ? { kind: 'meaning', meaning: text.trim().replace(/[\s.!]+$/u, '') } : { kind: 'other' };
+    })();
+    this.nameAnswers.set(asked, { text, read });
+    return read;
   }
 
   /** One of these words, and beside it nothing but the member's own things. */
@@ -1701,6 +1765,11 @@ export class InteractionEngine {
       const asked = about as Extract<Asked, { kind: ConsentKind }>;
       const said = await this.consentByName(asked, msg, text, s);
       if (said !== null) return this.answerConsent(msg, s, consent, said);
+      // A yes to the terms that is no reply: she asks it again, and the reply to that one counts.
+      if (about.kind === 'terms' && !mentionsConsent(text) && this.matchesList(text, s.affirmations)) {
+        await this.askAboutTerms(msg, s, this.langOf(consent));
+        return true;
+      }
     }
     // "Cinderella, yes" in reply to somebody else is about what they wrote.
     if (this.repliesTo(msg)) return false;
@@ -1718,8 +1787,10 @@ export class InteractionEngine {
     const takers: HerMessage[] = [];
     for (const m of this.her.open(groupId, at, (q) => !isConsentKind(q.asked.kind) && q.asked.kind !== 'approval' && q.asked.kind !== 'hint')) {
       const asked = m.question?.asked;
-      if (!asked || !this.mayTake(asked, m, msg, how, now) || !(await this.answers(asked, text, s))) continue;
-      takers.push(m);
+      if (!asked || !this.mayTake(asked, m, msg, how, now)) continue;
+      if (await this.answers(asked, text, s)) takers.push(m);
+      // They went on to something else. She lets it go.
+      else if (isNameKind(asked.kind) && m.question) m.question.letGo = true;
     }
     if (onConsent !== null) {
       if (how === 'loose') return this.leftAlone(msg, s, now);
@@ -1745,7 +1816,8 @@ export class InteractionEngine {
 
   /** May an answer that is no reply take this? Decided before it is read. */
   private mayTake(asked: Asked, m: HerMessage, msg: CapturedMessage, how: AnswerWay, now: number): boolean {
-    if (how === 'loose' && (now - m.at > WITHOUT_REPLY_MS || asked.kind === 'ownName')) return false;
+    if (how === 'loose' && (now - m.at > WITHOUT_REPLY_MS || isNameKind(asked.kind))) return false;
+    if (m.question?.letGo === true) return false;
     if (asked.kind === 'offer') return this.stillOnOffer(m, msg.senderMemberId, now);
     if (asked.kind !== 'music') return m.memberId === msg.senderMemberId;
     return this.musicListMeant(msg, now)?.message === m;
@@ -1764,7 +1836,7 @@ export class InteractionEngine {
     if (m === null) return asksForAReply(msg.quotedText ?? '') && holdsYesOrNo(msg.text);
     const asked = m.question?.asked;
     const kind = asked?.kind === 'hint' ? asked.about?.question?.asked.kind : asked?.kind;
-    return kind !== undefined && (isConsentKind(kind) || kind === 'approval');
+    return kind !== undefined && (isConsentKind(kind) || kind === 'approval' || isNameKind(kind));
   }
 
   /**
@@ -1777,6 +1849,7 @@ export class InteractionEngine {
     if (kind === undefined || !holdsYesOrNo(text)) return false;
     // Which of several posts is asked for a number, and there a yes says nothing.
     if (kind === 'approval') return /\*(?:yes|ja)\*/iu.test(m.text);
+    if (kind === 'ownName' || kind === 'ownNameBack') return true;
     if (!isConsentKind(kind)) return false;
     const meant = await ruleResolver.resolve(text, {
       threshold: s.confidenceThreshold,
@@ -1873,6 +1946,8 @@ export class InteractionEngine {
     const lang = this.langOf(m);
     const de = lang.toLowerCase().startsWith('de');
     const asked = m.question?.asked;
+    // No sentence with her name counts for the terms. She asks once more, and the reply to that one does.
+    if (asked?.kind === 'terms') return this.askAboutTerms(msg, s, lang);
     const say = approval
       ? de ? 'ja, veröffentliche das' : 'yes, publish this'
       : asked?.kind === 'restoreConfirm'
@@ -1897,7 +1972,8 @@ export class InteractionEngine {
       case 'consent':
       case 'restoreConfirm':
       case 'revokeChoice':
-      case 'deleteConfirm': {
+      case 'deleteConfirm':
+      case 'terms': {
         const said = this.consentAnswer(asked.kind, text, s);
         return said === null ? false : this.answerConsent(msg, s, m, said);
       }
@@ -1920,13 +1996,24 @@ export class InteractionEngine {
           return this.sayItIsOver(msg, s, lang, false);
         }
         return this.lookUpFor(msg, s, lang, asked);
+      case 'ownNameMeaning':
       case 'ownName': {
+        const said = await this.nameAnswer(asked, text, s);
+        if (said.kind === 'other') return false;
         question.ended = 'answered';
         this.handledCategory = 'consent';
-        if (!this.matchesList(text, s.declines)) return this.proposeName(msg, s, lang, asked.meaning);
+        // The right words are shown once more: a yes is always to a meaning they have seen.
+        if (said.kind === 'meaning') return this.ownName(msg, s, lang, { kind: 'release', meaning: said.meaning }, text);
+        if (said.kind === 'yes' && asked.kind === 'ownName') return this.proposeName(msg, s, lang, asked.meaning);
         await this.reply(msg, s, lang, 'cancelled', {});
         return true;
       }
+      case 'ownNameBack':
+        question.ended = 'answered';
+        this.handledCategory = 'consent';
+        if (this.consentAnswer('ownNameBack', text, s) === 'yes') return this.ownName(msg, s, lang, { kind: 'take-back', clear: true });
+        await this.reply(msg, s, lang, 'cancelled', {});
+        return true;
       case 'meaning':
         question.ended = 'answered';
         if (this.deletedItems.has(`${String(msg.groupId)}:${String(asked.askedItemId)}`)) return this.sayItIsOver(msg, s, lang, false);
@@ -1990,6 +2077,14 @@ export class InteractionEngine {
       case 'restoreConfirm':
         question.ended = 'answered';
         return this.performRestore(msg, s, pending.lang);
+      case 'terms':
+        question.ended = 'answered';
+        // A yes counts for the terms its question was about, and those have changed since.
+        if (asked.terms !== (await currentTerms(this.deps.db)).version) {
+          await this.askAboutTerms(msg, s, pending.lang, true);
+          return true;
+        }
+        return this.republish(msg, s, pending.lang, false);
       case 'consent':
         return this.performConsentChange(msg, s, pending);
     }
@@ -2210,7 +2305,7 @@ export class InteractionEngine {
     // a model. Over a word about publishing it has nothing to say, except that "the list of public names"
     // is no wish to publish anybody. Nothing said in a chat changes that list, and about one's own name
     // ("take my name off") the question of consent comes first.
-    const wish = forced === undefined && explicit && !msg.forwarded ? wishAboutOwnName(instruction) : null;
+    const wish = forced === undefined && explicit && !msg.forwarded && !isSomebodysWords(instruction) ? wishAboutOwnName(instruction) : null;
     if (wish !== null && (wish.kind === 'release' || wish.clear || (await hasReleased(this.deps.db, msg.senderMemberId)))) return this.ownName(msg, s, lang, wish);
     if (forced === undefined && explicit && !msg.forwarded && asksForTheList(instruction) && !/(?<!\p{L})(?:my|mein\p{L}*)(?!\p{L})/iu.test(instruction)) {
       await this.replyWithText(msg, s, lang, this.notTheLast(msg.groupId, 'not-from-here', linesOf(NOT_FROM_HERE, lang)), 'conversation');
@@ -2240,7 +2335,8 @@ export class InteractionEngine {
     if (forced === undefined) {
       const at = topicOf(instruction, result.topic, limits.topics, this.isYoung(msg, instruction));
       // A wish about publishing goes its own way, whatever else is in the message.
-      if (at !== null && !(at.topic.fixed && NEVER_OVERRIDDEN.has(result.intent))) {
+      // Nor is a question about what is stored of oneself one about a private person.
+      if (at !== null && !(at.topic.fixed && (NEVER_OVERRIDDEN.has(result.intent) || result.intent === 'STATUS'))) {
         if (at.topic.fixed || isSerious(at.topic)) return this.meetTopic(msg, s, this.settleTongue(msg, s, instruction, lang, result, now), at, limits, false);
         await this.noteTopic(msg, at);
         // "How much of it is all right to begin with?" was read as a question about a price and went to
@@ -2257,7 +2353,7 @@ export class InteractionEngine {
     if (result.trouble === true && !isFine(instruction) && !mournsNobody(instruction, this.herWordsBefore(msg))) this.noteTrouble(msg);
     // "Who are you?" and "what do you do at night?" stand in the list of the help (CCB-S6-070). Where a large
     // model words her answers, that is a question to a person: she has her story and her abilities before her.
-    if (forced === undefined && this.inHerWords() && result.intent === 'HELP' && !HOW_TO_USE.test(instruction)) {
+    if (forced === undefined && this.inHerWords() && result.intent === 'HELP' && !HOW_TO_USE.test(instruction) && (result.heard === undefined || result.heard === 'en' || result.heard === 'de')) {
       result = { ...result, intent: 'UNKNOWN', slots: {} };
       this.isAboutHer(msg);
     }
@@ -2366,7 +2462,7 @@ export class InteractionEngine {
       explicit &&
       result.intent !== 'HELP' &&
       // "Help me with my novel" asks for her and not for the list of what she can do (CCB-S6-068).
-      /^(?:help(?!\s+(?:me|us)\s+\S)|hilfe)\b/i.test(instruction.trim())
+      (/^(?:help(?!\s+(?:me|us)\s+\S)|hilfe)\b/i.test(instruction.trim()) || isASlipOfHelp(instruction))
     ) {
       result = { intent: 'HELP', confidence: 1, slots: {}, lang };
     }
@@ -2392,6 +2488,18 @@ export class InteractionEngine {
     }
     // The language the sorting model heard, where the words themselves did not say it.
     if (forced === undefined) lang = this.settleTongue(msg, s, instruction, lang, result, now);
+
+    // ── A WISH ABOUT WHAT IS PUBLIC GOES ITS OWN WAY (CCB-S6-078, D-364) ──
+    //
+    // Before every lane that answers something: what somebody wants with their own posts and their own name
+    // is never taken for a question about her, a price or a song.
+    if (result.intent === 'UNDO' && /(?<!\p{L})(?:my|mein\p{L}*) (?:\p{L}+ )?names?n?(?!\p{L})/iu.test(instruction) && (await hasReleased(this.deps.db, msg.senderMemberId))) {
+      result = { ...result, intent: 'NAME_BACK', slots: {} };
+    }
+    if (isWish(result.intent)) {
+      this.handledCategory = 'consent';
+      return this.meetWish(msg, s, lang, instruction, result, result.intent, explicit);
+    }
 
     // ── THE TRUTH ABOUT HERSELF, WHEN SOMEBODY WANTS IT (CCB-S6-052, D-326) ──
     //
@@ -2539,6 +2647,25 @@ export class InteractionEngine {
       return true;
     }
 
+    // ── ASKED ABOUT IT, AND NOT FOR IT (CCB-S6-078) ──────────────────────
+    //
+    // What happens when a name is released, and what the terms say: both are the application's to tell. The
+    // model knew neither, and one of the two went to a web search. She can offer it, and does nothing.
+    const about = forced === undefined && !tooLong && ['UNKNOWN', 'HELP', 'LOOKUP', 'STATUS'].includes(result.intent) ? askedAbout(instruction) : null;
+    if (about !== null) {
+      this.handledCategory = 'consent';
+      if (about === 'name') {
+        await this.replyWithText(msg, s, lang, ownNameTexts(lang).about, 'consent', { asks: { kind: 'ownNameMeaning', lang }, how: 'own-words' });
+      } else {
+        const terms = await currentTerms(this.deps.db);
+        const paused = (await memberTerms(this.deps.db, msg.senderMemberId))?.pausedFrom != null;
+        const text = [termsLine('about', lang), termsText(terms, lang), versionLine(terms, lang, this.timeZone), paused ? termsLine('aboutPaused', lang) : ''].filter((x) => x !== '').join(' ');
+        await this.replyWithText(msg, s, lang, text, 'consent', { privacy: true });
+        if (paused && this.termsHints.has(this.keyOf(msg))) this.termsHints.set(this.keyOf(msg), 'said');
+      }
+      return true;
+    }
+
     // ── WHAT SHE SAYS ABOUT HERSELF IS THE APPLICATION'S (CCB-S6-024) ─────
     //
     // Where she runs, what she can do, and what she cannot. Predicates over the text and
@@ -2659,19 +2786,6 @@ export class InteractionEngine {
     let again: string | null = null;
     let disputed: { query: string } | null = null;
     switch (result.intent) {
-      case 'PUBLISH':
-        // §4.2 — refuse, take no action, regardless of who is asking.
-        if (await this.notTheirOwnConsent(msg, s, lang, instruction, result)) return true;
-        return this.askToPublish(msg, s, lang, false);
-
-      case 'UNPUBLISH':
-        if (await this.notTheirOwnConsent(msg, s, lang, instruction, result)) return true;
-        await this.reply(msg, s, lang, 'unpublishConfirm', {}, {
-          asks: { kind: 'consent', intent: 'UNPUBLISH' },
-          how: 'yes-no',
-        });
-        return true;
-
       case 'STATUS': {
         // Kept to one line on purpose (§4.6): there is no private channel to
         // move a personal answer into, so it says as little as it can.
@@ -2738,20 +2852,6 @@ export class InteractionEngine {
 
       case 'UNDO':
         return this.performUndo(msg, s, lang);
-
-      case 'RESTORE': {
-        // RESTORE INCREASES PUBLIC EXPOSURE, so it confirms like PUBLISH rather
-        // than acting on one word. The rule resolver reaches it from a single
-        // typo-tolerant keyword, and acting immediately would let an ordinary
-        // sentence republish a member's whole hidden archive without them ever
-        // asking for it. Same handshake, same 'consent' pending kind.
-        if (await this.notTheirOwnConsent(msg, s, lang, instruction, result)) return true;
-        await this.reply(msg, s, lang, 'restoreConfirm', {}, {
-          asks: { kind: 'restoreConfirm', intent: 'PUBLISH' },
-          how: 'yes-no',
-        });
-        return true;
-      }
 
       case 'PRICE':
         return this.answerPrice(msg, s, lang, result.slots, now, carried, instruction);
@@ -6115,7 +6215,7 @@ export class InteractionEngine {
    * A member proposes the name THEY carry, or takes it back. No name is read from the message: whoever
    * sent it is the only one it can be about, and the operator decides.
    */
-  private async ownName(msg: CapturedMessage, s: InteractionSettings, lang: string, wish: OwnNameWish): Promise<boolean> {
+  private async ownName(msg: CapturedMessage, s: InteractionSettings, lang: string, wish: OwnNameWish, /** The words it was read from, where somebody read it already. */ readFrom: string | null = null): Promise<boolean> {
     const say = ownNameTexts(lang);
     this.handledCategory = 'consent';
     this.keepApart(msg);
@@ -6128,17 +6228,23 @@ export class InteractionEngine {
       await this.sayOwn(msg, s, listed ? say.listed : say[came]);
       return true;
     }
-    if (wish.meaning === '') {
-      await this.sayOwn(msg, s, say.how(s.wakeWord));
+    const known = async (): Promise<boolean> => {
+      await this.replyWithText(msg, s, lang, say.known, 'consent', { asks: { kind: 'ownNameMeaning', lang }, how: 'own-words', bypassLimit: true });
       return true;
-    }
+    };
+    if (wish.meaning === '') return known();
     // "/publicname Fenwick the musician": somebody else in it, or nothing that could be a meaning.
-    const names = await this.membersNamedIn(msg, wish.meaning);
+    const names = await this.membersNamedIn(msg, `${wish.meaning} ${readFrom ?? ''}`);
     const others = names === null ? null : names.filter((n) => fold(n).trim() !== fold(msg.senderDisplayName).trim());
-    if (others === null || memberIn(wish.meaning, others) !== null || placesOf(wish.meaning, msg.senderDisplayName).length > 0) {
+    // Also in the words it was made from: "as Fenwick the singer" must not become "the singer".
+    if (others === null || memberIn(wish.meaning, others) !== null || memberIn(readFrom ?? '', others) !== null || placesOf(wish.meaning, msg.senderDisplayName).length > 0) {
       await this.sayOwn(msg, s, say.onlyOwn);
       return true;
     }
+    // "I make music" is no name for what somebody is. It becomes one, and they see it.
+    const plain = meaningIn(wish.meaning, lang);
+    const heard = readFrom !== null || plain !== null || /^(?:the|der|die|das)\s/iu.test(wish.meaning) || msg.text.trimStart().startsWith('/') ? null : await readMeaning(wish.meaning, lang);
+    const meaning = plain ?? (heard?.kind === 'meaning' ? heard.meaning : wish.meaning);
     try {
       readPublicName({ name: msg.senderDisplayName, meaning: 'the musician', about: '' });
     } catch {
@@ -6146,13 +6252,12 @@ export class InteractionEngine {
       return true;
     }
     try {
-      readPublicName({ name: msg.senderDisplayName, meaning: wish.meaning, about: '' });
+      readPublicName({ name: msg.senderDisplayName, meaning, about: '' });
     } catch {
-      await this.sayOwn(msg, s, say.how(s.wakeWord));
-      return true;
+      return known();
     }
-    await this.replyWithText(msg, s, lang, say.ask(wish.meaning, s.wakeWord), 'consent', {
-      asks: { kind: 'ownName', meaning: wish.meaning }, how: 'yes-no', privacy: true, bypassLimit: true,
+    await this.replyWithText(msg, s, lang, say.ask(meaning), 'consent', {
+      asks: { kind: 'ownName', meaning, lang }, how: 'yes-no', privacy: true, bypassLimit: true,
     });
     return true;
   }
@@ -6168,7 +6273,7 @@ export class InteractionEngine {
       return true;
     }
     log.info('Interaction: a member proposed their own name as a public one; the operator decides.');
-    await this.sayOwn(msg, s, say.proposed(s.wakeWord));
+    await this.sayOwn(msg, s, say.proposed);
     return true;
   }
 
@@ -6946,6 +7051,86 @@ export class InteractionEngine {
   /* ── Actions ───────────────────────────────────────────────────────────── */
 
   /**
+   * What somebody wants with their own posts or their own name, in whatever words (CCB-S6-078, D-364).
+   *
+   * Somebody else's is refused here and nowhere later, whoever heard the wish. What makes more public asks,
+   * always. What takes something back is done at once where the words are plain, and asked about otherwise.
+   */
+  private async meetWish(msg: CapturedMessage, s: InteractionSettings, lang: string, instruction: string, result: IntentResult, wish: WishIntent, explicit: boolean): Promise<boolean> {
+    if (await this.notTheirOwnConsent(msg, s, lang, instruction, result)) return true;
+    const db = this.deps.db;
+    const member = msg.senderMemberId;
+    const revoked = async (): Promise<'choose' | 'chosen' | null> => {
+      const c = await getConsent(db, member);
+      return c?.revokedAt == null ? null : c.revocationMode === 'hide' || c.revocationMode === 'delete' ? 'chosen' : 'choose';
+    };
+    switch (wish) {
+      case 'PUBLISH':
+        return this.askToPublish(msg, s, lang, false);
+      case 'PUBLISH_ONE':
+        // Which post, and the yes to it, are the conversation about one post. Without one it is not offered.
+        if ((await this.deps.askAboutPost?.(msg)) === true) return true;
+        return this.askToPublish(msg, s, lang, false);
+      case 'TERMS': {
+        const mine = await memberTerms(db, member);
+        // "Put me back in the stream", from somebody whose posts are hidden: that is where they are.
+        if (mine === null && (await getConsent(db, member))?.revocationMode === 'hide') return this.askToRestore(msg, s, lang);
+        if (mine === null) return this.askToPublish(msg, s, lang, false);
+        if (mine.pausedFrom !== null) await this.askAboutTerms(msg, s, lang);
+        else await this.sayOwn(msg, s, withPrivacyLine(termsLine('current', lang), s.legalPages, lang));
+        return true;
+      }
+      case 'NAME':
+        return this.ownName(msg, s, lang, { kind: 'release', meaning: result.slots.meaning ?? '' }, instruction);
+      case 'NAME_BACK':
+        // The fixed forms were read before and did it at once. This is what a model heard.
+        if (!(await hasReleased(db, member))) return this.ownName(msg, s, lang, { kind: 'take-back', clear: true });
+        await this.replyWithText(msg, s, lang, ownNameTexts(lang).askBack, 'consent', { asks: { kind: 'ownNameBack' }, how: 'yes-no', bypassLimit: true });
+        return true;
+      case 'RESTORE':
+        // Published and nothing hidden: "put me back" is about the new terms, or about nothing at all.
+        if (await isPublishing(db, member)) return this.askToPublish(msg, s, lang, false);
+        return this.askToRestore(msg, s, lang);
+      case 'UNPUBLISH':
+      case 'DELETE': {
+        // In reply to one released post of theirs it is about that one.
+        if ((await this.deps.takePostBack?.(msg)) === true) return true;
+        const back = await revoked();
+        const nothing: ConsentQuestion = { kind: 'revokeChoice', intent: 'UNPUBLISH', lang };
+        if (wish === 'DELETE' && back !== null) return this.askDeleteConfirmation(msg, s, nothing);
+        if (back === 'choose') return this.askRevokeChoice(msg, s, lang);
+        if (back === 'chosen') return this.chooseHideNow(msg, s, nothing);
+        const plain = explicit && (plainlyTakesBack(instruction) || (wish === 'DELETE' && plainlyDeletes(instruction)));
+        // Never asked and never released: there is nothing to take back, and no record of a withdrawal is made.
+        const has = (await getConsent(db, member)) !== null || (await listRequests(db, { memberId: member })).some((r) => r.state !== 'refused' && r.state !== 'withdrawn');
+        if (!has) {
+          await this.sayOwn(msg, s, withPrivacyLine(approvalLine(wish === 'DELETE' ? 'nothingToDelete' : 'nothingPublic', lang), s.legalPages, lang));
+          return true;
+        }
+        if (plain) return this.performConsentChange(msg, s, { kind: 'consent', intent: 'UNPUBLISH', lang }, wish === 'DELETE');
+        await this.reply(msg, s, lang, 'unpublishConfirm', {}, { asks: { kind: 'consent', intent: 'UNPUBLISH' }, how: 'yes-no' });
+        return true;
+      }
+    }
+  }
+
+  /** IT INCREASES WHAT IS PUBLIC, so it asks like publishing does. */
+  private async askToRestore(msg: CapturedMessage, s: InteractionSettings, lang: string): Promise<boolean> {
+    await this.reply(msg, s, lang, 'restoreConfirm', {}, { asks: { kind: 'restoreConfirm', intent: 'PUBLISH' }, how: 'yes-no' });
+    return true;
+  }
+
+  /** Does the member agree to the terms in force, and want to be published again? With the link to them. */
+  private async askAboutTerms(msg: CapturedMessage, s: InteractionSettings, lang: string, again = false): Promise<void> {
+    this.handledCategory = 'consent';
+    const text = [again ? termsLine('askedAgain', lang) : '', termsLine('word', lang)].filter((x) => x !== '').join(' ');
+    await this.replyWithText(msg, s, lang, text, 'consent', {
+      asks: { kind: 'terms', intent: 'PUBLISH', terms: (await currentTerms(this.deps.db)).version }, how: 'yes-no', privacy: true, bypassLimit: true,
+    });
+    if (this.termsHints.has(this.keyOf(msg))) this.termsHints.set(this.keyOf(msg), 'said');
+  }
+
+  /**
    * The one question about publishing (CCB-S6-008, CCB-S6-056): "publish me" and `/publish` both
    * end here, so neither can ask for less than the other, and nothing is recorded before the yes.
    *
@@ -6966,8 +7151,8 @@ export class InteractionEngine {
     const active = await isPublishing(db, member);
     const terms = await currentTerms(db);
     if (active && (await memberTerms(db, member))?.pausedFrom) {
-      // Published, and paused. That takes the one word and no question.
-      await this.sayTheWord(msg, s, lang);
+      // Published, and paused: what is to be agreed to are the terms.
+      await this.askAboutTerms(msg, s, lang);
       return true;
     }
     const lacksPicture = active && !(await hasPictureConsent(db, member));
@@ -7025,7 +7210,7 @@ export class InteractionEngine {
       return this.republish(msg, s, this.replyLanguage(msg, s, msg.text, this.now()), false);
     }
     const kind = this.her.repliedTo(msg)?.question?.asked.kind;
-    if (kind === undefined || (!isConsentKind(kind) && kind !== 'ownName')) return false;
+    if (kind === undefined || (!isConsentKind(kind) && !isNameKind(kind))) return false;
     this.handledCategory = null;
     return this.takeReply(msg, this.deps.settings(), msg.text, this.sentAt(msg), this.now());
   }
@@ -7034,6 +7219,8 @@ export class InteractionEngine {
     msg: CapturedMessage,
     s: InteractionSettings,
     pending: ConsentQuestion,
+    /** They asked for it to be deleted, so what is left to ask for is that word. */
+    toDelete = false,
   ): Promise<boolean> {
     const action = pending.intent === 'PUBLISH' ? 'opt_in' : 'opt_out';
     // A yes counts for the terms its question was about, and those have changed since.
@@ -7126,7 +7313,7 @@ export class InteractionEngine {
       {},
       { bypassLimit: true, privacy: true },
     );
-    if (action === 'opt_out') return this.askRevokeChoice(msg, s, pending.lang);
+    if (action === 'opt_out') return toDelete ? this.askDeleteConfirmation(msg, s, pending) : this.askRevokeChoice(msg, s, pending.lang);
     return true;
   }
 
@@ -8864,7 +9051,7 @@ export class InteractionEngine {
     instruction: string,
     result: IntentResult,
   ): Promise<boolean> {
-    const target = whoseConsent(instruction, result.slots.targetName, msg.senderDisplayName);
+    const target = whoseWish(instruction, result.slots, msg.senderDisplayName);
     if (target.whose === 'own') return false;
     if (target.whose === 'unclear') {
       log.info(`Interaction: asked member ${msg.senderMemberId} whose consent is meant; did nothing.`);
@@ -8874,7 +9061,15 @@ export class InteractionEngine {
           ? german ? 'stelle meine Worte wieder her' : 'restore my posts'
           : result.intent === 'UNPUBLISH'
             ? german ? 'nimm mich raus' : 'unpublish me'
-            : german ? 'veröffentliche mich' : 'publish me';
+            : result.intent === 'DELETE'
+              ? plainWords('delete', lang)
+              : result.intent === 'TERMS'
+                ? plainWords('republish', lang)
+                : result.intent === 'NAME'
+                  ? plainWords('publicname', lang)
+                  : result.intent === 'NAME_BACK'
+                    ? plainWords('privatename', lang)
+                    : german ? 'veröffentliche mich' : 'publish me';
       await this.reply(msg, s, lang, 'consentWhose', { ask });
       return true;
     }
@@ -8976,21 +9171,30 @@ export class InteractionEngine {
   private async takeTheWord(msg: CapturedMessage, s: InteractionSettings, lang: string, instruction: string): Promise<boolean> {
     if (msg.forwarded) return false;
     const said = saysAboutTerms(instruction);
-    if (said === null) return false;
+    if (said === null) {
+      // A plain yes in reply to what the group was told: to which of its sentences, nobody can say.
+      const toTheNews = msg.quotedFromBot && asksForTheWord(msg.quotedText ?? '') && this.her.repliedTo(msg) === null && this.matchesList(instruction, s.affirmations);
+      if (!toTheNews || !(await memberTerms(this.deps.db, msg.senderMemberId))?.pausedFrom) return false;
+      await this.askAboutTerms(msg, s, lang);
+      return true;
+    }
     const toTheWord = msg.quotedFromBot && asksForTheWord(msg.quotedText ?? '');
-    if (said === 'clear' || (said === 'bare' && toTheWord)) return this.republish(msg, s, lang, false);
+    // Agreement counts at once only in reply to a message of hers that names the word. Anything else gets
+    // her question, and the yes to that one counts (CCB-S6-078).
+    if (toTheWord && said !== 'unclear') return this.republish(msg, s, lang, false);
     // "I agree", in reply to something else she said, is an answer to that.
     if (said === 'bare' && this.repliesTo(msg)) return false;
     const mine = await memberTerms(this.deps.db, msg.senderMemberId);
+    if (said === 'clear') {
+      if (isSomebodysWords(instruction)) return false;
+      return this.meetWish(msg, s, lang, instruction, { intent: 'TERMS', confidence: 1, slots: {}, lang }, 'TERMS', true);
+    }
+    // Not certain. The model that sorts reads it with everything else; without one she asks who is paused.
     if (mine === null || mine.pausedFrom === null) return false;
-    await this.sayTheWord(msg, s, lang);
+    // What the terms say is answered further down, and a no is no agreement.
+    if (askedAbout(instruction) !== null || saidAgainst(instruction) || isSomebodysWords(instruction) || whoseWish(instruction, {}, msg.senderDisplayName).whose !== 'own') return false;
+    await this.askAboutTerms(msg, s, lang);
     return true;
-  }
-
-  private async sayTheWord(msg: CapturedMessage, s: InteractionSettings, lang: string): Promise<void> {
-    this.handledCategory = 'consent';
-    await this.sayOwn(msg, s, withPrivacyLine(termsLine('word', lang), s.legalPages, lang));
-    if (this.termsHints.has(this.keyOf(msg))) this.termsHints.set(this.keyOf(msg), 'said');
   }
 
   /** The word itself. No question and no yes for whoever is published; for anybody else the ordinary question. */
@@ -9008,7 +9212,7 @@ export class InteractionEngine {
     }
     if (outcome === 'not-publishing') return this.askToPublish(msg, s, lang, bySlash);
     if (outcome === 'too-early') {
-      await this.sayTheWord(msg, s, lang);
+      await this.askAboutTerms(msg, s, lang);
       return true;
     }
     if (outcome === 'agreed') log.info(`Interaction: member ${msg.senderMemberId} agreed to the current terms (${bySlash ? '/republish' : 'in words'}).`);
@@ -9024,7 +9228,7 @@ export class InteractionEngine {
     this.noteExternalReply(msg.groupId, msg.senderMemberId);
     const lang = this.state.rememberedLanguage(msg.groupId, msg.senderMemberId, this.now()) ?? s.defaultLanguage;
     if (msg.forwarded) {
-      if ((await memberTerms(this.deps.db, msg.senderMemberId))?.pausedFrom) await this.sayTheWord(msg, s, lang);
+      if ((await memberTerms(this.deps.db, msg.senderMemberId))?.pausedFrom) await this.askAboutTerms(msg, s, lang);
       return;
     }
     await this.republish(msg, s, lang, true);

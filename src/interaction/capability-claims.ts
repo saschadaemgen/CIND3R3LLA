@@ -75,7 +75,7 @@ import type { Intent } from './intent.js';
  */
 export type ClaimableAbility = Exclude<
   Intent,
-  'PUBLISH' | 'UNPUBLISH' | 'STATUS' | 'HELP' | 'UNDO' | 'RESTORE' | 'MOOD' | 'UNKNOWN'
+  'PUBLISH' | 'PUBLISH_ONE' | 'UNPUBLISH' | 'DELETE' | 'TERMS' | 'NAME' | 'NAME_BACK' | 'STATUS' | 'HELP' | 'UNDO' | 'RESTORE' | 'MOOD' | 'UNKNOWN'
 >;
 
 /**

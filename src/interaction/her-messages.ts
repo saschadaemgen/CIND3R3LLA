@@ -58,8 +58,8 @@ export interface MusicList {
   taken?: number[];
 }
 
-/** The four questions about a member's own words. Only that member can answer them. */
-export type ConsentKind = 'consent' | 'revokeChoice' | 'deleteConfirm' | 'restoreConfirm';
+/** The questions about a member's own words. Only that member can answer them. */
+export type ConsentKind = 'consent' | 'revokeChoice' | 'deleteConfirm' | 'restoreConfirm' | 'terms';
 
 export type Asked =
   | {
@@ -68,6 +68,7 @@ export type Asked =
        *   `revokeChoice`   hide or delete; there is NO default, a yes names neither
        *   `deleteConfirm`  accepts ONLY the word itself, never a yes
        *   `restoreConfirm` yes or no
+       *   `terms`          yes or no to the terms in force, and to being published again (CCB-S6-078)
        */
       kind: ConsentKind;
       intent: Extract<Intent, 'PUBLISH' | 'UNPUBLISH'>;
@@ -103,7 +104,11 @@ export type Asked =
       askedItemId: number;
     }
   /** Shall she propose the sender's own name as a public one (CCB-S6-074, D-362)? */
-  | { kind: 'ownName'; meaning: string }
+  | { kind: 'ownName'; meaning: string; lang: string }
+  /** What are they known for (CCB-S6-078)? Answered in any words. */
+  | { kind: 'ownNameMeaning'; lang: string }
+  /** Shall she take their name back? Asked where the words for it were not plain. */
+  | { kind: 'ownNameBack' }
   /** A question about one post, which the approval conversation keeps itself. */
   | { kind: 'approval' }
   /** Her hint to reply. What it was about, so that a reply to the hint is understood too. */
@@ -119,6 +124,8 @@ export interface Question {
   ended: 'answered' | 'replaced' | null;
   /** Somebody answered it without replying and was told how. Once for each question. */
   hinted?: boolean;
+  /** They went on to something else. It is not asked again, and only a reply to it still answers it. */
+  letGo?: boolean;
 }
 
 /** What a later "and Tokyo?" or "tell me another" can be about. */
@@ -148,6 +155,7 @@ const MINUTE = 60_000;
 const OPEN_FOR: Record<AskedKind, number> = {
   consent: 60 * MINUTE,
   restoreConfirm: 60 * MINUTE,
+  terms: 60 * MINUTE,
   revokeChoice: 60 * MINUTE,
   deleteConfirm: 15 * MINUTE,
   approval: 24 * 60 * MINUTE,
@@ -157,6 +165,8 @@ const OPEN_FOR: Record<AskedKind, number> = {
   offer: 60 * MINUTE,
   meaning: 15 * MINUTE,
   ownName: 60 * MINUTE,
+  ownNameMeaning: 60 * MINUTE,
+  ownNameBack: 60 * MINUTE,
   hint: 60 * MINUTE,
 };
 
@@ -164,12 +174,14 @@ export function openFor(kind: AskedKind): number {
   return OPEN_FOR[kind];
 }
 
-const CONSENT_KINDS: ReadonlySet<AskedKind> = new Set(['consent', 'revokeChoice', 'deleteConfirm', 'restoreConfirm']);
+const CONSENT_KINDS: ReadonlySet<AskedKind> = new Set(['consent', 'revokeChoice', 'deleteConfirm', 'restoreConfirm', 'terms']);
+const NAME_KINDS: ReadonlySet<AskedKind> = new Set(['ownName', 'ownNameMeaning', 'ownNameBack']);
+export const isNameKind = (kind: AskedKind): boolean => NAME_KINDS.has(kind);
 export const isConsentKind = (kind: AskedKind): kind is ConsentKind => CONSENT_KINDS.has(kind);
 
 /** Kinds only the asked member may answer. A list of songs or an offer to search is anybody's. */
 export const isPersonal = (kind: AskedKind): boolean =>
-  isConsentKind(kind) || kind === 'approval' || kind === 'asset' || kind === 'coin' || kind === 'ownName';
+  isConsentKind(kind) || kind === 'approval' || kind === 'asset' || kind === 'coin' || isNameKind(kind);
 
 /** Messages kept for each room, and for how long. An ended question is told so as long. */
 const KEPT = 300;
@@ -260,7 +272,7 @@ export function isOpen(question: Question, at: number): boolean {
 /* ── How to answer, said once in the question itself ──────────────────────── */
 
 /** The ways a question can be answered. */
-export type How = 'yes-no' | 'hide-delete' | 'delete-no' | 'number' | 'number-title' | 'look' | 'play' | 'search' | 'put-on';
+export type How = 'yes-no' | 'hide-delete' | 'delete-no' | 'number' | 'number-title' | 'look' | 'play' | 'search' | 'put-on' | 'own-words';
 
 const HOW: Record<'en' | 'de', Record<How, string>> = {
   en: {
@@ -273,6 +285,7 @@ const HOW: Record<'en' | 'de', Record<How, string>> = {
     play: 'Reply to this message with a number and I play it.',
     search: 'Reply to this message with *yes* and I look it up.',
     'put-on': 'Reply to this message with *yes* and I put one on.',
+    'own-words': 'Reply to this message with your own words.',
   },
   de: {
     'yes-no': 'Antworte auf diese Nachricht mit *ja* oder *nein*.',
@@ -284,6 +297,7 @@ const HOW: Record<'en' | 'de', Record<How, string>> = {
     play: 'Antworte auf diese Nachricht mit einer Nummer, dann spiele ich es.',
     search: 'Antworte auf diese Nachricht mit *ja*, dann sehe ich nach.',
     'put-on': 'Antworte auf diese Nachricht mit *ja*, dann lege ich etwas auf.',
+    'own-words': 'Antworte auf diese Nachricht mit deinen eigenen Worten.',
   },
 };
 

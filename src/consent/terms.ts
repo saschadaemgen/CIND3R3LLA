@@ -72,23 +72,35 @@ const SAYS = {
     en: 'You already agreed to the terms as they are now, so nothing changes.',
     de: 'Du hast den Bedingungen, wie sie jetzt sind, schon zugestimmt. Es ändert sich nichts.',
   },
-  /** Nothing was changed, and this is the word. */
+  /**
+   * Her question (CCB-S6-078), with the link to the terms under it. It names the shortcut at its end: the
+   * privacy page says that plain words count as a reply to a message that names it.
+   */
   word: {
-    en: `The terms for being published have a new version, so nothing new of yours goes public. I changed nothing. Write ${REPUBLISH} and you are back: with that one word you agree to them.`,
-    de: `Die Bedingungen fürs Veröffentlichen haben eine neue Fassung, deshalb wird nichts Neues von dir öffentlich. Ich habe nichts geändert. Schreib ${REPUBLISH} und du bist wieder dabei: Mit diesem einen Wort stimmst du ihnen zu.`,
+    en: `The terms for being published have a new version, so nothing new of yours goes public right now. Do you agree to them, and shall I publish you again, from your next message on? (Shortcut: ${REPUBLISH})`,
+    de: `Die Bedingungen fürs Veröffentlichen haben eine neue Fassung, deshalb wird gerade nichts Neues von dir öffentlich. Stimmst du ihnen zu, und soll ich dich ab deiner nächsten Nachricht wieder veröffentlichen? (Abkürzung: ${REPUBLISH})`,
   },
   /** Under an answer of hers, once. */
   hint: {
-    en: `The terms have a new version, and nothing new of yours goes public until you write ${REPUBLISH}.`,
-    de: `Die Bedingungen haben eine neue Fassung, und nichts Neues von dir wird öffentlich, bis du ${REPUBLISH} schreibst.`,
+    en: `The terms have a new version, and nothing new of yours goes public until you agree to them. Just tell me when you do. (Shortcut: ${REPUBLISH})`,
+    de: `Die Bedingungen haben eine neue Fassung, und nichts Neues von dir wird öffentlich, bis du ihnen zustimmst. Sag es mir einfach. (Abkürzung: ${REPUBLISH})`,
   },
   statusCurrent: {
     en: 'You are published under version {mine} of the terms, which is the current one.',
     de: 'Du wirst nach Fassung {mine} der Bedingungen veröffentlicht, das ist die aktuelle.',
   },
   statusPaused: {
-    en: `You agreed to version {mine} of the terms. Version {now} holds since {date}, so nothing new of yours goes public until you write ${REPUBLISH}.`,
-    de: `Du hast Fassung {mine} der Bedingungen zugestimmt. Seit dem {date} gilt Fassung {now}, deshalb wird nichts Neues von dir öffentlich, bis du ${REPUBLISH} schreibst.`,
+    en: `You agreed to version {mine} of the terms. Version {now} holds since {date}, so nothing new of yours goes public until you agree to that one. Just tell me when you do. (Shortcut: ${REPUBLISH})`,
+    de: `Du hast Fassung {mine} der Bedingungen zugestimmt. Seit dem {date} gilt Fassung {now}, deshalb wird nichts Neues von dir öffentlich, bis du ihr zustimmst. Sag es mir einfach. (Abkürzung: ${REPUBLISH})`,
+  },
+  /** Asked what the terms are or change (CCB-S6-078). */
+  about: {
+    en: 'This is what you agree to when you are published:',
+    de: 'Dem stimmst du zu, wenn du veröffentlicht wirst:',
+  },
+  aboutPaused: {
+    en: `You agreed to an older version, so nothing new of yours goes public until you agree to this one. What is public stays. Just tell me when you do. (Shortcut: ${REPUBLISH})`,
+    de: `Du hast einer älteren Fassung zugestimmt, deshalb wird nichts Neues von dir öffentlich, bis du dieser zustimmst. Was öffentlich ist, bleibt. Sag es mir einfach. (Abkürzung: ${REPUBLISH})`,
   },
   /** In front of a question that is asked again, because its yes was for older terms. */
   askedAgain: {
@@ -128,7 +140,7 @@ const ANNOUNCES = {
       'Because of that the terms for being published have a new version: {page}',
     ],
     plain: ['One thing from me, and it matters.', 'The terms for being published have a new version: {page}'],
-    last: `You were published before? Write ${REPUBLISH}, or just tell me that you agree to the new terms. One word, no second question, and you are live in the stream again. Until then nothing new of yours goes public. What is already public stays, and /unpublish works as always.`,
+    last: `You were published before? Reply to this message that you agree to the new terms, and you are live in the stream again, without a second question. (Shortcut: ${REPUBLISH}) Until then nothing new of yours goes public. What is already public stays, and you can take it back whenever you like, just tell me.`,
   },
   de: {
     claude: [
@@ -137,7 +149,7 @@ const ANNOUNCES = {
       'Deshalb haben die Bedingungen fürs Veröffentlichen eine neue Fassung: {page}',
     ],
     plain: ['Eins von mir, und es ist wichtig.', 'Die Bedingungen fürs Veröffentlichen haben eine neue Fassung: {page}'],
-    last: `Du wurdest schon veröffentlicht? Schreib ${REPUBLISH}, oder sag mir einfach, dass du den neuen Bedingungen zustimmst. Ein Wort, keine zweite Frage, und du bist wieder live im Stream. Bis dahin wird nichts Neues von dir öffentlich. Was schon öffentlich ist, bleibt, und /unpublish geht wie immer.`,
+    last: `Du wurdest schon veröffentlicht? Antworte auf diese Nachricht, dass du den neuen Bedingungen zustimmst, und du bist ohne zweite Frage wieder live im Stream. (Abkürzung: ${REPUBLISH}) Bis dahin wird nichts Neues von dir öffentlich. Was schon öffentlich ist, bleibt, und zurücknehmen kannst du es jederzeit, sag es mir einfach.`,
   },
 };
 

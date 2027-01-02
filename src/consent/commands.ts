@@ -50,14 +50,12 @@ const UNPUBLISH_REPLY = {
   en:
     "You're opted out. Your messages will not appear on the public web archive, and " +
     'any of your messages that were published have been removed from it. You can opt ' +
-    'in again at any time: just ask me to publish you, or send /publish as the quick ' +
-    'way (only messages you send after opting in will be published). I will ask next whether to keep your messages hidden or ' +
+    'in again at any time, just ask me to publish you (only messages you send after that will be published). I will ask next whether to keep your messages hidden or ' +
     'destroy them for good.',
   de:
     'Du bist wieder draußen. Deine Nachrichten erscheinen nicht im öffentlichen Archiv, und was von dir ' +
     'öffentlich war, ist daraus entfernt. Du kannst jederzeit wieder zustimmen: bitte mich einfach, dich ' +
-    'zu veröffentlichen, oder nimm /publish als Abkürzung (veröffentlicht wird nur, was du danach ' +
-    'schreibst). Gleich frage ich, ob ich deine Nachrichten verborgen aufbewahren oder endgültig vernichten soll.',
+    'zu veröffentlichen (veröffentlicht wird nur, was du danach schreibst). Gleich frage ich, ob ich deine Nachrichten verborgen aufbewahren oder endgültig vernichten soll.',
 };
 
 const FAILURE_REPLY = {
@@ -88,9 +86,9 @@ Public until you take it back: it stays on the web, and searchable, for as long 
 Taking it back is instant, and then you choose: it removes everything from public view at once. I then ask whether to hide your words, which keeps them safe and lets you bring them back whenever you like, or delete them, which destroys them for good. Until you answer, they stay hidden.
 
 To talk with me, say my name and say what you want. After that, just reply to my messages.
-To let me publish for you, say "{wake}, publish me". /publish is the quick way.
-To take it all back, say "{wake}, take it back". /unpublish is the quick way.
-To see what I can do, say "{wake}, help". /help is the quick way.
+To let me publish for you, say "{wake}, publish me".
+To take it all back, say "{wake}, take it back".
+To see what I can do, say "{wake}, help".
 
 Ask for nothing, and you simply talk freely. Nothing leaves this room. Your choice, always, and yours to change whenever you like.
 

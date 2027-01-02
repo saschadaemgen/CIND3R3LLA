@@ -24,6 +24,7 @@ import {
   type IntentResolver,
   type IntentResult,
   type IntentSlots,
+  type MeaningRead,
 } from './intent.js';
 import {
   asksForMusic,
@@ -33,6 +34,7 @@ import {
   priceSlotsFor,
   ruleResolver,
 } from './rules.js';
+import { isSomebodysWords, isWish, plainlyDeletes, plainlyTakesBack, wishMeant } from './wishes.js';
 
 let active: IntentResolver = ruleResolver;
 /** Fallback used when `active` fails. Always the deterministic engine. */
@@ -88,6 +90,8 @@ function sanitize(raw: unknown, lang: string, catalog: readonly Intent[], topics
   }
   if (typeof rawSlots['mood'] === 'string' && rawSlots['mood'].trim()) slots.mood = rawSlots['mood'].trim().slice(0, 120);
   if (rawSlots['onlyMe'] === true) slots.onlyMe = true;
+  if (rawSlots['whose'] === 'self' || rawSlots['whose'] === 'other') slots.whose = rawSlots['whose'];
+  if (typeof rawSlots['meaning'] === 'string' && rawSlots['meaning'].trim()) slots.meaning = rawSlots['meaning'].replace(/\s+/gu, ' ').trim().slice(0, 60);
   // An amount that is not a finite positive number is dropped rather than
   // coerced — the caller's default of 1 is always safe, a NaN never is.
   if (typeof rawSlots['amount'] === 'number' && Number.isFinite(rawSlots['amount'])) {
@@ -186,13 +190,29 @@ export { asksAboutThisChat, carriesTheName, nameToFind, namedThing, sameQuestion
 /** The rule engine's own reading, whatever resolver is active (CCB-S6-026). */
 export { ruleResolver } from './rules.js';
 
-function explicitOnly(result: IntentResult, text: string): IntentResult {
+function explicitOnly(result: IntentResult, text: string, catalog: readonly Intent[] = []): IntentResult {
+  // A plain sentence that takes something back is heard with and without a model, and whatever one says.
+  if (!isWish(result.intent) && catalog.includes('UNPUBLISH') && !isSomebodysWords(text)) {
+    const back: Intent | null = catalog.includes('DELETE') && plainlyDeletes(text) ? 'DELETE' : plainlyTakesBack(text) ? 'UNPUBLISH' : null;
+    if (back !== null) return { ...result, intent: back, confidence: 1, slots: {} };
+  }
+  // What is only quoted is nobody's wish, whichever resolver read one in it (CCB-S6-078).
+  if (isWish(result.intent)) {
+    if (isSomebodysWords(text)) return downgraded(result);
+    const meant = wishMeant(result.intent, text);
+    return meant === result.intent ? result : meant === 'UNKNOWN' ? downgraded(result) : { ...result, intent: meant };
+  }
   const bar = EXPLICIT_ONLY[result.intent];
   if (!bar || bar.names(text)) return result;
   log.debug(
     `Intent resolver "${active.name}" claimed ${result.intent} for a message that ${bar.why}; ` +
       'answering it as conversation instead (D-183).',
   );
+  return downgraded(result);
+}
+
+/** Conversation, with everything else the resolver heard. */
+function downgraded(result: IntentResult): IntentResult {
   return { ...unknownResult(result.lang), ...(result.heard === undefined ? {} : { heard: result.heard }), ...(result.trouble === true ? { trouble: true } : {}), ...(result.topic === undefined ? {} : { topic: result.topic }) };
 }
 
@@ -205,6 +225,7 @@ export async function resolveIntent(text: string, ctx: IntentContext): Promise<I
     return explicitOnly(
       sanitize(await active.resolve(text, ctx), ctx.defaultLanguage, ctx.intents, ctx.topics),
       text,
+      ctx.intents,
     );
   } catch (err) {
     log.warn(
@@ -217,6 +238,7 @@ export async function resolveIntent(text: string, ctx: IntentContext): Promise<I
     const stoodIn = explicitOnly(
       sanitize(await fallback.resolve(text, ctx), ctx.defaultLanguage, ctx.intents, ctx.topics),
       text,
+      ctx.intents,
     );
     return stoodIn.intent === 'UNKNOWN' ? { ...stoodIn, unsorted: true } : stoodIn;
   } catch (err) {
@@ -224,5 +246,15 @@ export async function resolveIntent(text: string, ctx: IntentContext): Promise<I
       `Fallback intent resolver failed: ${err instanceof Error ? err.message : String(err)}`,
     );
     return unknownResult(ctx.defaultLanguage);
+  }
+}
+
+/** What an answer about one's own name says, where a model can read it. Null without one, or where it failed. */
+export async function readMeaning(text: string, lang: string): Promise<MeaningRead | null> {
+  try {
+    return (await active.meaning?.(text, lang)) ?? null;
+  } catch (err) {
+    log.warn(`Intent resolver "${active.name}" could not read what somebody is known for (${err instanceof Error ? err.message : String(err)}).`);
+    return null;
   }
 }

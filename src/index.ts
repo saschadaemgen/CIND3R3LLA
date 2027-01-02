@@ -813,6 +813,17 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
     // so the two can never disagree about quoting again — and both archive
     // what they send (CCB-S3-007).
     send: sendAndArchive,
+    // One post, wished for in other words than the fixed ones (CCB-S6-078).
+    takePostBack: async (msg) => {
+      if (!answersCommands(msg.groupId) || !(await approval.takeOneBack(msg))) return false;
+      approvalItems.add(`${msg.groupId}:${msg.itemId}`);
+      return true;
+    },
+    askAboutPost: async (msg) => {
+      if (!answersCommands(msg.groupId) || !(await approval.askAbout(msg))) return false;
+      approvalItems.add(`${msg.groupId}:${msg.itemId}`);
+      return true;
+    },
   });
   answersDeleted = (msg) => engine.answersDeleted(msg);
   hooks.onCommand = consentCommandsFor(engine, interaction, { send: sendAndArchive, answersCommands });
@@ -903,7 +914,7 @@ function buildBotGraph(bot: HostedBot, deps: BotGraphDeps): BotGraph {
   // Items the approval conversation took, so they are filed as consent talk.
   const approvalItems = new Set<string>();
   // Nor is a message said to her public before she has understood what it is about (CCB-S6-068).
-  hooks.mayBeConsent = (msg) => engine.mayBeConsent(msg) || approval.mayBeConsent(msg) || engine.mayBeSerious(msg);
+  hooks.mayBeConsent = (msg) => engine.mayBeConsent(msg) || approval.mayBeConsent(msg) || engine.mayBeSerious(msg) || engine.mayBeAWish(msg);
   hooks.isPrivate = (msg) => engine.isPrivate(msg);
   hooks.onPrivate = (msg) => keepPrivate(getPool(), { groupId: msg.groupId, itemId: msg.itemId, sharedId: msg.sharedMsgId });
   // A deleted message is not answered (CCB-S6-024, part C). The engine is told FIRST and

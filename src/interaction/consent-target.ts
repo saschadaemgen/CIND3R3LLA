@@ -16,7 +16,7 @@
  */
 
 import { CONSENT_PHRASES, findTargetName, FIRST_PERSON, THIRD_PARTY_PRONOUNS } from './rules.js';
-import { normTokens, tokenize } from './text.js';
+import { levenshtein, normTokens, tokenize } from './text.js';
 
 export type ConsentTarget =
   /** The asker, or nobody named: their own consent, asked for as always. */
@@ -42,7 +42,8 @@ const OWN_THINGS = words(
    beitrag beiträge beiträgen nachricht nachrichten text texte texten wort worte wörter inhalt
    inhalte inhalten zeug sache sachen ding dinge alles bild bilder bildern foto fotos video videos
    sprachnachricht sprachnachrichten lied lieder musik link links datei dateien kommentar kommentare
-   antwort antworten reaktion reaktionen profil profilbild name konto archiv einwilligung`,
+   antwort antworten reaktion reaktionen profil profilbild name namen konto archiv einwilligung
+   data daten information informationen info infos nickname artist stage künstlername künstlernamen`,
 );
 
 /** Words that may stand around a word for oneself without making it somebody else. */
@@ -64,6 +65,9 @@ const RELATIONS = words(
 );
 
 const POSSESSIVE = words('my mein meine meinen meinem meiner');
+
+/** A word for what one posts or has here: posts, a name, a picture. */
+export const isOwnThing = (w: string): boolean => OWN_THINGS.has(w) || isASlipOfOwn(w);
 
 const isOwnWord = (w: string): boolean => FIRST_PERSON.has(w) || OWN_THINGS.has(w);
 
@@ -103,6 +107,11 @@ export function isSomebodysName(phrase: string): boolean {
   return speakable(phrase) !== null;
 }
 
+/** "Mesages": one letter off a word for what one posts, and no word for a person. */
+function isASlipOfOwn(x: string): boolean {
+  return x.length >= 6 && !RELATIONS.has(x) && [...OWN_THINGS].some((own) => own.length >= 6 && levenshtein(x, own, 1) <= 1);
+}
+
 /** What follows a "my": one's own things, a person, or a word that says neither. */
 function afterPossessive(w: readonly string[]): { what: 'own' | 'person' | 'unknown'; word: string } {
   let unknown = '';
@@ -112,7 +121,7 @@ function afterPossessive(w: readonly string[]): { what: 'own' | 'person' | 'unkn
     let any = '';
     for (const x of w.slice(i + 1, i + 5)) {
       if (RELATIONS.has(x)) found = 'person';
-      else if (OWN_THINGS.has(x)) found = 'own';
+      else if (OWN_THINGS.has(x) || isASlipOfOwn(x)) found = 'own';
       if (found !== null) break;
       if (!AROUND.has(x) && any === '') any = x;
     }

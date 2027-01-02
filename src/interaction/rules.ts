@@ -176,6 +176,10 @@ const LEXICON: LexEntry[] = [
       'unhide me',
       'show my words again',
       'publish them again',
+      'bring my posts back',
+      'bring my messages back',
+      'put my posts back',
+      'show my posts again',
     ],
     keywords: ['restore', 'unhide'],
   },
@@ -190,6 +194,9 @@ const LEXICON: LexEntry[] = [
       'zeig meine worte wieder',
       'mach sie wieder sichtbar',
       'bring sie zurück',
+      'hol meine beiträge zurück',
+      'hole meine beiträge zurück',
+      'zeig meine beiträge wieder',
       'wieder veröffentlichen',
     ],
     keywords: ['wiederherstellen', 'zurückholen'],
@@ -330,6 +337,9 @@ const LEXICON: LexEntry[] = [
       'how do you work',
       'what are you for',
       'who are you',
+      'how can i talk to you',
+      'how do i talk to you',
+      'what are my options',
     ],
     keywords: ['help', 'commands'],
   },
@@ -344,6 +354,8 @@ const LEXICON: LexEntry[] = [
       'welche befehle',
       'wie benutze ich dich',
       'wofür bist du da',
+      'wie kann ich mit dir reden',
+      'wie rede ich mit dir',
       'wer bist du',
     ],
     keywords: ['hilfe', 'befehle'],
@@ -953,7 +965,7 @@ export const CONSENT_PHRASES: readonly string[] = LEXICON.filter(
 /** Every word the lexicon itself knows — those are instructions, not names. */
 const LEXICON_WORDS = new Set(PATTERNS.flatMap((p) => p.tokens));
 
-function isKnownWord(norm: string): boolean {
+export function isKnownWord(norm: string): boolean {
   return (
     LEXICON_WORDS.has(norm) ||
     COMMON_WORDS.has(norm) ||
@@ -1650,6 +1662,7 @@ function resolveRules(text: string, ctx: IntentContext): IntentResult {
     // UNKNOWN and follows the CCB-S3-005 silence rules rather than half-matching. The
     // catalog is the asking bot's, not the deployment's, since CCB-S5-021.
     if (!inCatalog(ctx.intents, pattern.intent)) continue;
+    if (pattern.intent === 'LOOKUP' && looksInHere(text)) continue;
     const match = findWindow(instr, pattern.tokens);
     if (!match || misspeltPriceWord(pattern, match)) continue;
 
@@ -1850,8 +1863,24 @@ function resolveRules(text: string, ctx: IntentContext): IntentResult {
  * remove a claim, never create one.
  */
 export function namesTheArchive(text: string): boolean {
-  return matchesIntentPattern(text, 'SEARCH');
+  return matchesIntentPattern(text, 'SEARCH') || SAID_HERE.some((r) => r.test(text)) || (LOOKS_FOR.test(text) && A_PLACE_HERE.test(text));
 }
+
+/** A place in here: the chat, this group, the archive, the old messages. In other languages the archive by its word. */
+const A_PLACE_HERE =
+  /(?<!\p{L})(?:(?:in|from|of|through|from) (?:here|(?:this|the|our) (?:group|chat|archive|history|old (?:messages|posts)|(?:earlier|past) (?:messages|posts)))|(?:the|our) (?:chat|group)(?: history)?|archiv\p{L}*|archives?|archivos?|archivio|arquivos?|архів\p{L}*|архив\p{L}*|im (?:chat|verlauf)|in (?:der|dieser|unserer) gruppe|in den (?:alten |fr(?:ü|ue)heren )?(?:nachrichten|beitr(?:ä|ae)gen)|hier)(?!\p{L})/iu;
+const ON_THE_WEB = /(?<!\p{L})(?:web|internet|online|google\p{L}*|googel\p{L}*|websuche|netz|ligne|línea|rete|інтернет\p{L}*|интернет\p{L}*|internecie)(?!\p{L})/iu;
+/** Somebody in here, and a word for having said something. Both, or it is no search of the group (D-181). */
+const SAID_HERE: readonly RegExp[] = [
+  /(?<!\p{L})(?:did|has|have|was|were|who|where|when|what) (?:we|any(?:one|body)|some(?:one|body)|people|members|ever )[^.!?]{0,40}(?:mention\p{L}*|talk\p{L}*|discuss\p{L}*|said|say|post(?:ed)?|wrote|write|written)(?!\p{L})/iu,
+  /(?<!\p{L})(?:where|when) did (?:we|any(?:one|body)|some(?:one|body)) (?:mention|talk|discuss|say|post|write)/iu,
+  /(?<!\p{L})(?:hat|haben|wurde|wo|wann|was|wer)(?!\p{L})[^.!?]{0,30}(?<!\p{L})(?:jemand|wer|wir|man|hier|in der gruppe)(?!\p{L})[^.!?]{0,50}(?:erw(?:ä|ae)hnt|geredet|gesprochen|gesagt|diskutiert|geschrieben|gepostet)(?!\p{L})/iu,
+];
+/** Looking for something, or messages about it. With a place that is here, in either order. */
+const LOOKS_FOR = /(?<!\p{L})(?:search|serch|find|look|looking|such\p{L}*|schau\p{L}*|finde?|durchsuch\p{L}*|messages?|posts?|nachrichten|beitr(?:ä|ae)ge|said|cherche\p{L}*|busca\p{L}*|cerca\p{L}*|procura\p{L}*|шука\p{L}*|ищи\p{L}*|найди)(?!\p{L})/iu;
+
+/** Is she told to look in here, and not on the web? "Can you look in the chat" went to a search engine. */
+const looksInHere = (text: string): boolean => A_PLACE_HERE.test(text) && !ON_THE_WEB.test(text);
 
 /**
  * Does this message ASK HER TO GO AND LOOK on the web (CCB-S5-028, D-183)?
@@ -1887,8 +1916,19 @@ export function namesTheArchive(text: string): boolean {
  * gates cannot drift apart.
  */
 export function asksToLookItUp(text: string): boolean {
-  return matchesIntentPattern(text, 'LOOKUP');
+  if (looksInHere(text)) return false;
+  return matchesIntentPattern(text, 'LOOKUP') || TO_THE_WEB.some((r) => r.test(text));
 }
+
+/** An instruction to go and look with other words between (CCB-S6-078): "look on the internet for", "find out how". */
+const TO_THE_WEB: readonly RegExp[] = [
+  /(?<!\p{L})(?:look|search|serch|check|see|find|read)(?!\p{L})[^.!?]{0,40}(?<!\p{L})(?:on the (?:web|internet|net)|online|internet|web)(?!\p{L})/iu,
+  /(?<!\p{L})(?:web ?search|find out (?:how|who|when|where|why|whether|about|what|if))(?!\p{L})/iu,
+  /(?<!\p{L})(?:schau\p{L}*|such\p{L}*|sieh|guck\p{L}*|nach(?:sehen|schauen|gucken|schlagen)|recherchier\p{L}*|sagt)(?!\p{L})[^.!?]{0,40}(?<!\p{L})(?:(?:im|ins|das) (?:netz|internet|web)|online|internet)(?!\p{L})/iu,
+  /(?<!\p{L})(?:(?:im|ins) (?:netz|internet|web)|online|internet)(?!\p{L})[^.!?]{0,40}(?<!\p{L})(?:nach(?:sehen|schauen|gucken|schlagen)|suchen|schauen|(?:ü|ue)ber)(?!\p{L})/iu,
+  /(?<!\p{L})websuche(?!\p{L})/iu,
+  /(?<!\p{L})(?:cherche\p{L}*|busca\p{L}*|cerca\p{L}*|procura\p{L}*|zoek\p{L}*|szuka\p{L}*|poszukaj|шука\p{L}*|пошукай|поищи|найди)(?!\p{L})[^.!?]{0,20}(?<!\p{L})(?:internet\p{L}*|web|ligne|línea|rete|інтернет\p{L}*|интернет\p{L}*)(?!\p{L})/iu,
+];
 
 /**
  * Subjects a definition question can name that she should answer HERSELF (CCB-S5-049).
@@ -2015,8 +2055,10 @@ export function asksWhatSomethingIs(text: string): boolean {
  * playlists. Talking ABOUT music stays conversation.
  */
 export function asksForMusic(text: string): boolean {
-  return matchesIntentPattern(text, 'MUSIC');
+  return matchesIntentPattern(text, 'MUSIC') || MUSIC_ELSEWHERE.test(text);
 }
+/** The same words in other languages, and the slip that is no slip of another word. */
+const MUSIC_ELSEWHERE = /(?<!\p{L})(?:musik|musique|música|musica|chansons?|canci(?:ó|o)n\p{L}*|canzon\p{L}*|muzy\p{L}*|muziek|piosenk\p{L}*|музик\p{L}*|музык\p{L}*|пісн\p{L}*|песн\p{L}*)(?!\p{L})/iu;
 
 /**
  * Does any pattern for `intent` appear as a contiguous window in `text`?
@@ -2036,6 +2078,16 @@ function matchesIntentPattern(text: string, intent: Exclude<Intent, 'UNKNOWN'>):
   });
 }
 
+const AROUND_A_PHRASE: ReadonlySet<string> = new Set(normTokens('please pls bitte now jetzt ok okay thanks danke just too also as well auch hey hi so and und mal doch'));
+/** Is the whole message one of the sentences for this, with nothing but courtesy around it (CCB-S6-078)? */
+export function isAWholePhrase(text: string, intent: Intent): boolean {
+  const said = normTokens(text).filter((t) => !AROUND_A_PHRASE.has(t));
+  return PATTERNS.some((p) => {
+    const phrase = p.tokens.filter((t) => !AROUND_A_PHRASE.has(t));
+    return p.intent === intent && phrase.length === said.length && phrase.every((t, i) => t === said[i] || (t.length > 4 && said[i] !== `un${t}` && t !== `un${String(said[i])}` && fuzzyEquals(said[i] as string, t)));
+  });
+}
+
 /** Does this message carry a word that could change what is public (CCB-S6-002)? */
 export function mentionsConsent(text: string): boolean {
   return [...CONSENT_CHANGES].some((intent) =>
@@ -2052,11 +2104,12 @@ export function mentionsConsent(text: string): boolean {
  * bare conversion additionally needs.
  */
 export function namesAPriceOutright(text: string): boolean {
-  if (matchesIntentPattern(text, 'PRICE') || asksWhatItCosts(text)) return true;
+  if (matchesIntentPattern(text, 'PRICE') || asksWhatItCosts(text) || PRICE_ELSEWHERE.test(text)) return true;
   const norms = tokenize(text).map((t) => t.norm);
   return norms.some((_, i) => parseAmountAt(norms, i) !== undefined);
 }
 
+const PRICE_ELSEWHERE = /(?<!\p{L})(?:combien|prix|cu(?:á|a)nto|precio|quanto|prezzo|pre(?:ç|c)o|hoeveel|prijs|ile kosztuje|cena|скільки|ціна|сколько|цена)(?!\p{L})/iu;
 const PRICE_OF =
   /\b(?:prices?\s+(?:of|for)|preis\s+(?:von|f(?:ü|ue)r)|kurs\s+(?:von|des)|was\s+koste(?:t|n))\s+(\S.*)$/iu;
 

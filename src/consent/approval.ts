@@ -5,6 +5,7 @@
  * `decide`, which works on a request that exists and is waiting.
  */
 
+import { isSomebodysWords } from '../interaction/wishes.js';
 import { applyConsentChange } from './apply.js';
 import { currentTerms } from '../db/terms.js';
 import { approvalLine } from './approval-copy.js';
@@ -197,6 +198,8 @@ async function postStillHeld(db: Queryable, messageId: number | null): Promise<b
 /** Whether a message asks for ONE post to be published, not for publishing from now on. */
 export function asksForSinglePost(text: string, repliesToSomething: boolean): boolean {
   const t = text.toLowerCase();
+  // "How does publishing work?" asks something, and what stands in quotation marks is somebody's (CCB-S6-078).
+  if (/^\P{L}*(?:\p{L}+,\s*)?(?:how|what|why|who|when|where|which|wie|was|warum|wieso|wer|wann|wo|welche\p{L}*)(?!\p{L})/u.test(t) || isSomebodysWords(text)) return false;
   if (!/\bpublish\b|veröffentlich|veroeffentlich/.test(t)) return false;
   if (/unpublish|\/publish|\b(not|don't|do not|never|nicht|nie)\b/.test(t)) return false;
   if (/\b(everything|all my|from now|always|future|alles|alle meine|ab jetzt|immer)\b/.test(t)) {

@@ -840,8 +840,7 @@ const PERSONA_EN: PersonaStrings = {
     'not a memory of what was meant.',
   // CCB-S6-024: plain words first, the slash form as the quick way.
   searchNoQuery:
-    '🔍 Tell me what to look for. Say *{wake}, search the archive for glass slipper*, or use ' +
-    '*/search glass slipper* as the quick way.',
+    '🔍 Tell me what to look for. Say *{wake}, search the archive for glass slipper*.',
   // CCB-S6-024. NOTHING FOUND IS SAID PLAINLY, and it says what was searched. Production
   // answered a question nobody had discussed with "I found 0 moments ... Shall I bring them
   // to you?", an offer to bring nothing. A member typing a question into /search expects an
@@ -863,7 +862,7 @@ const PERSONA_EN: PersonaStrings = {
   undoNothing: '↩️ There is nothing recent of yours for me to undo.',
   undoNotRevocation:
     '🌙 Taking your words back is the one thing I cannot undo. What is out of the light stays ' +
-    'out of it. Say *publish* whenever you want to begin again, from that moment on, never ' +
+    'out of it. Say *{wake}, publish me* whenever you want to begin again, from that moment on, never ' +
     'from before.',
   cancelled: '🕯️ Then nothing is done. I shall wait until you are certain.',
   // The one editable help text (CCB-S3-021 §3): a template the machine fills.
@@ -967,13 +966,13 @@ const PERSONA_EN: PersonaStrings = {
   // {abilities} is the list of what is switched on for this bot, in a fixed order.
   abilities:
     '🕯️ Here is what I can do in this group: {abilities}. Just say it in plain words. For ' +
-    'examples say *{wake}, help*, or use /help as the quick way.',
+    'examples say *{wake}, help*.',
   abilityNo: '🕯️ I am afraid I cannot do that: {ability}. What I can do here: {abilities}.',
   noWeather:
     '🌦️ I have no weather service, and web search is switched off for me, so I cannot tell you that.',
   slashUnknown:
     '🕯️ I do not know that command. You can just tell me what you want in plain words. For ' +
-    'what I can do, say *{wake}, help*, or use /help as the quick way.',
+    'what I can do, say *{wake}, help*.',
   // ── CCB-S6-050 ──────────────────────────────────────────────────────────
   replyHint:
     '🕯️ I only hear you when you reply to one of my messages or say my name. Reply to my ' +
@@ -1112,8 +1111,7 @@ const PERSONA_DE: PersonaStrings = {
     '🔍 Ich zähle {n} öffentliche Nachrichten dieser Gruppe, die zu *{query}* passen. Ein ' +
     'Worttreffer, wohlgemerkt, keine Erinnerung daran, was gemeint war.',
   searchNoQuery:
-    '🔍 Sag mir, wonach ich suchen soll. Sag *{wake}, durchsuche das Archiv nach gläserner Schuh*, ' +
-    'oder nimm */search gläserner Schuh* als Abkürzung.',
+    '🔍 Sag mir, wonach ich suchen soll. Sag *{wake}, durchsuche das Archiv nach gläserner Schuh*.',
   searchNothing:
     '🔍 Nichts passt zu *{query}* in dem, was diese Gruppe veröffentlicht hat. Nur darin sucht ' +
     'diese Suche: in den Beiträgen, die Mitglieder freigegeben haben.',
@@ -1128,7 +1126,7 @@ const PERSONA_DE: PersonaStrings = {
   undoNothing: '↩️ Da ist nichts Jüngeres von dir, was ich rückgängig machen könnte.',
   undoNotRevocation:
     '🌙 Das Zurücknehmen ist das Einzige, was ich nicht rückgängig machen kann. Was aus dem ' +
-    'Licht ist, bleibt draußen. Sag *publish*, wenn du neu beginnen willst, ab diesem Moment, ' +
+    'Licht ist, bleibt draußen. Sag *{wake}, veröffentliche mich*, wenn du neu beginnen willst, ab diesem Moment, ' +
     'nie von vorher.',
   cancelled: '🕯️ Dann bleibt alles, wie es ist. Ich warte, bis du dir sicher bist.',
   // NAME FIRST, and that is deliberate. "Ich bin {wake}" would make the candle and "Ich bin"
@@ -1195,7 +1193,7 @@ const PERSONA_DE: PersonaStrings = {
     '🌙 Ich hatte nichts von dir im Archiv, es gab also nichts zu vernichten.',
   choiceNotRevoked:
     '🕯️ Es ist gerade nichts widerrufen, womit ich etwas tun könnte. Wenn du deine Worte aus ' +
-    'dem öffentlichen Archiv haben willst, sag *{wake}, nimm mich zurück* und ich frage dich, ' +
+    'dem öffentlichen Archiv haben willst, sag *{wake}, nimm mich raus* und ich frage dich, ' +
     'was damit geschehen soll.',
   alreadyHidden:
     '🌙 Sie sind bereits verborgen. Deine Worte stehen nicht mehr im öffentlichen Archiv und ' +
@@ -1222,13 +1220,13 @@ const PERSONA_DE: PersonaStrings = {
     '🕯️ Mein Betreiber hat mir nicht gesagt, wo ich laufe oder welche Hardware unter mir steckt, also rate ich nicht.',
   abilities:
     '🕯️ Das kann ich in dieser Gruppe: {abilities}. Sag es einfach in normalen Worten. ' +
-    'Beispiele bekommst du mit *{wake}, Hilfe*, oder mit /help als Abkürzung.',
+    'Beispiele bekommst du mit *{wake}, Hilfe*.',
   abilityNo: '🕯️ Das kann ich leider nicht: {ability}. Was ich hier kann: {abilities}.',
   noWeather:
     '🌦️ Ich habe keinen Wetterdienst, und die Websuche ist für mich abgeschaltet, also kann ich dir das nicht sagen.',
   slashUnknown:
     '🕯️ Diesen Befehl kenne ich nicht. Sag mir einfach in normalen Worten, was du möchtest. ' +
-    'Was ich kann, erfährst du mit *{wake}, Hilfe*, oder mit /help als Abkürzung.',
+    'Was ich kann, erfährst du mit *{wake}, Hilfe*.',
   // CCB-S6-050, see the English above.
   replyHint:
     '🕯️ Ich höre dich nur, wenn du auf eine meiner Nachrichten antwortest oder meinen Namen ' +
