@@ -24,7 +24,7 @@ import { legalAddress, type LegalPages } from '../../interaction/legal-pages.js'
 import { unknownScopeCount } from '../../capture/scope-diagnostics.js';
 import { recentMediaFailures } from '../../media/failures.js';
 import { limitsSettings, listContacts, seriousNotices } from '../../db/limits.js';
-import { waitingProposals } from '../../db/name-proposals.js';
+import { waitingProposals, type Proposal } from '../../db/name-proposals.js';
 import { listPublicNames } from '../../db/public-names.js';
 import { isDue } from '../../interaction/limits/contacts.js';
 import { status } from '../status.js';
@@ -38,6 +38,8 @@ export interface AttentionLine {
   href: string;
   /** The words on the way there. */
   action: string;
+  /** Decided here, without opening that page (CCB-S6-079). */
+  proposal?: Proposal;
 }
 
 export interface Attention {
@@ -251,13 +253,14 @@ export async function readAttention(
   }
   // A member proposed their own name (CCB-S6-074, D-362).
   const proposed = await waitingProposals(db);
-  if (proposed.length > 0) {
+  for (const p of proposed) {
     lines.push({
-      id: 'name-proposals',
-      title: `${plural(proposed.length, 'member proposes', 'members propose')} their own name as a public one`,
-      text: 'Nothing is open before you have confirmed it.',
-      href: proposed.length === 1 ? `/abilities/public-names?proposal=${String(proposed[0]?.id)}` : '/abilities/public-names#proposed',
-      action: 'Look at it',
+      id: `name-proposal-${String(p.id)}`,
+      title: `${p.name} wants to be on the list of public names, as: ${p.meaning}`,
+      text: `In ${p.groupName || 'a group'}, ${fmtClock(new Date(p.proposedAt), new Date(now))}. Nothing is open before you approve it.`,
+      href: `/abilities/public-names?proposal=${String(p.id)}`,
+      action: 'Open',
+      proposal: p,
     });
   }
   // Whoever carries a public name has to know before it is used (CCB-S6-074).

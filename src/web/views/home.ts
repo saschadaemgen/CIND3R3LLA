@@ -15,7 +15,8 @@ import { readAttention } from '../panel/attention.js';
 import { status } from '../status.js';
 import type { ViewContext } from '../server.js';
 import { auditTarget, auditWords } from '../panel/audit-words.js';
-import { fmtDate, linkButton, pageHead, row, section, statusTile, statusTiles, table, tag, truncate } from './ui.js';
+import { decide } from './public-names.js';
+import { atWork, flash, fmtDate, linkButton, pageHead, row, section, statusTile, statusTiles, table, tag, truncate } from './ui.js';
 
 function stateTag(): SafeHtml {
   switch (status.botState) {
@@ -24,14 +25,14 @@ function stateTag(): SafeHtml {
     case 'failed':
       return tag('failed', 'warn');
     case 'starting':
-      return tag('starting');
+      return atWork('starting');
     default:
       return tag(status.botState, 'off');
   }
 }
 
 export function registerHome(app: FastifyInstance, ctx: ViewContext): void {
-  app.get('/home', async (req, reply) => {
+  app.get<{ Querystring: { ok?: string; error?: string } }>('/home', async (req, reply) => {
     const { lines, stats } = await readAttention(ctx.db, {
       legalPages: ctx.interaction.get().legalPages,
       fileAlertHours: ctx.settings.get().fileAlertHours,
@@ -59,11 +60,12 @@ export function registerHome(app: FastifyInstance, ctx: ViewContext): void {
             </div>
           </div>`
         : lines.map(
-            (line) => html`<div class="rw" data-attention="${line.id}">
+            (line) => html`<div class="rw" id="need-${line.id}" data-attention="${line.id}">
               <div class="rl rl-wide">
                 <span class="rn"><span class="dot" aria-hidden="true"></span><span>${line.title}</span></span>
                 <span class="rh" style="padding-left:18px">${line.text}</span>
               </div>
+              ${line.proposal === undefined ? '' : decide(line.proposal, req.session?.csrfToken ?? '', 'home')}
               ${linkButton(line.href, line.action)}
             </div>`,
           )}
@@ -198,7 +200,7 @@ export function registerHome(app: FastifyInstance, ctx: ViewContext): void {
       title: 'Home',
       active: 'home',
       csrfToken: req.session?.csrfToken ?? '',
-      body: html`${pageHead('home')}${needs}${tiles}${state}${kinds}${failures}${scopes}${changes}`,
+      body: html`${pageHead('home')}${flash(req.query)}${needs}${tiles}${state}${kinds}${failures}${scopes}${changes}`,
     });
   });
 }
